@@ -62,9 +62,20 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   await documents.getByRole("button", { name: "Upload", exact: true }).click();
   const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });
   await expect(link).toBeAttached({ timeout: 30_000 });
-  await page.getByLabel(`Document type for ${filename}`).selectOption({ label: "Policy" });
+  const typeSelect = page.getByLabel(`Document type for ${filename}`);
+  await typeSelect.selectOption({ label: "Policy" });
+  // Wait for the type to save: a reload mid-save would abort it and leave
+  // the narrower "Set type" picker, an easier layout than the reported one.
+  await expect
+    .poll(async () => {
+      await page.reload();
+      return typeSelect.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.text ?? "");
+    }, { timeout: 15_000 })
+    .toBe("Policy");
 
-  for (const width of [375, 440]) {
+  // 768: a tablet, where the sidebar shows and the list is narrower than
+  // on a large phone.
+  for (const width of [375, 440, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     await expectNoHorizontalOverflow(page);
@@ -76,8 +87,34 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   // The same long filename on a phone-width Documents page card.
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto("/documents");
-  await expect(page.locator('a[href^="/api/documents/"]', { hasText: filename }).last()).toBeVisible();
+  await expect(
+    page.locator('a[href^="/api/documents/"]', { hasText: filename }).filter({ visible: true }).first(),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+// #688 sibling — a Recently deleted row's Restore and Delete permanently
+// buttons sat beside the entry's name and squeezed it to a few letters.
+test("Recently deleted rows keep the entry's name readable on a mobile viewport", async ({ page }) => {
+  const title = "Mobile Trash Row Contract With A Long Name";
+  await page.goto("/contracts/new");
+  await page.locator("#title").fill(title);
+  await page.locator("#category").selectOption("OTHER");
+  await openFormSections(page);
+  await page.locator("#provider").fill("Trash Provider");
+  await page.locator("main button[type=submit]").click();
+  await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
+
+  await page.locator('button[aria-label="More actions"]').click();
+  await page.locator("div.fixed.inset-0.z-40").getByText("Delete", { exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await page.waitForURL(/\/contracts$/);
+
+  await page.goto("/settings/trash");
+  const name = page.locator("li p.truncate", { hasText: title }).first();
+  await expect(name).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  expect((await name.boundingBox())!.width).toBeGreaterThan(150);
 });
 
 test("/assistant page doesn't overflow on a mobile viewport", async ({ page }) => {
