@@ -234,7 +234,7 @@ export function DocumentsExplorer({
           </Card>
 
           {/* Cards — below md */}
-          <div className="grid gap-2 md:hidden">
+          <div className="grid grid-cols-1 gap-2 md:hidden">
             {visible.map((doc) => (
               <Card
                 key={`${doc.type}-${doc.id}`}
@@ -248,7 +248,7 @@ export function DocumentsExplorer({
                     className="flex min-w-0 items-center gap-2 hover:underline"
                   >
                     <FileIcon mimeType={doc.mimeType} />
-                    <span className="truncate text-sm font-medium">{doc.filename}</span>
+                    <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                   </DocumentLink>
                   <div className="flex shrink-0 items-center">
                     {isPreviewable(doc.mimeType) && (
