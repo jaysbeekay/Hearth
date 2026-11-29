@@ -39,6 +39,47 @@ test("contract detail page with long field values doesn't overflow on a mobile v
   await expectNoHorizontalOverflow(page);
 });
 
+// A Document row's type picker and action buttons used to keep one line
+// beside the filename, so on a phone they pushed the page wider than the
+// screen. Installed on an iPhone home screen the whole page then came out
+// cut off on the right.
+test("contract detail page with a Document doesn't overflow on a mobile viewport", async ({ page }) => {
+  await page.goto("/contracts/new");
+  await page.locator("#title").fill("Mobile Document Row Contract");
+  await page.locator("#category").selectOption("OTHER");
+  await openFormSections(page);
+  await page.locator("#provider").fill("SecurityWise");
+  await page.locator("main button[type=submit]").click();
+  await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
+
+  const filename = "Statement-of-insurance-for-the-alarm-upgrade.pdf";
+  const documents = page.locator("#documents");
+  await documents.locator('input[type="file"][name="file"]').setInputFiles({
+    name: filename,
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"),
+  });
+  await documents.getByRole("button", { name: "Upload", exact: true }).click();
+  const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });
+  await expect(link).toBeAttached({ timeout: 30_000 });
+  await page.getByLabel(`Document type for ${filename}`).selectOption({ label: "Policy" });
+
+  for (const width of [375, 440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expectNoHorizontalOverflow(page);
+    // The filename gets room to show, not one or two letters.
+    expect((await link.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(150);
+    await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeInViewport();
+  }
+
+  // The same long filename on a phone-width Documents page card.
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto("/documents");
+  await expect(page.locator('a[href^="/api/documents/"]', { hasText: filename }).last()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
 test("/assistant page doesn't overflow on a mobile viewport", async ({ page }) => {
   await page.goto("/assistant");
   await expectNoHorizontalOverflow(page);

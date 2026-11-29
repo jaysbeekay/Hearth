@@ -49,6 +49,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Document rows on phones (#688).** Below 640px a Document's type picker and
+  action buttons now sit on their own line under the filename. Beside it they
+  squeezed the filename to nothing and, on an iPhone, made the whole record page
+  wider than the screen, which the installed home-screen app showed cut off.
+  A long filename no longer makes the Documents page wider than a phone either.
+
 - **A refused passkey says so.** Signing in with a passkey Hearth doesn't
   know (for example one removed in Settings) used to drop silently back to
   the sign-in page; it now shows "Passkey sign-in failed" (#376).

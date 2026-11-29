@@ -81,7 +81,10 @@ export function DocumentList({
           const href = documentFileHref(doc.id);
           return (
             <li key={doc.id} data-focus-row className="py-2">
-              <div className="flex items-center justify-between gap-3">
+              {/* Below sm the actions take a line of their own under the
+                  filename: beside it they squeezed the filename to nothing
+                  and pushed the page wider than a phone screen. */}
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                 {/* #403 — below sm the filename and its metadata stack instead
                     of sharing one line, which squeezed the filename at 390px. */}
                 <DocumentLink
@@ -111,7 +114,7 @@ export function DocumentList({
                     )}
                   </span>
                 </DocumentLink>
-                <div className="flex shrink-0 items-center">
+                <div className="flex flex-wrap items-center sm:shrink-0">
                   {/* #405 — the type is set here, outside the file link, so an
                       "Add document" upload can be typed afterwards. A Warranty
                       Document's type is fixed at upload (it drives the hero photo). */}
@@ -141,7 +144,7 @@ export function DocumentList({
               {older.length > 0 && (
                 <ul aria-label={`Older versions of ${doc.filename}`} data-focus-list className="ml-6 mt-1 border-l border-border pl-4">
                   {older.map((v) => (
-                    <li key={v.id} data-focus-row className="flex items-center justify-between gap-3">
+                    <li key={v.id} data-focus-row className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                       <DocumentLink
                         href={documentFileHref(v.id)}
                         filename={v.filename}
@@ -160,7 +163,7 @@ export function DocumentList({
                           <TypePill label={documentTypeLabel(v, productKind(v))} />
                         </span>
                       </DocumentLink>
-                      <div className="flex shrink-0 items-center">
+                      <div className="flex flex-wrap items-center sm:shrink-0">
                         <DocumentPreviewButton
                           documentId={v.id}
                           href={documentFileHref(v.id)}
