@@ -1,5 +1,6 @@
+import { createClient } from "@libsql/client";
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
 import { openFormSections } from "../formSections";
 
 test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 }, hasTouch: true });
@@ -52,16 +53,31 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   await page.locator("main button[type=submit]").click();
   await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
 
-  const filename = "Statement-of-insurance-for-the-alarm-upgrade.pdf";
   const documents = page.locator("#documents");
-  await documents.locator('input[type="file"][name="file"]').setInputFiles({
-    name: filename,
-    mimeType: "application/pdf",
-    buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"),
-  });
-  await documents.getByRole("button", { name: "Upload", exact: true }).click();
+  async function upload(name: string) {
+    await documents.locator('input[type="file"][name="file"]').setInputFiles({
+      name,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"),
+    });
+    await documents.getByRole("button", { name: "Upload", exact: true }).click();
+    const uploaded = page.locator('a[href^="/api/documents/"]', { hasText: name });
+    await expect(uploaded).toBeAttached({ timeout: 30_000 });
+    return ((await uploaded.getAttribute("href")) ?? "").split("/").pop() ?? "";
+  }
+  const olderFilename = "Statement-of-insurance-for-the-alarm-upgrade-v1.pdf";
+  const filename = "Statement-of-insurance-for-the-alarm-upgrade.pdf";
+  const olderId = await upload(olderFilename);
+  const latestId = await upload(filename);
+  // File the first upload as an older version of the second, the column
+  // supersedeDocumentCommand writes, so the indented version row shows too.
+  const db = createClient({ url: DATABASE_URL });
+  await db.execute({ sql: "UPDATE documents SET supersedesId = ? WHERE id = ?", args: [olderId, latestId] });
+  db.close();
   const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });
-  await expect(link).toBeAttached({ timeout: 30_000 });
+  const olderLink = page
+    .getByRole("list", { name: `Older versions of ${filename}` })
+    .locator('a[href^="/api/documents/"]', { hasText: olderFilename });
   const typeSelect = page.getByLabel(`Document type for ${filename}`);
   await typeSelect.selectOption({ label: "Policy" });
   // Wait for the type to save: a reload mid-save would abort it and leave
@@ -82,6 +98,9 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
     // The filename gets room to show, not one or two letters.
     expect((await link.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(150);
     await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeInViewport();
+    // The older version's row is indented, so it's the narrowest one.
+    expect((await olderLink.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(120);
+    await expect(page.getByRole("button", { name: `Delete ${olderFilename}`, exact: true })).toBeInViewport();
   }
 
   // The same long filename on a phone-width Documents page card.
