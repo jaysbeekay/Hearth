@@ -70,14 +70,22 @@ export async function POST(request: NextRequest) {
   const recoveryCodes = generateRecoveryCodes();
   const hashedCodesJson = await hashRecoveryCodes(recoveryCodes);
 
-  await prisma.user.update({
-    where: { id: session.user.id },
+  // Conditional on two-factor still being off, so two requests in flight
+  // together can't both pass the check above and overwrite each other.
+  const { count } = await prisma.user.updateMany({
+    where: { id: session.user.id, totpEnabled: false },
     data: {
       totpSecret: encryptSecret(secret),
       totpEnabled: true,
       totpRecoveryCodes: encryptSecret(hashedCodesJson),
     },
   });
+  if (count === 0) {
+    return NextResponse.json(
+      { error: "Two-factor authentication is already enabled." },
+      { status: 409 },
+    );
+  }
 
   return NextResponse.json({ recoveryCodes });
 }

@@ -111,6 +111,29 @@ describe("turning on two-factor (#708)", () => {
     expect((await db.prisma.user.findUniqueOrThrow({ where: { id: userId } })).totpSecret).toBe(original);
   });
 
+  it("refuses a signed-out request", async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null as never);
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
+    expect(res.status).toBe(401);
+    expect(await totpEnabled()).toBe(false);
+  });
+
+  it("refuses a malformed body", async () => {
+    for (const body of [null, "text", { secret: SECRET, password: PASSWORD }, { code: "123456", password: PASSWORD }]) {
+      const res = await verifySetup(body);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("Missing secret or code.");
+    }
+  });
+
+  it("turns it on only once when two requests race", async () => {
+    const results = await Promise.all([
+      verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD }),
+      verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
   it("refuses a wrong code without checking the password", async () => {
     const res = await verifySetup({ secret: SECRET, code: "000000", password: "wrong" });
     expect(res.status).toBe(400);
@@ -157,5 +180,29 @@ describe("changing the password (#708)", () => {
     expect(await change(PASSWORD)).toEqual({ error: "Too many attempts. Try again later." });
     const user = await db.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(await bcrypt.compare(PASSWORD, user.passwordHash)).toBe(true);
+  });
+});
+
+describe("a member who never set a password (#708)", () => {
+  const MESSAGE = (action: string) =>
+    `You haven't set a password yet. Set one with your invitation link or Forgot password, then ${action}.`;
+
+  beforeEach(async () => {
+    await db.prisma.passwordResetToken.create({
+      data: { userId, purpose: "INVITE", tokenHash: "unused-invite", expiresAt: new Date(Date.now() + 86_400_000) },
+    });
+  });
+
+  it("is told to set one first, and nothing is counted", async () => {
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: "guess" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(MESSAGE("turn on two-factor authentication"));
+    expect(await changePassword(null, form({ currentPassword: "guess", newPassword: "a-brand-new-password-2" }))).toEqual({
+      error: MESSAGE("change your password"),
+    });
+    expect(await disableTotp(null, form({ password: "guess" }))).toEqual({
+      error: MESSAGE("turn off two-factor authentication"),
+    });
+    expect(await db.prisma.securityEventLog.count({ where: { type: "LOGIN_FAILED" } })).toBe(0);
   });
 });

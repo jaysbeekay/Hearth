@@ -178,7 +178,7 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && code.trim() && password) verifyCode();
+              if (e.key === "Enter" && !pending && code.trim() && password) verifyCode();
             }}
             className={inputClass}
           />
