@@ -15,7 +15,14 @@ export function PasskeyRegisterButton() {
     setError(null);
     setPending(true);
     try {
-      const optRes = await fetch("/api/auth/passkey/register/options", { method: "POST" });
+      // A passkey signs in on its own, so adding one asks for the password.
+      const passwordInput = document.getElementById("passkey-password") as HTMLInputElement | null;
+      const optRes = await fetch("/api/auth/passkey/register/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput?.value ?? "" }),
+      });
+      if (passwordInput) passwordInput.value = "";
       if (!optRes.ok) {
         const body = await optRes.json().catch(() => ({}));
         setError(body.error ?? "Failed to start registration.");
@@ -60,6 +67,17 @@ export function PasskeyRegisterButton() {
 
   return (
     <div className="space-y-3">
+      <div className="space-y-1">
+        <label htmlFor="passkey-password" className="text-sm font-medium">
+          Current password
+        </label>
+        <input
+          id="passkey-password"
+          type="password"
+          autoComplete="current-password"
+          className={inputClass}
+        />
+      </div>
       <div className="flex gap-2">
         <input
           id="passkey-nickname"

@@ -4,8 +4,11 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
+import { checkRateLimit, clientAddress, recordFailedAttempt } from "@/lib/rateLimit";
+import { logSecurityEvent } from "@/lib/securityEventLog";
 import {
   SUPPORTED_ALGORITHM_IDS,
   toStoredPasskey,
@@ -153,6 +156,49 @@ export async function authorizePasskey(
     email: passkeyCredential.user.email,
     role: passkeyCredential.user.role,
   };
+}
+
+export type PasswordConfirmation =
+  | { ok: true }
+  | { ok: false; status: number; error: string; retryAfterSeconds?: number };
+
+/**
+ * #703 — a passkey signs in on its own, without the password or TOTP,
+ * so adding one asks for the password again: a session alone (an unlocked
+ * device, a stolen cookie) mustn't be enough to plant a lasting way back in.
+ * Wrong passwords count against the same counter as the login form, keyed
+ * the same way (account email and client address).
+ */
+export async function confirmPasswordForPasskey(
+  userId: string,
+  password: string,
+  headers: Headers,
+): Promise<PasswordConfirmation> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, passwordHash: true },
+  });
+  if (!user) return { ok: false, status: 401, error: "Unauthorized" };
+
+  const address = clientAddress(headers);
+  const key = `${user.email.toLowerCase().trim()}|${address}`;
+  const throttle = checkRateLimit("login", key);
+  if (!throttle.allowed) {
+    await logSecurityEvent({ type: "LOGIN_THROTTLED", userId, email: user.email, address });
+    return {
+      ok: false,
+      status: 429,
+      error: "Too many attempts. Try again later.",
+      retryAfterSeconds: throttle.retryAfterSeconds,
+    };
+  }
+
+  if (!(await bcrypt.compare(password, user.passwordHash))) {
+    recordFailedAttempt("login", key);
+    await logSecurityEvent({ type: "LOGIN_FAILED", userId, email: user.email, address });
+    return { ok: false, status: 403, error: "Incorrect password." };
+  }
+  return { ok: true };
 }
 
 export type RegistrationResult =

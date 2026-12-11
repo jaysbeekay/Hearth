@@ -45,6 +45,24 @@ function password(value = "a-new-long-password-1") {
 const user = () => db.prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
 describe("password reset links", () => {
+  it("remove the member's passkeys, so one added from a hijacked session stops working (#703)", async () => {
+    const other = await createTestUser();
+    const passkey = (owner: string, credentialId: string) => ({
+      userId: owner,
+      credentialId,
+      publicKey: Buffer.from([1]),
+      counter: 0,
+      transports: "[]",
+    });
+    await db.prisma.passkeyCredential.create({ data: passkey(userId, "mine") });
+    await db.prisma.passkeyCredential.create({ data: passkey(other.id, "theirs") });
+
+    await resetPassword(await link("reset-passkeys", "RESET"), null, password());
+
+    expect(await db.prisma.passkeyCredential.count({ where: { userId } })).toBe(0);
+    expect(await db.prisma.passkeyCredential.count({ where: { userId: other.id } })).toBe(1);
+  });
+
   it("set the password and sign out earlier sessions, without signing the user in", async () => {
     const token = await link("reset-ok", "RESET");
     const before = await user();

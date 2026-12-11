@@ -16,6 +16,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Adding a passkey asks for your password** (#703). A passkey signs
+  in on its own, so a signed-in session is no longer enough to add one.
+  Resetting a forgotten password now also removes the account's passkeys;
+  add them again after signing in.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
