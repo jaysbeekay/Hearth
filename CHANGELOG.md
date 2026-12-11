@@ -19,7 +19,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over
-  500 characters are now skipped when looking for a labelled value.
+  500 characters are now skipped when looking for a labelled value, and only
+  the first 200 labelled lines are tried. The email-address pattern and the
+  parser for AI providers' JSON replies had the same problem and are fixed.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
