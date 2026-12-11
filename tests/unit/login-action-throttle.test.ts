@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("next-auth", async () => import("@auth/core/errors"));
 
-const { login } = await import("@/lib/actions/auth");
+const { login, setupAdmin } = await import("@/lib/actions/auth");
 const { InvalidTotpSignin, ThrottledSignin, TotpRequiredSignin } = await import("@/lib/credentialsAuth");
 
 const db = setupTestDb();
@@ -76,5 +76,17 @@ describe("login action (#702)", () => {
     const redirect = new Error("NEXT_REDIRECT");
     vi.mocked(signIn).mockRejectedValueOnce(redirect);
     await expect(login(null, form())).rejects.toBe(redirect);
+  });
+});
+
+describe("setupAdmin (#702)", () => {
+  it("finishes setup with a sign-in prompt if the sign-in is refused", async () => {
+    vi.mocked(signIn).mockRejectedValueOnce(new ThrottledSignin());
+    const fd = new FormData();
+    fd.set("name", "Admin");
+    fd.set("email", "admin@example.test");
+    fd.set("password", "a-long-enough-password-1");
+    expect(await setupAdmin(null, fd)).toEqual({ success: "Setup is complete. Sign in with your new account." });
+    expect(await db.prisma.user.count()).toBe(1);
   });
 });

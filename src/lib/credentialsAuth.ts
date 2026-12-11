@@ -8,6 +8,7 @@ import {
   checkRateLimit,
   clientAddress,
   recordFailedAttempt,
+  refundAttempt,
   resetRateLimit,
   type RateLimitResult,
 } from "@/lib/rateLimit";
@@ -82,8 +83,11 @@ async function totpVerified(
 
 /**
  * The credentials provider's authorize(). Only failures count toward the
- * throttle (see checkRateLimit's note), and a throttled caller is refused
- * before the password is even compared.
+ * throttle in the end (see checkRateLimit's note), and a throttled caller is
+ * refused before the password is even compared. Each attempt is counted
+ * up front, in the same synchronous step as the check, and refunded once it
+ * turns out not to be a failure: counting only after the bcrypt await would
+ * let a burst of concurrent guesses all pass the check together.
  */
 export async function authorizeCredentials(
   credentials: Partial<Record<string, unknown>> | undefined,
@@ -102,14 +106,19 @@ export async function authorizeCredentials(
     await logSecurityEvent({ type: "LOGIN_THROTTLED", email: normalisedEmail, address });
     throw new ThrottledSignin();
   }
+  // No await between the check above and these two lines.
+  recordFailedAttempt("login", key);
+  if (code) recordFailedAttempt("totp", key);
 
   const user = await prisma.user.findUnique({ where: { email: normalisedEmail } });
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : false;
   if (!user || !valid) {
-    recordFailedAttempt("login", key);
+    // A wrong password counts toward "login" only.
+    if (code) refundAttempt("totp", key);
     await logSecurityEvent({ type: "LOGIN_FAILED", email: normalisedEmail, address });
     return null;
   }
+  refundAttempt("login", key);
 
   if (user.totpEnabled) {
     // "TOTP required" isn't a failed guess: the password was right and the
@@ -118,10 +127,8 @@ export async function authorizeCredentials(
       resetRateLimit("login", key);
       throw new TotpRequiredSignin();
     }
-    if (!(await totpVerified(user, code))) {
-      recordFailedAttempt("totp", key);
-      throw new InvalidTotpSignin();
-    }
+    // A wrong code stays counted toward "totp".
+    if (!(await totpVerified(user, code))) throw new InvalidTotpSignin();
   }
 
   // Signed in: a member who mistyped a few times shouldn't stay near the limit.

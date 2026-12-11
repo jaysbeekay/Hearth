@@ -144,12 +144,22 @@ export async function setupAdmin(
     `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
   );
 
-  await signIn("credentials", {
-    email: parsed.data.email,
-    password: parsed.data.password,
-    // With the assistant ticked, finish by choosing its AI provider.
-    redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
-  });
+  try {
+    await signIn("credentials", {
+      email: parsed.data.email,
+      password: parsed.data.password,
+      // With the assistant ticked, finish by choosing its AI provider.
+      redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
+    });
+  } catch (error) {
+    // #702 — the account exists now; if signing in is refused (e.g. this
+    // address hit the sign-in throttle), send them to sign in by hand rather
+    // than a server error.
+    if (error instanceof AuthError) {
+      return { success: "Setup is complete. Sign in with your new account." };
+    }
+    throw error;
+  }
 
   return null;
 }

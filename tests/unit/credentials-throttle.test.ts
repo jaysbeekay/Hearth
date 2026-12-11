@@ -88,6 +88,23 @@ describe("credentials callback throttle (#702)", () => {
     expect(res.headers.get("location")).toContain("code=throttled");
   });
 
+  it("holds against a burst of concurrent guesses", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: RATE_LIMITS.login.limit * 2 }, () =>
+        authorizeCredentials(
+          { email: EMAIL, password: "wrong" },
+          new Headers({ "x-forwarded-for": "203.0.113.9" }),
+        ),
+      ),
+    );
+    const compared = results.filter((r) => r.status === "fulfilled").length;
+    const throttled = results.filter(
+      (r) => r.status === "rejected" && (r.reason as { code?: string }).code === "throttled",
+    ).length;
+    expect(compared).toBe(RATE_LIMITS.login.limit);
+    expect(throttled).toBe(RATE_LIMITS.login.limit);
+  });
+
   it("clears the counter after a successful sign-in", async () => {
     for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await callbackSignIn("wrong");
     expect(await callbackSignIn(PASSWORD)).toBe(true);
