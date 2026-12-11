@@ -335,7 +335,10 @@ services:
       # "hearth-a1b2c3d4e5"), not something like "family-reminders". Set
       # NTFY_TOKEN if your topic is access-controlled.
       NTFY_URL: ${NTFY_URL:-https://ntfy.sh}
-      NTFY_TOPIC: ${NTFY_TOPIC:-hearth-changeme-a1b2c3}
+      # No default: a shared, guessable topic name on the public ntfy.sh
+      # instance is world-readable, so anyone who guesses it receives this
+      # household's reminders. Push stays off until you set one.
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
       NTFY_TOKEN: ${NTFY_TOKEN:-}
       # Web Push needs no setup; optionally the contact push services see
       # ("mailto:..." or "https://..."). See .env.example.
@@ -347,12 +350,18 @@ services:
       MCP_IMPORT_LABELS: ${MCP_IMPORT_LABELS:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      # Optional: route AI provider calls through a local agent-firewall proxy
+      # (e.g. the commented-out "pipelock" service below) — see .env.example.
+      AI_EGRESS_PROXY_URL: ${AI_EGRESS_PROXY_URL:-}
+      AI_EGRESS_PROXY_CA_CERT: ${AI_EGRESS_PROXY_CA_CERT:-}
       BARCODE_LOOKUP_ENABLED: ${BARCODE_LOOKUP_ENABLED:-}
       BARCODE_LOOKUP_API_KEY: ${BARCODE_LOOKUP_API_KEY:-}
       MAP_TILE_URL: ${MAP_TILE_URL:-}
       MAP_TILE_ATTRIBUTION: ${MAP_TILE_ATTRIBUTION:-}
       MAP_TILE_SUBDOMAINS: ${MAP_TILE_SUBDOMAINS:-}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # Optional gate on first-run setup — see .env.example.
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       BACKUP_CRON_SCHEDULE: ${BACKUP_CRON_SCHEDULE:-0 3 * * *}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
@@ -372,6 +381,9 @@ services:
       BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}
     volumes:
       - ./data:/app/data
+      # With the pipelock service below and TLS interception on, also mount
+      # its CA certificate and set AI_EGRESS_PROXY_CA_CERT: /app/pipelock-ca.pem
+      # - ./pipelock/ca.pem:/app/pipelock-ca.pem:ro
     restart: unless-stopped
 
   # Optional: self-host ntfy instead of relying on the public ntfy.sh
@@ -385,6 +397,18 @@ services:
   #     - "8080:80"
   #   volumes:
   #     - ./data/ntfy:/var/cache/ntfy
+  #   restart: unless-stopped
+
+  # Optional: run Pipelock (https://github.com/pipelab-org/pipelock), an
+  # open-source agent firewall, in front of Hearth's outbound AI provider
+  # traffic. Hearth uses it as a forward proxy. Set up ./pipelock first (see
+  # README "Routing AI traffic through an agent firewall"), uncomment this
+  # service and set AI_EGRESS_PROXY_URL: http://pipelock:8888 above.
+  # pipelock:
+  #   image: ghcr.io/luckypipewrench/pipelock:3.7.1@sha256:20402f0df5d2fb3ef50dadd8f70f758b49d878c3d90b2797eaadcb0f2f0c2ebd
+  #   command: run --config /config/pipelock.yaml --listen 0.0.0.0:8888
+  #   volumes:
+  #     - ./pipelock:/config:ro
   #   restart: unless-stopped
 ```
 
