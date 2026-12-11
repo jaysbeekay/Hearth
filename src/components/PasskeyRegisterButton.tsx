@@ -11,8 +11,7 @@ export function PasskeyRegisterButton() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  async function register(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function register() {
     setError(null);
     setPending(true);
     try {
@@ -69,7 +68,9 @@ export function PasskeyRegisterButton() {
   }
 
   return (
-    <form onSubmit={register} className="space-y-3">
+    // Not a <form>: before hydration a native submit would send the password
+    // in a GET query string. Enter in the password field registers instead.
+    <div className="space-y-3">
       <div className="space-y-1">
         <label htmlFor="passkey-password" className="text-sm font-medium">
           Current password
@@ -79,6 +80,12 @@ export function PasskeyRegisterButton() {
           type="password"
           autoComplete="current-password"
           aria-describedby="passkey-password-hint"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !pending) {
+              event.preventDefault();
+              void register();
+            }
+          }}
           className={inputClass}
         />
         <p id="passkey-password-hint" className="text-xs text-muted">
@@ -94,7 +101,8 @@ export function PasskeyRegisterButton() {
           className={cn(inputClass, "flex-1")}
         />
         <button
-          type="submit"
+          type="button"
+          onClick={register}
           disabled={pending}
           className={buttonClass("secondary")}
         >
@@ -106,6 +114,6 @@ export function PasskeyRegisterButton() {
           {error}
         </p>
       )}
-    </form>
+    </div>
   );
 }
