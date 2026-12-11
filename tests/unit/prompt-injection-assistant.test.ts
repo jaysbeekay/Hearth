@@ -29,6 +29,8 @@ const db = setupTestDb();
 
 // A fixed clock: upcoming_renewals only returns records still ahead of
 // today, so the seeded dates below stopped matching once 2026-12-01 passed.
+// The clock does not advance: rows written here share one timestamp, so a
+// test that needs time to pass (e.g. a stale-edit check) must move it itself.
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
