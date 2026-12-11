@@ -103,6 +103,21 @@ describe("passkey registration options (#703)", () => {
     expect(await db.prisma.passkeyChallenge.count()).toBe(0);
   });
 
+  it("holds against a burst of concurrent wrong passwords", async () => {
+    const statuses = await Promise.all(
+      Array.from({ length: RATE_LIMITS.login.limit * 2 }, async () => (await options({ password: "wrong" })).status),
+    );
+    expect(statuses.filter((s) => s === 403)).toHaveLength(RATE_LIMITS.login.limit);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(RATE_LIMITS.login.limit);
+  });
+
+  it("clears the counter after the right password", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await options({ password: "wrong" });
+    expect((await options({ password: PASSWORD })).status).toBe(200);
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await options({ password: "wrong" });
+    expect((await options({ password: PASSWORD })).status).toBe(200);
+  });
+
   it("still refuses a signed-out caller", async () => {
     vi.mocked(auth).mockResolvedValueOnce(null as never);
     expect((await options({ password: PASSWORD })).status).toBe(401);

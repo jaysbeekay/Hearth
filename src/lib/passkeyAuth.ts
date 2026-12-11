@@ -7,7 +7,7 @@ import {
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
-import { checkRateLimit, clientAddress, recordFailedAttempt } from "@/lib/rateLimit";
+import { checkRateLimit, clientAddress, recordFailedAttempt, resetRateLimit } from "@/lib/rateLimit";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import {
   SUPPORTED_ALGORITHM_IDS,
@@ -210,8 +210,11 @@ export async function confirmPasswordForPasskey(
     };
   }
 
+  // Counted before the bcrypt await, in the same synchronous step as the
+  // check, so concurrent guesses can't all pass while the counter is empty.
+  // A right password clears it, as a successful sign-in does.
+  recordFailedAttempt("login", key);
   if (!(await bcrypt.compare(password, user.passwordHash))) {
-    recordFailedAttempt("login", key);
     await logSecurityEvent({
       type: "LOGIN_FAILED",
       userId,
@@ -221,6 +224,7 @@ export async function confirmPasswordForPasskey(
     });
     return { ok: false, status: 403, error: "Incorrect password." };
   }
+  resetRateLimit("login", key);
   return { ok: true };
 }
 
