@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import * as OTPAuth from "otpauth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb } from "../helpers/testDb";
 import { __clearAllRateLimits, RATE_LIMITS } from "@/lib/rateLimit";
 
@@ -14,6 +14,7 @@ import { Auth, type AuthConfig } from "@auth/core";
 import Credentials from "@auth/core/providers/credentials";
 import { authorizeCredentials, credentialsProviderOptions } from "@/lib/credentialsAuth";
 import { encryptSecret } from "@/lib/crypto";
+import { hashRecoveryCodes } from "@/lib/totp";
 
 // #702 — the sign-in throttle has to hold on every route into the
 // credentials provider, not just the login form's server action. These post
@@ -169,5 +170,55 @@ describe("authorizeCredentials TOTP throttle (#702)", () => {
   it("ignores a missing email or password", async () => {
     await expect(authorizeCredentials({ email: EMAIL }, headers)).resolves.toBeNull();
     await expect(authorizeCredentials(undefined)).resolves.toBeNull();
+  });
+});
+
+describe("authorizeCredentials TOTP codes are one-time (#708)", () => {
+  const SECRET = "JBSWY3DPEHPK3PXP";
+  const headers = new Headers({ "x-forwarded-for": "203.0.113.10" });
+  const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(SECRET) });
+  const NOW = new Date("2026-12-11T10:00:10Z").getTime();
+  const codeAt = (ms: number) => totp.generate({ timestamp: ms });
+  const attempt = (totpCode: string) =>
+    authorizeCredentials({ email: EMAIL, password: PASSWORD, totpCode }, headers);
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    await db.prisma.user.update({
+      where: { email: EMAIL },
+      data: { totpEnabled: true, totpSecret: encryptSecret(SECRET), totpLastUsedStep: null },
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("refuses a code that has already signed in", async () => {
+    const code = codeAt(NOW);
+    await expect(attempt(code)).resolves.toMatchObject({ email: EMAIL });
+    await expect(attempt(code)).rejects.toMatchObject({ code: "invalid_totp" });
+  });
+
+  it("refuses an earlier code once a later one has signed in, but takes the next one", async () => {
+    await expect(attempt(codeAt(NOW))).resolves.toMatchObject({ email: EMAIL });
+    await expect(attempt(codeAt(NOW - 30_000))).rejects.toMatchObject({ code: "invalid_totp" });
+    await expect(attempt(codeAt(NOW + 30_000))).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  it("lets only one of two concurrent sign-ins with the same code through", async () => {
+    const code = codeAt(NOW);
+    const results = await Promise.allSettled([attempt(code), attempt(code)]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("accepts a recovery code once, even when it is sent twice at once", async () => {
+    await db.prisma.user.update({
+      where: { email: EMAIL },
+      data: { totpRecoveryCodes: encryptSecret(await hashRecoveryCodes(["ABCDE-12345"])) },
+    });
+    const results = await Promise.allSettled([attempt("ABCDE-12345"), attempt("ABCDE-12345")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    await expect(attempt("ABCDE-12345")).rejects.toMatchObject({ code: "invalid_totp" });
   });
 });

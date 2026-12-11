@@ -16,6 +16,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Two-factor codes work once** (#708). A code that has signed in, or
+  one older than it, is refused, and a recovery code sent twice at once
+  is accepted only once.
 - **Sign-in throttle on every route** (#702). The password and TOTP attempt
   limits are now enforced in the credentials provider itself, so a client
   posting straight to NextAuth's credentials callback gets the same limits

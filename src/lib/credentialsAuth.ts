@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { CredentialsSignin } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { verifyTotpCode, consumeRecoveryCode } from "@/lib/totp";
+import { matchTotpStep, consumeRecoveryCode } from "@/lib/totp";
 import type { Role } from "@/generated/prisma/enums";
 import {
   checkRateLimit,
@@ -64,21 +64,40 @@ interface CredentialsUser {
 }
 
 async function totpVerified(
-  user: { id: string; totpSecret: string | null; totpRecoveryCodes: string | null },
+  user: {
+    id: string;
+    totpSecret: string | null;
+    totpRecoveryCodes: string | null;
+    totpLastUsedStep: number | null;
+  },
   code: string,
 ): Promise<boolean> {
   const secret = user.totpSecret ? decryptSecret(user.totpSecret) : null;
-  if (secret && verifyTotpCode(secret, code)) return true;
+  const step = secret ? matchTotpStep(secret, code, user.totpLastUsedStep) : null;
+  if (step !== null) {
+    // #708: each code signs in once. Recorded conditionally, so two
+    // sign-ins racing with the same code can't both get through.
+    const { count } = await prisma.user.updateMany({
+      where: {
+        id: user.id,
+        OR: [{ totpLastUsedStep: null }, { totpLastUsedStep: { lt: step } }],
+      },
+      data: { totpLastUsedStep: step },
+    });
+    return count === 1;
+  }
   if (!user.totpRecoveryCodes) return false;
 
   const hashesJson = decryptSecret(user.totpRecoveryCodes);
   const remaining = await consumeRecoveryCode(code, hashesJson);
   if (remaining === null) return false;
-  await prisma.user.update({
-    where: { id: user.id },
+  // Conditional on the codes being unchanged, so the same recovery code
+  // used twice at once is accepted only once (#708).
+  const { count } = await prisma.user.updateMany({
+    where: { id: user.id, totpRecoveryCodes: user.totpRecoveryCodes },
     data: { totpRecoveryCodes: encryptSecret(remaining) },
   });
-  return true;
+  return count === 1;
 }
 
 /**
