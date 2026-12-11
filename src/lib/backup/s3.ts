@@ -5,6 +5,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getS3Config } from "@/lib/appSettings";
+import { isBackupFileName } from "@/lib/backup/fileName";
 
 const KEY_PREFIX = "backups/";
 
@@ -41,6 +42,9 @@ export async function pruneS3(retentionCount: number): Promise<void> {
 
   const objects = (listing.Contents ?? [])
     .filter((obj) => obj.Key && obj.LastModified)
+    // #710: the bucket may hold other things under the prefix, nested keys
+    // included; only Hearth's own backups are pruned.
+    .filter((obj) => isBackupFileName(obj.Key!.slice(KEY_PREFIX.length)))
     .sort((a, b) => b.LastModified!.getTime() - a.LastModified!.getTime());
 
   const toDelete = objects.slice(retentionCount);
