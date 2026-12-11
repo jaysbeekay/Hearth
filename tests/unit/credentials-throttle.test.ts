@@ -204,6 +204,8 @@ describe("authorizeCredentials TOTP codes are one-time (#708)", () => {
     await expect(attempt(codeAt(NOW))).resolves.toMatchObject({ email: EMAIL });
     await expect(attempt(codeAt(NOW - 30_000))).rejects.toMatchObject({ code: "invalid_totp" });
     await expect(attempt(codeAt(NOW + 30_000))).resolves.toMatchObject({ email: EMAIL });
+    // The step recorded is the code's own, not the server's current one.
+    await expect(attempt(codeAt(NOW + 30_000))).rejects.toMatchObject({ code: "invalid_totp" });
   });
 
   it("lets only one of two concurrent sign-ins with the same code through", async () => {

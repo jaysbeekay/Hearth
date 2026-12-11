@@ -92,7 +92,8 @@ async function totpVerified(
   const remaining = await consumeRecoveryCode(code, hashesJson);
   if (remaining === null) return false;
   // Conditional on the codes being unchanged, so the same recovery code
-  // used twice at once is accepted only once (#708).
+  // used twice at once is accepted only once (#708). Two different codes
+  // sent at once can refuse one of them; it isn't used up, so a retry works.
   const { count } = await prisma.user.updateMany({
     where: { id: user.id, totpRecoveryCodes: user.totpRecoveryCodes },
     data: { totpRecoveryCodes: encryptSecret(remaining) },
