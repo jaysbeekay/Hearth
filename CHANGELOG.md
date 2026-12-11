@@ -16,6 +16,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Backup pruning only deletes Hearth's own backups** (#710). Local and SFTP
+  pruning used to remove every file in the backup directory beyond the
+  newest N; they now only consider `contracts-<timestamp>.db.enc` files.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
