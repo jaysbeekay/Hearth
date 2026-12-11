@@ -32,6 +32,7 @@ services:
       UPLOADS_DIR: ./data/uploads
       AUTH_SECRET: ${AUTH_SECRET}
       APP_URL: ${APP_URL:-https://localhost}
+      AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       REMINDER_DEFAULT_DAYS: ${REMINDER_DEFAULT_DAYS:-30,14,7,1}
       REMINDER_CRON_SCHEDULE: ${REMINDER_CRON_SCHEDULE:-0 8 * * *}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -47,17 +48,25 @@ services:
       # ("mailto:..." or "https://..."). See .env.example.
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       CRON_SECRET: ${CRON_SECRET:-}
+      DISABLE_INTERNAL_SCHEDULER: ${DISABLE_INTERNAL_SCHEDULER:-}
       MCP_TOKEN: ${MCP_TOKEN:-}
       MCP_TOKENS: ${MCP_TOKENS:-}
       MCP_IMPORT_LABELS: ${MCP_IMPORT_LABELS:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      # Optional: route AI provider calls through a local agent-firewall proxy
+      # — see .env.example.
+      AI_EGRESS_PROXY_URL: ${AI_EGRESS_PROXY_URL:-}
+      AI_EGRESS_PROXY_CA_CERT: ${AI_EGRESS_PROXY_CA_CERT:-}
       BARCODE_LOOKUP_ENABLED: ${BARCODE_LOOKUP_ENABLED:-}
       BARCODE_LOOKUP_API_KEY: ${BARCODE_LOOKUP_API_KEY:-}
       MAP_TILE_URL: ${MAP_TILE_URL:-}
       MAP_TILE_ATTRIBUTION: ${MAP_TILE_ATTRIBUTION:-}
       MAP_TILE_SUBDOMAINS: ${MAP_TILE_SUBDOMAINS:-}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # Optional gate on first-run setup — see .env.example. Set it before
+      # this server is reachable, or whoever opens /setup first becomes admin.
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       BACKUP_CRON_SCHEDULE: ${BACKUP_CRON_SCHEDULE:-0 3 * * *}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
@@ -72,6 +81,9 @@ services:
       BACKUP_SFTP_PASSWORD: ${BACKUP_SFTP_PASSWORD:-}
       BACKUP_SFTP_PRIVATE_KEY: ${BACKUP_SFTP_PRIVATE_KEY:-}
       BACKUP_SFTP_REMOTE_PATH: ${BACKUP_SFTP_REMOTE_PATH:-/backups}
+      # Local backups land inside ./data, which is already mounted below —
+      # no separate volume needed for this destination to be persisted.
+      BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
