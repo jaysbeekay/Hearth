@@ -11,7 +11,8 @@ export function PasskeyRegisterButton() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  async function register() {
+  async function register(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setError(null);
     setPending(true);
     try {
@@ -22,7 +23,7 @@ export function PasskeyRegisterButton() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: passwordInput?.value ?? "" }),
       });
-      if (passwordInput) passwordInput.value = "";
+
       if (!optRes.ok) {
         const body = await optRes.json().catch(() => ({}));
         setError(body.error ?? "Failed to start registration.");
@@ -61,12 +62,14 @@ export function PasskeyRegisterButton() {
     } catch {
       setError("An unexpected error occurred. Try again.");
     } finally {
+      const passwordInput = document.getElementById("passkey-password") as HTMLInputElement | null;
+      if (passwordInput) passwordInput.value = "";
       setPending(false);
     }
   }
 
   return (
-    <div className="space-y-3">
+    <form onSubmit={register} className="space-y-3">
       <div className="space-y-1">
         <label htmlFor="passkey-password" className="text-sm font-medium">
           Current password
@@ -75,8 +78,12 @@ export function PasskeyRegisterButton() {
           id="passkey-password"
           type="password"
           autoComplete="current-password"
+          aria-describedby="passkey-password-hint"
           className={inputClass}
         />
+        <p id="passkey-password-hint" className="text-xs text-muted">
+          A passkey signs you in on its own, so adding one needs your password.
+        </p>
       </div>
       <div className="flex gap-2">
         <input
@@ -87,15 +94,18 @@ export function PasskeyRegisterButton() {
           className={cn(inputClass, "flex-1")}
         />
         <button
-          type="button"
-          onClick={register}
+          type="submit"
           disabled={pending}
           className={buttonClass("secondary")}
         >
           {pending ? "Registering…" : "Add passkey"}
         </button>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
-    </div>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

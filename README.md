@@ -125,6 +125,7 @@ security notes.
 **Passkeys**
 - Register Face ID, Touch ID, or a security key as an alternative to your password from **My account → Passkeys**
 - Passkeys are per-user and opt-in — passwords continue to work normally
+- Adding a passkey asks for your current password; resetting a forgotten password removes your passkeys, so add them again afterwards
 - Signing in with a passkey appears as a second button on the login page
 - Requires `APP_URL` to be set to the correct hostname (used as the WebAuthn Relying Party ID)
 

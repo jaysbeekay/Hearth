@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { clientAddress, consumeRateLimit } from "@/lib/rateLimit";
 import { confirmPasswordForPasskey } from "@/lib/passkeyAuth";
-import { passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
+import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
 import {
   parseTransports,
   SUPPORTED_ALGORITHM_IDS,
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   // gates the whole registration.
   const parsed = passkeyRegisterOptionsSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Enter your password to add a passkey." }, { status: 400 });
+    return NextResponse.json({ error: PASSKEY_PASSWORD_REQUIRED }, { status: 400 });
   }
   const confirmed = await confirmPasswordForPasskey(
     session.user.id,
