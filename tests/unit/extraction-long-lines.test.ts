@@ -50,6 +50,9 @@ describe("whole-document costs (#711 review)", () => {
     expect(timed(() => contractExtract(text))).toBeLessThan(1000);
     expect(findEmail(text)).toBe("billing@example.com");
     expect(findEmail("mailto:first.last+tag@mail.example.co.uk.")).toBe("first.last+tag@mail.example.co.uk.");
+    // Over-long addresses give nothing rather than a truncated value.
+    expect(findEmail(`a@b.${"c".repeat(250)}.com`)).toBeUndefined();
+    expect(findEmail(`${"l".repeat(65)}@example.com`)).toBeUndefined();
   });
 
   it("stops after a bounded number of labelled lines", () => {

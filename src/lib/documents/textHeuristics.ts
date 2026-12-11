@@ -187,7 +187,8 @@ export function findEmail(text: string): string | undefined {
   // Starts only where a local part starts, with bounded parts, so a long
   // run of word characters is scanned once rather than once per position
   // (#711).
-  return text.match(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}/)?.[0];
+  // An address longer than the bounds isn't returned cut short (#720 review).
+  return text.match(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}(?![\w.-])/)?.[0];
 }
 
 // Requires at least one separator (space/dash/dot/parenthesis) so bare digit
