@@ -11,14 +11,21 @@ const { deleted, contents } = vi.hoisted(() => ({
 
 vi.mock("@aws-sdk/client-s3", () => {
   class Command {
-    constructor(public input: { Key?: string }) {}
+    constructor(public input: { Key?: string; ContinuationToken?: string }) {}
   }
   class ListObjectsV2Command extends Command {}
   class DeleteObjectCommand extends Command {}
   class PutObjectCommand extends Command {}
   class S3Client {
     async send(command: Command) {
-      if (command instanceof ListObjectsV2Command) return { Contents: contents };
+      if (command instanceof ListObjectsV2Command) {
+        // Two pages, as S3 returns them past 1,000 keys.
+        const start = command.input.ContinuationToken ? 2 : 0;
+        const page = start === 0 ? contents.slice(0, 2) : contents.slice(2);
+        return start === 0
+          ? { Contents: page, IsTruncated: true, NextContinuationToken: "page-2" }
+          : { Contents: page, IsTruncated: false };
+      }
       if (command instanceof DeleteObjectCommand) deleted.push(command.input.Key!);
       return {};
     }
@@ -44,8 +51,8 @@ describe("pruneS3", () => {
     const at = (day: number) => new Date(Date.UTC(2026, 11, day));
     contents.push(
       { Key: "backups/someone-elses-archive.tar", LastModified: at(1) },
-      { Key: `backups/nested/${backupFileName(new Date("2026-11-01T00:00:00.000Z"))}`, LastModified: at(1) },
       { Key: backup("01"), LastModified: at(1) },
+      { Key: `backups/nested/${backupFileName(new Date("2026-11-01T00:00:00.000Z"))}`, LastModified: at(1) },
       { Key: backup("02"), LastModified: at(2) },
       { Key: backup("03"), LastModified: at(3) },
     );
