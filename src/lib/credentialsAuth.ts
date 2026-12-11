@@ -3,12 +3,13 @@ import { CredentialsSignin } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { verifyTotpCode, consumeRecoveryCode } from "@/lib/totp";
+import type { Role } from "@/generated/prisma/enums";
 import {
   checkRateLimit,
   clientAddress,
   recordFailedAttempt,
   resetRateLimit,
-  type RateLimitName,
+  type RateLimitResult,
 } from "@/lib/rateLimit";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
@@ -39,16 +40,26 @@ export function credentialsThrottleKey(email: string, headers: Headers): string 
   return `${email.toLowerCase().trim()}|${clientAddress(headers)}`;
 }
 
-/** Which counter an attempt is charged to: a TOTP code, or a password. */
-export function credentialsLimitName(totpCode: string): RateLimitName {
-  return totpCode ? "totp" : "login";
+/**
+ * The limit blocking this attempt, if any. A wrong password always counts
+ * toward "login", and a wrong code toward "totp", so an attempt that carries
+ * a code has to be under both: otherwise sending any code would move
+ * password guesses onto the TOTP counter and add its budget to the login one.
+ */
+export function credentialsThrottle(key: string, totpCode: string): RateLimitResult | null {
+  const names = totpCode ? (["login", "totp"] as const) : (["login"] as const);
+  for (const name of names) {
+    const result = checkRateLimit(name, key);
+    if (!result.allowed) return result;
+  }
+  return null;
 }
 
 interface CredentialsUser {
   id: string;
   name: string | null;
   email: string;
-  role: "ADMIN" | "MEMBER" | "READONLY";
+  role: Role;
 }
 
 async function totpVerified(
@@ -86,9 +97,8 @@ export async function authorizeCredentials(
   const normalisedEmail = email.toLowerCase().trim();
   const address = clientAddress(headers);
   const key = credentialsThrottleKey(email, headers);
-  const limitName = credentialsLimitName(code);
 
-  if (!checkRateLimit(limitName, key).allowed) {
+  if (credentialsThrottle(key, code)) {
     await logSecurityEvent({ type: "LOGIN_THROTTLED", email: normalisedEmail, address });
     throw new ThrottledSignin();
   }
@@ -96,7 +106,7 @@ export async function authorizeCredentials(
   const user = await prisma.user.findUnique({ where: { email: normalisedEmail } });
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : false;
   if (!user || !valid) {
-    recordFailedAttempt(limitName, key);
+    recordFailedAttempt("login", key);
     await logSecurityEvent({ type: "LOGIN_FAILED", email: normalisedEmail, address });
     return null;
   }
@@ -114,5 +124,24 @@ export async function authorizeCredentials(
     }
   }
 
+  // Signed in: a member who mistyped a few times shouldn't stay near the limit.
+  resetRateLimit("login", key);
+  resetRateLimit("totp", key);
   return { id: user.id, name: user.name, email: user.email, role: user.role };
 }
+
+/**
+ * The credentials provider's options, shared by src/lib/auth.ts and the
+ * tests so the tests exercise the same wiring NextAuth runs.
+ */
+export const credentialsProviderOptions = {
+  credentials: {
+    email: { label: "Email" },
+    password: { label: "Password", type: "password" },
+    totpCode: { label: "Two-factor code" },
+  },
+  // Throttled in authorizeCredentials itself, so NextAuth's credentials
+  // callback route can't be used to skip the login form's limit (#702).
+  authorize: (credentials: Partial<Record<string, unknown>>, request: Request | undefined) =>
+    authorizeCredentials(credentials, request?.headers ?? new Headers()),
+};

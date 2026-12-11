@@ -37,7 +37,7 @@ import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { safeCallbackPath } from "@/lib/callbackUrl";
-import { credentialsLimitName, credentialsThrottleKey } from "@/lib/credentialsAuth";
+import { credentialsThrottle, credentialsThrottleKey } from "@/lib/credentialsAuth";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 
@@ -181,8 +181,8 @@ export async function login(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  const throttle = checkRateLimit(credentialsLimitName(totpCode), throttleKey);
-  if (!throttle.allowed) {
+  const throttle = credentialsThrottle(throttleKey, totpCode);
+  if (throttle) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",
       email: parsed.data.email,

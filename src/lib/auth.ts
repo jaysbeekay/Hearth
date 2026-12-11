@@ -6,23 +6,13 @@ import { prisma } from "@/lib/prisma";
 import { env, isGithubOAuthConfigured } from "@/lib/env";
 import { authConfig } from "@/lib/auth.config";
 import type { Role } from "@/generated/prisma/enums";
-import { authorizeCredentials } from "@/lib/credentialsAuth";
+import { credentialsProviderOptions } from "@/lib/credentialsAuth";
 import { authorizePasskey, challengeFromCookieHeader } from "@/lib/passkeyAuth";
 
 const nextAuth = NextAuth({
   ...authConfig,
   providers: [
-    Credentials({
-      credentials: {
-        email: { label: "Email" },
-        password: { label: "Password", type: "password" },
-        totpCode: { label: "Two-factor code" },
-      },
-      // Throttled in authorizeCredentials itself, so NextAuth's credentials
-      // callback route can't be used to skip the login form's limit (#702).
-      authorize: (credentials, request) =>
-        authorizeCredentials(credentials, request?.headers ?? new Headers()),
-    }),
+    Credentials(credentialsProviderOptions),
 
     Credentials({
       id: "passkey",

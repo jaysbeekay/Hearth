@@ -12,23 +12,20 @@ process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
 import { Auth, type AuthConfig } from "@auth/core";
 import Credentials from "@auth/core/providers/credentials";
-import { authorizeCredentials } from "@/lib/credentialsAuth";
+import { authorizeCredentials, credentialsProviderOptions } from "@/lib/credentialsAuth";
 import { encryptSecret } from "@/lib/crypto";
 
 // #702 — the sign-in throttle has to hold on every route into the
 // credentials provider, not just the login form's server action. These post
 // straight to Auth.js's credentials callback route, as a client calling it
-// directly would, with the provider wired the way src/lib/auth.ts wires it.
+// directly would, through the same provider options src/lib/auth.ts uses.
 const config: AuthConfig = {
   secret: "test-secret-for-credentials-throttle-0123456789",
   trustHost: true,
   basePath: "/api/auth",
   session: { strategy: "jwt" },
   providers: [
-    Credentials({
-      credentials: { email: {}, password: {}, totpCode: {} },
-      authorize: (credentials, request) => authorizeCredentials(credentials, request.headers),
-    }),
+    Credentials(credentialsProviderOptions),
   ],
 };
 const handle = (request: Request) => Auth(request, config);
@@ -55,10 +52,10 @@ async function csrf(): Promise<{ token: string; cookie: string }> {
   return { token: csrfToken, cookie };
 }
 
-/** Posts straight to the credentials callback; true when it signed in. */
-async function callbackSignIn(password: string): Promise<boolean> {
+/** Posts straight to the credentials callback. */
+async function callbackPost(password: string): Promise<Response> {
   const { token, cookie } = await csrf();
-  const res = await handle(
+  return handle(
     new Request(`${BASE}/api/auth/callback/credentials`, {
       method: "POST",
       headers: {
@@ -69,6 +66,11 @@ async function callbackSignIn(password: string): Promise<boolean> {
       body: new URLSearchParams({ email: EMAIL, password, csrfToken: token, callbackUrl: BASE }),
     }),
   );
+}
+
+/** True when a direct callback post signed in. */
+async function callbackSignIn(password: string): Promise<boolean> {
+  const res = await callbackPost(password);
   return res.headers.getSetCookie().some((c) => c.includes("session-token="));
 }
 
@@ -81,7 +83,16 @@ describe("credentials callback throttle (#702)", () => {
     for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
       expect(await callbackSignIn("wrong")).toBe(false);
     }
-    expect(await callbackSignIn(PASSWORD)).toBe(false);
+    const res = await callbackPost(PASSWORD);
+    expect(res.headers.getSetCookie().some((c) => c.includes("session-token="))).toBe(false);
+    expect(res.headers.get("location")).toContain("code=throttled");
+  });
+
+  it("clears the counter after a successful sign-in", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await callbackSignIn("wrong");
+    expect(await callbackSignIn(PASSWORD)).toBe(true);
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await callbackSignIn("wrong");
+    expect(await callbackSignIn(PASSWORD)).toBe(true);
   });
 
   it("logs failed and throttled attempts to the Security log", async () => {
@@ -119,12 +130,14 @@ describe("authorizeCredentials TOTP throttle (#702)", () => {
     await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
   });
 
-  it("counts a wrong password sent with a code against the TOTP limit", async () => {
-    for (let i = 0; i < RATE_LIMITS.totp.limit; i++) {
+  it("counts wrong passwords against the login limit whether or not a code is sent", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+      const totpCode = i % 2 === 0 ? "123456" : "";
       await expect(
-        authorizeCredentials({ email: EMAIL, password: "wrong", totpCode: "123456" }, headers),
+        authorizeCredentials({ email: EMAIL, password: "wrong", totpCode }, headers),
       ).resolves.toBeNull();
     }
+    await expect(attempt("")).rejects.toMatchObject({ code: "throttled" });
     await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
   });
 
