@@ -1,23 +1,13 @@
 import { cache } from "react";
-import NextAuth, { CredentialsSignin, type Session } from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { env, isGithubOAuthConfigured } from "@/lib/env";
 import { authConfig } from "@/lib/auth.config";
 import type { Role } from "@/generated/prisma/enums";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { verifyTotpCode, consumeRecoveryCode } from "@/lib/totp";
+import { authorizeCredentials } from "@/lib/credentialsAuth";
 import { authorizePasskey, challengeFromCookieHeader } from "@/lib/passkeyAuth";
-
-export class TotpRequiredSignin extends CredentialsSignin {
-  code = "totp_required";
-}
-
-export class InvalidTotpSignin extends CredentialsSignin {
-  code = "invalid_totp";
-}
 
 const nextAuth = NextAuth({
   ...authConfig,
@@ -28,51 +18,10 @@ const nextAuth = NextAuth({
         password: { label: "Password", type: "password" },
         totpCode: { label: "Two-factor code" },
       },
-      authorize: async (credentials) => {
-        const email = credentials?.email;
-        const password = credentials?.password;
-        const totpCode = credentials?.totpCode;
-        if (typeof email !== "string" || typeof password !== "string") {
-          return null;
-        }
-
-        const user = await prisma.user.findUnique({
-          where: { email: email.toLowerCase().trim() },
-        });
-        if (!user) return null;
-
-        const valid = await bcrypt.compare(password, user.passwordHash);
-        if (!valid) return null;
-
-        if (user.totpEnabled) {
-          const code = typeof totpCode === "string" ? totpCode.trim() : "";
-          if (!code) throw new TotpRequiredSignin();
-
-          const secret = user.totpSecret ? decryptSecret(user.totpSecret) : null;
-          let verified = secret ? verifyTotpCode(secret, code) : false;
-
-          if (!verified && user.totpRecoveryCodes) {
-            const hashesJson = decryptSecret(user.totpRecoveryCodes);
-            const remaining = await consumeRecoveryCode(code, hashesJson);
-            if (remaining !== null) {
-              verified = true;
-              await prisma.user.update({
-                where: { id: user.id },
-                data: { totpRecoveryCodes: encryptSecret(remaining) },
-              });
-            }
-          }
-
-          if (!verified) throw new InvalidTotpSignin();
-        }
-
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-        };
-      },
+      // Throttled in authorizeCredentials itself, so NextAuth's credentials
+      // callback route can't be used to skip the login form's limit (#702).
+      authorize: (credentials, request) =>
+        authorizeCredentials(credentials, request?.headers ?? new Headers()),
     }),
 
     Credentials({

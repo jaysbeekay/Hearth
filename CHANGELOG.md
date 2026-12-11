@@ -16,6 +16,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Sign-in throttle on every route** (#702). The password and TOTP attempt
+  limits are now enforced in the credentials provider itself, so a client
+  posting straight to NextAuth's credentials callback gets the same limits
+  and Security log entries as the login form.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
