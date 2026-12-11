@@ -56,12 +56,19 @@ export function findLabeledDate(text: string, labels: RegExp): string | undefine
   return undefined;
 }
 
+// #711 — the value patterns are unanchored at the start and end in "\s*$",
+// which costs time quadratic in the line's length. A label and its value fit
+// on a short line; a line far longer than that is OCR or PDF noise (or a
+// crafted document) and would only stall the server, so it is skipped.
+export const MAX_LABELED_LINE_LENGTH = 500;
+
 export function findLabeledValue(
   text: string,
   labels: RegExp,
   valuePattern: RegExp,
 ): string | undefined {
   for (const line of text.split(/\r?\n/)) {
+    if (line.length > MAX_LABELED_LINE_LENGTH) continue;
     if (!labels.test(line)) continue;
     const match = line.match(valuePattern);
     if (match) return match[1].trim();
