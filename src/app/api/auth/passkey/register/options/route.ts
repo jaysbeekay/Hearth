@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { clientAddress, consumeRateLimit } from "@/lib/rateLimit";
-import { confirmPasswordForPasskey } from "@/lib/passkeyAuth";
+import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
 import {
   parseTransports,
@@ -39,10 +39,11 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: PASSKEY_PASSWORD_REQUIRED }, { status: 400 });
   }
-  const confirmed = await confirmPasswordForPasskey(
+  const confirmed = await confirmCurrentPassword(
     session.user.id,
     parsed.data.password,
     requestHeaders,
+    "add a passkey",
   );
   if (!confirmed.ok) {
     return NextResponse.json(

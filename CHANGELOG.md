@@ -20,6 +20,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in on its own, so a signed-in session is no longer enough to add one.
   Resetting a forgotten password now also removes the account's passkeys;
   add them again after signing in.
+- **Turning on two-factor asks for your password** (#708), so a
+  signed-in session alone can't put an authenticator on the account and
+  lock its member out. It also can't replace an authenticator that's
+  already on: turn it off first. Wrong passwords when turning two-factor
+  on or off, or changing your password, now count towards the sign-in
+  limit for that account.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;

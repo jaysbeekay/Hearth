@@ -1,0 +1,161 @@
+import bcrypt from "bcryptjs";
+import * as OTPAuth from "otpauth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestUser, setupTestDb } from "../helpers/testDb";
+import { __clearAllRateLimits, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
+import { auth } from "@/lib/auth";
+import { encryptSecret } from "@/lib/crypto";
+
+// #708 — turning two-factor on or off, or changing the password, asks for
+// the account password and counts wrong ones against the login throttle.
+vi.hoisted(() => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+});
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers({ "x-forwarded-for": "203.0.113.5" })),
+}));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock("next-auth", () => ({
+  AuthError: class AuthError extends Error {},
+  CredentialsSignin: class CredentialsSignin extends Error {},
+}));
+const { POST } = await import("@/app/api/totp/verify-setup/route");
+const { changePassword, disableTotp } = await import("@/lib/actions/auth");
+
+const db = setupTestDb();
+const PASSWORD = "the-members-password-1";
+const SECRET = new OTPAuth.Secret({ size: 20 }).base32;
+let userId: string;
+let email: string;
+
+beforeEach(async () => {
+  __clearAllRateLimits();
+  const user = await createTestUser();
+  userId = user.id;
+  email = user.email;
+  await db.prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await bcrypt.hash(PASSWORD, 4) },
+  });
+  vi.mocked(auth).mockResolvedValue({ user: { id: userId }, expires: "" } as never);
+});
+
+const currentCode = () => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(SECRET) }).generate();
+
+const verifySetup = (body: unknown) =>
+  POST(
+    new Request("http://localhost/api/totp/verify-setup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.5" },
+      body: JSON.stringify(body),
+    }) as never,
+  );
+
+const form = (entries: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(entries)) fd.set(k, v);
+  return fd;
+};
+
+const totpEnabled = async () =>
+  (await db.prisma.user.findUniqueOrThrow({ where: { id: userId } })).totpEnabled;
+
+const lockOut = () => {
+  for (let i = 0; i < RATE_LIMITS.login.limit; i++) recordFailedAttempt("login", `${email}|203.0.113.5`);
+};
+
+describe("turning on two-factor (#708)", () => {
+  it("turns it on with a valid code and the right password", async () => {
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect((await res.json()).recoveryCodes).toHaveLength(8);
+    expect(await totpEnabled()).toBe(true);
+  });
+
+  it("refuses without a password", async () => {
+    for (const password of [undefined, "", 42]) {
+      const res = await verifySetup({ secret: SECRET, code: currentCode(), password });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("Enter your password to turn on two-factor authentication.");
+    }
+    expect(await totpEnabled()).toBe(false);
+  });
+
+  it("refuses a wrong password and logs it", async () => {
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: "wrong" });
+    expect(res.status).toBe(403);
+    expect(await totpEnabled()).toBe(false);
+    const events = await db.prisma.securityEventLog.findMany({ where: { userId } });
+    expect(events.map((e) => [e.type, e.detail])).toEqual([
+      ["LOGIN_FAILED", "Wrong password when trying to turn on two-factor authentication"],
+    ]);
+  });
+
+  it("refuses once the login throttle is reached, even with the right password", async () => {
+    lockOut();
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toEqual(expect.any(String));
+    expect(await totpEnabled()).toBe(false);
+  });
+
+  it("won't replace the secret of an authenticator that is already on", async () => {
+    const original = encryptSecret("JBSWY3DPEHPK3PXP");
+    await db.prisma.user.update({
+      where: { id: userId },
+      data: { totpEnabled: true, totpSecret: original },
+    });
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
+    expect(res.status).toBe(409);
+    expect((await db.prisma.user.findUniqueOrThrow({ where: { id: userId } })).totpSecret).toBe(original);
+  });
+
+  it("refuses a wrong code without checking the password", async () => {
+    const res = await verifySetup({ secret: SECRET, code: "000000", password: "wrong" });
+    expect(res.status).toBe(400);
+    expect(await db.prisma.securityEventLog.count()).toBe(0);
+  });
+});
+
+describe("turning off two-factor (#708)", () => {
+  beforeEach(async () => {
+    await db.prisma.user.update({
+      where: { id: userId },
+      data: { totpEnabled: true, totpSecret: encryptSecret(SECRET) },
+    });
+  });
+
+  it("turns it off with the right password", async () => {
+    expect(await disableTotp(null, form({ password: PASSWORD }))).toEqual({
+      success: "Two-factor authentication disabled.",
+    });
+    expect(await totpEnabled()).toBe(false);
+  });
+
+  it("counts wrong passwords against the login throttle", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+      expect(await disableTotp(null, form({ password: "wrong" }))).toEqual({ error: "Incorrect password." });
+    }
+    expect(await disableTotp(null, form({ password: PASSWORD }))).toEqual({
+      error: "Too many attempts. Try again later.",
+    });
+    expect(await totpEnabled()).toBe(true);
+  });
+});
+
+describe("changing the password (#708)", () => {
+  const change = (currentPassword: string) =>
+    changePassword(null, form({ currentPassword, newPassword: "a-brand-new-password-2" }));
+
+  it("keeps its own message for a wrong current password", async () => {
+    expect(await change("wrong")).toEqual({ error: "Current password is incorrect." });
+  });
+
+  it("counts wrong passwords against the login throttle", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) await change("wrong");
+    expect(await change(PASSWORD)).toEqual({ error: "Too many attempts. Try again later." });
+    const user = await db.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(await bcrypt.compare(PASSWORD, user.passwordHash)).toBe(true);
+  });
+});

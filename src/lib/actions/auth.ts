@@ -38,6 +38,7 @@ import {
 import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
+import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { safeCallbackPath } from "@/lib/callbackUrl";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
@@ -518,8 +519,16 @@ export async function changePassword(
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) return { error: "User not found." };
 
-  const valid = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
-  if (!valid) return { error: "Current password is incorrect." };
+  // #708: counted against the login throttle, like every password check.
+  const confirmation = await confirmCurrentPassword(
+    user.id,
+    parsed.data.currentPassword,
+    await headers(),
+    "change your password",
+  );
+  if (!confirmation.ok) {
+    return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
+  }
 
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
@@ -558,8 +567,14 @@ export async function disableTotp(
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) return { error: "User not found." };
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
-  if (!valid) return { error: "Incorrect password." };
+  // #708: counted against the login throttle, like every password check.
+  const confirmation = await confirmCurrentPassword(
+    user.id,
+    password,
+    await headers(),
+    "turn off two-factor authentication",
+  );
+  if (!confirmation.ok) return { error: confirmation.error };
 
   await prisma.user.update({
     where: { id: user.id },

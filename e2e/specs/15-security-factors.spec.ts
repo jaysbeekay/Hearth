@@ -12,13 +12,18 @@ test("TOTP setup returns a valid provisioning secret and rejects a wrong code", 
   expect(payload.qrDataUri).toMatch(/^data:image\//);
 
   const wrong = await page.request.post("/api/totp/verify-setup", {
-    data: { secret: payload.secret, code: "000000" },
+    data: { secret: payload.secret, code: "000000", password: ADMIN_PASSWORD },
   });
   expect(wrong.status()).toBe(400);
 
   const code = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(payload.secret) }).generate();
-  const verified = await page.request.post("/api/totp/verify-setup", {
+  // #708: the session alone isn't enough; the password is asked again.
+  const noPassword = await page.request.post("/api/totp/verify-setup", {
     data: { secret: payload.secret, code },
+  });
+  expect(noPassword.status()).toBe(400);
+  const verified = await page.request.post("/api/totp/verify-setup", {
+    data: { secret: payload.secret, code, password: ADMIN_PASSWORD },
   });
   expect(verified.ok()).toBe(true);
   expect((await verified.json()).recoveryCodes).toHaveLength(8);
