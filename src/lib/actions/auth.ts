@@ -538,7 +538,10 @@ export async function changePassword(
   ]);
   await logSecurityEvent({ type: "PASSWORD_CHANGED", userId: user.id, email: user.email });
 
-  await signOut({ redirectTo: "/login?passwordChanged=1" });
+  // Unlike a reset, a signed-in change proves the old password, so passkeys
+  // stay (#703). Say so on the login page, so they aren't a surprise.
+  const passkeys = await prisma.passkeyCredential.count({ where: { userId: user.id } });
+  await signOut({ redirectTo: passkeys > 0 ? "/login?passwordChanged=1&passkeysKept=1" : "/login?passwordChanged=1" });
   return { success: "Password updated." };
 }
 
@@ -697,6 +700,10 @@ async function setPasswordWithToken(
     // device that was signed in with it. Invitations share this path; a new
     // member has no devices yet, so it deletes nothing there.
     await tx.pushSubscription.deleteMany({ where: { userId: token.userId } });
+    // #703 — and remove its passkeys: one added from a hijacked
+    // session would otherwise keep signing in after the reset. The member
+    // adds them again once signed in. A new member has none yet.
+    await tx.passkeyCredential.deleteMany({ where: { userId: token.userId } });
     await tx.passwordResetToken.updateMany({
       where: { userId: token.userId, usedAt: null },
       data: { usedAt: now },
@@ -734,7 +741,11 @@ export async function resetPassword(
   if (!(await setPasswordWithToken(resetToken, passwordHash))) {
     return { error: "This reset link is invalid or has expired." };
   }
-  await logSecurityEvent({ type: "PASSWORD_RESET_COMPLETED", userId: resetToken.userId });
+  await logSecurityEvent({
+    type: "PASSWORD_RESET_COMPLETED",
+    userId: resetToken.userId,
+    detail: "Signed out everywhere; push devices and passkeys removed",
+  });
 
   // A reset ends here and sends the person to the login page to sign in
   // with the new password (ResetPasswordForm's "Continue to sign in"). It

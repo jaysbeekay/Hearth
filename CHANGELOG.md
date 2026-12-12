@@ -16,6 +16,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Adding a passkey asks for your password** (#703). A passkey signs
+  in on its own, so a signed-in session is no longer enough to add one.
+  Resetting a forgotten password now also removes the account's passkeys;
+  add them again after signing in. Changing your password while signed in
+  keeps them, and the sign-in page says so.
 - **Sign-in throttle on every route** (#702). The password and TOTP attempt
   limits are now enforced in the credentials provider itself, so a client
   posting straight to NextAuth's credentials callback gets the same limits
