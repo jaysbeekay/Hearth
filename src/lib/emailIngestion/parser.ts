@@ -40,19 +40,40 @@ function canonicalSender(value: string): string | null {
   return `${local.toLowerCase()}@${domain}`;
 }
 
-/** The last message skipped by the allowed-senders list, shown in Settings. */
-export const LAST_SKIPPED_KEY = "emailIngest.lastSkipped";
+/**
+ * The most recent messages skipped by the allowed-senders list, newest
+ * first, shown in Settings so a real sender caught by a mistyped list can be
+ * found and marked unread again (#711 review).
+ */
+export const RECENT_SKIPPED_KEY = "emailIngest.recentSkipped";
+export const MAX_RECENT_SKIPPED = 10;
+const MAX_SKIPPED_FROM_LENGTH = 200;
 
-/** The saved { from, at } of the last skipped message, or null. */
-export function parseLastSkipped(value: string): { from: string; at: string } | null {
+export interface SkippedMessage {
+  from: string;
+  at: string;
+}
+
+function isSkippedMessage(value: unknown): value is SkippedMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const { from, at } = value as Record<string, unknown>;
+  return typeof from === "string" && typeof at === "string";
+}
+
+/** The saved skipped messages, or an empty list. */
+export function parseRecentSkipped(value: string): SkippedMessage[] {
   try {
     const parsed: unknown = JSON.parse(value);
-    if (typeof parsed !== "object" || parsed === null) return null;
-    const { from, at } = parsed as Record<string, unknown>;
-    return typeof from === "string" && typeof at === "string" ? { from, at } : null;
+    return Array.isArray(parsed) ? parsed.filter(isSkippedMessage).slice(0, MAX_RECENT_SKIPPED) : [];
   } catch {
-    return null;
+    return [];
   }
+}
+
+/** Adds a skipped message to the front of the list, keeping it bounded. */
+export function addRecentSkipped(recent: SkippedMessage[], from: string, at: string): SkippedMessage[] {
+  const entry = { from: from.slice(0, MAX_SKIPPED_FROM_LENGTH), at };
+  return [entry, ...recent].slice(0, MAX_RECENT_SKIPPED);
 }
 
 /** Splits a comma or space separated list into entries. */

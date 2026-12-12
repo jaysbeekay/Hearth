@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getAppSetting, getEmailIngestConfig, isAppSettingSet } from "@/lib/appSettings";
-import { LAST_SKIPPED_KEY, parseLastSkipped } from "@/lib/emailIngestion/parser";
+import {
+  invalidSenderEntries,
+  parseAllowedSenders,
+  parseRecentSkipped,
+  RECENT_SKIPPED_KEY,
+} from "@/lib/emailIngestion/parser";
 import { formatTimestamp } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { saveEmailIngestSettings, testEmailIngestConnection } from "@/lib/actions/app-settings";
@@ -20,13 +25,14 @@ export default async function IngestionSettingsPage() {
   const session = await auth();
   if (session?.user.role !== "ADMIN") redirect("/settings");
 
-  const [emailIngest, emailIngestPasswordIsSet, lastSkippedValue, { dateFormat, displayTimeZone }] = await Promise.all([
+  const [emailIngest, emailIngestPasswordIsSet, recentSkippedValue, { dateFormat, displayTimeZone }] = await Promise.all([
     getEmailIngestConfig(),
     isAppSettingSet("emailIngest.password"),
-    getAppSetting(LAST_SKIPPED_KEY),
+    getAppSetting(RECENT_SKIPPED_KEY),
     getUserPreferences(),
   ]);
-  const lastSkipped = parseLastSkipped(lastSkippedValue);
+  const recentSkipped = parseRecentSkipped(recentSkippedValue);
+  const invalidSenders = invalidSenderEntries(parseAllowedSenders(emailIngest.allowedSenders ?? ""));
 
   return (
     <PageShell width="form">
@@ -59,12 +65,26 @@ export default async function IngestionSettingsPage() {
               passwordIsSet: emailIngestPasswordIsSet,
             }}
           />
-          {lastSkipped && (
-            <p className="text-xs text-muted">
-              Last message skipped because its sender isn&apos;t on the list: from {lastSkipped.from},{" "}
-              {formatTimestamp(lastSkipped.at, dateFormat, displayTimeZone)}. It was marked as read; mark it unread
-              in the mailbox to bring it in after updating the list.
+          {invalidSenders.length > 0 && (
+            <p role="alert" className="text-xs text-danger">
+              Mail isn&apos;t being checked: the allowed senders list has entries that aren&apos;t an address or
+              @domain ({invalidSenders.join(", ")}). Fix the list here or in EMAIL_INGEST_ALLOWED_SENDERS.
             </p>
+          )}
+          {recentSkipped.length > 0 && (
+            <div className="text-xs text-muted">
+              <p>
+                Recently skipped because the sender isn&apos;t on the list. Each was marked as read; mark it unread in
+                the mailbox to bring it in after updating the list.
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {recentSkipped.map((entry) => (
+                  <li key={`${entry.at}-${entry.from}`}>
+                    {entry.from}, {formatTimestamp(entry.at, dateFormat, displayTimeZone)}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </Card>
       </SaveChangesGroup>

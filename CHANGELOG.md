@@ -20,9 +20,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Ingestion has a new "Allowed senders" field (or set
   `EMAIL_INGEST_ALLOWED_SENDERS`): addresses or `@domains`. Mail from anyone
   else is marked read and skipped, so strangers can't fill the Inbox or use
-  OCR time; the settings page shows the last sender skipped, and marking the
-  message unread brings it in once the list is fixed. Empty keeps the old
-  behaviour of accepting any sender.
+  OCR time; the settings page lists the last 10 senders skipped, and marking
+  a message unread brings it in once the list is fixed. If the list has an
+  entry that isn't an address or `@domain`, no mail is checked (it stays
+  unread) and the settings page says why. Use a mailbox kept for Hearth, not
+  a personal inbox. Empty keeps the old behaviour of accepting any sender.
 - **Property map popups show the property's label as text** (#711), not as
   HTML.
 - **Field extraction no longer stalls on very long lines** (#711). The

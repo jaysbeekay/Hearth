@@ -2,12 +2,21 @@ import type { Readable } from "node:stream";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { prisma } from "@/lib/prisma";
-import { isEmailIngestionConfigured, getEmailIngestConfig, setAppSetting } from "@/lib/appSettings";
+import { isEmailIngestionConfigured, getAppSetting, getEmailIngestConfig, setAppSetting } from "@/lib/appSettings";
 import { saveInboxDocument } from "@/lib/storage";
 import { UploadRejectedError } from "@/lib/uploadValidation";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { computeInboxIntake } from "@/lib/documents/inboxIntake";
-import { getIngestibleAttachments, isSenderAllowed, LAST_SKIPPED_KEY, parseAllowedSenders } from "@/lib/emailIngestion/parser";
+import {
+  addRecentSkipped,
+  getIngestibleAttachments,
+  invalidSenderEntries,
+  isSenderAllowed,
+  parseAllowedSenders,
+  parseRecentSkipped,
+  RECENT_SKIPPED_KEY,
+  type SkippedMessage,
+} from "@/lib/emailIngestion/parser";
 
 // Bounds one poll's cost: a mailbox flooded with mail (or mail-bombed on
 // purpose) can only ever cost one connection and this many attachment
@@ -57,7 +66,20 @@ export async function runEmailIngestion(
 
   const config = await getEmailIngestConfig();
   const allowedSenders = parseAllowedSenders(config.allowedSenders ?? "");
+  // #711 review: an entry that isn't an address or @domain matches nothing,
+  // so a typo (most likely in EMAIL_INGEST_ALLOWED_SENDERS, which the form
+  // can't check) would mark every message read and skip it. Fetch nothing
+  // instead, leaving the mail unread, until the list is fixed; the Ingestion
+  // settings page says so too.
+  const invalid = invalidSenderEntries(allowedSenders);
+  if (invalid.length > 0) {
+    console.error(
+      `[email-ingest] not checking mail: allowed senders has entries that aren't an address or @domain: ${invalid.join(", ")}`,
+    );
+    return { checked: 0, ingested: 0, skipped: 0 };
+  }
   const client = clientFactory(config);
+  let recentSkipped: SkippedMessage[] | null = null;
 
   let checked = 0;
   let ingested = 0;
@@ -88,10 +110,12 @@ export async function runEmailIngestion(
             // #711: marked read so it isn't fetched every poll, but not
             // recorded as processed, so marking it unread again in the
             // mailbox (after fixing the list) brings it in. The Ingestion
-            // settings page shows the last sender skipped.
+            // settings page lists the last few senders skipped.
             const sender = fromAddresses.join(", ") || "no sender";
             console.warn(`[email-ingest] skipped a message from ${sender}: not on the allowed senders list`);
-            await setAppSetting(LAST_SKIPPED_KEY, JSON.stringify({ from: sender, at: new Date().toISOString() }));
+            recentSkipped ??= parseRecentSkipped(await getAppSetting(RECENT_SKIPPED_KEY));
+            recentSkipped = addRecentSkipped(recentSkipped, sender, new Date().toISOString());
+            await setAppSetting(RECENT_SKIPPED_KEY, JSON.stringify(recentSkipped));
             await client.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
             skipped++;
             continue;
