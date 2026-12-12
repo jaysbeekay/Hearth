@@ -63,6 +63,7 @@ export const env = {
     pass: optional("EMAIL_INGEST_PASSWORD"),
     mailbox: optional("EMAIL_INGEST_MAILBOX", "INBOX"),
     cron: optional("EMAIL_INGEST_CRON_SCHEDULE", "*/10 * * * *"),
+    allowedSenders: optional("EMAIL_INGEST_ALLOWED_SENDERS"),
   },
   barcodeLookup: {
     enabled: optional("BARCODE_LOOKUP_ENABLED", "false") === "true",

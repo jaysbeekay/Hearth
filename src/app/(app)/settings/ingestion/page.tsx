@@ -49,6 +49,7 @@ export default async function IngestionSettingsPage() {
               secure: emailIngest.secure,
               user: emailIngest.user,
               mailbox: emailIngest.mailbox,
+              allowedSenders: emailIngest.allowedSenders,
               passwordIsSet: emailIngestPasswordIsSet,
             }}
           />

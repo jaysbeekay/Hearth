@@ -66,4 +66,33 @@ describe("email ingestion IMAP seam", () => {
     expect(result.ingested).toBe(1);
     expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(1);
   });
+
+  // #711: with an allowed-senders list, mail from anyone else is skipped and
+  // marked handled so it isn't fetched again, and nothing reaches the Inbox.
+  it("skips senders not on the allowed list and files mail from those on it", async () => {
+    vi.clearAllMocks();
+    const mail = (from: string, id: string) =>
+      Buffer.from(
+        `From: ${from}\r\nMessage-ID: <${id}>\r\nContent-Type: multipart/mixed; boundary=abc\r\n\r\n--abc\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=receipt.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\ndGRl\r\n--abc--\r\n`,
+      );
+    Object.assign(config, { allowedSenders: "me@example.com, @family.example" });
+    try {
+      const client = fakeClient([
+        mail("stranger@elsewhere.example", "a"),
+        mail("Me <ME@example.com>", "b"),
+        mail("kid@family.example", "c"),
+        mail("someone@notfamily.example", "d"),
+      ]);
+      const result = await runEmailIngestion(() => client);
+
+      expect(result).toEqual({ checked: 4, ingested: 2, skipped: 2 });
+      expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(2);
+      expect(prisma.processedEmailMessage.create).toHaveBeenCalledTimes(4);
+      expect(client.messageFlagsAdd).toHaveBeenCalledTimes(4);
+      const filedFrom = prisma.inboxDocument.create.mock.calls.map((call) => call[0]?.data?.fromAddress);
+      expect(filedFrom).toEqual(["ME@example.com", "kid@family.example"]);
+    } finally {
+      Object.assign(config, { allowedSenders: "" });
+    }
+  });
 });

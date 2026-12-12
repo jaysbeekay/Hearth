@@ -21,6 +21,7 @@ import { POPULAR_CURRENCIES, isCurrencyCode } from "@/lib/currencyCodes";
 import { aiProviderFetch, isEgressProxyRefusal } from "@/lib/ai/egressProxy";
 import { isAiEgressProxyConfigured } from "@/lib/env";
 import { isQualifiedSmtpFrom } from "@/lib/smtpFrom";
+import { invalidSenderEntries, parseAllowedSenders } from "@/lib/emailIngestion/parser";
 
 export async function requireAdmin() {
   const session = await auth();
@@ -94,7 +95,17 @@ export async function saveEmailIngestSettings(
 ): Promise<ActionState> {
   await requireAdmin();
 
+  const allowedSenders = parseAllowedSenders(String(formData.get("emailIngestAllowedSenders") ?? ""));
+  const invalid = invalidSenderEntries(allowedSenders);
+  if (invalid.length > 0) {
+    return {
+      error: `"${invalid[0]}" isn't an email address or @domain.`,
+      field: "emailIngestAllowedSenders",
+    };
+  }
+
   try {
+    await setAppSetting("emailIngest.allowedSenders", allowedSenders.join(", "));
     await setAppSetting("emailIngest.host", formData.get("emailIngestHost") as string);
     await setAppSetting("emailIngest.port", formData.get("emailIngestPort") as string);
     await setAppSetting(

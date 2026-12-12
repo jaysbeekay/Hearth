@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap } from "leaflet";
 import type { MapTileConfig } from "@/lib/mapTiles";
+import { mapPopupContent } from "@/lib/mapPopup";
 
 export function PropertyMap({
   lat,
@@ -47,7 +48,7 @@ export function PropertyMap({
         // Send only the app's origin, and only on these tile requests.
         referrerPolicy: "strict-origin",
       }).addTo(map);
-      L.marker([lat, lng]).addTo(map).bindPopup(label);
+      L.marker([lat, lng]).addTo(map).bindPopup(mapPopupContent(document, label));
       mapRef.current = map;
     })();
 

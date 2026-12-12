@@ -118,6 +118,7 @@ export function EmailIngestForm({
     secure: boolean;
     user: string;
     mailbox: string;
+    allowedSenders: string;
     passwordIsSet: boolean;
   };
 }) {
@@ -139,6 +140,13 @@ export function EmailIngestForm({
         </Field>
         <Field label="Mailbox folder" htmlFor="emailIngestMailbox">
           <input id="emailIngestMailbox" name="emailIngestMailbox" defaultValue={current.mailbox || "INBOX"} placeholder="INBOX" className={inputClass} />
+        </Field>
+        <Field
+          label="Allowed senders"
+          htmlFor="emailIngestAllowedSenders"
+          hint="Addresses or @domains, separated by commas. Mail from anyone else is skipped. Leave empty to accept any sender. Sender addresses can be forged, so this keeps out strangers, not a determined attacker."
+        >
+          <input id="emailIngestAllowedSenders" name="emailIngestAllowedSenders" defaultValue={current.allowedSenders} placeholder="you@example.com, @family.example" className={inputClass} />
         </Field>
         <Field label="" htmlFor="emailIngestSecure" hint="Enable for implicit TLS (typically port 993)">
           <div className="flex items-center gap-2 pt-1">

@@ -7,7 +7,7 @@ import { saveInboxDocument } from "@/lib/storage";
 import { UploadRejectedError } from "@/lib/uploadValidation";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { computeInboxIntake } from "@/lib/documents/inboxIntake";
-import { getIngestibleAttachments } from "@/lib/emailIngestion/parser";
+import { getIngestibleAttachments, isSenderAllowed, parseAllowedSenders } from "@/lib/emailIngestion/parser";
 
 // Bounds one poll's cost: a mailbox flooded with mail (or mail-bombed on
 // purpose) can only ever cost one connection and this many attachment
@@ -56,6 +56,7 @@ export async function runEmailIngestion(
   }
 
   const config = await getEmailIngestConfig();
+  const allowedSenders = parseAllowedSenders(config.allowedSenders ?? "");
   const client = clientFactory(config);
 
   let checked = 0;
@@ -82,6 +83,14 @@ export async function runEmailIngestion(
           }
 
           const fromAddress = parsed.from?.value?.[0]?.address ?? null;
+          if (!isSenderAllowed(fromAddress, allowedSenders)) {
+            // #711: mark it handled so it isn't fetched again every poll.
+            console.warn(`[email-ingest] skipped a message from ${fromAddress ?? "no sender"}: not on the allowed senders list`);
+            await prisma.processedEmailMessage.create({ data: { messageId } });
+            await client.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
+            skipped++;
+            continue;
+          }
           let ingestedAny = false;
 
           for (const attachment of getIngestibleAttachments(parsed)) {

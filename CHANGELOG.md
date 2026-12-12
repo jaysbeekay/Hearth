@@ -16,6 +16,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Email ingestion can be limited to known senders** (#711). Settings,
+  Ingestion has a new "Allowed senders" field (or set
+  `EMAIL_INGEST_ALLOWED_SENDERS`): addresses or `@domains`. Mail from anyone
+  else is skipped and marked read, so strangers can't fill the Inbox or use
+  OCR time. Empty keeps the old behaviour of accepting any sender.
+- **Property map popups show the property's label as text** (#711), not as
+  HTML.
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over
