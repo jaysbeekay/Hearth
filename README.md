@@ -1220,6 +1220,9 @@ queued: no reminders, no backups.
   and passkey challenges are rate-limited, as are the document-extraction and
   assistant endpoints. Limits are per-account and per-address, held in memory,
   and reset when the app restarts.
+- Turning on two-factor requires your current password. Wrong passwords when
+  turning two-factor on or off or changing your password count toward the same
+  sign-in limit for your account and client address.
 - Uploaded files are checked by their actual contents, not the type your
   browser claims, before anything is stored or handed to the OCR tools.
 - Document AI-extraction prompts and the chat assistant's system prompt both
