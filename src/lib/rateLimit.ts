@@ -62,6 +62,11 @@ export const RATE_LIMITS = {
   // users, so a legitimate person hitting 10 failures in 15 minutes is
   // already unusual.
   login: { limit: 10, windowMs: 15 * 60_000 },
+  // Wrong passwords for one account from every address together (#708), so
+  // rotating addresses behind a trusted proxy can't multiply the login
+  // budget without end. Higher than login, so one address guessing can't
+  // lock the account out by itself.
+  loginAccount: { limit: 50, windowMs: 15 * 60_000 },
   // Six digits is a million possibilities, but a 30-second step and a
   // tolerance window make untethered guessing viable without a cap.
   totp: { limit: 8, windowMs: 10 * 60_000 },
@@ -222,12 +227,17 @@ export function __clearAllRateLimits(): void {
 }
 
 /**
- * Best-effort client address from proxy headers. Only ever used as part of a
- * rate-limit key: it's attacker-controllable when Hearth isn't behind a proxy
- * that overwrites these, so it must never be used for authorization.
+ * The client address for rate-limit keys (#708). Forwarding headers are only
+ * believed when TRUST_PROXY=true says a reverse proxy in front of Hearth sets
+ * them: reached directly, a client writes its own X-Forwarded-For (Next.js
+ * only fills it in when it's missing), so every request shares one "unknown"
+ * address instead. Behind a trusted proxy the last X-Forwarded-For entry is
+ * used, the one that proxy added; entries before it came from the client.
+ * Only ever part of a rate-limit key or a log line, never an authorization.
  */
 export function clientAddress(headers: Headers): string {
+  if (process.env.TRUST_PROXY !== "true") return "unknown";
   const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return headers.get("x-real-ip")?.trim() || "unknown";
+  const last = forwarded?.split(",").at(-1)?.trim();
+  return last || "unknown";
 }

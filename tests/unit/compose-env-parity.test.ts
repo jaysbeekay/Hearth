@@ -57,6 +57,11 @@ describe("compose files pass the app the same environment", () => {
     expect(https).toContain("SETUP_TOKEN");
   });
 
+  it("trusts X-Forwarded-For only in the HTTPS deployment, whose nginx overwrites it (#708)", () => {
+    expect(read("docker-compose.https.yml")).toContain("TRUST_PROXY: ${TRUST_PROXY:-true}");
+    expect(read("docker-compose.yml")).toContain("TRUST_PROXY: ${TRUST_PROXY:-}");
+  });
+
   it("has the same variables in both files", () => {
     expect([...https].sort()).toEqual([...plain].sort());
   });

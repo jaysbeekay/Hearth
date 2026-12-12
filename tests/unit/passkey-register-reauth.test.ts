@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { ORIGIN } from "../helpers/softAuthenticator";
 import { __clearAllRateLimits, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
@@ -17,6 +17,14 @@ const { POST } = await import("@/app/api/auth/passkey/register/options/route");
 const db = setupTestDb();
 const PASSWORD = "the-members-password-1";
 let userId: string;
+
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(async () => {
   __clearAllRateLimits();

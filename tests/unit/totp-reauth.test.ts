@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import * as OTPAuth from "otpauth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { __clearAllRateLimits, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
 import { auth } from "@/lib/auth";
@@ -28,6 +28,14 @@ const PASSWORD = "the-members-password-1";
 const SECRET = new OTPAuth.Secret({ size: 20 }).base32;
 let userId: string;
 let email: string;
+
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(async () => {
   __clearAllRateLimits();

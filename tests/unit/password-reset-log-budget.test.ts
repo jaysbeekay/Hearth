@@ -1,7 +1,7 @@
 // Anyone can request a password reset without signing in, so a flood of
 // requests must not write unbounded Security-log rows and push real sign-in
 // failures off the 100-row Settings > Security list. Uses the real limiter.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { headers } from "next/headers";
 import { setupTestDb } from "../helpers/testDb";
 import { requestPasswordReset } from "@/lib/actions/auth";
@@ -26,6 +26,14 @@ function form(email: string) {
 }
 
 const resetRows = () => db.prisma.securityEventLog.findMany({ where: { type: "PASSWORD_RESET_REQUESTED" } });
+
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(async () => {
   await db.prisma.securityEventLog.deleteMany();

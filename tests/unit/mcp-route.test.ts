@@ -24,6 +24,14 @@ function request(token: string | null, address = "203.0.113.7") {
 
 const AUTH_LIMIT = RATE_LIMITS.mcpAuth.limit;
 
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
   __clearAllRateLimits();
   vi.stubEnv("MCP_TOKEN", "");

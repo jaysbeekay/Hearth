@@ -16,6 +16,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Forwarding headers are only trusted with `TRUST_PROXY=true`** (#708).
+  Sign-in, passkey and MCP limits used to key on the first
+  `X-Forwarded-For` entry, which a client reaching port 3000 directly writes
+  itself, so changing it on every request skipped the limits. The header is
+  now ignored unless `TRUST_PROXY=true`, and then the last entry (the one
+  your proxy added) is used. The HTTPS compose file sets it. **If you run
+  your own reverse proxy, set `TRUST_PROXY=true`**; until you do, every
+  client shares one address for those limits and the Security log shows
+  "unknown". One account's wrong passwords are also capped at 50 per
+  15 minutes across all addresses, and expired passkey challenges are
+  deleted on the daily scheduler tick.
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over

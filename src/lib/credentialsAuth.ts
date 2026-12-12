@@ -53,7 +53,13 @@ export function credentialsThrottle(key: string, totpCode: string): RateLimitRes
     const result = checkRateLimit(name, key);
     if (!result.allowed) return result;
   }
-  return null;
+  const account = checkRateLimit("loginAccount", accountOf(key));
+  return account.allowed ? null : account;
+}
+
+/** The account part of a credentialsThrottleKey (#708's account-wide ceiling). */
+function accountOf(key: string): string {
+  return key.slice(0, key.lastIndexOf("|"));
 }
 
 interface CredentialsUser {
@@ -128,6 +134,7 @@ export async function authorizeCredentials(
   }
   // No await between the check above and these two lines.
   recordFailedAttempt("login", key);
+  recordFailedAttempt("loginAccount", normalisedEmail);
   if (code) recordFailedAttempt("totp", key);
 
   const user = await prisma.user.findUnique({ where: { email: normalisedEmail } });
@@ -139,6 +146,7 @@ export async function authorizeCredentials(
     return null;
   }
   refundAttempt("login", key);
+  refundAttempt("loginAccount", normalisedEmail);
 
   if (user.totpEnabled) {
     // "TOTP required" isn't a failed guess: the password was right and the

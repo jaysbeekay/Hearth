@@ -36,6 +36,14 @@ const BASE = "http://localhost:3000";
 const EMAIL = "throttle@example.test";
 const PASSWORD = "correct horse battery staple";
 
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(async () => {
   __clearAllRateLimits();
   await db.prisma.user.create({
@@ -222,5 +230,41 @@ describe("authorizeCredentials TOTP codes are one-time (#708)", () => {
     const results = await Promise.allSettled([attempt("ABCDE-12345"), attempt("ABCDE-12345")]);
     expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     await expect(attempt("ABCDE-12345")).rejects.toMatchObject({ code: "invalid_totp" });
+  });
+});
+
+describe("forwarding headers and the account-wide ceiling (#708)", () => {
+  const from = (address: string) => new Headers({ "x-forwarded-for": address });
+  const wrong = (headers: Headers) => authorizeCredentials({ email: EMAIL, password: "wrong" }, headers);
+
+  it("ignores X-Forwarded-For unless TRUST_PROXY is set, so rotating it can't dodge the limit", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) await wrong(from(`198.51.100.${i}`));
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.200")),
+    ).rejects.toMatchObject({ code: "throttled" });
+  });
+
+  it("caps one account's wrong passwords across every address behind a trusted proxy", async () => {
+    // Five addresses use up their own budgets, which adds up to the ceiling.
+    const perAddress = RATE_LIMITS.login.limit;
+    const addresses = RATE_LIMITS.loginAccount.limit / perAddress;
+    for (let a = 0; a < addresses; a++) {
+      for (let i = 0; i < perAddress; i++) await wrong(from(`203.0.113.${a}`));
+    }
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
+    ).rejects.toMatchObject({ code: "throttled" });
+  });
+
+  it("doesn't count a right password toward the ceiling", async () => {
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit; i++) {
+      await expect(
+        authorizeCredentials({ email: EMAIL, password: PASSWORD }, from(`203.0.113.${i % 200}`)),
+      ).resolves.toMatchObject({ email: EMAIL });
+    }
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
+    ).resolves.toMatchObject({ email: EMAIL });
   });
 });
