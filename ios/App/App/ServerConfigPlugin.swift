@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Capacitor
 
 @objc(ServerConfigPlugin)
@@ -21,35 +22,66 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func setServerUrl(_ call: CAPPluginCall) {
-        guard let url = call.getString("url"), !url.isEmpty else {
+        guard let raw = call.getString("url"), !raw.isEmpty else {
             call.reject("Missing url")
             return
         }
-        UserDefaults.standard.set(url, forKey: Self.serverUrlDefaultsKey)
-        call.resolve()
-        // Restart so the new host is added to the bridge's
-        // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
-        // Without this, navigating the WebView straight to `url` would get
-        // bounced out to Safari instead of loading in-app.
-        DispatchQueue.main.async {
-            MainViewController.reloadForUpdatedServerUrl()
+        // #712: the JS shell checks the address too, but the bridge is also
+        // reachable from the server's own pages, so check it here as well.
+        guard let url = Self.validServerUrl(raw) else {
+            call.reject("Address must be https://, or http:// to a local hostname")
+            return
+        }
+        onBundledPage(call) { [weak self] in
+            let save = {
+                UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)
+                call.resolve()
+                // Restart so the new host is added to the bridge's
+                // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
+                // Without this, navigating the WebView straight to `url` would get
+                // bounced out to Safari instead of loading in-app.
+                MainViewController.reloadForUpdatedServerUrl()
+            }
+            // #712 review: the page check runs when the call is handled, not
+            // when it was sent, so a server page could race it by navigating
+            // to the bundled page. Moving to a different server therefore also
+            // needs the person's yes in a native alert no page can answer.
+            // A same-host port or scheme change is another server too.
+            let savedOrigin = ServerConfigPlugin.normalisedOrigin(
+                UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey))
+            let newOrigin = ServerConfigPlugin.normalisedOrigin(url)
+            guard let savedOrigin, savedOrigin != newOrigin else {
+                save()
+                return
+            }
+            guard let viewController = self?.bridge?.viewController else {
+                call.reject("No view controller available")
+                return
+            }
+            let alert = UIAlertController(
+                title: "Switch Hearth server?",
+                message: "Connect this app to \(newOrigin ?? url) instead of \(savedOrigin)?",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
+            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in save() })
+            viewController.present(alert, animated: true)
         }
     }
 
     @objc func clearServerUrl(_ call: CAPPluginCall) {
-        UserDefaults.standard.removeObject(forKey: Self.serverUrlDefaultsKey)
-        call.resolve()
-        DispatchQueue.main.async {
+        onBundledPage(call) {
+            UserDefaults.standard.removeObject(forKey: ServerConfigPlugin.serverUrlDefaultsKey)
+            call.resolve()
             MainViewController.reloadForUpdatedServerUrl()
         }
     }
 
     @objc func importClientCertificate(_ call: CAPPluginCall) {
-        guard let viewController = bridge?.viewController else {
-            call.reject("No view controller available")
-            return
-        }
-        DispatchQueue.main.async {
+        onBundledPage(call) { [weak self] in
+            guard let viewController = self?.bridge?.viewController else {
+                call.reject("No view controller available")
+                return
+            }
             ClientCertManager.shared.presentImportFlow(from: viewController) { result in
                 switch result {
                 case .success(let label):
@@ -61,6 +93,89 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // #712: runs `action` on the main queue only when the page calling the
+    // plugin is one of the app's bundled pages. In connected mode the remote
+    // server's pages can reach this plugin too, and must not be able to
+    // repoint the app or swap its certificate.
+    private func onBundledPage(_ call: CAPPluginCall, _ action: @escaping () -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let bridge = self?.bridge,
+                  let page = bridge.webView?.url,
+                  page.scheme?.lowercased() == bridge.config.localURL.scheme?.lowercased(),
+                  page.host?.lowercased() == bridge.config.localURL.host?.lowercased(),
+                  page.port == bridge.config.localURL.port else {
+                call.reject("Only Hearth's own setup screen can change this.")
+                return
+            }
+            action()
+        }
+    }
+
+    // #712: follows normalizeUrl/allowsCleartext in ios-shell/www/app.js and
+    // ServerUrlRules.java: https, or http to a local hostname, with a host.
+    // Stricter than app.js on user info, which a server address never needs.
+    static func validServerUrl(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
+            return nil
+        }
+        if scheme == "https" { return trimmed }
+        if scheme == "http" && allowsCleartext(host) { return trimmed }
+        return nil
+    }
+
+    static func allowsCleartext(_ hostname: String) -> Bool {
+        let host = hostname.lowercased()
+        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+            || host.hasSuffix(".local") || host.hasSuffix(".home.arpa")
+    }
+
+    // Lower case, without IPv6 brackets or a trailing dot; nil without a host.
+    static func normalisedHost(_ url: String?) -> String? {
+        guard let url,
+              let host = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host else {
+            return nil
+        }
+        return normalise(host: host)
+    }
+
+    // Scheme, host and effective port, e.g. "https://a.example:443"; nil
+    // without a host. Two URLs with the same origin reach the same server.
+    static func normalisedOrigin(_ url: String?) -> String? {
+        guard let url,
+              let components = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = components.host.flatMap({ normalise(host: $0) }),
+              let scheme = components.scheme?.lowercased() else {
+            return nil
+        }
+        let port = components.port ?? (scheme == "http" ? 80 : 443)
+        return "\(scheme)://\(host):\(port)"
+    }
+
+    static func normalise(host: String) -> String? {
+        var h = host.lowercased()
+        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        if h.hasSuffix(".") { h = String(h.dropLast()) }
+        return h.isEmpty ? nil : h
+    }
+
+    // #712: whether a client-certificate challenge from host:port is the
+    // saved Hearth server. A port of 0 means unknown and only the host counts.
+    static func isSavedServer(host: String, port: Int) -> Bool {
+        guard let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey),
+              let components = URLComponents(string: saved.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let savedHost = normalisedHost(saved),
+              savedHost == normalise(host: host) else {
+            return false
+        }
+        let savedPort = components.port ?? (components.scheme?.lowercased() == "http" ? 80 : 443)
+        return port == 0 || port == savedPort
+    }
+
     // Capacitor calls this for every registered plugin when the WKWebView
     // hits an HTTP auth challenge (see WebViewDelegationHandler in
     // @capacitor/ios). Returning false defers to the default disposition
@@ -70,7 +185,10 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         _ challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) -> Bool {
+        // #712: only the saved Hearth server gets the certificate, not any
+        // other host a page loads from that asks for one.
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
+              Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port),
               let (identity, certificates) = ClientCertManager.shared.storedIdentity() else {
             return false
         }

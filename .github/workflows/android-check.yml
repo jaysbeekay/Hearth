@@ -66,6 +66,12 @@ jobs:
         run: chmod +x gradlew
         working-directory: android
 
+      # JVM unit tests (android/app/src/test), e.g. the #712 server URL and
+      # client-certificate rules.
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+        working-directory: android
+
       # Unsigned release build: runs minification + R8 exactly as a release
       # does, which is the step that broke. No secrets needed.
       - name: Build release APK (unsigned, runs R8)
