@@ -16,6 +16,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Sign-in throttle on every route** (#702). The password and TOTP attempt
+  limits are now enforced in the credentials provider itself, so a client
+  posting straight to NextAuth's credentials callback gets the same limits
+  and Security log entries as the login form.
 - **`docker-compose.https.yml` now passes `SETUP_TOKEN`** (#704), and the
   other variables it had fallen behind on (`AUTH_TRUST_HOST`,
   `DISABLE_INTERNAL_SCHEDULER`, `AI_EGRESS_PROXY_URL`,
