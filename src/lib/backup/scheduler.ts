@@ -7,6 +7,7 @@ import { pruneS3, uploadToS3 } from "@/lib/backup/s3";
 import { pruneSftp, uploadToSftp } from "@/lib/backup/sftp";
 import { pruneLocal, uploadToLocal } from "@/lib/backup/local";
 import type { BackupDestination } from "@/generated/prisma/enums";
+import { backupFileName } from "@/lib/backup/fileName";
 
 type Destination = {
   name: BackupDestination;
@@ -39,7 +40,7 @@ export async function runBackup(): Promise<{ attempted: number; succeeded: numbe
   try {
     const plain = await readFile(snapshot.path);
     const encrypted = encryptBuffer(plain);
-    const fileName = `contracts-${new Date().toISOString().replace(/[:.]/g, "-")}.db.enc`;
+    const fileName = backupFileName();
 
     const startedAt = new Date();
     try {
