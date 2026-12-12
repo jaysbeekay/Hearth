@@ -1,0 +1,116 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestUser, setupTestDb } from "../helpers/testDb";
+import { classifyAddress, safeFetch } from "@/lib/net/outbound";
+import { sendTestWebhook } from "@/lib/notifications/webhook";
+import { sendTestNtfy } from "@/lib/notifications/ntfy";
+import { aiProviderFetch } from "@/lib/ai/egressProxy";
+import { getNtfyConfig, isNtfyConfigured } from "@/lib/appSettings";
+
+// #709 — the outbound guard checks the configured URL, so a redirect from it
+// to an address the guard would refuse mustn't be followed.
+
+vi.mock("@/lib/appSettings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/appSettings")>()),
+  getNtfyConfig: vi.fn(),
+  isNtfyConfigured: vi.fn(),
+}));
+
+const db = setupTestDb();
+
+let target: http.Server;
+let redirector: http.Server;
+let targetHits = 0;
+let redirectorUrl = "";
+let okUrl = "";
+
+const listen = (server: http.Server) =>
+  new Promise<string>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)),
+  );
+
+beforeAll(async () => {
+  target = http.createServer((_req, res) => {
+    targetHits += 1;
+    res.end("reached");
+  });
+  const targetUrl = await listen(target);
+  redirector = http.createServer((req, res) => {
+    if (req.url?.startsWith("/ok")) return res.end("fine");
+    res.writeHead(307, { location: `${targetUrl}/stolen` }).end();
+  });
+  const base = await listen(redirector);
+  redirectorUrl = `${base}/hook`;
+  okUrl = `${base}/ok`;
+});
+
+afterAll(() => {
+  target.close();
+  redirector.close();
+});
+
+beforeEach(() => {
+  targetHits = 0;
+});
+
+describe("outbound requests don't follow redirects", () => {
+  it("safeFetch returns the 3xx instead of following it", async () => {
+    const { response } = await safeFetch(redirectorUrl, { method: "POST", body: "x" });
+    expect(response.status).toBe(307);
+    expect(targetHits).toBe(0);
+  });
+
+  it("logs a redirected webhook as failed, without following it", async () => {
+    const endpoint = await db.prisma.webhookEndpoint.create({
+      data: { name: "Hook", url: redirectorUrl, secret: "s3cret", createdById: (await createTestUser()).id },
+    });
+    expect(await sendTestWebhook(endpoint)).toBe(false);
+    expect(targetHits).toBe(0);
+    const log = await db.prisma.webhookLog.findFirstOrThrow({ where: { endpointId: endpoint.id } });
+    expect(log).toMatchObject({ success: false, statusCode: 307, message: "HTTP 307: redirects aren't followed" });
+  });
+
+  it("still delivers a webhook that answers 200", async () => {
+    const endpoint = await db.prisma.webhookEndpoint.create({
+      data: { name: "Ok", url: okUrl, createdById: (await createTestUser()).id },
+    });
+    expect(await sendTestWebhook(endpoint)).toBe(true);
+  });
+
+  it("reports a redirected ntfy server as a failure, without following it", async () => {
+    vi.mocked(isNtfyConfigured).mockResolvedValue(true);
+    vi.mocked(getNtfyConfig).mockResolvedValue({ url: redirectorUrl.replace(/\/hook$/, ""), topic: "hook", token: "tok" });
+    await expect(sendTestNtfy()).rejects.toThrow("HTTP 307: redirects aren't followed");
+    expect(targetHits).toBe(0);
+  });
+
+  it("doesn't follow a redirect from an AI provider or Ollama URL", async () => {
+    const response = await aiProviderFetch(redirectorUrl, { method: "POST", body: "{}" });
+    expect(response.status).toBe(307);
+    expect(targetHits).toBe(0);
+  });
+});
+
+describe("IPv6 forms that carry an IPv4 address (#709)", () => {
+  it.each([
+    ["::ffff:a9fe:a9fe", "metadata"],
+    ["::ffff:169.254.169.254", "metadata"],
+    ["::ffff:0:a9fe:a9fe", "metadata"], // SIIT
+    ["64:ff9b::a9fe:a9fe", "metadata"], // NAT64
+    ["64:ff9b::169.254.169.254", "metadata"],
+    ["2002:a9fe:a9fe::1", "metadata"], // 6to4
+    ["::a9fe:a9fe", "metadata"], // IPv4-compatible
+    ["::7f00:1", "local"],
+    ["64:ff9b::a00:1", "local"], // 10.0.0.1
+    ["2002:c0a8:101::", "local"], // 192.168.1.1
+    ["::ffff:8.8.8.8", "public"],
+    ["2002:808:808::1", "public"],
+    ["::1", "local"],
+    ["::", "local"],
+    ["2001:db8::1", "public"],
+    ["fd00:ec2::254", "metadata"],
+  ])("classifies %s as %s", (address, expected) => {
+    expect(classifyAddress(address)).toBe(expected);
+  });
+});

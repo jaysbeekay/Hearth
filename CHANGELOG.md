@@ -16,6 +16,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
+  provider calls (including Ollama) checked the configured URL but then
+  followed any redirect, so an endpoint could bounce the request, body and
+  signature included, to a cloud metadata or LAN address the check refuses.
+  A redirect is now logged as a failure ("HTTP 302: redirects aren't
+  followed"): if one of your URLs relied on a redirect, such as http to
+  https, save the final URL instead. Webhook and ntfy replies are also capped
+  at 64 KB. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
+  IPv4-compatible) are now judged by that IPv4 address.
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over

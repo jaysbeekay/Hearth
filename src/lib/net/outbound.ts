@@ -77,26 +77,59 @@ function classifyIpv4(address: string): AddressClass {
   return "public";
 }
 
+/** The eight 16-bit groups of an IPv6 address, or null if it doesn't parse. */
+function ipv6Groups(address: string): number[] | null {
+  let text = address;
+  const dotted = text.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const parts = ipv4Parts(dotted[1]);
+    if (!parts) return null;
+    const tail = [((parts[0] << 8) | parts[1]).toString(16), ((parts[2] << 8) | parts[3]).toString(16)];
+    text = text.slice(0, -dotted[1].length) + tail.join(":");
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) => (part === "" ? [] : part.split(":").map((g) => parseInt(g, 16)));
+  const head = parse(halves[0]);
+  const rest = halves.length === 2 ? parse(halves[1]) : [];
+  const fill = 8 - head.length - rest.length;
+  if (halves.length === 1 ? head.length !== 8 : fill < 1) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? fill : 0).fill(0), ...rest];
+  return groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+const dottedFrom = (high: number, low: number) => [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+
+/**
+ * The IPv4 address an IPv6 address carries, for the forms a gateway or the
+ * kernel turns back into IPv4 (#709): IPv4-mapped ::ffff:0:0/96, SIIT
+ * ::ffff:0:0:0/96, IPv4-compatible ::/96, NAT64 64:ff9b::/96 and 6to4
+ * 2002::/16. Without this, the metadata list could be sidestepped by
+ * spelling its addresses in one of these forms.
+ */
+function embeddedIpv4(groups: number[]): string | null {
+  const zero = (from: number, to: number) => groups.slice(from, to).every((g) => g === 0);
+  const [g0, g1, , , , g5, g6, g7] = groups;
+  if (zero(0, 5) && g5 === 0xffff) return dottedFrom(g6, g7); // mapped
+  if (zero(0, 4) && groups[4] === 0xffff && g5 === 0) return dottedFrom(g6, g7); // SIIT
+  if (g0 === 0x64 && g1 === 0xff9b && zero(2, 6)) return dottedFrom(g6, g7); // NAT64
+  if (g0 === 0x2002) return dottedFrom(g1, groups[2]); // 6to4
+  // IPv4-compatible (deprecated). :: and ::1 are handled as themselves.
+  if (zero(0, 6) && (g6 !== 0 || g7 > 1)) return dottedFrom(g6, g7);
+  return null;
+}
+
 function classifyIpv6(address: string): AddressClass {
   // Strip brackets and any zone index (fe80::1%eth0).
   const lower = address.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
   if (METADATA_ADDRESSES.has(lower)) return "metadata";
 
-  // IPv4-mapped — classify by the embedded address so the metadata list
-  // can't be sidestepped by spelling it in v6 form. Both spellings matter:
-  // the dotted form ::ffff:169.254.169.254 is what a person types, and
-  // new URL() normalises it to the hex form ::ffff:a9fe:a9fe, which is what
-  // this function actually receives.
-  const mappedDotted = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mappedDotted) return classifyIpv4(mappedDotted[1]);
-
-  const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mappedHex) {
-    const high = parseInt(mappedHex[1], 16);
-    const low = parseInt(mappedHex[2], 16);
-    const dotted = [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
-    return classifyIpv4(dotted);
-  }
+  // Classify by the embedded IPv4 address, whichever spelling arrives: the
+  // dotted form ::ffff:169.254.169.254 is what a person types, and new URL()
+  // normalises it to the hex form ::ffff:a9fe:a9fe.
+  const groups = ipv6Groups(lower);
+  const embedded = groups ? embeddedIpv4(groups) : null;
+  if (embedded) return classifyIpv4(embedded);
 
   if (lower === "::" || lower === "::0") return "local"; // unspecified
   if (lower === "::1") return "local"; // loopback
@@ -224,12 +257,21 @@ export async function safeFetch(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    // A redirect isn't followed (#709): its target never went through the
+    // check above, so a configured endpoint could bounce the request, body
+    // and signature included, to a metadata or LAN address. The 3xx comes
+    // back to the caller as a failed response instead.
+    const response = await fetch(url, { redirect: "manual", ...init, signal: controller.signal });
     const body = await readCapped(response, maxBytes);
     return { response, body };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How a failed status reads in a delivery log, saying when it was a redirect. */
+export function failureMessage(status: number): string {
+  return status >= 300 && status < 400 ? `HTTP ${status}: redirects aren't followed` : `HTTP ${status}`;
 }
 
 async function readCapped(response: Response, maxBytes: number): Promise<string> {

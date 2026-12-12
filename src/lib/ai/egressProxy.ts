@@ -51,9 +51,12 @@ function egressAgent(): ProxyAgent {
 // otherwise.
 export async function aiProviderFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const target = await assertSafeOutboundUrl(url);
-  if (!isAiEgressProxyConfigured()) return fetch(target, init);
+  // Redirects aren't followed (#709): their target never went through the
+  // check above. The provider APIs and Ollama answer without redirecting.
+  const guarded: RequestInit = { redirect: "manual", ...init };
+  if (!isAiEgressProxyConfigured()) return fetch(target, guarded);
   const res = await undiciFetch(target, {
-    ...(init as Parameters<typeof undiciFetch>[1]),
+    ...(guarded as Parameters<typeof undiciFetch>[1]),
     dispatcher: egressAgent(),
   });
   // A firewall block otherwise looks like "the model found nothing", since

@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { decodeWebhookSecret } from "@/lib/webhookSecret";
-import { assertSafeOutboundUrl, UnsafeOutboundUrlError } from "@/lib/net/outbound";
+import { failureMessage, safeFetch, UnsafeOutboundUrlError } from "@/lib/net/outbound";
 import { buildReminderWebhookBody, type ReminderInput } from "@/lib/notifications/reminderContent";
 
 const WEBHOOK_TIMEOUT_MS = 10_000;
+// Only the status matters; the cap stops an endpoint streaming without end.
+const RESPONSE_MAX_BYTES = 64 * 1024;
 
 type Endpoint = { id: string; url: string; secret: string | null; secretEncrypted: boolean };
 
@@ -20,27 +22,22 @@ async function deliver(endpoint: Endpoint, event: string, body: string) {
   const secret = decodeWebhookSecret(endpoint);
   if (secret) headers["X-Webhook-Signature"] = sign(secret, body);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
-
   let success = false;
   let statusCode: number | null = null;
   let message: string | null = null;
 
   try {
-    // Re-checked at delivery time, not just when the endpoint was saved: the
-    // hostname's DNS answer can change after the fact.
-    await assertSafeOutboundUrl(endpoint.url);
-
-    const res = await fetch(endpoint.url, {
-      method: "POST",
-      headers,
-      body,
-      signal: controller.signal,
-    });
-    statusCode = res.status;
-    success = res.ok;
-    if (!success) message = `HTTP ${res.status}`;
+    // Checked at delivery time, not just when the endpoint was saved: the
+    // hostname's DNS answer can change after the fact. safeFetch doesn't
+    // follow redirects (#709), so a 3xx is logged as a failure.
+    const { response } = await safeFetch(
+      endpoint.url,
+      { method: "POST", headers, body },
+      { timeoutMs: WEBHOOK_TIMEOUT_MS, maxBytes: RESPONSE_MAX_BYTES },
+    );
+    statusCode = response.status;
+    success = response.ok;
+    if (!success) message = failureMessage(response.status);
   } catch (error) {
     message =
       error instanceof UnsafeOutboundUrlError
@@ -48,8 +45,6 @@ async function deliver(endpoint: Endpoint, event: string, body: string) {
         : error instanceof Error
           ? error.message
           : "Request failed";
-  } finally {
-    clearTimeout(timeout);
   }
 
   await prisma.webhookLog.create({
