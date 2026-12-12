@@ -16,6 +16,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Two-factor codes work once** (#708). A code that has signed in, or
+  one older than it, is refused, and a recovery code sent twice at once
+  is accepted only once. The code you type to turn two-factor on counts as used,
+  so to sign in straight afterwards, wait for the next code.
 - **Adding a passkey asks for your password** (#703). A passkey signs
   in on its own, so a signed-in session is no longer enough to add one.
   Resetting a forgotten password now also removes the account's passkeys;

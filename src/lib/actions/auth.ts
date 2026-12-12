@@ -565,7 +565,7 @@ export async function disableTotp(
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null },
+    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null, totpLastUsedStep: null },
   });
   await logSecurityEvent({ type: "TOTP_DISABLED", userId: user.id, email: user.email });
 

@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isEncryptionConfigured } from "@/lib/env";
 import { encryptSecret } from "@/lib/crypto";
-import { verifyTotpCode, generateRecoveryCodes, hashRecoveryCodes } from "@/lib/totp";
+import { matchTotpStep, generateRecoveryCodes, hashRecoveryCodes } from "@/lib/totp";
 
 export async function POST(request: NextRequest) {
   const session = await auth();
@@ -21,7 +21,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Missing secret or code." }, { status: 400 });
   }
 
-  if (!verifyTotpCode(secret, code)) {
+  const step = matchTotpStep(secret, code);
+  if (step === null) {
     return NextResponse.json({ error: "Invalid code. Check your authenticator app and try again." }, { status: 400 });
   }
 
@@ -33,6 +34,8 @@ export async function POST(request: NextRequest) {
     data: {
       totpSecret: encryptSecret(secret),
       totpEnabled: true,
+      // #708: the code just typed can't then be used to sign in.
+      totpLastUsedStep: step,
       totpRecoveryCodes: encryptSecret(hashedCodesJson),
     },
   });
