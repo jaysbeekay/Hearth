@@ -56,6 +56,12 @@ beforeAll(async () => {
   proxy = http.createServer(async (req, res) => {
     const body = await readBody(req);
     proxied.push({ method: req.method, url: req.url, headers: req.headers, body });
+    // Stands in for an upstream that answers with a redirect, relayed back
+    // by the proxy as-is (#709).
+    if (req.url === `http://127.0.0.1:${ollamaPort}/api/redirect`) {
+      res.writeHead(302, { location: `http://127.0.0.1:${ollamaPort}/api/generate` }).end();
+      return;
+    }
     if (req.url !== `http://127.0.0.1:${ollamaPort}/api/generate`) {
       res.writeHead(403).end();
       return;
@@ -107,6 +113,23 @@ describe("aiProviderFetch with AI_EGRESS_PROXY_URL set", () => {
 
     expect(result).toMatchObject({ source: "llm", fields: { title: "Fibre contract" } });
     expect(proxied.map((p) => p.url)).toEqual([`${process.env.TEST_OLLAMA_URL}/api/generate`]);
+  });
+
+  // #709 review: the proxy path uses undici's fetch, not the global one, so
+  // check it refuses a redirect too, even when the caller asks to follow.
+  it("doesn't follow a redirect through the proxy, even when the caller asks to", async () => {
+    const { aiProviderFetch } = await import("@/lib/ai/egressProxy");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = await aiProviderFetch(`${process.env.TEST_OLLAMA_URL}/api/redirect`, {
+      method: "POST",
+      body: "{}",
+      redirect: "follow",
+    });
+
+    expect(res.status).toBe(302);
+    expect(proxied.map((p) => p.url)).toEqual([`${process.env.TEST_OLLAMA_URL}/api/redirect`]);
+    vi.mocked(console.warn).mockRestore();
   });
 
   it("logs the host and status, not the body, when the proxy blocks a call", async () => {

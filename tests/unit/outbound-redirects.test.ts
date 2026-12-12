@@ -6,7 +6,8 @@ import { classifyAddress, safeFetch } from "@/lib/net/outbound";
 import { sendTestWebhook } from "@/lib/notifications/webhook";
 import { sendTestNtfy } from "@/lib/notifications/ntfy";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
-import { getNtfyConfig, isNtfyConfigured } from "@/lib/appSettings";
+import { getNtfyConfig, getOllamaConfig, isNtfyConfigured } from "@/lib/appSettings";
+import { callOllamaChat } from "@/lib/ai/chat/providers/ollama";
 
 // #709 — the outbound guard checks the configured URL, so a redirect from it
 // to an address the guard would refuse mustn't be followed.
@@ -14,6 +15,7 @@ import { getNtfyConfig, isNtfyConfigured } from "@/lib/appSettings";
 vi.mock("@/lib/appSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/appSettings")>()),
   getNtfyConfig: vi.fn(),
+  getOllamaConfig: vi.fn(),
   isNtfyConfigured: vi.fn(),
 }));
 
@@ -112,6 +114,14 @@ describe("outbound requests don't follow redirects", () => {
   it("doesn't follow a redirect from an AI provider or Ollama URL", async () => {
     const response = await aiProviderFetch(redirectorUrl, { method: "POST", body: "{}" });
     expect(response.status).toBe(307);
+    expect(targetHits).toBe(0);
+  });
+
+  // #709 review: a moved Ollama URL should be recognisable from the chat error.
+  it("says the redirect wasn't followed when the assistant's Ollama URL redirects", async () => {
+    vi.mocked(getOllamaConfig).mockResolvedValue({ baseUrl: redirectorUrl, model: "m" });
+    const result = await callOllamaChat({ apiKey: "", model: "m", system: "", messages: [], tools: [] });
+    expect(result).toMatchObject({ ok: false, message: "HTTP 307: redirects aren't followed" });
     expect(targetHits).toBe(0);
   });
 });
