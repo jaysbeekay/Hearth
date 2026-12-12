@@ -22,6 +22,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   500 characters are now skipped when looking for a labelled value, and only
   the first 200 labelled lines are tried. The email-address pattern and the
   parser for AI providers' JSON replies had the same problem and are fixed.
+- **Sign-in throttle on every route** (#702). The password and TOTP attempt
+  limits are now enforced in the credentials provider itself, so a client
+  posting straight to NextAuth's credentials callback gets the same limits
+  and Security log entries as the login form.
+- **`docker-compose.https.yml` now passes `SETUP_TOKEN`** (#704), and the
+  other variables it had fallen behind on (`AUTH_TRUST_HOST`,
+  `DISABLE_INTERNAL_SCHEDULER`, `AI_EGRESS_PROXY_URL`,
+  `AI_EGRESS_PROXY_CA_CERT`, `BACKUP_LOCAL_PATH`). Before, the first-run setup
+  gate was off on HTTPS compose deployments even with `SETUP_TOKEN` set.
+  README's copy of `docker-compose.yml` is brought back in line too; it still
+  had a guessable default `NTFY_TOPIC`.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;

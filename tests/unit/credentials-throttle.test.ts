@@ -1,0 +1,173 @@
+import bcrypt from "bcryptjs";
+import * as OTPAuth from "otpauth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setupTestDb } from "../helpers/testDb";
+import { __clearAllRateLimits, RATE_LIMITS } from "@/lib/rateLimit";
+
+// next-auth's index imports next/server, which doesn't resolve under vitest;
+// it re-exports CredentialsSignin from @auth/core, so use that directly.
+vi.mock("next-auth", async () => import("@auth/core/errors"));
+// TOTP secrets are stored encrypted.
+process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
+
+import { Auth, type AuthConfig } from "@auth/core";
+import Credentials from "@auth/core/providers/credentials";
+import { authorizeCredentials, credentialsProviderOptions } from "@/lib/credentialsAuth";
+import { encryptSecret } from "@/lib/crypto";
+
+// #702 — the sign-in throttle has to hold on every route into the
+// credentials provider, not just the login form's server action. These post
+// straight to Auth.js's credentials callback route, as a client calling it
+// directly would, through the same provider options src/lib/auth.ts uses.
+const config: AuthConfig = {
+  secret: "test-secret-for-credentials-throttle-0123456789",
+  trustHost: true,
+  basePath: "/api/auth",
+  session: { strategy: "jwt" },
+  providers: [
+    Credentials(credentialsProviderOptions),
+  ],
+};
+const handle = (request: Request) => Auth(request, config);
+
+const db = setupTestDb();
+const BASE = "http://localhost:3000";
+const EMAIL = "throttle@example.test";
+const PASSWORD = "correct horse battery staple";
+
+beforeEach(async () => {
+  __clearAllRateLimits();
+  await db.prisma.user.create({
+    data: { name: "Throttle", email: EMAIL, passwordHash: await bcrypt.hash(PASSWORD, 4), role: "MEMBER" },
+  });
+});
+
+async function csrf(): Promise<{ token: string; cookie: string }> {
+  const res = await handle(new Request(`${BASE}/api/auth/csrf`));
+  const { csrfToken } = (await res.json()) as { csrfToken: string };
+  const cookie = res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  return { token: csrfToken, cookie };
+}
+
+/** Posts straight to the credentials callback. */
+async function callbackPost(password: string): Promise<Response> {
+  const { token, cookie } = await csrf();
+  return handle(
+    new Request(`${BASE}/api/auth/callback/credentials`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+        "x-forwarded-for": "203.0.113.9",
+      },
+      body: new URLSearchParams({ email: EMAIL, password, csrfToken: token, callbackUrl: BASE }),
+    }),
+  );
+}
+
+/** True when a direct callback post signed in. */
+async function callbackSignIn(password: string): Promise<boolean> {
+  const res = await callbackPost(password);
+  return res.headers.getSetCookie().some((c) => c.includes("session-token="));
+}
+
+describe("credentials callback throttle (#702)", () => {
+  it("signs in with the right password", async () => {
+    expect(await callbackSignIn(PASSWORD)).toBe(true);
+  });
+
+  it("refuses even the right password once the limit is spent", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+      expect(await callbackSignIn("wrong")).toBe(false);
+    }
+    const res = await callbackPost(PASSWORD);
+    expect(res.headers.getSetCookie().some((c) => c.includes("session-token="))).toBe(false);
+    expect(res.headers.get("location")).toContain("code=throttled");
+  });
+
+  it("holds against a burst of concurrent guesses", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: RATE_LIMITS.login.limit * 2 }, () =>
+        authorizeCredentials(
+          { email: EMAIL, password: "wrong" },
+          new Headers({ "x-forwarded-for": "203.0.113.9" }),
+        ),
+      ),
+    );
+    const compared = results.filter((r) => r.status === "fulfilled").length;
+    const throttled = results.filter(
+      (r) => r.status === "rejected" && (r.reason as { code?: string }).code === "throttled",
+    ).length;
+    expect(compared).toBe(RATE_LIMITS.login.limit);
+    expect(throttled).toBe(RATE_LIMITS.login.limit);
+  });
+
+  it("clears the counter after a successful sign-in", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await callbackSignIn("wrong");
+    expect(await callbackSignIn(PASSWORD)).toBe(true);
+    for (let i = 0; i < RATE_LIMITS.login.limit - 1; i++) await callbackSignIn("wrong");
+    expect(await callbackSignIn(PASSWORD)).toBe(true);
+  });
+
+  it("logs failed and throttled attempts to the Security log", async () => {
+    for (let i = 0; i <= RATE_LIMITS.login.limit; i++) await callbackSignIn("wrong");
+    const types = (await db.prisma.securityEventLog.findMany({ select: { type: true } })).map((e) => e.type);
+    expect(types.filter((t) => t === "LOGIN_FAILED")).toHaveLength(RATE_LIMITS.login.limit);
+    expect(types).toContain("LOGIN_THROTTLED");
+  });
+});
+
+describe("authorizeCredentials TOTP throttle (#702)", () => {
+  const SECRET = "JBSWY3DPEHPK3PXP";
+  const headers = new Headers({ "x-forwarded-for": "203.0.113.9" });
+  const attempt = (totpCode: string) =>
+    authorizeCredentials({ email: EMAIL, password: PASSWORD, totpCode }, headers);
+  const currentCode = () =>
+    new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(SECRET) }).generate();
+
+  beforeEach(async () => {
+    await db.prisma.user.update({
+      where: { email: EMAIL },
+      data: { totpEnabled: true, totpSecret: encryptSecret(SECRET) },
+    });
+  });
+
+  it("asks for the code, then signs in with the right one", async () => {
+    await expect(attempt("")).rejects.toMatchObject({ code: "totp_required" });
+    await expect(attempt(currentCode())).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  it("refuses even the right code once the TOTP limit is spent", async () => {
+    for (let i = 0; i < RATE_LIMITS.totp.limit; i++) {
+      await expect(attempt("000000")).rejects.toMatchObject({ code: "invalid_totp" });
+    }
+    await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
+  });
+
+  it("counts wrong passwords against the login limit whether or not a code is sent", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+      const totpCode = i % 2 === 0 ? "123456" : "";
+      await expect(
+        authorizeCredentials({ email: EMAIL, password: "wrong", totpCode }, headers),
+      ).resolves.toBeNull();
+    }
+    await expect(attempt("")).rejects.toMatchObject({ code: "throttled" });
+    await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
+  });
+
+  it("keeps another address's counter separate", async () => {
+    for (let i = 0; i < RATE_LIMITS.totp.limit; i++) await attempt("000000").catch(() => {});
+    const other = new Headers({ "x-forwarded-for": "198.51.100.7" });
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD, totpCode: currentCode() }, other),
+    ).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  it("ignores a missing email or password", async () => {
+    await expect(authorizeCredentials({ email: EMAIL }, headers)).resolves.toBeNull();
+    await expect(authorizeCredentials(undefined)).resolves.toBeNull();
+  });
+});

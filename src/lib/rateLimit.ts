@@ -18,7 +18,14 @@ interface Bucket {
   resetAt: number;
 }
 
-const buckets = new Map<string, Bucket>();
+// Kept on globalThis, not in module scope: Next.js can load this module more
+// than once in one process (route handlers and server actions are bundled
+// separately), and each copy would otherwise keep its own counters, so a
+// limit enforced on one route would not be seen by another (#702).
+declare global {
+  var __hearthRateLimitBuckets: Map<string, Bucket> | undefined;
+}
+const buckets: Map<string, Bucket> = (globalThis.__hearthRateLimitBuckets ??= new Map());
 
 // Keeps the map from growing without bound on a long-running process. Cheap:
 // it only runs when a key is touched, and only walks expired entries.
@@ -169,6 +176,17 @@ export function consumeRateLimit(
     remaining: rule.limit - existing.count,
     retryAfterSeconds,
   };
+}
+
+/**
+ * Gives back one attempt counted with recordFailedAttempt(). Lets an
+ * authentication path count an attempt *before* its first await (so
+ * concurrent requests can't all pass the check while the counter is still
+ * empty) and refund it once the attempt turns out not to be a failure.
+ */
+export function refundAttempt(name: RateLimitName, identifier: string): void {
+  const bucket = buckets.get(`${name}:${identifier}`);
+  if (bucket && bucket.count > 0) bucket.count -= 1;
 }
 
 /**
