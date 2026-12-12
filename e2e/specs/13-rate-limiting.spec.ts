@@ -56,3 +56,37 @@ test("throttling is per-account, so one attacker can't lock everyone out", async
 
   await context.close();
 });
+
+// #702 — NextAuth's own credentials callback route used to skip the throttle
+// entirely. Guesses posted straight to it must count toward the same limit as
+// the login form, in the real server build.
+test("the credentials callback route shares the login form's throttle", async ({ playwright, browser }) => {
+  const email = "callback-probe@e2e.local";
+  const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
+  const callback = async () => {
+    const { csrfToken } = await (await api.get("/api/auth/csrf")).json();
+    const res = await api.post("/api/auth/callback/credentials", {
+      form: { email, password: WRONG_PASSWORD, csrfToken, callbackUrl: "/" },
+      maxRedirects: 0,
+    });
+    return res.headers()["location"] ?? "";
+  };
+
+  // The limit is 10; every direct guess counts, then the route refuses.
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    expect(await callback()).not.toContain("code=throttled");
+  }
+  expect(await callback()).toContain("code=throttled");
+
+  // The form sees the same counter.
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto("/login");
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill(WRONG_PASSWORD);
+  await page.locator("form button[type=submit]").click();
+  await expect(page.locator("body")).toContainText(/Too many attempts/);
+
+  await context.close();
+  await api.dispose();
+});
