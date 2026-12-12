@@ -1216,14 +1216,13 @@ queued: no reminders, no backups.
 - Password-reset, invitation and calendar-feed tokens are stored as hashes,
   never in the clear. A calendar feed URL is shown once, when you create it —
   generate a new one if you lose it.
-- Turning on two-factor authentication requires your current password. To
-  replace an authenticator, turn two-factor off first.
 - Failed sign-ins, two-factor codes, recovery codes, password-reset requests
   and passkey challenges are rate-limited, as are the document-extraction and
   assistant endpoints. Limits are per-account and per-address, held in memory,
-  and reset when the app restarts. Wrong current passwords when turning two-factor on
-  or off or changing your password count towards the same limit as failed
-  password sign-ins.
+  and reset when the app restarts.
+- Turning on two-factor requires your current password. Wrong passwords when
+  turning two-factor on or off or changing your password count toward the same
+  sign-in limit for your account and client address.
 - Uploaded files are checked by their actual contents, not the type your
   browser claims, before anything is stored or handed to the OCR tools.
 - Document AI-extraction prompts and the chat assistant's system prompt both
