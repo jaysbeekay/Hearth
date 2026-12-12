@@ -16,6 +16,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **CI and agent tooling no longer run whatever upstream publishes next**
+  (#713). The Codacy coverage upload downloads a pinned reporter release and
+  checks its SHA-512 instead of piping Codacy's latest install script into
+  bash, and the Codex MCP server packages in `.codex/config.toml` are pinned
+  to exact versions (their own dependencies still resolve at install time).
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over
