@@ -17,9 +17,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ### Security
 
 - **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker
-  image now takes `busybox`, `busybox-binsh` and `ssl_client` 1.38.0-r9 from
-  edge, as it already does for giflib and zlib. Drop it once v3.24 ships the
-  fix.
+  image now takes `busybox`, `busybox-binsh` and `ssl_client` 1.38.0-r9 or
+  later from edge, the way it took giflib and zlib before v3.24 caught up.
+  Drop it once v3.24 ships the fix.
 
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
