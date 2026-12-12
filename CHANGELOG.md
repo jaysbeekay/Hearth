@@ -37,6 +37,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Resetting a forgotten password now also removes the account's passkeys;
   add them again after signing in. Changing your password while signed in
   keeps them, and the sign-in page says so.
+- **Turning on two-factor asks for your password** (#708), so a
+  signed-in session alone can't put an authenticator on the account and
+  lock its member out. It also can't replace an authenticator that's
+  already on: turn it off first. Wrong passwords when turning two-factor
+  on or off, or changing your password, now count towards the sign-in
+  limit for that account.
 - **Sign-in throttle on every route** (#702). The password and TOTP attempt
   limits are now enforced in the credentials provider itself, so a client
   posting straight to NextAuth's credentials callback gets the same limits

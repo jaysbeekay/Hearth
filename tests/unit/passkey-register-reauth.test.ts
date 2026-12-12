@@ -61,7 +61,7 @@ describe("passkey registration options (#703)", () => {
     expect(await db.prisma.passkeyChallenge.count()).toBe(0);
     const events = await db.prisma.securityEventLog.findMany({ where: { userId } });
     expect(events.map((e) => [e.type, e.detail])).toEqual([
-      ["LOGIN_FAILED", "Wrong password when adding a passkey"],
+      ["LOGIN_FAILED", "Wrong password when trying to add a passkey"],
     ]);
   });
 
