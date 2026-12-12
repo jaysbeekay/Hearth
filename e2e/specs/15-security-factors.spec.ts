@@ -49,6 +49,7 @@ test("passkey registration and authentication work with a virtual authenticator"
 
   await page.goto("/settings/passkeys");
   await page.locator("#passkey-nickname").fill("E2E virtual authenticator");
+  await page.getByLabel("Current password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator("body")).toContainText("E2E virtual authenticator");
   const credentials = await cdp.send("WebAuthn.getCredentials", { authenticatorId });

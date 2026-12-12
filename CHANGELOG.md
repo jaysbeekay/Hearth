@@ -22,6 +22,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   consider `contracts-<timestamp>.db.enc` files. Copies you renamed by hand
   are left alone, so clear those out yourself. S3 pruning also reads every
   page of the listing, so a bucket with over 1,000 backups keeps the newest.
+- **Two-factor codes work once** (#708). A code that has signed in, or
+  one older than it, is refused, and a recovery code sent twice at once
+  is accepted only once. The code you type to turn two-factor on counts as used,
+  so to sign in straight afterwards, wait for the next code.
+- **Adding a passkey asks for your password** (#703). A passkey signs
+  in on its own, so a signed-in session is no longer enough to add one.
+  Resetting a forgotten password now also removes the account's passkeys;
+  add them again after signing in. Changing your password while signed in
+  keeps them, and the sign-in page says so.
 - **Sign-in throttle on every route** (#702). The password and TOTP attempt
   limits are now enforced in the credentials provider itself, so a client
   posting straight to NextAuth's credentials callback gets the same limits

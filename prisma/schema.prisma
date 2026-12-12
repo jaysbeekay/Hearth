@@ -239,6 +239,9 @@ model User {
   documentShareLinks    DocumentShareLink[]   @relation("DocumentShareLinksCreated")
   totpSecret            String?
   totpEnabled           Boolean              @default(false)
+  // Time step of the last TOTP code that signed in; that code and older
+  // ones are refused, so a code can only be used once (#708).
+  totpLastUsedStep      Int?
   totpRecoveryCodes     String?
 
   @@map("users")

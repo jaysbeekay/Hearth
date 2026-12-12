@@ -18,9 +18,9 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ passwordChanged?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ passwordChanged?: string; passkeysKept?: string; callbackUrl?: string }>;
 }) {
-  const { passwordChanged, callbackUrl } = await searchParams;
+  const { passwordChanged, passkeysKept, callbackUrl } = await searchParams;
   const requestHeaders = await headers();
   // #341 — where to send the user once they're signed in: the page they were
   // bounced from by src/proxy.ts, reduced to a same-origin path.
@@ -58,6 +58,7 @@ export default async function LoginPage({
           <Banner tone="plain" role="status">
             Password updated. Changing it signs out every device, so sign in again with your
             new password.
+            {passkeysKept && " Your passkeys still work. You can review them under Settings, Passkeys."}
           </Banner>
         )}
         <SignedOutCacheCleanup />
