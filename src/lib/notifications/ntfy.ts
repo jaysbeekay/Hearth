@@ -1,5 +1,5 @@
 import { getNtfyConfig, isNtfyConfigured } from "@/lib/appSettings";
-import { assertSafeOutboundUrl } from "@/lib/net/outbound";
+import { failureMessage, safeFetch } from "@/lib/net/outbound";
 import { buildNtfyReminder, type ReminderInput } from "@/lib/notifications/reminderContent";
 
 function stripNewlines(value: string) {
@@ -18,16 +18,15 @@ export async function sendTestNtfy() {
   };
   if (ntfy.token) headers.Authorization = `Bearer ${ntfy.token}`;
 
-  await assertSafeOutboundUrl(url);
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: "This is a test notification from Hearth.",
-    signal: AbortSignal.timeout(10_000),
-  });
+  // Doesn't follow redirects (#709): a 3xx is reported as a failure.
+  const { response } = await safeFetch(
+    url,
+    { method: "POST", headers, body: "This is a test notification from Hearth." },
+    { timeoutMs: 10_000, maxBytes: 64 * 1024 },
+  );
 
   if (!response.ok) {
-    throw new Error(`ntfy request failed with status ${response.status}`);
+    throw new Error(`ntfy request failed: ${failureMessage(response.status)}`);
   }
 }
 
@@ -44,15 +43,14 @@ export async function sendNtfyReminder(input: ReminderInput) {
     headers.Authorization = `Bearer ${ntfy.token}`;
   }
 
-  await assertSafeOutboundUrl(url);
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body,
-    signal: AbortSignal.timeout(10_000),
-  });
+  // Doesn't follow redirects (#709): a 3xx is reported as a failure.
+  const { response } = await safeFetch(
+    url,
+    { method: "POST", headers, body },
+    { timeoutMs: 10_000, maxBytes: 64 * 1024 },
+  );
 
   if (!response.ok) {
-    throw new Error(`ntfy request failed with status ${response.status}`);
+    throw new Error(`ntfy request failed: ${failureMessage(response.status)}`);
   }
 }
