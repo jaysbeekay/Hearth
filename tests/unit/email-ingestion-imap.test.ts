@@ -20,12 +20,15 @@ vi.mock("@/lib/prisma", () => ({ prisma }));
 vi.mock("@/lib/appSettings", () => ({
   isEmailIngestionConfigured: vi.fn().mockResolvedValue(true),
   getEmailIngestConfig: vi.fn().mockResolvedValue(config),
+  setAppSetting: vi.fn(),
 }));
 vi.mock("@/lib/storage", () => ({ saveInboxDocument: vi.fn().mockResolvedValue({ storedName: "stored.pdf", size: 3, sha256: "hash" }) }));
 vi.mock("@/lib/documents/textExtraction", () => ({ extractSearchableText: vi.fn().mockResolvedValue("receipt text") }));
 vi.mock("@/lib/documents/inboxIntake", () => ({ computeInboxIntake: vi.fn().mockResolvedValue({ status: "PENDING", guessedType: "INVOICE" }) }));
 
+import { setAppSetting } from "@/lib/appSettings";
 import { runEmailIngestion, type EmailIngestionClient } from "@/lib/emailIngestion/scheduler";
+import { LAST_SKIPPED_KEY } from "@/lib/emailIngestion/parser";
 
 function fakeClient(messages: Buffer[], asStream = false): EmailIngestionClient {
   return {
@@ -68,7 +71,9 @@ describe("email ingestion IMAP seam", () => {
   });
 
   // #711: with an allowed-senders list, mail from anyone else is skipped and
-  // marked handled so it isn't fetched again, and nothing reaches the Inbox.
+  // marked read, and nothing reaches the Inbox. It isn't recorded as
+  // processed, so marking it unread brings it back in; the last sender
+  // skipped is saved for the settings page (#711 review).
   it("skips senders not on the allowed list and files mail from those on it", async () => {
     vi.clearAllMocks();
     const mail = (from: string, id: string) =>
@@ -87,8 +92,12 @@ describe("email ingestion IMAP seam", () => {
 
       expect(result).toEqual({ checked: 4, ingested: 2, skipped: 2 });
       expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(2);
-      expect(prisma.processedEmailMessage.create).toHaveBeenCalledTimes(4);
+      expect(prisma.processedEmailMessage.create).toHaveBeenCalledTimes(2);
       expect(client.messageFlagsAdd).toHaveBeenCalledTimes(4);
+      expect(vi.mocked(setAppSetting).mock.calls.map(([key, value]) => [key, JSON.parse(value).from])).toEqual([
+        [LAST_SKIPPED_KEY, "stranger@elsewhere.example"],
+        [LAST_SKIPPED_KEY, "someone@notfamily.example"],
+      ]);
       const filedFrom = prisma.inboxDocument.create.mock.calls.map((call) => call[0]?.data?.fromAddress);
       expect(filedFrom).toEqual(["ME@example.com", "kid@family.example"]);
     } finally {

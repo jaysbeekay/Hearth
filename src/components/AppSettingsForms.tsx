@@ -144,7 +144,7 @@ export function EmailIngestForm({
         <Field
           label="Allowed senders"
           htmlFor="emailIngestAllowedSenders"
-          hint="Addresses or @domains, separated by commas. Mail from anyone else is skipped. Leave empty to accept any sender. Sender addresses can be forged, so this keeps out strangers, not a determined attacker."
+          hint="Addresses or @domains (that exact domain, not its subdomains), separated by commas. Mail from anyone else is marked read and skipped. Leave empty to accept any sender, or the list in EMAIL_INGEST_ALLOWED_SENDERS if that is set. Sender addresses can be forged, so this keeps out strangers, not a determined attacker."
         >
           <input id="emailIngestAllowedSenders" name="emailIngestAllowedSenders" defaultValue={current.allowedSenders} placeholder="you@example.com, @family.example" className={inputClass} />
         </Field>

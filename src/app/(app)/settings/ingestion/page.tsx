@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { getEmailIngestConfig, isAppSettingSet } from "@/lib/appSettings";
+import { getAppSetting, getEmailIngestConfig, isAppSettingSet } from "@/lib/appSettings";
+import { LAST_SKIPPED_KEY, parseLastSkipped } from "@/lib/emailIngestion/parser";
+import { formatTimestamp } from "@/lib/utils";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { saveEmailIngestSettings, testEmailIngestConnection } from "@/lib/actions/app-settings";
 import { EmailIngestForm } from "@/components/AppSettingsForms";
 import { SaveChangesGroup } from "@/components/SaveChangesGroup";
@@ -17,10 +20,13 @@ export default async function IngestionSettingsPage() {
   const session = await auth();
   if (session?.user.role !== "ADMIN") redirect("/settings");
 
-  const [emailIngest, emailIngestPasswordIsSet] = await Promise.all([
+  const [emailIngest, emailIngestPasswordIsSet, lastSkippedValue, { dateFormat, displayTimeZone }] = await Promise.all([
     getEmailIngestConfig(),
     isAppSettingSet("emailIngest.password"),
+    getAppSetting(LAST_SKIPPED_KEY),
+    getUserPreferences(),
   ]);
+  const lastSkipped = parseLastSkipped(lastSkippedValue);
 
   return (
     <PageShell width="form">
@@ -53,6 +59,13 @@ export default async function IngestionSettingsPage() {
               passwordIsSet: emailIngestPasswordIsSet,
             }}
           />
+          {lastSkipped && (
+            <p className="text-xs text-muted">
+              Last message skipped because its sender isn&apos;t on the list: from {lastSkipped.from},{" "}
+              {formatTimestamp(lastSkipped.at, dateFormat, displayTimeZone)}. It was marked as read; mark it unread
+              in the mailbox to bring it in after updating the list.
+            </p>
+          )}
         </Card>
       </SaveChangesGroup>
     </PageShell>

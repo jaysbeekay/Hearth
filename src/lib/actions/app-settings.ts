@@ -99,7 +99,7 @@ export async function saveEmailIngestSettings(
   const invalid = invalidSenderEntries(allowedSenders);
   if (invalid.length > 0) {
     return {
-      error: `"${invalid[0]}" isn't an email address or @domain.`,
+      error: `${invalid.map((entry) => `"${entry}"`).join(", ")} ${invalid.length === 1 ? "isn't an email address or @domain" : "aren't email addresses or @domains"}.`,
       field: "emailIngestAllowedSenders",
     };
   }

@@ -14,27 +14,48 @@ const db = setupTestDb();
 
 describe("allowed senders", () => {
   it("allows everyone when the list is empty", () => {
-    expect(isSenderAllowed("anyone@example.com", [])).toBe(true);
-    expect(isSenderAllowed(null, [])).toBe(true);
+    expect(isSenderAllowed(["anyone@example.com"], [])).toBe(true);
+    expect(isSenderAllowed([], [])).toBe(true);
   });
 
   it("matches whole addresses and @domains, ignoring case", () => {
     const allowed = parseAllowedSenders(" Me@Example.com, @family.example ;other@x.example ");
     expect(allowed).toEqual(["me@example.com", "@family.example", "other@x.example"]);
-    expect(isSenderAllowed("ME@example.COM", allowed)).toBe(true);
-    expect(isSenderAllowed("kid@Family.example", allowed)).toBe(true);
-    expect(isSenderAllowed("kid@sub.family.example", allowed)).toBe(false);
-    expect(isSenderAllowed("x@notfamily.example", allowed)).toBe(false);
-    expect(isSenderAllowed("someone-me@example.com", allowed)).toBe(false);
-    expect(isSenderAllowed(null, allowed)).toBe(false);
-    expect(isSenderAllowed("no-at-sign", allowed)).toBe(false);
+    expect(isSenderAllowed(["ME@example.COM"], allowed)).toBe(true);
+    expect(isSenderAllowed(["kid@Family.example"], allowed)).toBe(true);
+    expect(isSenderAllowed(["kid@sub.family.example"], allowed)).toBe(false);
+    expect(isSenderAllowed(["x@notfamily.example"], allowed)).toBe(false);
+    expect(isSenderAllowed(["someone-me@example.com"], allowed)).toBe(false);
+    expect(isSenderAllowed([], allowed)).toBe(false);
+    expect(isSenderAllowed(["no-at-sign"], allowed)).toBe(false);
+  });
+
+  // #711 review: a second From address can't ride along with an allowed one.
+  it("needs every From address to be allowed", () => {
+    const allowed = parseAllowedSenders("me@example.com");
+    expect(isSenderAllowed(["me@example.com", "x@evil.example"], allowed)).toBe(false);
+  });
+
+  // #711 review: the mail parser gives Unicode domains, an admin may type
+  // punycode; both are compared in punycode.
+  it("matches a domain written in punycode or Unicode", () => {
+    expect(isSenderAllowed(["a@bücher.example"], parseAllowedSenders("@xn--bcher-kva.example"))).toBe(true);
+    expect(isSenderAllowed(["a@xn--bcher-kva.example"], parseAllowedSenders("@Bücher.example"))).toBe(true);
   });
 
   it("flags entries that aren't an address or @domain", () => {
-    expect(invalidSenderEntries(["a@b.example", "@b.example", "b.example", "a@b", "@"])).toEqual([
+    const entries = parseAllowedSenders(
+      "a@b.example @b.example b.example a@b @ <a@b.example> mailto:a@b.example @*.b.example @b.example. @...",
+    );
+    expect(invalidSenderEntries(entries)).toEqual([
       "b.example",
       "a@b",
       "@",
+      "<a@b.example>",
+      "mailto:a@b.example",
+      "@*.b.example",
+      "@b.example.",
+      "@...",
     ]);
   });
 
