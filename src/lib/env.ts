@@ -99,6 +99,7 @@ export const env = {
       password: optional("BACKUP_SFTP_PASSWORD"),
       privateKey: optional("BACKUP_SFTP_PRIVATE_KEY"),
       remotePath: optional("BACKUP_SFTP_REMOTE_PATH", "/backups"),
+      hostKeyFingerprint: optional("BACKUP_SFTP_HOST_KEY_FINGERPRINT"),
     },
     local: {
       path: optional("BACKUP_LOCAL_PATH"),

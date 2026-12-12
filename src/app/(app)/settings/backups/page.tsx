@@ -118,6 +118,7 @@ export default async function BackupsPage() {
                 port: sftp.port,
                 username: sftp.username,
                 remotePath: sftp.remotePath,
+                hostKeyFingerprint: sftp.hostKeyFingerprint,
                 passwordIsSet: sftpPasswordIsSet,
                 privateKeyIsSet: sftpPrivateKeyIsSet,
               },

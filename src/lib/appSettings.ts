@@ -121,6 +121,29 @@ export function encodeAppSetting(key: string, value: string): { value: string; e
   return { value: encrypted ? encryptSecret(value) : value, encrypted };
 }
 
+/**
+ * Encrypts secret settings saved before ENCRYPTION_KEY was set (#710). They
+ * otherwise stay in the clear until someone saves them again. Idempotent:
+ * once done, nothing matches. Conditional on the row being unchanged, so a
+ * save racing this keeps its own value. Returns how many rows it encrypted.
+ */
+export async function backfillAppSettingSecrets(): Promise<number> {
+  if (!isEncryptionConfigured()) return 0;
+  const plaintext = await prisma.appSetting.findMany({
+    where: { encrypted: false, key: { in: [...ENCRYPTED_KEYS] } },
+  });
+  let done = 0;
+  for (const row of plaintext) {
+    if (!row.value) continue;
+    const { count } = await prisma.appSetting.updateMany({
+      where: { key: row.key, encrypted: false, value: row.value },
+      data: { value: encryptSecret(row.value), encrypted: true },
+    });
+    done += count;
+  }
+  return done;
+}
+
 // Returns whether a key currently has a value stored in the DB.
 export async function isAppSettingSet(key: string): Promise<boolean> {
   const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
@@ -287,6 +310,7 @@ export async function getSftpConfig() {
       "backup.sftp.password",
       "backup.sftp.privateKey",
       "backup.sftp.remotePath",
+      "backup.sftp.hostKeyFingerprint",
     ],
     {
       "backup.sftp.host": env.backup.sftp.host,
@@ -295,6 +319,7 @@ export async function getSftpConfig() {
       "backup.sftp.password": env.backup.sftp.password,
       "backup.sftp.privateKey": env.backup.sftp.privateKey,
       "backup.sftp.remotePath": env.backup.sftp.remotePath,
+      "backup.sftp.hostKeyFingerprint": env.backup.sftp.hostKeyFingerprint,
     },
   );
   return {
@@ -304,6 +329,7 @@ export async function getSftpConfig() {
     password: s["backup.sftp.password"],
     privateKey: s["backup.sftp.privateKey"],
     remotePath: s["backup.sftp.remotePath"] || "/backups",
+    hostKeyFingerprint: s["backup.sftp.hostKeyFingerprint"],
   };
 }
 
