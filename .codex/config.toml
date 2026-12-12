@@ -5,8 +5,12 @@ approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 web_search = "live"
 
-# #713: npx packages pinned to exact versions so a new upstream release
-# isn't run unreviewed. server-github is archived upstream (2025.4.8 is final).
+# #713: npx packages pinned to exact versions, each at least a week old when
+# pinned, so a new upstream release isn't run unreviewed. This pins the
+# package itself; npx still resolves its dependencies at install time.
+# server-github is archived upstream and no longer maintained (2025.4.8 is
+# its last release); replacing it with GitHub's own MCP server is a
+# follow-up.
 
 [mcp_servers.github]
 command = "npx"
@@ -14,7 +18,7 @@ args = ["-y", "@modelcontextprotocol/server-github@2025.4.8"]
 
 [mcp_servers.context7]
 command = "npx"
-args = ["-y", "@upstash/context7-mcp@4.9.9"]
+args = ["-y", "@upstash/context7-mcp@4.9.5"]
 
 [mcp_servers.exa]
 url = "https://mcp.exa.ai/mcp"
@@ -25,7 +29,7 @@ args = ["-y", "@modelcontextprotocol/server-memory@2.2.3"]
 
 [mcp_servers.playwright]
 command = "npx"
-args = ["-y", "@playwright/mcp@0.0.87", "--extension"]
+args = ["-y", "@playwright/mcp@0.0.86", "--extension"]
 
 [mcp_servers.sequential-thinking]
 command = "npx"
