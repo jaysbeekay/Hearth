@@ -16,6 +16,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **`docker-compose.https.yml` now passes `SETUP_TOKEN`** (#704), and the
+  other variables it had fallen behind on (`AUTH_TRUST_HOST`,
+  `DISABLE_INTERNAL_SCHEDULER`, `AI_EGRESS_PROXY_URL`,
+  `AI_EGRESS_PROXY_CA_CERT`, `BACKUP_LOCAL_PATH`). Before, the first-run setup
+  gate was off on HTTPS compose deployments even with `SETUP_TOKEN` set.
+  README's copy of `docker-compose.yml` is brought back in line too; it still
+  had a guessable default `NTFY_TOPIC`.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
