@@ -8,7 +8,11 @@ export function parseJsonObject(raw: string): Record<string, unknown> | null {
     .replace(/^```(?:json)?/i, "")
     .replace(/```$/, "")
     .trim();
-  const candidate = cleaned.match(/\{[\s\S]*\}/)?.[0] ?? cleaned;
+  // From the first "{" to the last "}". Found by index, not /\{[\s\S]*\}/,
+  // which is quadratic on output full of "{" (#711).
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  const candidate = start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
 
   try {
     const parsed = JSON.parse(candidate);

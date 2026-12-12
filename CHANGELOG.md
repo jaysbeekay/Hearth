@@ -16,6 +16,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Field extraction no longer stalls on very long lines** (#711). The
+  labelled-value patterns took time quadratic in a line's length, so one huge
+  line in an uploaded or emailed document could block the server; lines over
+  500 characters are now skipped when looking for a labelled value, and only
+  the first 200 labelled lines are tried. The email-address pattern and the
+  parser for AI providers' JSON replies had the same problem and are fixed.
 - **Backup pruning only deletes Hearth's own backups** (#710). Local, SFTP
   and S3 pruning used to remove every file in the backup directory (or
   under the bucket's `backups/` prefix) beyond the newest N; they now only
