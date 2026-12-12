@@ -105,13 +105,11 @@ export async function authorizeCredentials(
   const perAddress = isKnownAddress(address);
   if (perAddress) recordFailedAttempt("login", key);
   recordFailedAttempt("loginAccount", normalisedEmail);
-  if (code) recordFailedAttempt("totp", key);
 
   const user = await prisma.user.findUnique({ where: { email: normalisedEmail } });
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : false;
   if (!user || !valid) {
     // A wrong password counts toward "login" only.
-    if (code) refundAttempt("totp", key);
     await logSecurityEvent({ type: "LOGIN_FAILED", email: normalisedEmail, address });
     return null;
   }
@@ -125,7 +123,11 @@ export async function authorizeCredentials(
       resetRateLimit("login", key);
       throw new TotpRequiredSignin();
     }
-    // A wrong code stays counted toward "totp".
+    // Counted only once the password is right (#708 review): without a
+    // known address every client shares this key, and wrong-password
+    // requests carrying a code mustn't use up the member's code attempts.
+    // A wrong code stays counted.
+    recordFailedAttempt("totp", key);
     if (!(await totpVerified(user, code))) throw new InvalidTotpSignin();
   }
 

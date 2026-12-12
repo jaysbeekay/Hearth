@@ -168,6 +168,19 @@ describe("authorizeCredentials TOTP throttle (#702)", () => {
     await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
   });
 
+  // #708 review: without TRUST_PROXY every client shares this counter, so
+  // wrong-password requests carrying a code mustn't use up the member's code
+  // attempts; only a caller with the password reaches the code check.
+  it("doesn't count a code sent with a wrong password toward the TOTP limit", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    for (let i = 0; i < RATE_LIMITS.totp.limit + 2; i++) {
+      await authorizeCredentials({ email: EMAIL, password: "wrong", totpCode: "000000" }, new Headers());
+    }
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD, totpCode: currentCode() }, new Headers()),
+    ).resolves.toMatchObject({ email: EMAIL });
+  });
+
   it("keeps another address's counter separate", async () => {
     for (let i = 0; i < RATE_LIMITS.totp.limit; i++) await attempt("000000").catch(() => {});
     const other = new Headers({ "x-forwarded-for": "198.51.100.7" });
@@ -306,20 +319,26 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
     });
   });
 
-  // #708 review: re-entering the password for a sensitive change counts
-  // toward the same account-wide ceiling, so a stolen session can't rotate
-  // addresses to guess it there instead.
-  it("counts wrong passwords at a re-confirmation toward the account ceiling", async () => {
+  // #708 review: re-confirmation has its own per-member counter, so a
+  // stranger using up the sign-in ceiling can't also stop the signed-in
+  // member from changing their password or adding a second factor, and a
+  // stolen session rotating addresses gets no more guesses there.
+  it("lets the member re-confirm while strangers hold sign-in at the account ceiling", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
     const user = await db.prisma.user.findUniqueOrThrow({ where: { email: EMAIL } });
-    const perAddress = RATE_LIMITS.login.limit;
-    const addresses = Math.ceil(RATE_LIMITS.loginAccount.limit / perAddress);
-    for (let a = 0; a < addresses; a++) {
-      for (let i = 0; i < perAddress; i++) {
-        await confirmCurrentPassword(user.id, "wrong", from(`203.0.113.${a}`), "test");
-      }
-    }
-    await expect(
-      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
-    ).rejects.toMatchObject({ code: "throttled" });
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit; i++) await wrong(new Headers());
+    await expect(confirmCurrentPassword(user.id, PASSWORD, new Headers(), "test")).resolves.toEqual({ ok: true });
   });
+
+  it("caps wrong re-confirmations per member however the address changes", async () => {
+    const user = await db.prisma.user.findUniqueOrThrow({ where: { email: EMAIL } });
+    for (let i = 0; i < RATE_LIMITS.reauth.limit; i++) {
+      await confirmCurrentPassword(user.id, "wrong", from(`203.0.113.${i}`), "test");
+    }
+    await expect(confirmCurrentPassword(user.id, PASSWORD, from("198.51.100.1"), "test")).resolves.toMatchObject({
+      ok: false,
+      status: 429,
+    });
+  });
+
 });

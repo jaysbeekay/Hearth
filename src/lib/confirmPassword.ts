@@ -1,7 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { clientAddress, isKnownAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
-import { credentialsThrottle, credentialsThrottleKey, throttleDetail } from "@/lib/signInThrottle";
+import { checkRateLimit, clientAddress, RATE_LIMITS, recordFailedAttempt, resetRateLimit } from "@/lib/rateLimit";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
 export type PasswordConfirmation =
@@ -13,8 +12,9 @@ export type PasswordConfirmation =
  * mustn't be enough for: adding a passkey (#703) or turning on two-factor
  * (#708). Either would give whoever holds the session (an unlocked device, a
  * stolen cookie) a lasting way in, or lock the member out. Wrong passwords
- * count against the same counter as the login form, keyed the same way
- * (account email and client address).
+ * count against the member's own "reauth" counter (#708 review), not the
+ * sign-in ones, so a stranger guessing at the sign-in form can't stop the
+ * member from making these changes.
  *
  * `action` finishes the sentences shown and logged, e.g. "add a passkey".
  */
@@ -48,18 +48,14 @@ export async function confirmCurrentPassword(
   }
 
   const address = clientAddress(headers);
-  const key = credentialsThrottleKey(user.email, address);
-  // #708: the same limits as sign-in, account-wide ceiling included, so a
-  // stolen session can't rotate addresses to guess the password here.
-  const email = user.email.toLowerCase().trim();
-  const throttle = credentialsThrottle(email, address, "");
-  if (throttle) {
+  const throttle = checkRateLimit("reauth", userId);
+  if (!throttle.allowed) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",
       userId,
       email: user.email,
       address,
-      detail: throttleDetail(throttle),
+      detail: `Too many wrong passwords when re-confirming; paused for up to ${Math.ceil(RATE_LIMITS.reauth.windowMs / 60_000)} minutes`,
     });
     return {
       ok: false,
@@ -72,9 +68,7 @@ export async function confirmCurrentPassword(
   // Counted before the bcrypt await, in the same synchronous step as the
   // check, so concurrent guesses can't all pass while the counter is empty.
   // A right password clears it, as a successful sign-in does.
-  // "login" counts only where it's checked: per address, when known.
-  if (isKnownAddress(address)) recordFailedAttempt("login", key);
-  recordFailedAttempt("loginAccount", email);
+  recordFailedAttempt("reauth", userId);
   if (!(await bcrypt.compare(password, user.passwordHash))) {
     await logSecurityEvent({
       type: "LOGIN_FAILED",
@@ -85,7 +79,6 @@ export async function confirmCurrentPassword(
     });
     return { ok: false, status: 403, error: "Incorrect password." };
   }
-  resetRateLimit("login", key);
-  refundAttempt("loginAccount", email);
+  resetRateLimit("reauth", userId);
   return { ok: true };
 }

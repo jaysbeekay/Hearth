@@ -68,6 +68,12 @@ export const RATE_LIMITS = {
   // budget without end. Higher than login, so one address guessing can't
   // lock the account out by itself.
   loginAccount: { limit: 50, windowMs: 15 * 60_000 },
+  // Wrong passwords when re-confirming before a sensitive change, per
+  // member (#708 review). Its own counter, not the sign-in ones: a stranger
+  // using up the account-wide sign-in ceiling mustn't also stop the signed-in
+  // member from changing their password or adding a second factor, and
+  // keyed by member it holds however a stolen session rotates addresses.
+  reauth: { limit: 10, windowMs: 15 * 60_000 },
   // Six digits is a million possibilities, but a 30-second step and a
   // tolerance window make untethered guessing viable without a cap.
   totp: { limit: 8, windowMs: 10 * 60_000 },

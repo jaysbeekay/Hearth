@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { ORIGIN } from "../helpers/softAuthenticator";
-import { __clearAllRateLimits, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
+import { __clearAllRateLimits, checkRateLimit, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
 import { auth } from "@/lib/auth";
 
 // #703 — a passkey signs in on its own, so adding one needs the
@@ -73,14 +73,32 @@ describe("passkey registration options (#703)", () => {
     ]);
   });
 
+  // #708 review: signed-out requests used to spend the challenge bucket
+  // passkey sign-in shares before the session check refused them.
+  it("doesn't spend the challenge limit on signed-out requests", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
+    for (let i = 0; i < RATE_LIMITS.passkeyChallengeShared.limit + 1; i++) {
+      expect((await options({ password: PASSWORD })).status).toBe(401);
+    }
+    expect(checkRateLimit("passkeyChallengeShared", "unknown").remaining).toBe(RATE_LIMITS.passkeyChallengeShared.limit);
+  });
+
   it("refuses a password that is too long, without comparing it", async () => {
     expect((await options({ password: "x".repeat(1025) })).status).toBe(400);
     expect(await db.prisma.securityEventLog.count()).toBe(0);
   });
 
-  it("shares the login form's counter for this account and address", async () => {
+  // #708 review: a stranger using up the sign-in limits mustn't stop the
+  // signed-in member from adding a passkey; re-confirmation has its own.
+  it("isn't blocked by the sign-in limits, which strangers can use up", async () => {
     const { email } = await db.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit; i++) recordFailedAttempt("loginAccount", email);
     for (let i = 0; i < RATE_LIMITS.login.limit; i++) recordFailedAttempt("login", `${email}|203.0.113.5`);
+    expect((await options({ password: PASSWORD })).status).toBe(200);
+  });
+
+  it("is limited per member, so changing address doesn't buy more guesses", async () => {
+    for (let i = 0; i < RATE_LIMITS.reauth.limit; i++) recordFailedAttempt("reauth", userId);
     expect((await options({ password: PASSWORD })).status).toBe(429);
   });
 
@@ -102,7 +120,7 @@ describe("passkey registration options (#703)", () => {
   });
 
   it("throttles repeated wrong passwords, even when the right one follows", async () => {
-    for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
+    for (let i = 0; i < RATE_LIMITS.reauth.limit; i++) {
       expect((await options({ password: "wrong" })).status).toBe(403);
     }
     const res = await options({ password: PASSWORD });

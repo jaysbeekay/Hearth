@@ -51,6 +51,19 @@ describe("password reset logging volume", () => {
     expect(rows.filter((r) => r.detail?.startsWith("Throttled"))).toHaveLength(1);
   });
 
+  // #708 review: behind a proxy the address cap alone let a client rotating
+  // addresses send any number of resets to one inbox.
+  it("caps one email's requests however the address changes", async () => {
+    resetRateLimit("passwordReset", "email:inbox@example.com");
+    for (let i = 0; i < RATE_LIMITS.passwordReset.limit + 3; i++) {
+      from(`192.0.2.${i}`);
+      await requestPasswordReset(null, form("inbox@example.com"));
+    }
+    const rows = (await resetRows()).filter((r) => r.email === "inbox@example.com");
+    expect(rows).toHaveLength(RATE_LIMITS.passwordReset.limit + 1);
+    expect(rows.filter((r) => r.detail?.startsWith("Throttled: this email"))).toHaveLength(1);
+  });
+
   it("caps rows across rotating addresses and keeps earlier sign-in failures in view", async () => {
     await db.prisma.securityEventLog.create({ data: { type: "LOGIN_FAILED", email: "victim@example.com" } });
     for (let i = 0; i < 150; i++) {

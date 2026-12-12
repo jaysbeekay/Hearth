@@ -6,10 +6,10 @@ import { checkRateLimit, isKnownAddress, RATE_LIMITS, type RateLimitResult } fro
 // next-auth.
 
 /**
- * The throttle key for a sign-in attempt. Keyed by account *and* address:
- * keying on the account alone would let an attacker lock every household
- * member out by guessing against each in turn, and keying on the address
- * alone would lock out a whole household behind one NAT.
+ * The key for the per-address sign-in limits ("login", "totp"). Keyed by
+ * account *and* address, so one client guessing can't lock the account for
+ * everyone else and one NAT can't lock out a whole household. The
+ * account-wide ceiling ("loginAccount") is keyed by the email alone.
  */
 export function credentialsThrottleKey(email: string, address: string): string {
   return `${email.toLowerCase().trim()}|${address}`;

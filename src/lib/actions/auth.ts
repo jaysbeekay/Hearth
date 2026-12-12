@@ -594,7 +594,7 @@ const GENERIC_RESET_MESSAGE = "If that email exists, we've sent a password reset
 // Anyone can ask for a reset without signing in, so these rows share one
 // budget across all addresses (passwordResetLog); past it, one row says
 // logging is paused. A failed send is always logged: it needs a real account
-// and is capped by the per-address send limit.
+// and is capped by the per-email send limit.
 async function logResetRequest(email: string, address: string, detail: string, userId?: string) {
   if (!checkRateLimit("passwordResetLog", "all").allowed) return;
   consumeRateLimit("passwordResetLog", "all");
@@ -610,6 +610,20 @@ async function logResetRequest(email: string, address: string, detail: string, u
   });
 }
 
+/**
+ * Counts a reset request against its email's cap and, when the address is
+ * known, its address's. "refused" when either is already used up; otherwise
+ * which one this request just used up ("email" or "address"), or null.
+ */
+function resetThrottle(email: string, address: string): "refused" | "email" | "address" | null {
+  const byEmail = consumeRateLimit("passwordReset", `email:${email}`);
+  const byAddress = isKnownAddress(address) ? consumeRateLimit("passwordReset", address) : null;
+  if (!byEmail.allowed || (byAddress && !byAddress.allowed)) return "refused";
+  if (byEmail.remaining === 0) return "email";
+  if (byAddress?.remaining === 0) return "address";
+  return null;
+}
+
 export async function requestPasswordReset(
   _prevState: ActionState,
   formData: FormData,
@@ -619,28 +633,24 @@ export async function requestPasswordReset(
     return { ...issueState(parsed.error) };
   }
 
-  // Capped per address where the address is known: the email is whatever
-  // the caller typed, and this bounds both enumeration attempts and the
-  // volume of mail the app can be made to send. Without TRUST_PROXY every
-  // client shares one address, so a per-address cap would let anyone use up
-  // everyone's resets; the cap is per email instead (#708), which still
-  // bounds the mail, since only an existing account gets any.
+  // Capped per email, so rotating addresses can't flood one inbox, and also
+  // per address where the address is known, which bounds enumeration and the
+  // mail one client can make the app send. Without TRUST_PROXY every client
+  // shares one address, so a per-address cap there would let anyone use up
+  // everyone's resets; only the per-email cap applies (#708).
   const address = clientAddress(await headers());
-  const resetKey = isKnownAddress(address) ? address : `email:${parsed.data.email}`;
-  const resetThrottle = consumeRateLimit("passwordReset", resetKey);
-  if (!resetThrottle.allowed) {
+  const refusedBy = resetThrottle(parsed.data.email, address);
+  if (refusedBy === "refused") {
     // Same generic response as the success path: whether the throttle fired
     // must not reveal that the account exists. Not logged: the request that
-    // used up the address's last slot already said so.
+    // used up the last slot already said so.
     return { success: GENERIC_RESET_MESSAGE };
   }
-  if (resetThrottle.remaining === 0) {
+  if (refusedBy) {
     await logResetRequest(
       parsed.data.email,
       address,
-      isKnownAddress(address)
-        ? "Throttled: this address has used its reset requests for the hour; further ones are refused"
-        : "Throttled: this email has used its reset requests for the hour; further ones are refused",
+      `Throttled: this ${refusedBy} has used its reset requests for the hour; further ones are refused`,
     );
   }
 
