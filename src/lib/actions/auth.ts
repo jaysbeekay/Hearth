@@ -539,7 +539,10 @@ export async function changePassword(
   ]);
   await logSecurityEvent({ type: "PASSWORD_CHANGED", userId: user.id, email: user.email });
 
-  await signOut({ redirectTo: "/login?passwordChanged=1" });
+  // Unlike a reset, a signed-in change proves the old password, so passkeys
+  // stay (#703). Say so on the login page, so they aren't a surprise.
+  const passkeys = await prisma.passkeyCredential.count({ where: { userId: user.id } });
+  await signOut({ redirectTo: passkeys > 0 ? "/login?passwordChanged=1&passkeysKept=1" : "/login?passwordChanged=1" });
   return { success: "Password updated." };
 }
 
