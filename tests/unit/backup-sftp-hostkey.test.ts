@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ssh2 from "ssh2";
 import { getSftpConfig } from "@/lib/appSettings";
-import { hostKeyFingerprint, normaliseFingerprint, SHA256_FINGERPRINT } from "@/lib/backup/hostKey";
+import { hostKeyFingerprint, normaliseFingerprint, parseFingerprints, SHA256_FINGERPRINT } from "@/lib/backup/hostKey";
 
 // #710 — SFTP backups accepted any host key, so whoever sat between Hearth
 // and the server could take the password and the backups. With a saved
@@ -99,6 +99,23 @@ describe("SFTP host key check", () => {
     expect(uploads).toEqual(["/backups/contracts-y.db.enc"]);
   });
 
+  // A server has one key per type and the client picks which it is shown,
+  // so all of them can be saved and any one matches (#710 review).
+  it("accepts any of several saved fingerprints", async () => {
+    configure(`SHA256:${"B".repeat(43)}, ${realFingerprint}\nSHA256:${"C".repeat(43)}`);
+    await uploadToSftp(Buffer.from("backup"), "contracts-m.db.enc");
+    expect(uploads).toEqual(["/backups/contracts-m.db.enc"]);
+  });
+
+  it("refuses to connect at all when the saved value isn't a fingerprint (env var)", async () => {
+    configure("MD5:aa:bb:cc");
+    const upload = uploadToSftp(Buffer.from("backup"), "contracts-x.db.enc");
+    await expect(upload).rejects.toBeInstanceOf(SftpHostKeyMismatchError);
+    await expect(upload).rejects.toThrow("isn't a SHA256 fingerprint");
+    expect(logins).toBe(0);
+    expect(uploads).toEqual([]);
+  });
+
   it("still connects with no fingerprint saved", async () => {
     configure("");
     await uploadToSftp(Buffer.from("backup"), "contracts-z.db.enc");
@@ -117,5 +134,17 @@ describe("fingerprint format", () => {
     expect(SHA256_FINGERPRINT.test(normaliseFingerprint(realFingerprint))).toBe(true);
     expect(SHA256_FINGERPRINT.test(normaliseFingerprint("MD5:aa:bb"))).toBe(false);
     expect(SHA256_FINGERPRINT.test(normaliseFingerprint("SHA256:short"))).toBe(false);
+  });
+});
+
+describe("parseFingerprints", () => {
+  it("splits on commas and spaces, normalises each, and reports the rest", () => {
+    const fp = `SHA256:${"A".repeat(43)}`;
+    expect(parseFingerprints(` ${fp}, sha256:${"B".repeat(43)}=  ${"C".repeat(43)} `)).toEqual({
+      fingerprints: [fp, `SHA256:${"B".repeat(43)}`, `SHA256:${"C".repeat(43)}`],
+      invalid: [],
+    });
+    expect(parseFingerprints(`${fp} MD5:aa:bb 256`).invalid).toEqual(["MD5:aa:bb", "256"]);
+    expect(parseFingerprints("")).toEqual({ fingerprints: [], invalid: [] });
   });
 });

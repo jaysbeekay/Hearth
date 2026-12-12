@@ -391,7 +391,7 @@ export function BackupDestinationForm({
           <Field
             label="Host key fingerprint"
             htmlFor="sftpHostKeyFingerprint"
-            hint="Recommended. From ssh-keyscan HOST | ssh-keygen -lf - on a machine you trust. Left empty, any server answering at this address is accepted."
+            hint="Recommended. One or more SHA256 fingerprints, separated by commas. Read them on the server itself with ssh-keygen -lf on each /etc/ssh/ssh_host_*_key.pub, and save all of them. Left empty, any server answering at this address is accepted."
           >
             <input
               id="sftpHostKeyFingerprint"

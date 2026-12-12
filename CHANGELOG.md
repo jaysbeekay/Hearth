@@ -18,8 +18,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **SFTP backups can check the server's host key** (#710). Settings,
   Backups has a new "Host key fingerprint" field (or set
-  `BACKUP_SFTP_HOST_KEY_FINGERPRINT`). When it's filled in, Hearth refuses to
-  log in or upload if the server presents a different key, so a redirected or
+  `BACKUP_SFTP_HOST_KEY_FINGERPRINT`): the server's SHA256 fingerprints, read
+  on the server itself, one per key type. When it's filled in, Hearth refuses
+  to log in or upload if the server presents any other key, so a redirected or
   spoofed host can't collect the backup or the credentials. Left empty, any key
   is still accepted, as before.
 - **Secret settings saved before `ENCRYPTION_KEY` was set are now encrypted at

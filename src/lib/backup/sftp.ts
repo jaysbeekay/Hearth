@@ -2,16 +2,30 @@ import { timingSafeEqual } from "node:crypto";
 import SftpClient from "ssh2-sftp-client";
 import { getSftpConfig } from "@/lib/appSettings";
 import { isBackupFileName } from "@/lib/backup/fileName";
-import { hostKeyFingerprint, normaliseFingerprint } from "@/lib/backup/hostKey";
+import { hostKeyFingerprint, parseFingerprints } from "@/lib/backup/hostKey";
 
-export class SftpHostKeyMismatchError extends Error {}
+export class SftpHostKeyMismatchError extends Error {
+  name = "SftpHostKeyMismatchError";
+}
+
+const matches = (seen: string, expected: string) => {
+  const a = Buffer.from(seen);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
 
 async function withConnection<T>(fn: (client: SftpClient) => Promise<T>): Promise<T> {
   const cfg = await getSftpConfig();
-  const expected = normaliseFingerprint(cfg.hostKeyFingerprint);
   // #710: without a saved fingerprint any host key is accepted, so whoever
   // sits between Hearth and the server could take the password and the
   // backups. With one, a different key is refused before logging in.
+  const { fingerprints: expected, invalid } = parseFingerprints(cfg.hostKeyFingerprint ?? "");
+  if (invalid.length > 0) {
+    // Only reachable through the env var; the settings form checks the format.
+    throw new SftpHostKeyMismatchError(
+      `The saved SFTP host key fingerprint "${invalid[0]}" isn't a SHA256 fingerprint. Nothing was sent.`,
+    );
+  }
   let seen = "";
   const client = new SftpClient();
   try {
@@ -21,26 +35,25 @@ async function withConnection<T>(fn: (client: SftpClient) => Promise<T>): Promis
       username: cfg.username,
       password: cfg.password || undefined,
       privateKey: cfg.privateKey || undefined,
-      ...(expected && {
+      ...(expected.length > 0 && {
         hostVerifier: (key: Buffer) => {
           seen = hostKeyFingerprint(key);
-          const a = Buffer.from(seen);
-          const b = Buffer.from(expected);
-          return a.length === b.length && timingSafeEqual(a, b);
+          return expected.some((fingerprint) => matches(seen, fingerprint));
         },
       }),
     });
     return await fn(client);
   } catch (error) {
-    if (expected && seen && seen !== expected) {
+    if (expected.length > 0 && seen && !expected.includes(seen)) {
       throw new SftpHostKeyMismatchError(
-        `The SFTP server's host key is ${seen}, not the saved fingerprint ${expected}. Nothing was sent.`,
+        `The SFTP server's host key is ${seen}, which isn't a saved fingerprint. Nothing was sent. ` +
+          "If the server's key really changed, check it on the server itself before saving it.",
       );
     }
     throw error;
   } finally {
-    // After a refused connection there is nothing to close, and end()
-    // throwing here would hide the reason above.
+    // An error closing the connection says nothing about whether the work
+    // above succeeded, and mustn't replace the reason it failed.
     await client.end().catch(() => {});
   }
 }
