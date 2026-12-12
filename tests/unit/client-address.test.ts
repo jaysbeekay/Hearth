@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { clientAddress, isKnownAddress, mcpAuthLimit, passkeyChallengeLimit, RATE_LIMITS } from "@/lib/rateLimit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetUntrustedForwardingWarning, clientAddress, isKnownAddress, mcpAuthLimit, passkeyChallengeLimit, RATE_LIMITS } from "@/lib/rateLimit";
 
 // #708 — reached directly, a client writes its own X-Forwarded-For, so the
 // header is only believed when TRUST_PROXY says a proxy sets it.
@@ -62,5 +62,30 @@ describe("limits for an unknown address", () => {
     expect(mcpAuthLimit("unknown")).toBe("mcpAuthShared");
     expect(RATE_LIMITS.passkeyChallengeShared.limit).toBeGreaterThan(RATE_LIMITS.passkeyChallenge.limit);
     expect(RATE_LIMITS.mcpAuthShared.limit).toBeGreaterThan(RATE_LIMITS.mcpAuth.limit);
+  });
+});
+
+// #708 review: an install behind its own proxy that upgrades without setting
+// TRUST_PROXY should hear about it once, not lose its addresses silently.
+describe("forwarding header without TRUST_PROXY", () => {
+  beforeEach(() => __resetUntrustedForwardingWarning());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("warns once per process, and not when no forwarding header arrives", () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    clientAddress(headers({}));
+    expect(warn).not.toHaveBeenCalled();
+    clientAddress(headers({ "x-forwarded-for": "203.0.113.5" }));
+    clientAddress(headers({ "x-real-ip": "203.0.113.6" }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain("TRUST_PROXY");
+  });
+
+  it("doesn't warn when TRUST_PROXY is set", () => {
+    vi.stubEnv("TRUST_PROXY", "true");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    clientAddress(headers({ "x-forwarded-for": "203.0.113.5" }));
+    expect(warn).not.toHaveBeenCalled();
   });
 });

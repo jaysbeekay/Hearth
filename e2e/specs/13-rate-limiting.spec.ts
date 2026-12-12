@@ -3,46 +3,37 @@ import { test, expect } from "@playwright/test";
 // #155: there was no throttling anywhere, so password and TOTP guessing were
 // bounded only by how fast requests could be sent.
 //
-// Uses an address that belongs to no account, so exhausting its bucket can't
-// affect the seeded admin/member logins other specs depend on — the limit is
-// keyed by email plus client address.
+// Uses addresses that belong to no account, so exhausting their buckets
+// can't affect the seeded admin/member logins other specs depend on.
+//
+// The e2e server runs without TRUST_PROXY, like the plain compose file, so it
+// can't tell clients apart: sign-in is limited per account only, at 50 wrong
+// passwords per 15 minutes (#708), not 10 per account and address.
 const THROTTLE_EMAIL = "throttle-probe@e2e.local";
 const WRONG_PASSWORD = "definitely-not-the-password";
+const ACCOUNT_LIMIT = 50;
 
-test("repeated failed sign-ins are throttled, and the message says so", async ({ browser }) => {
+test("without a trusted proxy, a few wrong passwords from anyone don't lock the account", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
 
-  let throttledAt: number | null = null;
-
-  // The limit is 10 failures per 15 minutes; a couple of extra attempts prove
-  // it latches rather than letting every 11th through.
-  for (let attempt = 1; attempt <= 13 && throttledAt === null; attempt++) {
+  // Past the old per-address limit of 10, which on a proxy-less install let
+  // anyone lock any account for everyone.
+  for (let attempt = 1; attempt <= 12; attempt++) {
     await page.goto("/login");
     await page.locator('input[name="email"]').fill(THROTTLE_EMAIL);
     await page.locator('input[name="password"]').fill(WRONG_PASSWORD);
     await page.locator("form button[type=submit]").click();
-
-    const body = page.locator("body");
-    await expect(body).toContainText(/Invalid email or password|Too many attempts/);
-
-    if (await body.getByText(/Too many attempts/).count()) {
-      throttledAt = attempt;
-    }
+    await expect(page.locator("body")).toContainText("Invalid email or password");
   }
-
-  expect(throttledAt).not.toBeNull();
-  // Should engage once the allowance is spent, not on the first few tries.
-  expect(throttledAt!).toBeGreaterThan(5);
-  await expect(page.locator("body")).toContainText(/Try again in \d+ minute/);
 
   await context.close();
 });
 
 test("throttling is per-account, so one attacker can't lock everyone out", async ({ browser }) => {
-  // The previous test exhausted THROTTLE_EMAIL's bucket from this same
-  // address. A different account must still be able to attempt a sign-in —
-  // otherwise guessing at one account would deny service to the household.
+  // The callback test below exhausts its own account's limit; a different
+  // account must still be able to attempt a sign-in, otherwise guessing at
+  // one account would deny service to the household.
   const context = await browser.newContext();
   const page = await context.newPage();
 
@@ -60,7 +51,10 @@ test("throttling is per-account, so one attacker can't lock everyone out", async
 // #702 — NextAuth's own credentials callback route used to skip the throttle
 // entirely. Guesses posted straight to it must count toward the same limit as
 // the login form, in the real server build.
-test("the credentials callback route shares the login form's throttle", async ({ playwright, browser }) => {
+test("the credentials callback route shares the login form's throttle, and the message says so", async ({
+  playwright,
+  browser,
+}) => {
   const email = "callback-probe@e2e.local";
   const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
   const callback = async () => {
@@ -72,13 +66,13 @@ test("the credentials callback route shares the login form's throttle", async ({
     return res.headers()["location"] ?? "";
   };
 
-  // The limit is 10; every direct guess counts, then the route refuses.
-  for (let attempt = 1; attempt <= 10; attempt++) {
+  // Every direct guess counts toward the account limit, then the route refuses.
+  for (let attempt = 1; attempt <= ACCOUNT_LIMIT; attempt++) {
     expect(await callback()).not.toContain("code=throttled");
   }
   expect(await callback()).toContain("code=throttled");
 
-  // The form sees the same counter.
+  // The form sees the same counter and says when to try again.
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto("/login");
@@ -86,6 +80,7 @@ test("the credentials callback route shares the login form's throttle", async ({
   await page.locator('input[name="password"]').fill(WRONG_PASSWORD);
   await page.locator("form button[type=submit]").click();
   await expect(page.locator("body")).toContainText(/Too many attempts/);
+  await expect(page.locator("body")).toContainText(/Try again in \d+ minute/);
 
   await context.close();
   await api.dispose();

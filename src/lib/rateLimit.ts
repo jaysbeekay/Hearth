@@ -254,11 +254,40 @@ export const UNKNOWN_ADDRESS = "unknown";
  * Only ever part of a rate-limit key or a log line, never an authorization.
  */
 export function clientAddress(headers: Headers): string {
-  if (process.env.TRUST_PROXY !== "true") return UNKNOWN_ADDRESS;
+  if (process.env.TRUST_PROXY !== "true") {
+    warnUntrustedForwarding(headers);
+    return UNKNOWN_ADDRESS;
+  }
   const forwarded = headers.get("x-forwarded-for");
   const last = forwarded?.split(",").at(-1)?.trim();
   // Only an IP address counts: anything else would be a value someone typed.
   return last && isIP(last) ? last : UNKNOWN_ADDRESS;
+}
+
+declare global {
+  var __hearthWarnedUntrustedForwarding: boolean | undefined;
+}
+
+/**
+ * Says once per process when a forwarding header arrives without
+ * TRUST_PROXY (#708 review): an install behind its own proxy that upgraded
+ * without setting it otherwise loses per-address limits and Security log
+ * addresses silently. Reached directly, a client can send the header too,
+ * so this is a hint to check the setting, not proof of a proxy.
+ */
+function warnUntrustedForwarding(headers: Headers): void {
+  if (globalThis.__hearthWarnedUntrustedForwarding) return;
+  if (!headers.has("x-forwarded-for") && !headers.has("x-real-ip")) return;
+  globalThis.__hearthWarnedUntrustedForwarding = true;
+  console.warn(
+    "[rate-limit] A request carried X-Forwarded-For or X-Real-IP, but TRUST_PROXY isn't true, so it is ignored and " +
+      "every client shares one address for rate limits. If a reverse proxy sets it, set TRUST_PROXY=true.",
+  );
+}
+
+/** Test seam. */
+export function __resetUntrustedForwardingWarning(): void {
+  globalThis.__hearthWarnedUntrustedForwarding = false;
 }
 
 /**

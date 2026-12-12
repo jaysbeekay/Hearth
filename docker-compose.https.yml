@@ -36,7 +36,8 @@ services:
       APP_URL: ${APP_URL:-https://localhost}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       # nginx below overwrites X-Forwarded-For, so sign-in limits can key on
-      # the real client address. See .env.example.
+      # the real client address. See .env.example. Only safe while port 3000
+      # is exposed to nginx alone: don't add a "3000:3000" ports mapping.
       TRUST_PROXY: ${TRUST_PROXY:-true}
       REMINDER_DEFAULT_DAYS: ${REMINDER_DEFAULT_DAYS:-30,14,7,1}
       REMINDER_CRON_SCHEDULE: ${REMINDER_CRON_SCHEDULE:-0 8 * * *}
