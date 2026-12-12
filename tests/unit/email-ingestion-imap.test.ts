@@ -20,12 +20,16 @@ vi.mock("@/lib/prisma", () => ({ prisma }));
 vi.mock("@/lib/appSettings", () => ({
   isEmailIngestionConfigured: vi.fn().mockResolvedValue(true),
   getEmailIngestConfig: vi.fn().mockResolvedValue(config),
+  getAppSetting: vi.fn().mockResolvedValue(""),
+  setAppSetting: vi.fn(),
 }));
 vi.mock("@/lib/storage", () => ({ saveInboxDocument: vi.fn().mockResolvedValue({ storedName: "stored.pdf", size: 3, sha256: "hash" }) }));
 vi.mock("@/lib/documents/textExtraction", () => ({ extractSearchableText: vi.fn().mockResolvedValue("receipt text") }));
 vi.mock("@/lib/documents/inboxIntake", () => ({ computeInboxIntake: vi.fn().mockResolvedValue({ status: "PENDING", guessedType: "INVOICE" }) }));
 
+import { setAppSetting } from "@/lib/appSettings";
 import { runEmailIngestion, type EmailIngestionClient } from "@/lib/emailIngestion/scheduler";
+import { addRecentSkipped, MAX_RECENT_SKIPPED, parseRecentSkipped, RECENT_SKIPPED_KEY } from "@/lib/emailIngestion/parser";
 
 function fakeClient(messages: Buffer[], asStream = false): EmailIngestionClient {
   return {
@@ -65,5 +69,75 @@ describe("email ingestion IMAP seam", () => {
     const result = await runEmailIngestion(() => fakeClient([message], true));
     expect(result.ingested).toBe(1);
     expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(1);
+  });
+
+  // #711: with an allowed-senders list, mail from anyone else is skipped and
+  // marked read, and nothing reaches the Inbox. It isn't recorded as
+  // processed, so marking it unread brings it back in; the last sender
+  // skipped is saved for the settings page (#711 review).
+  it("skips senders not on the allowed list and files mail from those on it", async () => {
+    vi.clearAllMocks();
+    const mail = (from: string, id: string) =>
+      Buffer.from(
+        `From: ${from}\r\nMessage-ID: <${id}>\r\nContent-Type: multipart/mixed; boundary=abc\r\n\r\n--abc\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=receipt.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\ndGRl\r\n--abc--\r\n`,
+      );
+    Object.assign(config, { allowedSenders: "me@example.com, @family.example" });
+    try {
+      const client = fakeClient([
+        mail("stranger@elsewhere.example", "a"),
+        mail("Me <ME@example.com>", "b"),
+        mail("kid@family.example", "c"),
+        mail("someone@notfamily.example", "d"),
+      ]);
+      const result = await runEmailIngestion(() => client);
+
+      expect(result).toEqual({ checked: 4, ingested: 2, skipped: 2 });
+      expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(2);
+      expect(prisma.processedEmailMessage.create).toHaveBeenCalledTimes(2);
+      expect(client.messageFlagsAdd).toHaveBeenCalledTimes(4);
+      // Both skipped senders stay listed, newest first (#711 review).
+      const calls = vi.mocked(setAppSetting).mock.calls;
+      expect(calls.every(([key]) => key === RECENT_SKIPPED_KEY)).toBe(true);
+      const [, saved] = calls[calls.length - 1];
+      expect(parseRecentSkipped(saved).map((entry) => entry.from)).toEqual([
+        "someone@notfamily.example",
+        "stranger@elsewhere.example",
+      ]);
+      const filedFrom = prisma.inboxDocument.create.mock.calls.map((call) => call[0]?.data?.fromAddress);
+      expect(filedFrom).toEqual(["ME@example.com", "kid@family.example"]);
+    } finally {
+      Object.assign(config, { allowedSenders: "" });
+    }
+  });
+
+  // #711 review: a typo in the list (e.g. in EMAIL_INGEST_ALLOWED_SENDERS,
+  // which the form can't check) matched nothing, so every message was
+  // marked read and skipped. Now nothing is fetched, and mail stays unread.
+  it("checks no mail while the allowed senders list has an entry that isn't an address", async () => {
+    vi.clearAllMocks();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    Object.assign(config, { allowedSenders: "family.example, me@example.com" });
+    try {
+      const client = fakeClient([Buffer.from("From: me@example.com\r\n\r\nhi")]);
+      const result = await runEmailIngestion(() => client);
+
+      expect(result).toEqual({ checked: 0, ingested: 0, skipped: 0 });
+      expect(client.connect).not.toHaveBeenCalled();
+      expect(client.messageFlagsAdd).not.toHaveBeenCalled();
+      expect(error.mock.calls[0][0]).toContain("family.example");
+    } finally {
+      Object.assign(config, { allowedSenders: "" });
+      error.mockRestore();
+    }
+  });
+
+  it("keeps the skipped list bounded and each sender short", () => {
+    let recent = parseRecentSkipped("not json");
+    expect(recent).toEqual([]);
+    for (let i = 0; i < MAX_RECENT_SKIPPED + 5; i++) recent = addRecentSkipped(recent, `s${i}@x.example`, `t${i}`);
+    expect(recent).toHaveLength(MAX_RECENT_SKIPPED);
+    expect(recent[0].from).toBe(`s${MAX_RECENT_SKIPPED + 4}@x.example`);
+    expect(addRecentSkipped([], "a".repeat(5000), "t")[0].from).toHaveLength(200);
+    expect(parseRecentSkipped(JSON.stringify([{ from: "x", at: "y" }, { from: 1 }]))).toEqual([{ from: "x", at: "y" }]);
   });
 });
