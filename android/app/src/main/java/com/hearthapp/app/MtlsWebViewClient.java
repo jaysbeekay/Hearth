@@ -26,6 +26,14 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
 
     @Override
     public void onReceivedClientCertRequest(WebView view, ClientCertRequest request) {
+        // #712: only the saved Hearth server gets the certificate, not any
+        // other host a page loads from that asks for one.
+        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        if (!ServerUrlRules.isSavedServerHost(request.getHost(), savedUrl)) {
+            request.cancel();
+            return;
+        }
         ClientCertManager.Credential cred = ClientCertManager.loadCredential(context);
         if (cred != null) {
             request.proceed(cred.privateKey, cred.chain);
