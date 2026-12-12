@@ -1,5 +1,6 @@
 import SftpClient from "ssh2-sftp-client";
 import { getSftpConfig } from "@/lib/appSettings";
+import { isBackupFileName } from "@/lib/backup/fileName";
 
 async function withConnection<T>(fn: (client: SftpClient) => Promise<T>): Promise<T> {
   const cfg = await getSftpConfig();
@@ -31,7 +32,8 @@ export async function pruneSftp(retentionCount: number): Promise<void> {
   await withConnection(async (client) => {
     const entries = await client.list(cfg.remotePath);
     const files = entries
-      .filter((entry) => entry.type === "-")
+      // Only Hearth's own backups: the directory may hold other files.
+      .filter((entry) => entry.type === "-" && isBackupFileName(entry.name))
       .sort((a, b) => b.modifyTime - a.modifyTime);
 
     const toDelete = files.slice(retentionCount);

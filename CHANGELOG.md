@@ -16,6 +16,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Backup pruning only deletes Hearth's own backups** (#710). Local, SFTP
+  and S3 pruning used to remove every file in the backup directory (or
+  under the bucket's `backups/` prefix) beyond the newest N; they now only
+  consider `contracts-<timestamp>.db.enc` files. Copies you renamed by hand
+  are left alone, so clear those out yourself. S3 pruning also reads every
+  page of the listing, so a bucket with over 1,000 backups keeps the newest.
 - **Two-factor codes work once** (#708). A code that has signed in, or
   one older than it, is refused, and a recovery code sent twice at once
   is accepted only once. The code you type to turn two-factor on counts as used,
