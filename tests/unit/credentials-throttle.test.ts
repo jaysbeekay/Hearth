@@ -238,12 +238,37 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
   const from = (address: string) => new Headers({ "x-forwarded-for": address });
   const wrong = (headers: Headers) => authorizeCredentials({ email: EMAIL, password: "wrong" }, headers);
 
-  it("ignores X-Forwarded-For unless TRUST_PROXY is set, so rotating it can't dodge the limit", async () => {
+  // #708 decision: without TRUST_PROXY every client shares one address, so
+  // a per-address limit there would let anyone lock the account for
+  // everyone with 10 wrong passwords. Only the account-wide ceiling applies.
+  it("without TRUST_PROXY, a stranger's wrong passwords don't lock the member out before the account ceiling", async () => {
     vi.stubEnv("TRUST_PROXY", "");
     for (let i = 0; i < RATE_LIMITS.login.limit; i++) await wrong(from(`198.51.100.${i}`));
     await expect(
       authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.200")),
+    ).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  it("without TRUST_PROXY, the account ceiling still holds however X-Forwarded-For is rotated, and says so in the log", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit; i++) await wrong(from(`198.51.100.${i}`));
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.200")),
     ).rejects.toMatchObject({ code: "throttled" });
+    const event = await db.prisma.securityEventLog.findFirstOrThrow({ where: { type: "LOGIN_THROTTLED" } });
+    expect(event.detail).toContain("from all addresses");
+  });
+
+  it("without TRUST_PROXY, one account's lockout leaves other members' sign-in alone", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    const other = "other@example.test";
+    await db.prisma.user.create({
+      data: { name: "Other", email: other, passwordHash: await bcrypt.hash(PASSWORD, 4), role: "MEMBER" },
+    });
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit + 5; i++) await wrong(new Headers()).catch(() => null);
+    await expect(authorizeCredentials({ email: other, password: PASSWORD }, new Headers())).resolves.toMatchObject({
+      email: other,
+    });
   });
 
   it("caps one account's wrong passwords across every address behind a trusted proxy", async () => {
@@ -273,7 +298,9 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
   // with a "|" in it) used to get its own counter, and was read back as part
   // of the account name, so neither limit ever fired.
   it("doesn't let a made-up X-Forwarded-For value dodge the limits", async () => {
-    for (let i = 0; i < RATE_LIMITS.login.limit; i++) await wrong(from(`x|${i}`));
+    // A value that isn't an IP address counts as no address, so the
+    // account-wide ceiling holds however many made-up values are sent.
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit; i++) await wrong(from(`x|${i}`));
     await expect(authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("x|new"))).rejects.toMatchObject({
       code: "throttled",
     });

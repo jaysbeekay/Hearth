@@ -30,6 +30,7 @@ import { buildConfiguredAppUrl, isUsableOneTimeToken } from "@/lib/authTokens";
 import {
   checkRateLimit,
   clientAddress,
+  isKnownAddress,
   consumeRateLimit,
   RATE_LIMITS,
 } from "@/lib/rateLimit";
@@ -38,7 +39,7 @@ import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { safeCallbackPath } from "@/lib/callbackUrl";
-import { credentialsThrottle, credentialsThrottleKey } from "@/lib/credentialsAuth";
+import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 
@@ -182,22 +183,22 @@ export async function login(
 
   const requestHeaders = await headers();
   const address = clientAddress(requestHeaders);
-  // The same key and counter authorizeCredentials() enforces (#702). This
+  // The same keys and counters authorizeCredentials() enforces (#702). This
   // check only gives the form its friendly message without spending a
-  // bcrypt compare; authorizeCredentials() does the counting and logging.
-  const throttleKey = credentialsThrottleKey(parsed.data.email, requestHeaders);
+  // bcrypt compare; authorizeCredentials() does the counting.
   // #341 — re-validated here rather than trusted from the hidden field: it's
   // client-supplied, and an unchecked value would make this an open redirect.
   const redirectTo = safeCallbackPath(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  const throttle = credentialsThrottle(parsed.data.email, throttleKey, totpCode);
+  const throttle = credentialsThrottle(parsed.data.email, address, totpCode);
   if (throttle) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",
       email: parsed.data.email,
       address,
+      detail: throttleDetail(throttle),
     });
     const minutes = Math.ceil(throttle.retryAfterSeconds / 60);
     return {
@@ -618,11 +619,15 @@ export async function requestPasswordReset(
     return { ...issueState(parsed.error) };
   }
 
-  // Capped per address rather than per email — the email is whatever the
-  // caller typed. This bounds both enumeration attempts and the volume of
-  // mail the app can be made to send.
+  // Capped per address where the address is known: the email is whatever
+  // the caller typed, and this bounds both enumeration attempts and the
+  // volume of mail the app can be made to send. Without TRUST_PROXY every
+  // client shares one address, so a per-address cap would let anyone use up
+  // everyone's resets; the cap is per email instead (#708), which still
+  // bounds the mail, since only an existing account gets any.
   const address = clientAddress(await headers());
-  const resetThrottle = consumeRateLimit("passwordReset", address);
+  const resetKey = isKnownAddress(address) ? address : `email:${parsed.data.email}`;
+  const resetThrottle = consumeRateLimit("passwordReset", resetKey);
   if (!resetThrottle.allowed) {
     // Same generic response as the success path: whether the throttle fired
     // must not reveal that the account exists. Not logged: the request that
@@ -633,7 +638,9 @@ export async function requestPasswordReset(
     await logResetRequest(
       parsed.data.email,
       address,
-      "Throttled: this address has used its reset requests for the hour; further ones are refused",
+      isKnownAddress(address)
+        ? "Throttled: this address has used its reset requests for the hour; further ones are refused"
+        : "Throttled: this email has used its reset requests for the hour; further ones are refused",
     );
   }
 

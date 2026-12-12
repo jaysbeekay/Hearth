@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clientAddress } from "@/lib/rateLimit";
+import { clientAddress, isKnownAddress, mcpAuthLimit, passkeyChallengeLimit, RATE_LIMITS } from "@/lib/rateLimit";
 
 // #708 — reached directly, a client writes its own X-Forwarded-For, so the
 // header is only believed when TRUST_PROXY says a proxy sets it.
@@ -44,5 +44,23 @@ describe("clientAddress", () => {
     vi.stubEnv("TRUST_PROXY", "true");
     expect(clientAddress(headers({}))).toBe("unknown");
     expect(clientAddress(headers({ "x-forwarded-for": " , " }))).toBe("unknown");
+  });
+});
+
+// #708 decision: an unknown address is shared by every client, so limits
+// keyed by it alone switch to higher shared caps.
+describe("limits for an unknown address", () => {
+  it("treats only a real address as telling clients apart", () => {
+    expect(isKnownAddress("203.0.113.5")).toBe(true);
+    expect(isKnownAddress("unknown")).toBe(false);
+  });
+
+  it("uses the shared passkey and MCP caps, which are higher, for an unknown address", () => {
+    expect(passkeyChallengeLimit("203.0.113.5")).toBe("passkeyChallenge");
+    expect(passkeyChallengeLimit("unknown")).toBe("passkeyChallengeShared");
+    expect(mcpAuthLimit("203.0.113.5")).toBe("mcpAuth");
+    expect(mcpAuthLimit("unknown")).toBe("mcpAuthShared");
+    expect(RATE_LIMITS.passkeyChallengeShared.limit).toBeGreaterThan(RATE_LIMITS.passkeyChallenge.limit);
+    expect(RATE_LIMITS.mcpAuthShared.limit).toBeGreaterThan(RATE_LIMITS.mcpAuth.limit);
   });
 });

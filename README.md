@@ -583,8 +583,9 @@ its tool disappears on the next connection.
   value the client sent before it is ignored. The HTTPS compose file's nginx
   overwrites the header and sets `TRUST_PROXY=true`. Without it (the plain
   compose file, where port 3000 is reached directly) the header is ignored
-  and every client shares one address, so ten wrong tokens from anywhere lock
-  out every MCP client for 15 minutes. Use the HTTPS compose file or your own
+  and every client shares one address, so a higher shared cap applies: 100
+  wrong tokens from anywhere in 15 minutes lock out every MCP client until
+  the window passes. Use the HTTPS compose file or your own
   proxy, with `TRUST_PROXY=true`, before exposing the endpoint beyond your
   LAN. The counters live in the one Hearth process, so they don't add up
   across replicas; the token, not the throttle, is the security boundary.
@@ -1087,7 +1088,7 @@ for the full list with defaults. Notable ones:
 | `CRON_SECRET` | Optional. If set, enables `POST /api/cron` (with header `x-cron-secret`) so an external scheduler can run every scheduled job that's due, instead of or alongside the built-in scheduler. See "Running scheduled jobs from an external scheduler" below. |
 | `DISABLE_INTERNAL_SCHEDULER` | Optional. Set to `true` to turn off the built-in scheduler when `/api/cron` is called from outside. The job runner keeps running. Without a caller, no scheduled job is queued. |
 | `AUTH_TRUST_HOST` | Set to `true` when running behind a reverse proxy (e.g. nginx) — see "Locking down access with nginx + mTLS" above. |
-| `TRUST_PROXY` | Set to `true` only when a reverse proxy in front of Hearth sets `X-Forwarded-For` (the HTTPS compose file does). Sign-in, passkey and MCP limits then key on the last address in that header, the one your proxy added. Unset, the header is ignored, because a client reaching Hearth directly can write its own, and every client shares one address for those limits. |
+| `TRUST_PROXY` | Set to `true` only when a reverse proxy in front of Hearth sets `X-Forwarded-For` (the HTTPS compose file does). Sign-in, passkey and MCP limits then key on the last address in that header, the one your proxy added. Unset, the header is ignored, because a client reaching Hearth directly can write its own; sign-in is then limited per account (50 wrong passwords per 15 minutes), password resets per email, and passkey and MCP limits are shared by every client with higher caps. |
 | `MCP_TOKEN` | Optional. If set, enables `GET/POST /api/mcp`, a read-only MCP server for querying contracts from an LLM agent — see "Querying contracts from an LLM (MCP)" above. |
 | `MCP_TOKENS` | Optional. Comma-separated `label:token` pairs, one per MCP client, so each can be revoked on its own and is named in the access log. Enables the endpoint like `MCP_TOKEN`; both can be set. |
 | `MCP_IMPORT_LABELS` | Optional. Comma-separated token labels (`default` for `MCP_TOKEN`) allowed to propose records for import over MCP. Proposals wait in Documents → Imports for approval. Unset keeps every token read-only. |

@@ -3,7 +3,7 @@ import { generateRegistrationOptions } from "@simplewebauthn/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
-import { clientAddress, consumeRateLimit } from "@/lib/rateLimit";
+import { clientAddress, consumeRateLimit, passkeyChallengeLimit } from "@/lib/rateLimit";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
 import {
@@ -19,7 +19,8 @@ export async function POST(request: Request) {
   // needs a bound, so key it by client address.
   const { headers } = await import("next/headers");
   const requestHeaders = await headers();
-  const challengeThrottle = consumeRateLimit("passkeyChallenge", clientAddress(requestHeaders));
+  const address = clientAddress(requestHeaders);
+  const challengeThrottle = consumeRateLimit(passkeyChallengeLimit(address), address);
   if (!challengeThrottle.allowed) {
     return NextResponse.json(
       { error: "Too many attempts. Try again shortly." },

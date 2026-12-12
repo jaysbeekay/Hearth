@@ -65,3 +65,28 @@ describe("password reset logging volume", () => {
     expect(page.some((r) => r.type === "LOGIN_FAILED")).toBe(true);
   });
 });
+
+// #708 decision: without TRUST_PROXY every client shares one address, so the
+// reset cap is per email there; a per-address cap would let anyone use up
+// every member's resets.
+describe("password reset limits without a trusted proxy", () => {
+  beforeEach(() => {
+    vi.stubEnv("TRUST_PROXY", "");
+    vi.mocked(headers).mockResolvedValue(new Headers() as never);
+  });
+
+  it("caps requests per email, so one email's flood leaves another's reset alone", async () => {
+    resetRateLimit("passwordReset", "email:flooded@example.com");
+    resetRateLimit("passwordReset", "email:member@example.com");
+    for (let i = 0; i < RATE_LIMITS.passwordReset.limit + 3; i++) {
+      await requestPasswordReset(null, form("flooded@example.com"));
+    }
+    await requestPasswordReset(null, form("member@example.com"));
+
+    const rows = await resetRows();
+    const flooded = rows.filter((r) => r.email === "flooded@example.com");
+    expect(flooded).toHaveLength(RATE_LIMITS.passwordReset.limit + 1);
+    expect(flooded.filter((r) => r.detail?.startsWith("Throttled: this email"))).toHaveLength(1);
+    expect(rows.filter((r) => r.email === "member@example.com")).toHaveLength(1);
+  });
+});

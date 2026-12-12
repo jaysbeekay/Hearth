@@ -78,6 +78,10 @@ export const RATE_LIMITS = {
   passwordReset: { limit: 5, windowMs: 60 * 60_000 },
   // Challenge issuance — each one writes a row.
   passkeyChallenge: { limit: 20, windowMs: 15 * 60_000 },
+  // The same, for every client together when the address isn't known
+  // (no TRUST_PROXY). Higher, so one client can't use up everyone's
+  // passkey sign-ins (#708); it still bounds the rows written.
+  passkeyChallengeShared: { limit: 200, windowMs: 15 * 60_000 },
   // OCR and AI extraction spawn processes or bill a third-party key.
   documentExtraction: { limit: 30, windowMs: 5 * 60_000 },
   // Longer-horizon companion to documentExtraction — bounds total daily
@@ -92,6 +96,10 @@ export const RATE_LIMITS = {
   // Wrong MCP bearer tokens, per client address. /api/mcp skips the session
   // login, so this is its brute-force guard; same budget as password guessing.
   mcpAuth: { limit: 10, windowMs: 15 * 60_000 },
+  // The same, for every client together when the address isn't known. The
+  // tokens are long random strings, so the higher cap still makes guessing
+  // hopeless, while one client can't lock every agent out with 10 tries.
+  mcpAuthShared: { limit: 100, windowMs: 15 * 60_000 },
   // Requests per authorized MCP token. An agent makes a handful of calls per
   // question, so 300 in 5 minutes only stops a runaway loop.
   mcpRequests: { limit: 300, windowMs: 5 * 60_000 },
@@ -227,6 +235,9 @@ export function __clearAllRateLimits(): void {
   lastSweep = 0;
 }
 
+/** What clientAddress() returns when it can't tell clients apart. */
+export const UNKNOWN_ADDRESS = "unknown";
+
 /**
  * The client address for rate-limit keys (#708). Forwarding headers are only
  * believed when TRUST_PROXY=true says a reverse proxy in front of Hearth sets
@@ -237,9 +248,29 @@ export function __clearAllRateLimits(): void {
  * Only ever part of a rate-limit key or a log line, never an authorization.
  */
 export function clientAddress(headers: Headers): string {
-  if (process.env.TRUST_PROXY !== "true") return "unknown";
+  if (process.env.TRUST_PROXY !== "true") return UNKNOWN_ADDRESS;
   const forwarded = headers.get("x-forwarded-for");
   const last = forwarded?.split(",").at(-1)?.trim();
   // Only an IP address counts: anything else would be a value someone typed.
-  return last && isIP(last) ? last : "unknown";
+  return last && isIP(last) ? last : UNKNOWN_ADDRESS;
+}
+
+/**
+ * Whether an address from clientAddress() tells one client from another.
+ * When it doesn't, every client shares it, so a limit keyed by it alone is a
+ * limit on everyone: callers key by account instead, or use a higher shared
+ * cap, so one client can't lock everyone else out (#708).
+ */
+export function isKnownAddress(address: string): boolean {
+  return address !== UNKNOWN_ADDRESS;
+}
+
+/** The passkey challenge limit for an address (see isKnownAddress). */
+export function passkeyChallengeLimit(address: string): "passkeyChallenge" | "passkeyChallengeShared" {
+  return isKnownAddress(address) ? "passkeyChallenge" : "passkeyChallengeShared";
+}
+
+/** The MCP wrong-token limit for an address (see isKnownAddress). */
+export function mcpAuthLimit(address: string): "mcpAuth" | "mcpAuthShared" {
+  return isKnownAddress(address) ? "mcpAuth" : "mcpAuthShared";
 }

@@ -136,4 +136,18 @@ describe("/api/mcp", () => {
     expect((await POST(request("wrong"))).status).toBe(401);
     expect(create).toHaveBeenCalled();
   });
+
+  // #708 decision: without TRUST_PROXY every client shares one address, so
+  // a per-address lockout would let anyone lock every agent out.
+  it("without TRUST_PROXY, uses the higher shared cap instead of the per-address one", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    for (let i = 0; i < AUTH_LIMIT; i += 1) {
+      expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
+    }
+    expect((await POST(request("token-a"))).status).toBe(200);
+    for (let i = AUTH_LIMIT; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) await POST(request("wrong"));
+    const refused = await POST(request("token-a"));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBeTruthy();
+  });
 });

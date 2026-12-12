@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit, clientAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
+import { clientAddress, isKnownAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
+import { credentialsThrottle, credentialsThrottleKey, throttleDetail } from "@/lib/signInThrottle";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
 export type PasswordConfirmation =
@@ -47,14 +48,19 @@ export async function confirmCurrentPassword(
   }
 
   const address = clientAddress(headers);
-  const key = `${user.email.toLowerCase().trim()}|${address}`;
-  // #708 review: the same account-wide ceiling as sign-in, so a stolen
-  // session can't rotate addresses to guess the password here.
+  const key = credentialsThrottleKey(user.email, address);
+  // #708: the same limits as sign-in, account-wide ceiling included, so a
+  // stolen session can't rotate addresses to guess the password here.
   const email = user.email.toLowerCase().trim();
-  const perAddress = checkRateLimit("login", key);
-  const throttle = perAddress.allowed ? checkRateLimit("loginAccount", email) : perAddress;
-  if (!throttle.allowed) {
-    await logSecurityEvent({ type: "LOGIN_THROTTLED", userId, email: user.email, address });
+  const throttle = credentialsThrottle(email, address, "");
+  if (throttle) {
+    await logSecurityEvent({
+      type: "LOGIN_THROTTLED",
+      userId,
+      email: user.email,
+      address,
+      detail: throttleDetail(throttle),
+    });
     return {
       ok: false,
       status: 429,
@@ -66,7 +72,8 @@ export async function confirmCurrentPassword(
   // Counted before the bcrypt await, in the same synchronous step as the
   // check, so concurrent guesses can't all pass while the counter is empty.
   // A right password clears it, as a successful sign-in does.
-  recordFailedAttempt("login", key);
+  // "login" counts only where it's checked: per address, when known.
+  if (isKnownAddress(address)) recordFailedAttempt("login", key);
   recordFailedAttempt("loginAccount", email);
   if (!(await bcrypt.compare(password, user.passwordHash))) {
     await logSecurityEvent({
