@@ -30,7 +30,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         // other host a page loads from that asks for one.
         String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
-        if (!ServerUrlRules.isSavedServerHost(request.getHost(), savedUrl)) {
+        if (!ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)) {
             request.cancel();
             return;
         }

@@ -17,10 +17,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ### Security
 
 - **Mobile app hardening** (#712). The client certificate (mTLS) is only
-  offered to the saved Hearth server, not to any other host that asks. The
+  offered to the saved Hearth server (host and port), not to any other host
+  that asks. The
   native server-address setting now checks the address itself (https, or
   http only to a local hostname) and only accepts changes, and certificate
-  imports, from the app's own setup screen, not from the server's pages. A
+  imports, from the app's own setup screen, not from the server's pages;
+  switching to a different server also asks in a native dialog. A
   restored standalone backup can no longer give a document a file type
   uploads don't allow; such documents open as plain downloads.
 - **Field extraction no longer stalls on very long lines** (#711). The

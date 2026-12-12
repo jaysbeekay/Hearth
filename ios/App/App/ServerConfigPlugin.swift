@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Capacitor
 
 @objc(ServerConfigPlugin)
@@ -31,20 +32,44 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Address must be https://, or http:// to a local hostname")
             return
         }
-        onBundledPage(call) {
-            UserDefaults.standard.set(url, forKey: Self.serverUrlDefaultsKey)
-            call.resolve()
-            // Restart so the new host is added to the bridge's
-            // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
-            // Without this, navigating the WebView straight to `url` would get
-            // bounced out to Safari instead of loading in-app.
-            MainViewController.reloadForUpdatedServerUrl()
+        onBundledPage(call) { [weak self] in
+            let save = {
+                UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)
+                call.resolve()
+                // Restart so the new host is added to the bridge's
+                // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
+                // Without this, navigating the WebView straight to `url` would get
+                // bounced out to Safari instead of loading in-app.
+                MainViewController.reloadForUpdatedServerUrl()
+            }
+            // #712 review: the page check runs when the call is handled, not
+            // when it was sent, so a server page could race it by navigating
+            // to the bundled page. Moving to a different server therefore also
+            // needs the person's yes in a native alert no page can answer.
+            let savedHost = ServerConfigPlugin.normalisedHost(
+                UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey))
+            let newHost = ServerConfigPlugin.normalisedHost(url)
+            guard let savedHost, savedHost != newHost else {
+                save()
+                return
+            }
+            guard let viewController = self?.bridge?.viewController else {
+                call.reject("No view controller available")
+                return
+            }
+            let alert = UIAlertController(
+                title: "Switch Hearth server?",
+                message: "Connect this app to \(newHost ?? url) instead of \(savedHost)?",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
+            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in save() })
+            viewController.present(alert, animated: true)
         }
     }
 
     @objc func clearServerUrl(_ call: CAPPluginCall) {
         onBundledPage(call) {
-            UserDefaults.standard.removeObject(forKey: Self.serverUrlDefaultsKey)
+            UserDefaults.standard.removeObject(forKey: ServerConfigPlugin.serverUrlDefaultsKey)
             call.resolve()
             MainViewController.reloadForUpdatedServerUrl()
         }
@@ -85,9 +110,9 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // #712: mirrors normalizeUrl/allowsCleartext in ios-shell/www/app.js and
-    // ServerUrlRules.java: https, or http to a local hostname, with a host and
-    // no user info.
+    // #712: follows normalizeUrl/allowsCleartext in ios-shell/www/app.js and
+    // ServerUrlRules.java: https, or http to a local hostname, with a host.
+    // Stricter than app.js on user info, which a server address never needs.
     static func validServerUrl(_ raw: String) -> String? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
@@ -108,15 +133,33 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             || host.hasSuffix(".local") || host.hasSuffix(".home.arpa")
     }
 
-    // #712: whether a client-certificate challenge from `host` is from the
-    // saved Hearth server.
-    static func isSavedServerHost(_ host: String) -> Bool {
+    // Lower case, without IPv6 brackets or a trailing dot; nil without a host.
+    static func normalisedHost(_ url: String?) -> String? {
+        guard let url,
+              let host = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host else {
+            return nil
+        }
+        return normalise(host: host)
+    }
+
+    static func normalise(host: String) -> String? {
+        var h = host.lowercased()
+        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        if h.hasSuffix(".") { h = String(h.dropLast()) }
+        return h.isEmpty ? nil : h
+    }
+
+    // #712: whether a client-certificate challenge from host:port is the
+    // saved Hearth server. A port of 0 means unknown and only the host counts.
+    static func isSavedServer(host: String, port: Int) -> Bool {
         guard let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey),
-              let savedHost = URLComponents(string: saved.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
-              !savedHost.isEmpty else {
+              let components = URLComponents(string: saved.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let savedHost = normalisedHost(saved),
+              savedHost == normalise(host: host) else {
             return false
         }
-        return savedHost == host.lowercased()
+        let savedPort = components.port ?? (components.scheme?.lowercased() == "http" ? 80 : 443)
+        return port == 0 || port == savedPort
     }
 
     // Capacitor calls this for every registered plugin when the WKWebView
@@ -131,7 +174,7 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         // #712: only the saved Hearth server gets the certificate, not any
         // other host a page loads from that asks for one.
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
-              Self.isSavedServerHost(challenge.protectionSpace.host),
+              Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port),
               let (identity, certificates) = ClientCertManager.shared.storedIdentity() else {
             return false
         }

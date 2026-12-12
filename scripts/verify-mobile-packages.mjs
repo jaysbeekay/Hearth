@@ -186,8 +186,12 @@ for (const marker of [
   'static final String PREFS_NAME = "ServerConfig"',
   'static final String SERVER_URL_KEY = "server_url"',
   "public void setServerUrl",
-  ".edit().putString(SERVER_URL_KEY, url.trim()).apply()",
-  "getActivity().runOnUiThread(() -> getActivity().recreate())",
+  "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
+  "getActivity().recreate()",
+  // #712: native address check, bundled-page gate, and a native yes to switch servers.
+  "ServerUrlRules.validServerUrl(raw)",
+  "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
+  "ServerUrlRules.changesHost(",
   "public void importClientCertificate",
 ]) {
   assertIncludes(androidServerConfigPlugin, marker, "Android ServerConfig plugin");
@@ -198,6 +202,8 @@ for (const marker of [
   "extends BridgeWebViewClient",
   "onReceivedClientCertRequest",
   "ClientCertManager.loadCredential(context)",
+  // #712: the certificate only goes to the saved server.
+  "ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)",
   "request.proceed(cred.privateKey, cred.chain)",
   "request.cancel()",
 ]) {
@@ -280,7 +286,13 @@ for (const marker of [
   "public let jsName = \"ServerConfig\"",
   "static let serverUrlDefaultsKey = \"server_url\"",
   "@objc func setServerUrl",
-  "UserDefaults.standard.set(url, forKey: Self.serverUrlDefaultsKey)",
+  "UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)",
+  // #712: native address check, bundled-page gate, a native yes to switch
+  // servers, and the certificate only for the saved server.
+  "Self.validServerUrl(raw)",
+  "private func onBundledPage(",
+  "title: \"Switch Hearth server?\"",
+  "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
   "MainViewController.reloadForUpdatedServerUrl()",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",

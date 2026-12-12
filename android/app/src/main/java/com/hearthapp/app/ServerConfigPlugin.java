@@ -65,12 +65,30 @@ public class ServerConfigPlugin extends Plugin {
             return;
         }
         onBundledPage(call, () -> {
-            getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
-                    .edit().putString(SERVER_URL_KEY, url).apply();
-            call.resolve();
-            // Recreate so MainActivity.onCreate() rebuilds the bridge config with
-            // the new hostname in allowNavigation — mirrors iOS reloadForUpdatedServerUrl().
-            getActivity().recreate();
+            SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE);
+            Runnable save = () -> {
+                prefs.edit().putString(SERVER_URL_KEY, url).apply();
+                call.resolve();
+                // Recreate so MainActivity.onCreate() rebuilds the bridge config with
+                // the new hostname in allowNavigation — mirrors iOS reloadForUpdatedServerUrl().
+                getActivity().recreate();
+            };
+            // #712 review: the page check runs when the call is handled, not when
+            // it was sent, so a server page could race it by navigating to the
+            // bundled page. Moving to a different server therefore also needs
+            // the person's yes in a native dialog no page can answer.
+            if (!ServerUrlRules.changesHost(prefs.getString(SERVER_URL_KEY, null), url)) {
+                save.run();
+                return;
+            }
+            new AlertDialog.Builder(getActivity())
+                    .setTitle("Switch Hearth server?")
+                    .setMessage("Connect this app to " + ServerUrlRules.hostOf(url) + " instead of "
+                            + ServerUrlRules.hostOf(prefs.getString(SERVER_URL_KEY, null)) + "?")
+                    .setPositiveButton("Switch", (dialog, which) -> save.run())
+                    .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
+                    .setCancelable(false)
+                    .show();
         });
     }
 

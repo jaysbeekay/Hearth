@@ -1,6 +1,7 @@
 package com.hearthapp.app;
 
 import java.net.URI;
+import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -9,57 +10,89 @@ import java.util.Locale;
  * #712: the checks the native ServerConfig plugin and MtlsWebViewClient apply,
  * kept free of Android types so they can be unit tested. The iOS copies are in
  * ios/App/App/ServerConfigPlugin.swift; the JS shell's are normalizeUrl and
- * allowsCleartext in ios-shell/www/app.js.
+ * allowsCleartext in ios-shell/www/app.js. Addresses are parsed with
+ * java.net.URL, as MainActivity does, so an address it accepts is accepted
+ * here too.
  */
 final class ServerUrlRules {
-    private static final List<String> CLEARTEXT_HOSTS = Arrays.asList("localhost", "127.0.0.1", "::1", "[::1]");
+    private static final List<String> CLEARTEXT_HOSTS = Arrays.asList("localhost", "127.0.0.1", "::1");
     private static final List<String> CLEARTEXT_SUFFIXES = Arrays.asList(".local", ".home.arpa");
 
     private ServerUrlRules() {}
 
+    private static URL parse(String value) {
+        if (value == null) return null;
+        try {
+            return new URL(value.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Lower case, without IPv6 brackets or a trailing dot. */
+    static String normaliseHost(String host) {
+        if (host == null) return null;
+        String h = host.toLowerCase(Locale.ROOT);
+        if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+        if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        return h.isEmpty() ? null : h;
+    }
+
     /**
      * The trimmed URL when it is https, or http to a local host, with a host
-     * and no user info; otherwise null.
+     * and no user info; otherwise null. (Stricter than normalizeUrl in app.js
+     * on user info, which a server address never needs.)
      */
     static String validServerUrl(String raw) {
         if (raw == null) return null;
         String trimmed = raw.trim().replaceAll("/+$", "");
-        URI uri;
-        try {
-            uri = new URI(trimmed);
-        } catch (Exception e) {
-            return null;
-        }
-        String host = uri.getHost();
-        if (host == null || host.isEmpty() || uri.getRawUserInfo() != null) return null;
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        URL url = parse(trimmed);
+        if (url == null) return null;
+        String host = normaliseHost(url.getHost());
+        if (host == null || url.getUserInfo() != null) return null;
+        String scheme = url.getProtocol().toLowerCase(Locale.ROOT);
         if (scheme.equals("https")) return trimmed;
         if (scheme.equals("http") && allowsCleartext(host)) return trimmed;
         return null;
     }
 
     static boolean allowsCleartext(String hostname) {
-        String host = hostname.toLowerCase(Locale.ROOT);
+        String host = normaliseHost(hostname);
+        if (host == null) return false;
         if (CLEARTEXT_HOSTS.contains(host)) return true;
         for (String suffix : CLEARTEXT_SUFFIXES) if (host.endsWith(suffix)) return true;
         return false;
     }
 
-    /** The lower-case host of a URL, or null. */
+    /** The normalised host of a URL, or null. */
     static String hostOf(String url) {
-        if (url == null) return null;
-        try {
-            String host = new URI(url.trim()).getHost();
-            return host == null || host.isEmpty() ? null : host.toLowerCase(Locale.ROOT);
-        } catch (Exception e) {
-            return null;
-        }
+        URL parsed = parse(url);
+        return parsed == null ? null : normaliseHost(parsed.getHost());
     }
 
-    /** Whether a client-certificate challenge from this host may get the certificate. */
-    static boolean isSavedServerHost(String challengeHost, String savedServerUrl) {
+    /** The port a URL connects to, filling in the scheme's default. */
+    static int portOf(String url) {
+        URL parsed = parse(url);
+        if (parsed == null) return -1;
+        return parsed.getPort() != -1 ? parsed.getPort() : parsed.getDefaultPort();
+    }
+
+    /**
+     * Whether a client-certificate challenge from host:port is the saved
+     * server, so may get the certificate. A port of -1 means unknown and only
+     * the host is compared.
+     */
+    static boolean isSavedServer(String challengeHost, int challengePort, String savedServerUrl) {
         String saved = hostOf(savedServerUrl);
-        return saved != null && challengeHost != null && saved.equals(challengeHost.toLowerCase(Locale.ROOT));
+        String host = normaliseHost(challengeHost);
+        if (saved == null || !saved.equals(host)) return false;
+        return challengePort == -1 || challengePort == portOf(savedServerUrl);
+    }
+
+    /** Whether two server URLs point at a different host (or one is missing). */
+    static boolean changesHost(String savedServerUrl, String newServerUrl) {
+        String saved = hostOf(savedServerUrl);
+        return saved != null && !saved.equals(hostOf(newServerUrl));
     }
 
     /** Whether the page is one of the app's own bundled pages, not the remote server's. */

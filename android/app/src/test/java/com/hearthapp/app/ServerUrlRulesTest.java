@@ -16,6 +16,9 @@ public class ServerUrlRulesTest {
         assertEquals("https://hearth.example.com:8443/app", ServerUrlRules.validServerUrl("https://hearth.example.com:8443/app"));
         assertEquals("http://hearth.local:3000", ServerUrlRules.validServerUrl("http://hearth.local:3000"));
         assertEquals("http://localhost:3000", ServerUrlRules.validServerUrl("http://localhost:3000"));
+        assertEquals("http://[::1]:3000", ServerUrlRules.validServerUrl("http://[::1]:3000"));
+        // Hosts java.net.URI won't parse but MainActivity's java.net.URL does.
+        assertEquals("https://my_host.example.com", ServerUrlRules.validServerUrl("https://my_host.example.com"));
     }
 
     @Test
@@ -31,13 +34,24 @@ public class ServerUrlRulesTest {
     }
 
     @Test
-    public void certificateGoesOnlyToTheSavedHost() {
+    public void certificateGoesOnlyToTheSavedServer() {
         String saved = "https://Hearth.Example.com:8443";
-        assertTrue(ServerUrlRules.isSavedServerHost("hearth.example.com", saved));
-        assertFalse(ServerUrlRules.isSavedServerHost("tracker.example.net", saved));
-        assertFalse(ServerUrlRules.isSavedServerHost("hearth.example.com.evil.example", saved));
-        assertFalse(ServerUrlRules.isSavedServerHost("hearth.example.com", null));
-        assertFalse(ServerUrlRules.isSavedServerHost(null, saved));
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com", 8443, saved));
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com.", -1, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com", 443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("tracker.example.net", 8443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com.evil.example", 8443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com", 8443, null));
+        assertFalse(ServerUrlRules.isSavedServer(null, 8443, saved));
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com", 443, "https://hearth.example.com"));
+        assertTrue(ServerUrlRules.isSavedServer("fd00::1", 443, "https://[fd00::1]"));
+    }
+
+    @Test
+    public void spotsAChangeOfServer() {
+        assertFalse(ServerUrlRules.changesHost(null, "https://a.example"));
+        assertFalse(ServerUrlRules.changesHost("https://a.example", "https://A.example:8443/x"));
+        assertTrue(ServerUrlRules.changesHost("https://a.example", "https://b.example"));
     }
 
     @Test
