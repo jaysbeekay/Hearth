@@ -130,6 +130,12 @@ function classifyIpv6(address: string): AddressClass {
   const groups = ipv6Groups(lower);
   const embedded = groups ? embeddedIpv4(groups) : null;
   if (embedded) return classifyIpv4(embedded);
+  // Local-use NAT64 (64:ff9b:1::/48, RFC 8215) is the operator's own
+  // translator: never public, and metadata when the usual /96 layout puts a
+  // metadata address in the last 32 bits.
+  if (groups && groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 1) {
+    return classifyIpv4(dottedFrom(groups[6], groups[7])) === "metadata" ? "metadata" : "local";
+  }
 
   if (lower === "::" || lower === "::0") return "local"; // unspecified
   if (lower === "::1") return "local"; // loopback
@@ -241,7 +247,9 @@ const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 /**
  * fetch() with the destination checked first, a hard timeout, and a bounded
  * response body. Returns the response plus the already-read body text, since
- * enforcing the size cap means consuming the stream here.
+ * enforcing the size cap means consuming the stream here. A body over the cap
+ * is cut off there, not treated as a failure: the status alone says whether
+ * the request was delivered (#709 review).
  */
 export async function safeFetch(
   rawUrl: string,
@@ -261,7 +269,8 @@ export async function safeFetch(
     // check above, so a configured endpoint could bounce the request, body
     // and signature included, to a metadata or LAN address. The 3xx comes
     // back to the caller as a failed response instead.
-    const response = await fetch(url, { redirect: "manual", ...init, signal: controller.signal });
+    // Set after the caller's init, so a caller can't turn following back on.
+    const response = await fetch(url, { ...init, redirect: "manual", signal: controller.signal });
     const body = await readCapped(response, maxBytes);
     return { response, body };
   } finally {
@@ -284,13 +293,13 @@ async function readCapped(response: Response, maxBytes: number): Promise<string>
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
+    const room = maxBytes - total;
+    if (value.byteLength > room) {
+      chunks.push(value.subarray(0, room));
       await reader.cancel();
-      throw new UnsafeOutboundUrlError(
-        `Response from ${response.url || "the server"} exceeded ${maxBytes} bytes.`,
-      );
+      break;
     }
+    total += value.byteLength;
     chunks.push(value);
   }
 

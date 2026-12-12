@@ -53,7 +53,8 @@ export async function aiProviderFetch(url: string, init: RequestInit = {}): Prom
   const target = await assertSafeOutboundUrl(url);
   // Redirects aren't followed (#709): their target never went through the
   // check above. The provider APIs and Ollama answer without redirecting.
-  const guarded: RequestInit = { redirect: "manual", ...init };
+  // Set after the caller's init, so a caller can't turn following back on.
+  const guarded: RequestInit = { ...init, redirect: "manual" };
   if (!isAiEgressProxyConfigured()) return fetch(target, guarded);
   const res = await undiciFetch(target, {
     ...(guarded as Parameters<typeof undiciFetch>[1]),

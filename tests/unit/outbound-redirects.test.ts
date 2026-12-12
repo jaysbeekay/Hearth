@@ -38,6 +38,7 @@ beforeAll(async () => {
   const targetUrl = await listen(target);
   redirector = http.createServer((req, res) => {
     if (req.url?.startsWith("/ok")) return res.end("fine");
+    if (req.url?.startsWith("/big")) return res.end("x".repeat(200 * 1024));
     res.writeHead(307, { location: `${targetUrl}/stolen` }).end();
   });
   const base = await listen(redirector);
@@ -85,6 +86,29 @@ describe("outbound requests don't follow redirects", () => {
     expect(targetHits).toBe(0);
   });
 
+  it("ignores a caller's redirect: follow (#709 review)", async () => {
+    const { response } = await safeFetch(redirectorUrl, { redirect: "follow" });
+    expect(response.status).toBe(307);
+    const ai = await aiProviderFetch(redirectorUrl, { redirect: "follow" });
+    expect(ai.status).toBe(307);
+    expect(targetHits).toBe(0);
+  });
+
+  // A reply over the cap is cut off, not a failure: the webhook was delivered,
+  // and logging it as refused made the scheduler send it again (#709 review).
+  it("cuts off an oversized reply and still counts the 200 as delivered", async () => {
+    const bigUrl = okUrl.replace(/\/ok$/, "/big");
+    const { response, body } = await safeFetch(bigUrl, {}, { maxBytes: 1024 });
+    expect(response.status).toBe(200);
+    expect(body).toHaveLength(1024);
+    const endpoint = await db.prisma.webhookEndpoint.create({
+      data: { name: "Big", url: bigUrl, createdById: (await createTestUser()).id },
+    });
+    expect(await sendTestWebhook(endpoint)).toBe(true);
+    const log = await db.prisma.webhookLog.findFirstOrThrow({ where: { endpointId: endpoint.id } });
+    expect(log).toMatchObject({ success: true, statusCode: 200, message: null });
+  });
+
   it("doesn't follow a redirect from an AI provider or Ollama URL", async () => {
     const response = await aiProviderFetch(redirectorUrl, { method: "POST", body: "{}" });
     expect(response.status).toBe(307);
@@ -110,6 +134,9 @@ describe("IPv6 forms that carry an IPv4 address (#709)", () => {
     ["::", "local"],
     ["2001:db8::1", "public"],
     ["fd00:ec2::254", "metadata"],
+    ["64:ff9b:1::a9fe:a9fe", "metadata"], // local-use NAT64
+    ["64:ff9b:1::808:808", "local"],
+    ["64:ff9b:1:2:3::1", "local"],
   ])("classifies %s as %s", (address, expected) => {
     expect(classifyAddress(address)).toBe(expected);
   });
