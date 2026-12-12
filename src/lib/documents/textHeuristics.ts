@@ -56,13 +56,27 @@ export function findLabeledDate(text: string, labels: RegExp): string | undefine
   return undefined;
 }
 
+// #711 — the value patterns are unanchored at the start and end in "\s*$",
+// which costs time quadratic in the line's length. A label and its value fit
+// on a short line; a line far longer than that is OCR or PDF noise (or a
+// crafted document) and would only stall the server, so it is skipped.
+export const MAX_LABELED_LINE_LENGTH = 500;
+
+// Each labelled line can still cost up to ~0.3 ms at the length cap, so a
+// crafted document of thousands of them would add up to seconds; real
+// documents have a handful (#711).
+export const MAX_LABELED_LINES_TRIED = 200;
+
 export function findLabeledValue(
   text: string,
   labels: RegExp,
   valuePattern: RegExp,
 ): string | undefined {
+  let tried = 0;
   for (const line of text.split(/\r?\n/)) {
+    if (line.length > MAX_LABELED_LINE_LENGTH) continue;
     if (!labels.test(line)) continue;
+    if (++tried > MAX_LABELED_LINES_TRIED) return undefined;
     const match = line.match(valuePattern);
     if (match) return match[1].trim();
   }
@@ -170,7 +184,11 @@ export function findCost(text: string): string | undefined {
 }
 
 export function findEmail(text: string): string | undefined {
-  return text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
+  // Starts only where a local part starts, with bounded parts, so a long
+  // run of word characters is scanned once rather than once per position
+  // (#711).
+  // An address longer than the bounds isn't returned cut short (#720 review).
+  return text.match(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}(?![\w.-])/)?.[0];
 }
 
 // Requires at least one separator (space/dash/dot/parenthesis) so bare digit
