@@ -43,3 +43,9 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   password: passwordSchema,
 });
+
+// #703 — adding a passkey asks for the account password again.
+export const PASSKEY_PASSWORD_REQUIRED = "Enter your password to add a passkey.";
+export const passkeyRegisterOptionsSchema = z.object({
+  password: z.string().min(1, PASSKEY_PASSWORD_REQUIRED).max(1024, PASSKEY_PASSWORD_REQUIRED),
+});
