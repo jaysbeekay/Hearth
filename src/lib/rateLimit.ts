@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 // In-process rate limiting for the endpoints worth brute-forcing (#155):
 // login, TOTP codes, recovery codes, password reset and passkey challenges,
 // plus the expensive OCR/AI paths.
@@ -62,6 +63,17 @@ export const RATE_LIMITS = {
   // users, so a legitimate person hitting 10 failures in 15 minutes is
   // already unusual.
   login: { limit: 10, windowMs: 15 * 60_000 },
+  // Wrong passwords for one account from every address together (#708), so
+  // rotating addresses behind a trusted proxy can't multiply the login
+  // budget without end. Higher than login, so one address guessing can't
+  // lock the account out by itself.
+  loginAccount: { limit: 50, windowMs: 15 * 60_000 },
+  // Wrong passwords when re-confirming before a sensitive change, per
+  // member (#708 review). Its own counter, not the sign-in ones: a stranger
+  // using up the account-wide sign-in ceiling mustn't also stop the signed-in
+  // member from changing their password or adding a second factor, and
+  // keyed by member it holds however a stolen session rotates addresses.
+  reauth: { limit: 10, windowMs: 15 * 60_000 },
   // Six digits is a million possibilities, but a 30-second step and a
   // tolerance window make untethered guessing viable without a cap.
   totp: { limit: 8, windowMs: 10 * 60_000 },
@@ -72,6 +84,10 @@ export const RATE_LIMITS = {
   passwordReset: { limit: 5, windowMs: 60 * 60_000 },
   // Challenge issuance — each one writes a row.
   passkeyChallenge: { limit: 20, windowMs: 15 * 60_000 },
+  // The same, for every client together when the address isn't known
+  // (no TRUST_PROXY). Higher, so one client can't use up everyone's
+  // passkey sign-ins (#708); it still bounds the rows written.
+  passkeyChallengeShared: { limit: 200, windowMs: 15 * 60_000 },
   // OCR and AI extraction spawn processes or bill a third-party key.
   documentExtraction: { limit: 30, windowMs: 5 * 60_000 },
   // Longer-horizon companion to documentExtraction — bounds total daily
@@ -86,6 +102,10 @@ export const RATE_LIMITS = {
   // Wrong MCP bearer tokens, per client address. /api/mcp skips the session
   // login, so this is its brute-force guard; same budget as password guessing.
   mcpAuth: { limit: 10, windowMs: 15 * 60_000 },
+  // The same, for every client together when the address isn't known. The
+  // tokens are long random strings, so the higher cap still makes guessing
+  // hopeless, while one client can't lock every agent out with 10 tries.
+  mcpAuthShared: { limit: 100, windowMs: 15 * 60_000 },
   // Requests per authorized MCP token. An agent makes a handful of calls per
   // question, so 300 in 5 minutes only stops a runaway loop.
   mcpRequests: { limit: 300, windowMs: 5 * 60_000 },
@@ -221,13 +241,71 @@ export function __clearAllRateLimits(): void {
   lastSweep = 0;
 }
 
+/** What clientAddress() returns when it can't tell clients apart. */
+export const UNKNOWN_ADDRESS = "unknown";
+
 /**
- * Best-effort client address from proxy headers. Only ever used as part of a
- * rate-limit key: it's attacker-controllable when Hearth isn't behind a proxy
- * that overwrites these, so it must never be used for authorization.
+ * The client address for rate-limit keys (#708). Forwarding headers are only
+ * believed when TRUST_PROXY=true says a reverse proxy in front of Hearth sets
+ * them: reached directly, a client writes its own X-Forwarded-For (Next.js
+ * only fills it in when it's missing), so every request shares one "unknown"
+ * address instead. Behind a trusted proxy the last X-Forwarded-For entry is
+ * used, the one that proxy added; entries before it came from the client.
+ * Only ever part of a rate-limit key or a log line, never an authorization.
  */
 export function clientAddress(headers: Headers): string {
+  if (process.env.TRUST_PROXY !== "true") {
+    warnUntrustedForwarding(headers);
+    return UNKNOWN_ADDRESS;
+  }
   const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return headers.get("x-real-ip")?.trim() || "unknown";
+  const last = forwarded?.split(",").at(-1)?.trim();
+  // Only an IP address counts: anything else would be a value someone typed.
+  return last && isIP(last) ? last : UNKNOWN_ADDRESS;
+}
+
+declare global {
+  var __hearthWarnedUntrustedForwarding: boolean | undefined;
+}
+
+/**
+ * Says once per process when a forwarding header arrives without
+ * TRUST_PROXY (#708 review): an install behind its own proxy that upgraded
+ * without setting it otherwise loses per-address limits and Security log
+ * addresses silently. Reached directly, a client can send the header too,
+ * so this is a hint to check the setting, not proof of a proxy.
+ */
+function warnUntrustedForwarding(headers: Headers): void {
+  if (globalThis.__hearthWarnedUntrustedForwarding) return;
+  if (!headers.has("x-forwarded-for") && !headers.has("x-real-ip")) return;
+  globalThis.__hearthWarnedUntrustedForwarding = true;
+  console.warn(
+    "[rate-limit] A request carried X-Forwarded-For or X-Real-IP, but TRUST_PROXY isn't true, so it is ignored and " +
+      "every client shares one address for rate limits. If a reverse proxy sets it, set TRUST_PROXY=true.",
+  );
+}
+
+/** Test seam. */
+export function __resetUntrustedForwardingWarning(): void {
+  globalThis.__hearthWarnedUntrustedForwarding = false;
+}
+
+/**
+ * Whether an address from clientAddress() tells one client from another.
+ * When it doesn't, every client shares it, so a limit keyed by it alone is a
+ * limit on everyone: callers key by account instead, or use a higher shared
+ * cap, so one client can't lock everyone else out (#708).
+ */
+export function isKnownAddress(address: string): boolean {
+  return address !== UNKNOWN_ADDRESS;
+}
+
+/** The passkey challenge limit for an address (see isKnownAddress). */
+export function passkeyChallengeLimit(address: string): "passkeyChallenge" | "passkeyChallengeShared" {
+  return isKnownAddress(address) ? "passkeyChallenge" : "passkeyChallengeShared";
+}
+
+/** The MCP wrong-token limit for an address (see isKnownAddress). */
+export function mcpAuthLimit(address: string): "mcpAuth" | "mcpAuthShared" {
+  return isKnownAddress(address) ? "mcpAuth" : "mcpAuthShared";
 }

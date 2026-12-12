@@ -13,7 +13,12 @@ import {
 // #376 — the passkey sign-in and registration checks, against a real database.
 // env reads APP_URL when it's first imported; pin it to the helper's origin.
 process.env.APP_URL = ORIGIN;
-const { authorizePasskey: authorizeWithCookie, challengeFromCookieHeader, verifyPasskeyRegistration } = await import(
+const {
+  authorizePasskey: authorizeWithCookie,
+  challengeFromCookieHeader,
+  purgeExpiredPasskeyChallenges,
+  verifyPasskeyRegistration,
+} = await import(
   "@/lib/passkeyAuth"
 );
 
@@ -232,5 +237,31 @@ describe("verifyPasskeyRegistration", () => {
       registrationResponse(makeAuthenticator(), challenge, ["usb", "telepathy"]),
     );
     expect(result.ok && result.stored.transports).toBe('["usb"]');
+  });
+});
+
+describe("purgeExpiredPasskeyChallenges (#708)", () => {
+  it("deletes expired challenges and keeps live ones", async () => {
+    const now = new Date("2026-12-12T10:00:00Z");
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    await db.prisma.passkeyChallenge.createMany({
+      data: [
+        { challenge: "old", type: "authentication", expiresAt: at(-60_000) },
+        { challenge: "edge", type: "registration", expiresAt: at(0) },
+        { challenge: "live", type: "authentication", expiresAt: at(60_000) },
+      ],
+    });
+    expect(await purgeExpiredPasskeyChallenges(now)).toBe(2);
+    const left = await db.prisma.passkeyChallenge.findMany({ select: { challenge: true } });
+    expect(left.map((c) => c.challenge)).toEqual(["live"]);
+  });
+
+  it("runs on the daily scheduler tick", async () => {
+    const { runExpirationCheck } = await import("@/lib/notifications/scheduler");
+    await db.prisma.passkeyChallenge.create({
+      data: { challenge: "stale", type: "authentication", expiresAt: new Date(Date.now() - 60_000) },
+    });
+    await runExpirationCheck();
+    expect(await db.prisma.passkeyChallenge.count({ where: { challenge: "stale" } })).toBe(0);
   });
 });

@@ -3,7 +3,7 @@ import { generateRegistrationOptions } from "@simplewebauthn/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
-import { clientAddress, consumeRateLimit } from "@/lib/rateLimit";
+import { consumeRateLimit } from "@/lib/rateLimit";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
 import {
@@ -15,21 +15,22 @@ import {
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 export async function POST(request: Request) {
-  // Each challenge writes a row; unauthenticated issuance is the one that
-  // needs a bound, so key it by client address.
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Each challenge writes a row. Keyed by member, after the session check,
+  // so signed-out requests can't use up the bucket passkey sign-in shares
+  // (#708 review).
   const { headers } = await import("next/headers");
   const requestHeaders = await headers();
-  const challengeThrottle = consumeRateLimit("passkeyChallenge", clientAddress(requestHeaders));
+  const challengeThrottle = consumeRateLimit("passkeyChallenge", `user:${session.user.id}`);
   if (!challengeThrottle.allowed) {
     return NextResponse.json(
       { error: "Too many attempts. Try again shortly." },
       { status: 429, headers: { "Retry-After": String(challengeThrottle.retryAfterSeconds) } },
     );
-  }
-
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   // Only a challenge issued here can be verified (register/verify looks up

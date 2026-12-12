@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CredentialsSignin } from "@auth/core/errors";
 import { setupTestDb } from "../helpers/testDb";
 import { __clearAllRateLimits, checkRateLimit, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
@@ -29,6 +29,14 @@ function form(totpCode = "") {
   if (totpCode) fd.set("totpCode", totpCode);
   return fd;
 }
+
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(() => {
   __clearAllRateLimits();

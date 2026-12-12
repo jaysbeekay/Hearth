@@ -4,14 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { matchTotpStep, consumeRecoveryCode } from "@/lib/totp";
 import type { Role } from "@/generated/prisma/enums";
-import {
-  checkRateLimit,
-  clientAddress,
-  recordFailedAttempt,
-  refundAttempt,
-  resetRateLimit,
-  type RateLimitResult,
-} from "@/lib/rateLimit";
+import { clientAddress, isKnownAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
+import { credentialsThrottle, credentialsThrottleKey, throttleDetail } from "@/lib/signInThrottle";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
 // Server side of password (+ TOTP) sign-in. Kept out of auth.ts so it can be
@@ -29,31 +23,6 @@ export class InvalidTotpSignin extends CredentialsSignin {
 
 export class ThrottledSignin extends CredentialsSignin {
   code = "throttled";
-}
-
-/**
- * The throttle key for a sign-in attempt. Keyed by account *and* address:
- * keying on the account alone would let an attacker lock every household
- * member out by guessing against each in turn, and keying on the address
- * alone would lock out a whole household behind one NAT.
- */
-export function credentialsThrottleKey(email: string, headers: Headers): string {
-  return `${email.toLowerCase().trim()}|${clientAddress(headers)}`;
-}
-
-/**
- * The limit blocking this attempt, if any. A wrong password always counts
- * toward "login", and a wrong code toward "totp", so an attempt that carries
- * a code has to be under both: otherwise sending any code would move
- * password guesses onto the TOTP counter and add its budget to the login one.
- */
-export function credentialsThrottle(key: string, totpCode: string): RateLimitResult | null {
-  const names = totpCode ? (["login", "totp"] as const) : (["login"] as const);
-  for (const name of names) {
-    const result = checkRateLimit(name, key);
-    if (!result.allowed) return result;
-  }
-  return null;
 }
 
 interface CredentialsUser {
@@ -120,25 +89,32 @@ export async function authorizeCredentials(
   const code = typeof credentials?.totpCode === "string" ? credentials.totpCode.trim() : "";
   const normalisedEmail = email.toLowerCase().trim();
   const address = clientAddress(headers);
-  const key = credentialsThrottleKey(email, headers);
+  const key = credentialsThrottleKey(email, address);
 
-  if (credentialsThrottle(key, code)) {
-    await logSecurityEvent({ type: "LOGIN_THROTTLED", email: normalisedEmail, address });
+  const throttle = credentialsThrottle(normalisedEmail, address, code);
+  if (throttle) {
+    await logSecurityEvent({
+      type: "LOGIN_THROTTLED",
+      email: normalisedEmail,
+      address,
+      detail: throttleDetail(throttle),
+    });
     throw new ThrottledSignin();
   }
-  // No await between the check above and these two lines.
-  recordFailedAttempt("login", key);
-  if (code) recordFailedAttempt("totp", key);
+  // No await between the check above and these lines.
+  const perAddress = isKnownAddress(address);
+  if (perAddress) recordFailedAttempt("login", key);
+  recordFailedAttempt("loginAccount", normalisedEmail);
 
   const user = await prisma.user.findUnique({ where: { email: normalisedEmail } });
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : false;
   if (!user || !valid) {
     // A wrong password counts toward "login" only.
-    if (code) refundAttempt("totp", key);
     await logSecurityEvent({ type: "LOGIN_FAILED", email: normalisedEmail, address });
     return null;
   }
-  refundAttempt("login", key);
+  if (perAddress) refundAttempt("login", key);
+  refundAttempt("loginAccount", normalisedEmail);
 
   if (user.totpEnabled) {
     // "TOTP required" isn't a failed guess: the password was right and the
@@ -147,7 +123,11 @@ export async function authorizeCredentials(
       resetRateLimit("login", key);
       throw new TotpRequiredSignin();
     }
-    // A wrong code stays counted toward "totp".
+    // Counted only once the password is right (#708 review): without a
+    // known address every client shares this key, and wrong-password
+    // requests carrying a code mustn't use up the member's code attempts.
+    // A wrong code stays counted.
+    recordFailedAttempt("totp", key);
     if (!(await totpVerified(user, code))) throw new InvalidTotpSignin();
   }
 

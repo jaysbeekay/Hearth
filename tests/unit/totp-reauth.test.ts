@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import * as OTPAuth from "otpauth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { __clearAllRateLimits, RATE_LIMITS, recordFailedAttempt } from "@/lib/rateLimit";
 import { auth } from "@/lib/auth";
@@ -27,13 +27,19 @@ const db = setupTestDb();
 const PASSWORD = "the-members-password-1";
 const SECRET = new OTPAuth.Secret({ size: 20 }).base32;
 let userId: string;
-let email: string;
+
+// Models a deployment behind a reverse proxy, where per-address keys apply (#708).
+beforeEach(() => {
+  vi.stubEnv("TRUST_PROXY", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(async () => {
   __clearAllRateLimits();
   const user = await createTestUser();
   userId = user.id;
-  email = user.email;
   await db.prisma.user.update({
     where: { id: userId },
     data: { passwordHash: await bcrypt.hash(PASSWORD, 4) },
@@ -62,7 +68,7 @@ const totpEnabled = async () =>
   (await db.prisma.user.findUniqueOrThrow({ where: { id: userId } })).totpEnabled;
 
 const lockOut = () => {
-  for (let i = 0; i < RATE_LIMITS.login.limit; i++) recordFailedAttempt("login", `${email}|203.0.113.5`);
+  for (let i = 0; i < RATE_LIMITS.reauth.limit; i++) recordFailedAttempt("reauth", userId);
 };
 
 describe("turning on two-factor (#708)", () => {
@@ -92,7 +98,7 @@ describe("turning on two-factor (#708)", () => {
     ]);
   });
 
-  it("refuses once the login throttle is reached, even with the right password", async () => {
+  it("refuses once the re-confirmation throttle is reached, even with the right password", async () => {
     lockOut();
     const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
     expect(res.status).toBe(429);
