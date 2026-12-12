@@ -192,7 +192,7 @@ export async function login(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  const throttle = credentialsThrottle(throttleKey, totpCode);
+  const throttle = credentialsThrottle(parsed.data.email, throttleKey, totpCode);
   if (throttle) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",

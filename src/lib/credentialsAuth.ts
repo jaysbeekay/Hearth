@@ -47,19 +47,16 @@ export function credentialsThrottleKey(email: string, headers: Headers): string 
  * a code has to be under both: otherwise sending any code would move
  * password guesses onto the TOTP counter and add its budget to the login one.
  */
-export function credentialsThrottle(key: string, totpCode: string): RateLimitResult | null {
+export function credentialsThrottle(email: string, key: string, totpCode: string): RateLimitResult | null {
   const names = totpCode ? (["login", "totp"] as const) : (["login"] as const);
   for (const name of names) {
     const result = checkRateLimit(name, key);
     if (!result.allowed) return result;
   }
-  const account = checkRateLimit("loginAccount", accountOf(key));
+  // #708: the account-wide ceiling, keyed by the email itself (not split
+  // back out of `key`, which an email containing "|" would misread).
+  const account = checkRateLimit("loginAccount", email.toLowerCase().trim());
   return account.allowed ? null : account;
-}
-
-/** The account part of a credentialsThrottleKey (#708's account-wide ceiling). */
-function accountOf(key: string): string {
-  return key.slice(0, key.lastIndexOf("|"));
 }
 
 interface CredentialsUser {
@@ -128,7 +125,7 @@ export async function authorizeCredentials(
   const address = clientAddress(headers);
   const key = credentialsThrottleKey(email, headers);
 
-  if (credentialsThrottle(key, code)) {
+  if (credentialsThrottle(normalisedEmail, key, code)) {
     await logSecurityEvent({ type: "LOGIN_THROTTLED", email: normalisedEmail, address });
     throw new ThrottledSignin();
   }

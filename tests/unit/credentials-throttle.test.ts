@@ -13,6 +13,7 @@ process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 import { Auth, type AuthConfig } from "@auth/core";
 import Credentials from "@auth/core/providers/credentials";
 import { authorizeCredentials, credentialsProviderOptions } from "@/lib/credentialsAuth";
+import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { encryptSecret } from "@/lib/crypto";
 import { hashRecoveryCodes } from "@/lib/totp";
 
@@ -248,7 +249,7 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
   it("caps one account's wrong passwords across every address behind a trusted proxy", async () => {
     // Five addresses use up their own budgets, which adds up to the ceiling.
     const perAddress = RATE_LIMITS.login.limit;
-    const addresses = RATE_LIMITS.loginAccount.limit / perAddress;
+    const addresses = Math.ceil(RATE_LIMITS.loginAccount.limit / perAddress);
     for (let a = 0; a < addresses; a++) {
       for (let i = 0; i < perAddress; i++) await wrong(from(`203.0.113.${a}`));
     }
@@ -266,5 +267,32 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
     await expect(
       authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
     ).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  // #708 review: a value in X-Forwarded-For that isn't an IP address (here
+  // with a "|" in it) used to get its own counter, and was read back as part
+  // of the account name, so neither limit ever fired.
+  it("doesn't let a made-up X-Forwarded-For value dodge the limits", async () => {
+    for (let i = 0; i < RATE_LIMITS.login.limit; i++) await wrong(from(`x|${i}`));
+    await expect(authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("x|new"))).rejects.toMatchObject({
+      code: "throttled",
+    });
+  });
+
+  // #708 review: re-entering the password for a sensitive change counts
+  // toward the same account-wide ceiling, so a stolen session can't rotate
+  // addresses to guess it there instead.
+  it("counts wrong passwords at a re-confirmation toward the account ceiling", async () => {
+    const user = await db.prisma.user.findUniqueOrThrow({ where: { email: EMAIL } });
+    const perAddress = RATE_LIMITS.login.limit;
+    const addresses = Math.ceil(RATE_LIMITS.loginAccount.limit / perAddress);
+    for (let a = 0; a < addresses; a++) {
+      for (let i = 0; i < perAddress; i++) {
+        await confirmCurrentPassword(user.id, "wrong", from(`203.0.113.${a}`), "test");
+      }
+    }
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
+    ).rejects.toMatchObject({ code: "throttled" });
   });
 });

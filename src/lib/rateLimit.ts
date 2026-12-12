@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 // In-process rate limiting for the endpoints worth brute-forcing (#155):
 // login, TOTP codes, recovery codes, password reset and passkey challenges,
 // plus the expensive OCR/AI paths.
@@ -239,5 +240,6 @@ export function clientAddress(headers: Headers): string {
   if (process.env.TRUST_PROXY !== "true") return "unknown";
   const forwarded = headers.get("x-forwarded-for");
   const last = forwarded?.split(",").at(-1)?.trim();
-  return last || "unknown";
+  // Only an IP address counts: anything else would be a value someone typed.
+  return last && isIP(last) ? last : "unknown";
 }

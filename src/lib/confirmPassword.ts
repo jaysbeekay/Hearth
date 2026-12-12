@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit, clientAddress, recordFailedAttempt, resetRateLimit } from "@/lib/rateLimit";
+import { checkRateLimit, clientAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
 export type PasswordConfirmation =
@@ -48,7 +48,11 @@ export async function confirmCurrentPassword(
 
   const address = clientAddress(headers);
   const key = `${user.email.toLowerCase().trim()}|${address}`;
-  const throttle = checkRateLimit("login", key);
+  // #708 review: the same account-wide ceiling as sign-in, so a stolen
+  // session can't rotate addresses to guess the password here.
+  const email = user.email.toLowerCase().trim();
+  const perAddress = checkRateLimit("login", key);
+  const throttle = perAddress.allowed ? checkRateLimit("loginAccount", email) : perAddress;
   if (!throttle.allowed) {
     await logSecurityEvent({ type: "LOGIN_THROTTLED", userId, email: user.email, address });
     return {
@@ -63,6 +67,7 @@ export async function confirmCurrentPassword(
   // check, so concurrent guesses can't all pass while the counter is empty.
   // A right password clears it, as a successful sign-in does.
   recordFailedAttempt("login", key);
+  recordFailedAttempt("loginAccount", email);
   if (!(await bcrypt.compare(password, user.passwordHash))) {
     await logSecurityEvent({
       type: "LOGIN_FAILED",
@@ -74,5 +79,6 @@ export async function confirmCurrentPassword(
     return { ok: false, status: 403, error: "Incorrect password." };
   }
   resetRateLimit("login", key);
+  refundAttempt("loginAccount", email);
   return { ok: true };
 }

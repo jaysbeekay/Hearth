@@ -33,6 +33,13 @@ describe("clientAddress", () => {
     expect(clientAddress(headers({ "x-real-ip": "203.0.113.5" }))).toBe("unknown");
   });
 
+  // #708 review: only an IP address counts as an address.
+  it("falls back to unknown when the entry isn't an IP address", () => {
+    vi.stubEnv("TRUST_PROXY", "true");
+    expect(clientAddress(headers({ "x-forwarded-for": "203.0.113.5, x|1" }))).toBe("unknown");
+    expect(clientAddress(headers({ "x-forwarded-for": "evil.example" }))).toBe("unknown");
+  });
+
   it("falls back to unknown for a missing or empty header", () => {
     vi.stubEnv("TRUST_PROXY", "true");
     expect(clientAddress(headers({}))).toBe("unknown");
