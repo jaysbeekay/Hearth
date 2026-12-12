@@ -31,8 +31,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   client can't lock everyone else out. One account's wrong passwords are
   capped at 50 per 15 minutes across all addresses; past that, sign-in for
   that account pauses, the right password included, and the Security log
-  says so. Expired passkey challenges are deleted on the daily scheduler
-  tick.
+  says so. Re-entering the password for a sensitive change (password,
+  two-factor, passkeys) has its own limit per member, so that pause doesn't
+  stop a signed-in member from securing their account. Reset requests are
+  always capped per email too, so rotating addresses can't flood one inbox.
+  Expired passkey challenges are deleted on the daily scheduler tick.
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over
