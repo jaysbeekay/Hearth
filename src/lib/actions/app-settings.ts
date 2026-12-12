@@ -21,6 +21,7 @@ import { POPULAR_CURRENCIES, isCurrencyCode } from "@/lib/currencyCodes";
 import { aiProviderFetch, isEgressProxyRefusal } from "@/lib/ai/egressProxy";
 import { isAiEgressProxyConfigured } from "@/lib/env";
 import { isQualifiedSmtpFrom } from "@/lib/smtpFrom";
+import { normaliseFingerprint, SHA256_FINGERPRINT } from "@/lib/backup/hostKey";
 
 export async function requireAdmin() {
   const session = await auth();
@@ -170,6 +171,11 @@ export async function saveBackupDestination(
 ): Promise<ActionState> {
   await requireAdmin();
   const destination = (formData.get("destination") as string) || "NONE";
+  // #710 — checked before anything is saved, so a typo doesn't half-save.
+  const fingerprint = normaliseFingerprint((formData.get("sftpHostKeyFingerprint") as string) || "");
+  if (destination === "SFTP" && fingerprint && !SHA256_FINGERPRINT.test(fingerprint)) {
+    return { error: "Enter the host key fingerprint as ssh-keygen prints it: SHA256: and 43 characters." };
+  }
 
   try {
     await setAppSetting("backup.destination", destination === "NONE" ? "" : destination);
@@ -193,6 +199,7 @@ export async function saveBackupDestination(
       await setAppSetting("backup.sftp.port", formData.get("sftpPort") as string);
       await setAppSetting("backup.sftp.username", formData.get("sftpUsername") as string);
       await setAppSetting("backup.sftp.remotePath", formData.get("sftpRemotePath") as string);
+      await setAppSetting("backup.sftp.hostKeyFingerprint", fingerprint);
 
       const newPassword = (formData.get("sftpPassword") as string) || "";
       if (newPassword) await setAppSetting("backup.sftp.password", newPassword);

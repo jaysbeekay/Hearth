@@ -22,7 +22,7 @@ vi.mock("ssh2-sftp-client", () => ({
   },
 }));
 vi.mock("@/lib/appSettings", () => ({
-  getSftpConfig: vi.fn(async () => ({ host: "h", port: 22, username: "u", password: "p", privateKey: "", remotePath: "/backups" })),
+  getSftpConfig: vi.fn(async () => ({ host: "h", port: 22, username: "u", password: "p", privateKey: "", remotePath: "/backups", hostKeyFingerprint: "" })),
 }));
 
 const { pruneSftp } = await import("@/lib/backup/sftp");
