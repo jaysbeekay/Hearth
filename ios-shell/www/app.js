@@ -6914,6 +6914,12 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 	    recordAttempt(url);
 	    navigateToConnectedServer(url);
 	  } catch (error) {
+	    // #712 review: turning down the native "Switch Hearth server?" prompt
+	    // isn't an error.
+	    if (/cancel/i.test(String(error?.message ?? ""))) {
+	      showStatus(connectedStatus, "Server not changed.", true);
+	      return;
+	    }
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});

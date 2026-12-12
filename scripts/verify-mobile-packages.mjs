@@ -191,7 +191,7 @@ for (const marker of [
   // #712: native address check, bundled-page gate, and a native yes to switch servers.
   "ServerUrlRules.validServerUrl(raw)",
   "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
-  "ServerUrlRules.changesHost(",
+  "ServerUrlRules.changesServer(",
   "public void importClientCertificate",
 ]) {
   assertIncludes(androidServerConfigPlugin, marker, "Android ServerConfig plugin");
@@ -292,6 +292,7 @@ for (const marker of [
   "Self.validServerUrl(raw)",
   "private func onBundledPage(",
   "title: \"Switch Hearth server?\"",
+  "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
   "MainViewController.reloadForUpdatedServerUrl()",
   "public override func handleWKWebViewURLAuthenticationChallenge",

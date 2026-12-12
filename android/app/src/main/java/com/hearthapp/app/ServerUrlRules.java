@@ -89,10 +89,25 @@ final class ServerUrlRules {
         return challengePort == -1 || challengePort == portOf(savedServerUrl);
     }
 
-    /** Whether two server URLs point at a different host (or one is missing). */
-    static boolean changesHost(String savedServerUrl, String newServerUrl) {
-        String saved = hostOf(savedServerUrl);
-        return saved != null && !saved.equals(hostOf(newServerUrl));
+    /**
+     * The scheme, host and effective port of a URL, e.g. "https://a.example:443",
+     * or null. Two URLs with the same origin reach the same server.
+     */
+    static String originOf(String url) {
+        URL parsed = parse(url);
+        String host = parsed == null ? null : normaliseHost(parsed.getHost());
+        if (host == null) return null;
+        return parsed.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + ":" + portOf(url);
+    }
+
+    /**
+     * Whether a new server URL reaches a different server from the saved one:
+     * another scheme, host or port (#712 review: a same-host port or scheme
+     * change is a different server too). False when nothing is saved yet.
+     */
+    static boolean changesServer(String savedServerUrl, String newServerUrl) {
+        String saved = originOf(savedServerUrl);
+        return saved != null && !saved.equals(originOf(newServerUrl));
     }
 
     /** Whether the page is one of the app's own bundled pages, not the remote server's. */

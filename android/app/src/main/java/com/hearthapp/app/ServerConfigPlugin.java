@@ -77,14 +77,14 @@ public class ServerConfigPlugin extends Plugin {
             // it was sent, so a server page could race it by navigating to the
             // bundled page. Moving to a different server therefore also needs
             // the person's yes in a native dialog no page can answer.
-            if (!ServerUrlRules.changesHost(prefs.getString(SERVER_URL_KEY, null), url)) {
+            if (!ServerUrlRules.changesServer(prefs.getString(SERVER_URL_KEY, null), url)) {
                 save.run();
                 return;
             }
             new AlertDialog.Builder(getActivity())
                     .setTitle("Switch Hearth server?")
-                    .setMessage("Connect this app to " + ServerUrlRules.hostOf(url) + " instead of "
-                            + ServerUrlRules.hostOf(prefs.getString(SERVER_URL_KEY, null)) + "?")
+                    .setMessage("Connect this app to " + ServerUrlRules.originOf(url) + " instead of "
+                            + ServerUrlRules.originOf(prefs.getString(SERVER_URL_KEY, null)) + "?")
                     .setPositiveButton("Switch", (dialog, which) -> save.run())
                     .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
                     .setCancelable(false)

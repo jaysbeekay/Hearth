@@ -46,10 +46,11 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             // when it was sent, so a server page could race it by navigating
             // to the bundled page. Moving to a different server therefore also
             // needs the person's yes in a native alert no page can answer.
-            let savedHost = ServerConfigPlugin.normalisedHost(
+            // A same-host port or scheme change is another server too.
+            let savedOrigin = ServerConfigPlugin.normalisedOrigin(
                 UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey))
-            let newHost = ServerConfigPlugin.normalisedHost(url)
-            guard let savedHost, savedHost != newHost else {
+            let newOrigin = ServerConfigPlugin.normalisedOrigin(url)
+            guard let savedOrigin, savedOrigin != newOrigin else {
                 save()
                 return
             }
@@ -59,7 +60,7 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             let alert = UIAlertController(
                 title: "Switch Hearth server?",
-                message: "Connect this app to \(newHost ?? url) instead of \(savedHost)?",
+                message: "Connect this app to \(newOrigin ?? url) instead of \(savedOrigin)?",
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
             alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in save() })
@@ -140,6 +141,19 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             return nil
         }
         return normalise(host: host)
+    }
+
+    // Scheme, host and effective port, e.g. "https://a.example:443"; nil
+    // without a host. Two URLs with the same origin reach the same server.
+    static func normalisedOrigin(_ url: String?) -> String? {
+        guard let url,
+              let components = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = components.host.flatMap({ normalise(host: $0) }),
+              let scheme = components.scheme?.lowercased() else {
+            return nil
+        }
+        let port = components.port ?? (scheme == "http" ? 80 : 443)
+        return "\(scheme)://\(host):\(port)"
     }
 
     static func normalise(host: String) -> String? {

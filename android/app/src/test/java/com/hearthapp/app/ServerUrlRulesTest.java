@@ -49,9 +49,13 @@ public class ServerUrlRulesTest {
 
     @Test
     public void spotsAChangeOfServer() {
-        assertFalse(ServerUrlRules.changesHost(null, "https://a.example"));
-        assertFalse(ServerUrlRules.changesHost("https://a.example", "https://A.example:8443/x"));
-        assertTrue(ServerUrlRules.changesHost("https://a.example", "https://b.example"));
+        assertFalse(ServerUrlRules.changesServer(null, "https://a.example"));
+        assertFalse(ServerUrlRules.changesServer("https://a.example", "https://A.example:443/x"));
+        assertFalse(ServerUrlRules.changesServer("https://a.example/", "https://a.example./settings"));
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "https://b.example"));
+        // #712 review: a same-host port or scheme change is another server.
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "https://A.example:8443/x"));
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "http://a.example"));
     }
 
     @Test
