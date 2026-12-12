@@ -16,16 +16,32 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Two-factor codes work once** (#708). A code that has signed in, or
+  one older than it, is refused, and a recovery code sent twice at once
+  is accepted only once. The code you type to turn two-factor on counts as used,
+  so to sign in straight afterwards, wait for the next code.
 - **Adding a passkey asks for your password** (#703). A passkey signs
   in on its own, so a signed-in session is no longer enough to add one.
   Resetting a forgotten password now also removes the account's passkeys;
-  add them again after signing in.
+  add them again after signing in. Changing your password while signed in
+  keeps them, and the sign-in page says so.
 - **Turning on two-factor asks for your password** (#708), so a
   signed-in session alone can't put an authenticator on the account and
   lock its member out. It also can't replace an authenticator that's
   already on: turn it off first. Wrong passwords when turning two-factor
   on or off, or changing your password, now count towards the sign-in
   limit for that account.
+- **Sign-in throttle on every route** (#702). The password and TOTP attempt
+  limits are now enforced in the credentials provider itself, so a client
+  posting straight to NextAuth's credentials callback gets the same limits
+  and Security log entries as the login form.
+- **`docker-compose.https.yml` now passes `SETUP_TOKEN`** (#704), and the
+  other variables it had fallen behind on (`AUTH_TRUST_HOST`,
+  `DISABLE_INTERNAL_SCHEDULER`, `AI_EGRESS_PROXY_URL`,
+  `AI_EGRESS_PROXY_CA_CERT`, `BACKUP_LOCAL_PATH`). Before, the first-run setup
+  gate was off on HTTPS compose deployments even with `SETUP_TOKEN` set.
+  README's copy of `docker-compose.yml` is brought back in line too; it still
+  had a guessable default `NTFY_TOPIC`.
 - **`effect` → 3.22.0+** through an `@prisma/config` override
   (CVE-2026-121707, an inefficient regular expression), mirrored in the
   Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;

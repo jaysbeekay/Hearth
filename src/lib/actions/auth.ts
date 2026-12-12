@@ -32,14 +32,13 @@ import {
   clientAddress,
   consumeRateLimit,
   RATE_LIMITS,
-  recordFailedAttempt,
-  resetRateLimit,
 } from "@/lib/rateLimit";
 import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { safeCallbackPath } from "@/lib/callbackUrl";
+import { credentialsThrottle, credentialsThrottleKey } from "@/lib/credentialsAuth";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 
@@ -146,12 +145,22 @@ export async function setupAdmin(
     `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
   );
 
-  await signIn("credentials", {
-    email: parsed.data.email,
-    password: parsed.data.password,
-    // With the assistant ticked, finish by choosing its AI provider.
-    redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
-  });
+  try {
+    await signIn("credentials", {
+      email: parsed.data.email,
+      password: parsed.data.password,
+      // With the assistant ticked, finish by choosing its AI provider.
+      redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
+    });
+  } catch (error) {
+    // #702 — the account exists now; if signing in is refused (e.g. this
+    // address hit the sign-in throttle), send them to sign in by hand rather
+    // than a server error.
+    if (error instanceof AuthError) {
+      return { success: "Setup is complete. Sign in with your new account." };
+    }
+    throw error;
+  }
 
   return null;
 }
@@ -171,25 +180,20 @@ export async function login(
   const totpCodeRaw = formData.get("totpCode");
   const totpCode = typeof totpCodeRaw === "string" ? totpCodeRaw.trim() : "";
 
-  // Keyed by account *and* address: keying on the account alone would let an
-  // attacker lock every household member out by guessing against each in
-  // turn, and keying on the address alone would lock out a whole household
-  // behind one NAT.
   const requestHeaders = await headers();
   const address = clientAddress(requestHeaders);
-  const throttleKey = `${parsed.data.email}|${address}`;
+  // The same key and counter authorizeCredentials() enforces (#702). This
+  // check only gives the form its friendly message without spending a
+  // bcrypt compare; authorizeCredentials() does the counting and logging.
+  const throttleKey = credentialsThrottleKey(parsed.data.email, requestHeaders);
   // #341 — re-validated here rather than trusted from the hidden field: it's
   // client-supplied, and an unchecked value would make this an open redirect.
   const redirectTo = safeCallbackPath(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  const limitName = totpCode ? "totp" : "login";
-  // Only failures count — see checkRateLimit's note. A successful signIn()
-  // throws a redirect, so an attempt-counting model would never get to clear
-  // the counter and would throttle ordinary repeated sign-ins.
-  const throttle = checkRateLimit(limitName, throttleKey);
-  if (!throttle.allowed) {
+  const throttle = credentialsThrottle(throttleKey, totpCode);
+  if (throttle) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",
       email: parsed.data.email,
@@ -215,28 +219,23 @@ export async function login(
       redirectTo,
     });
   } catch (error) {
+    // authorizeCredentials() has already counted and logged the failure.
     if (error instanceof CredentialsSignin) {
-      // "TOTP required" isn't a failed guess — the password was right and the
-      // form is simply asking for the second factor next.
-      if (error.code === "totp_required") {
-        resetRateLimit("login", throttleKey);
-        return { totpRequired: true };
-      }
+      if (error.code === "totp_required") return { totpRequired: true };
       if (error.code === "invalid_totp") {
-        recordFailedAttempt("totp", throttleKey);
         return {
           totpRequired: true,
           error: "Invalid code. Check your authenticator app or use a recovery code.",
         };
       }
+      if (error.code === "throttled") {
+        return {
+          error: "Too many attempts. Try again later.",
+          ...(totpCode ? { totpRequired: true } : {}),
+        };
+      }
     }
     if (error instanceof AuthError) {
-      recordFailedAttempt(limitName, throttleKey);
-      await logSecurityEvent({
-        type: "LOGIN_FAILED",
-        email: parsed.data.email,
-        address,
-      });
       return { error: "Invalid email or password." };
     }
     // Anything else is the success-path redirect NextAuth throws, or a real
@@ -548,7 +547,10 @@ export async function changePassword(
   ]);
   await logSecurityEvent({ type: "PASSWORD_CHANGED", userId: user.id, email: user.email });
 
-  await signOut({ redirectTo: "/login?passwordChanged=1" });
+  // Unlike a reset, a signed-in change proves the old password, so passkeys
+  // stay (#703). Say so on the login page, so they aren't a surprise.
+  const passkeys = await prisma.passkeyCredential.count({ where: { userId: user.id } });
+  await signOut({ redirectTo: passkeys > 0 ? "/login?passwordChanged=1&passkeysKept=1" : "/login?passwordChanged=1" });
   return { success: "Password updated." };
 }
 
@@ -578,7 +580,7 @@ export async function disableTotp(
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null },
+    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null, totpLastUsedStep: null },
   });
   await logSecurityEvent({ type: "TOTP_DISABLED", userId: user.id, email: user.email });
 
