@@ -141,6 +141,37 @@ describe("turning on two-factor (#708)", () => {
   });
 });
 
+describe("turning on two-factor with both #708 checks", () => {
+  // The password check (part 1) and the used-step record (part 2) meet in
+  // verify-setup; dropping either line on a merge fails this.
+  const NOW = new Date("2026-12-12T10:00:10Z");
+  const stored = () =>
+    db.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { totpEnabled: true, totpSecret: true, totpLastUsedStep: true },
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    return () => vi.useRealTimers();
+  });
+
+  it("stores nothing for a wrong password", async () => {
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: "wrong" });
+    expect(res.status).toBe(403);
+    expect(await stored()).toEqual({ totpEnabled: false, totpSecret: null, totpLastUsedStep: null });
+  });
+
+  it("records the code's step as used for the right password", async () => {
+    const res = await verifySetup({ secret: SECRET, code: currentCode(), password: PASSWORD });
+    expect(res.status).toBe(200);
+    const after = await stored();
+    expect(after.totpEnabled).toBe(true);
+    expect(after.totpLastUsedStep).toBe(Math.floor(NOW.getTime() / 30_000));
+  });
+});
+
 describe("turning off two-factor (#708)", () => {
   beforeEach(async () => {
     await db.prisma.user.update({
