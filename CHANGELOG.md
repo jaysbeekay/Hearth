@@ -16,6 +16,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Mobile app hardening** (#712). The client certificate (mTLS) is only
+  offered to the saved Hearth server (host and port), not to any other host
+  that asks. The
+  native server-address setting now checks the address itself (https, or
+  http only to a local hostname) and only accepts changes, and certificate
+  imports, from the app's own setup screen, not from the server's pages;
+  switching to a different server (another host, port or scheme) also asks
+  in a native dialog. Forgetting the saved server doesn't ask, since it only
+  takes the app back to its setup screen. A
+  restored standalone backup can no longer give a document a file type
+  uploads don't allow; such documents open as plain downloads.
 - **Forwarding headers are only trusted with `TRUST_PROXY=true`** (#708).
   Sign-in, password re-confirmation, password reset, passkey and MCP limits
   used to key on the first `X-Forwarded-For` entry, which a client reaching

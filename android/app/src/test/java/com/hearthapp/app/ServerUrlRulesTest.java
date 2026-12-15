@@ -1,0 +1,69 @@
+package com.hearthapp.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/** #712: native server URL and client-certificate checks. */
+public class ServerUrlRulesTest {
+
+    @Test
+    public void acceptsHttpsAndLocalHttp() {
+        assertEquals("https://hearth.example.com", ServerUrlRules.validServerUrl("  https://hearth.example.com/ "));
+        assertEquals("https://hearth.example.com:8443/app", ServerUrlRules.validServerUrl("https://hearth.example.com:8443/app"));
+        assertEquals("http://hearth.local:3000", ServerUrlRules.validServerUrl("http://hearth.local:3000"));
+        assertEquals("http://localhost:3000", ServerUrlRules.validServerUrl("http://localhost:3000"));
+        assertEquals("http://[::1]:3000", ServerUrlRules.validServerUrl("http://[::1]:3000"));
+        // Hosts java.net.URI won't parse but MainActivity's java.net.URL does.
+        assertEquals("https://my_host.example.com", ServerUrlRules.validServerUrl("https://my_host.example.com"));
+    }
+
+    @Test
+    public void refusesOtherSchemesPlainHttpAndUserInfo() {
+        assertNull(ServerUrlRules.validServerUrl(null));
+        assertNull(ServerUrlRules.validServerUrl(""));
+        assertNull(ServerUrlRules.validServerUrl("javascript:alert(1)"));
+        assertNull(ServerUrlRules.validServerUrl("file:///data/data/com.hearthapp.app"));
+        assertNull(ServerUrlRules.validServerUrl("http://hearth.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://user:pass@hearth.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("hearth.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://"));
+    }
+
+    @Test
+    public void certificateGoesOnlyToTheSavedServer() {
+        String saved = "https://Hearth.Example.com:8443";
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com", 8443, saved));
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com.", -1, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com", 443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("tracker.example.net", 8443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com.evil.example", 8443, saved));
+        assertFalse(ServerUrlRules.isSavedServer("hearth.example.com", 8443, null));
+        assertFalse(ServerUrlRules.isSavedServer(null, 8443, saved));
+        assertTrue(ServerUrlRules.isSavedServer("hearth.example.com", 443, "https://hearth.example.com"));
+        assertTrue(ServerUrlRules.isSavedServer("fd00::1", 443, "https://[fd00::1]"));
+    }
+
+    @Test
+    public void spotsAChangeOfServer() {
+        assertFalse(ServerUrlRules.changesServer(null, "https://a.example"));
+        assertFalse(ServerUrlRules.changesServer("https://a.example", "https://A.example:443/x"));
+        assertFalse(ServerUrlRules.changesServer("https://a.example/", "https://a.example./settings"));
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "https://b.example"));
+        // #712 review: a same-host port or scheme change is another server.
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "https://A.example:8443/x"));
+        assertTrue(ServerUrlRules.changesServer("https://a.example", "http://a.example"));
+    }
+
+    @Test
+    public void onlyBundledPagesCount() {
+        String local = "capacitor://localhost";
+        assertTrue(ServerUrlRules.isBundledPage("capacitor://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://hearth.example.com/settings", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage(null, local));
+    }
+}

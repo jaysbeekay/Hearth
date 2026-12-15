@@ -1708,6 +1708,30 @@ test("standalone Merge restores a document that was filed from the Inbox", async
   expect((rowsByTable.inbox_documents as unknown as Record<string, unknown>[]).find((row) => row.id === "inbox-1")?.deleted_at).toBe("2099-01-05T00:00:00.000Z");
 });
 
+// #712 — a restored document's type is used for the Blob the phone opens, so
+// a crafted backup could make a "document" open as a web page. Restore keeps
+// only types uploads allow; anything else becomes a plain download type.
+test("standalone restore keeps only allowed document types", async ({ page }) => {
+  await openBackupSettings(page);
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const rows: Record<string, unknown>[] = harness.rowsByTable.documents;
+    rows.push(
+      { ...rows[0], id: "document-html", storage_key: rows[0].storage_key, mime_type: "text/html", version: 1 },
+      { ...rows[0], id: "document-png", storage_key: rows[0].storage_key, mime_type: "image/png", version: 1 },
+    );
+  });
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  const { sqliteRuns } = await backupHarness(page);
+  const inserted = (id: string) =>
+    sqliteRuns.find((run) => run.statement.startsWith("INSERT OR REPLACE INTO documents") && run.values.includes(id));
+  expect(inserted("document-html")?.values).toContain("application/octet-stream");
+  expect(inserted("document-html")?.values).not.toContain("text/html");
+  expect(inserted("document-png")?.values).toContain("image/png");
+});
+
 test("standalone Merge keeps a local edit that ties on version unless the backup's is later", async ({ page }) => {
   await openBackupSettings(page);
   const { text } = await exportBackup(page);
