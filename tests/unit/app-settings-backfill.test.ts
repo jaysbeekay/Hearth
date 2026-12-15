@@ -8,7 +8,7 @@ vi.hoisted(() => {
   process.env.ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
 });
 
-const { backfillAppSettingSecrets, getAppSetting } = await import("@/lib/appSettings");
+const { backfillAppSettingSecrets, getAppSetting, settingsSavedAt } = await import("@/lib/appSettings");
 
 const db = setupTestDb();
 
@@ -37,5 +37,24 @@ describe("backfillAppSettingSecrets", () => {
     expect(await getAppSetting("backup.sftp.privateKey")).toBe("-----BEGIN KEY-----");
 
     expect(await backfillAppSettingSecrets()).toBe(0);
+  });
+
+  it("leaves updatedAt alone, so the backup and email schedules keep their anchor", async () => {
+    const savedAt = new Date("2026-01-02T03:04:05.000Z");
+    await db.prisma.appSetting.createMany({
+      data: [
+        { key: "backup.sftp.password", value: "sftp-pass", encrypted: false, updatedAt: savedAt },
+        { key: "emailIngest.password", value: "imap-pass", encrypted: false, updatedAt: savedAt },
+      ],
+    });
+
+    expect(await backfillAppSettingSecrets()).toBe(2);
+
+    for (const row of await db.prisma.appSetting.findMany()) {
+      expect(row.encrypted).toBe(true);
+      expect(row.updatedAt.toISOString()).toBe(savedAt.toISOString());
+    }
+    expect((await settingsSavedAt("backup."))?.toISOString()).toBe(savedAt.toISOString());
+    expect((await settingsSavedAt("emailIngest."))?.toISOString()).toBe(savedAt.toISOString());
   });
 });

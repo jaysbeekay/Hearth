@@ -137,7 +137,9 @@ export async function backfillAppSettingSecrets(): Promise<number> {
     if (!row.value) continue;
     const { count } = await prisma.appSetting.updateMany({
       where: { key: row.key, encrypted: false, value: row.value },
-      data: { value: encryptSecret(row.value), encrypted: true },
+      // Keep updatedAt: settingsSavedAt() reads it as the schedule anchor for
+      // backups and email ingestion, and encrypting isn't a save (#726 review).
+      data: { value: encryptSecret(row.value), encrypted: true, updatedAt: row.updatedAt },
     });
     done += count;
   }
