@@ -7,6 +7,35 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-15
+
+### Added
+
+- **Run every scheduled job from an external scheduler (#481).** One
+  `POST /api/cron` call now queues and runs every job that's due, not only
+  the reminder check: backups and email ingestion when they're set up, and
+  price refreshes when Wealth is on. It uses the same decision as the
+  built-in scheduler, so the two can't disagree and overlapping calls run each
+  job once. The reminder check still runs on every call. The response gains an
+  `enqueued` list. Set `DISABLE_INTERNAL_SCHEDULER=true` to turn the built-in
+  scheduler off when you call `/api/cron` yourself; see the README. Docker
+  installs with no `CRON_SECRET` behave as before, with one change: a price
+  refresh that was missed is now caught up, and it only runs while Wealth is
+  on. `/api/cron` and `/api/backup` also compare the secret in constant time.
+
+- **Siri and Shortcuts on iOS (#533).** Three App Shortcuts appear in the
+  Shortcuts app with no setup: "Add a contract in Hearth", "Add a product in
+  Hearth" and "What's due in Hearth" (or "Show what's due in Hearth"). Each
+  opens the app on that screen: in connected mode the WebView goes to
+  `/contracts/new`, `/products/new` or `/dashboard` on your server; in
+  standalone mode the shell opens the add form or the dashboard. If the app
+  isn't ready (mode picker, standalone not purchased, server unreachable, or
+  a form with unsaved input, in standalone or on your server), the shortcut
+  just opens the app. The route is held in memory only and never replayed
+  on a later launch. The iOS deployment target is now iOS 16.0 (App Intents
+  needs it). No SiriKit entitlement, App Group or URL scheme. An unsigned iOS simulator build now
+  runs on pull requests that touch the iOS shell (`ios-check.yml`).
+
 ### Changed
 
 - **Short release notes.** A GitHub Release now shows the short note from
@@ -167,18 +196,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
-- **Run every scheduled job from an external scheduler (#481).** One
-  `POST /api/cron` call now queues and runs every job that's due, not only
-  the reminder check: backups and email ingestion when they're set up, and
-  price refreshes when Wealth is on. It uses the same decision as the
-  built-in scheduler, so the two can't disagree and overlapping calls run each
-  job once. The reminder check still runs on every call. The response gains an
-  `enqueued` list. Set `DISABLE_INTERNAL_SCHEDULER=true` to turn the built-in
-  scheduler off when you call `/api/cron` yourself; see the README. Docker
-  installs with no `CRON_SECRET` behave as before, with one change: a price
-  refresh that was missed is now caught up, and it only runs while Wealth is
-  on. `/api/cron` and `/api/backup` also compare the secret in constant time.
-
 - **Reminders in the phone app (#375, part 3b).** The iOS/Android app
   can't use Web Push, so "Notify this device" there becomes "Notify this
   phone": it schedules the household's Reminders for the next four months as
@@ -285,18 +302,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   account signing in on the same browser starts with a fresh panel. Phones
   and narrower windows keep using the Assistant page.
 
-- **Siri and Shortcuts on iOS (#533).** Three App Shortcuts appear in the
-  Shortcuts app with no setup: "Add a contract in Hearth", "Add a product in
-  Hearth" and "What's due in Hearth" (or "Show what's due in Hearth"). Each
-  opens the app on that screen: in connected mode the WebView goes to
-  `/contracts/new`, `/products/new` or `/dashboard` on your server; in
-  standalone mode the shell opens the add form or the dashboard. If the app
-  isn't ready (mode picker, standalone not purchased, server unreachable, or
-  a form with unsaved input, in standalone or on your server), the shortcut
-  just opens the app. The route is held in memory only and never replayed
-  on a later launch. The iOS deployment target is now iOS 16.0 (App Intents
-  needs it). No SiriKit entitlement, App Group or URL scheme. An unsigned iOS simulator build now
-  runs on pull requests that touch the iOS shell (`ios-check.yml`).
 - **Search finds Documents of every record type by their contents (#398).**
   Documents on Service records, Maintenance records, Trip segments, Rental
   statements and Trades now get their text extracted in the background
