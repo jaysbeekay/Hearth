@@ -65,6 +65,7 @@ services:
       BACKUP_SFTP_PASSWORD: ${BACKUP_SFTP_PASSWORD:-}
       BACKUP_SFTP_PRIVATE_KEY: ${BACKUP_SFTP_PRIVATE_KEY:-}
       BACKUP_SFTP_REMOTE_PATH: ${BACKUP_SFTP_REMOTE_PATH:-/backups}
+      BACKUP_SFTP_HOST_KEY_FINGERPRINT: ${BACKUP_SFTP_HOST_KEY_FINGERPRINT:-}
       # Local backups land inside ./data, which is already mounted below —
       # no separate volume needed for this destination to be persisted.
       BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}

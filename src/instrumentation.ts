@@ -27,6 +27,15 @@ export async function register() {
     await backfillWebhookSecrets().catch((error) => {
       console.error("[security] webhook secret backfill failed:", error);
     });
+    // #710 — and settings secrets (SMTP, ntfy, backup and API credentials).
+    const { backfillAppSettingSecrets } = await import("@/lib/appSettings");
+    await backfillAppSettingSecrets()
+      .then((count) => {
+        if (count > 0) console.log(`[security] encrypted ${count} setting(s) at rest`);
+      })
+      .catch((error) => {
+        console.error("[security] settings backfill failed:", error);
+      });
   }
 
   // Hearth holds household documents, credentials and financial data. Served
