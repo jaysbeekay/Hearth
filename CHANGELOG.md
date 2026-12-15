@@ -36,6 +36,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   stop a signed-in member from securing their account. Reset requests are
   always capped per email too, so rotating addresses can't flood one inbox.
   Expired passkey challenges are deleted on the daily scheduler tick.
+- **SFTP backups can check the server's host key** (#710). Settings,
+  Backups has a new "Host key fingerprint" field (or set
+  `BACKUP_SFTP_HOST_KEY_FINGERPRINT`): the server's SHA256 fingerprints, read
+  on the server itself, one per key type. When it's filled in, Hearth refuses
+  to log in or upload if the server presents any other key, so a redirected or
+  spoofed host can't collect the backup or the credentials. Left empty, any key
+  is still accepted, as before.
+- **Secret settings saved before `ENCRYPTION_KEY` was set are now encrypted at
+  startup** (#710). Previously they stayed in plain text in the database until
+  someone saved them again.
 - **CI and agent tooling no longer run whatever upstream publishes next**
   (#713). The Codacy coverage upload downloads a pinned reporter release and
   checks its SHA-512 instead of piping Codacy's latest install script into
