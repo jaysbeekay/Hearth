@@ -196,6 +196,7 @@ export async function getEmailIngestConfig() {
       "emailIngest.password",
       "emailIngest.mailbox",
       "emailIngest.cron",
+      "emailIngest.allowedSenders",
     ],
     {
       "emailIngest.host": env.emailIngest.host,
@@ -205,6 +206,7 @@ export async function getEmailIngestConfig() {
       "emailIngest.password": env.emailIngest.pass,
       "emailIngest.mailbox": env.emailIngest.mailbox,
       "emailIngest.cron": env.emailIngest.cron,
+      "emailIngest.allowedSenders": env.emailIngest.allowedSenders,
     },
   );
   return {
@@ -215,6 +217,7 @@ export async function getEmailIngestConfig() {
     pass: s["emailIngest.password"],
     mailbox: s["emailIngest.mailbox"] || "INBOX",
     cron: s["emailIngest.cron"] || "*/10 * * * *",
+    allowedSenders: s["emailIngest.allowedSenders"],
   };
 }
 
