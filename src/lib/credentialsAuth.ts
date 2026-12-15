@@ -4,7 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { matchTotpStep, consumeRecoveryCode } from "@/lib/totp";
 import type { Role } from "@/generated/prisma/enums";
-import { clientAddress, isKnownAddress, recordFailedAttempt, refundAttempt, resetRateLimit } from "@/lib/rateLimit";
+import {
+  checkRateLimit,
+  clientAddress,
+  isKnownAddress,
+  recordFailedAttempt,
+  refundAttempt,
+  resetRateLimit,
+} from "@/lib/rateLimit";
 import { credentialsThrottle, credentialsThrottleKey, throttleDetail } from "@/lib/signInThrottle";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 
@@ -126,7 +133,20 @@ export async function authorizeCredentials(
     // Counted only once the password is right (#708 review): without a
     // known address every client shares this key, and wrong-password
     // requests carrying a code mustn't use up the member's code attempts.
-    // A wrong code stays counted.
+    // A wrong code stays counted. The "totp" limit is checked again here,
+    // with no await before the count (#730 review): the check at the top ran
+    // before the password lookup, so concurrent right-password requests
+    // could all pass it and each try a code.
+    const totpLimit = checkRateLimit("totp", key);
+    if (!totpLimit.allowed) {
+      await logSecurityEvent({
+        type: "LOGIN_THROTTLED",
+        email: normalisedEmail,
+        address,
+        detail: throttleDetail({ ...totpLimit, name: "totp" }),
+      });
+      throw new ThrottledSignin();
+    }
     recordFailedAttempt("totp", key);
     if (!(await totpVerified(user, code))) throw new InvalidTotpSignin();
   }

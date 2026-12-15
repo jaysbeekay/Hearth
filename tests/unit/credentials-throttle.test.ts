@@ -157,6 +157,20 @@ describe("authorizeCredentials TOTP throttle (#702)", () => {
     await expect(attempt(currentCode())).rejects.toMatchObject({ code: "throttled" });
   });
 
+  // #730 review: the code check has to hold against a burst too. Each of
+  // these passes the first check before any code is counted (two over the
+  // TOTP limit stays within the login one), so without a second check after
+  // the password await every one would try a code.
+  it("holds the TOTP limit against a burst of concurrent right-password requests", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: RATE_LIMITS.totp.limit + 2 }, () => attempt("000000")),
+    );
+    const codeOf = (r: PromiseSettledResult<unknown>) =>
+      r.status === "rejected" ? (r.reason as { code?: string }).code : "fulfilled";
+    expect(results.filter((r) => codeOf(r) === "invalid_totp")).toHaveLength(RATE_LIMITS.totp.limit);
+    expect(results.filter((r) => codeOf(r) === "throttled")).toHaveLength(2);
+  });
+
   it("counts wrong passwords against the login limit whether or not a code is sent", async () => {
     for (let i = 0; i < RATE_LIMITS.login.limit; i++) {
       const totpCode = i % 2 === 0 ? "123456" : "";
