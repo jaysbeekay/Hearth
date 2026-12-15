@@ -164,7 +164,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Docker migrate image. Dependabot no longer proposes TypeScript 7, which has
   no JavaScript API yet for Next, typescript-eslint or the unit tests to use.
 
-- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.0.3 and browser
+- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.1.0 and browser
   14.0.0 clear the last `npm audit` entries (GHSA-6hxq-p678-4hr2, which
   didn't affect Hearth: it registers passkeys with `attestationType:
   "none"`). Existing passkeys keep signing in with no migration; the stored
