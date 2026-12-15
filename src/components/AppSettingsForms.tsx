@@ -303,6 +303,7 @@ export function BackupDestinationForm({
       port: number;
       username: string;
       remotePath: string;
+      hostKeyFingerprint: string;
       passwordIsSet: boolean;
       privateKeyIsSet: boolean;
     };
@@ -386,6 +387,19 @@ export function BackupDestinationForm({
           </Field>
           <Field label="Private key (PEM)" htmlFor="sftpPrivateKey">
             <SensitiveField id="sftpPrivateKey" name="sftpPrivateKey" isSet={current.sftp.privateKeyIsSet} />
+          </Field>
+          <Field
+            label="Host key fingerprint"
+            htmlFor="sftpHostKeyFingerprint"
+            hint="Recommended. One or more SHA256 fingerprints, separated by commas. Read them on the server itself with ssh-keygen -lf on each /etc/ssh/ssh_host_*_key.pub, and save all of them. Left empty, any server answering at this address is accepted."
+          >
+            <input
+              id="sftpHostKeyFingerprint"
+              name="sftpHostKeyFingerprint"
+              defaultValue={current.sftp.hostKeyFingerprint}
+              placeholder="SHA256:…"
+              className={inputClass}
+            />
           </Field>
         </div>
       )}
