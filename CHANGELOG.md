@@ -21,6 +21,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   checks its SHA-512 instead of piping Codacy's latest install script into
   bash, and the Codex MCP server packages in `.codex/config.toml` are pinned
   to exact versions (their own dependencies still resolve at install time).
+- **cross-spawn → 7.1.2** (CVE-2026-137197, CVE-2026-137198, high;
+  CVE-2026-137199, critical), in the app and the Docker migrate image.
+- **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker
+  image now takes `busybox`, `busybox-binsh` and `ssl_client` 1.38.0-r9 or
+  later from edge, the way it took giflib and zlib before v3.24 caught up.
+  Drop it once v3.24 ships the fix.
+
 - **Field extraction no longer stalls on very long lines** (#711). The
   labelled-value patterns took time quadratic in a line's length, so one huge
   line in an uploaded or emailed document could block the server; lines over
