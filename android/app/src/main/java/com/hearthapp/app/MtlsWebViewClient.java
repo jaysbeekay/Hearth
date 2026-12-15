@@ -31,7 +31,10 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
         if (!ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)) {
-            request.cancel();
+            // ignore(), not cancel(): WebView remembers a cancel for that
+            // host and port, so a server refused here would stay refused
+            // after it was saved as the Hearth server (#728 review).
+            request.ignore();
             return;
         }
         ClientCertManager.Credential cred = ClientCertManager.loadCredential(context);

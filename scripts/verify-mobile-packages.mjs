@@ -206,6 +206,8 @@ for (const marker of [
   "ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)",
   "request.proceed(cred.privateKey, cred.chain)",
   "request.cancel()",
+  // #728 review: another host's request is ignored, which WebView doesn't remember.
+  "request.ignore()",
 ]) {
   assertIncludes(androidMtlsClient, marker, "Android mTLS WebView client");
 }

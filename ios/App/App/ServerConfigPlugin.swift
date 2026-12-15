@@ -134,15 +134,6 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
             || host.hasSuffix(".local") || host.hasSuffix(".home.arpa")
     }
 
-    // Lower case, without IPv6 brackets or a trailing dot; nil without a host.
-    static func normalisedHost(_ url: String?) -> String? {
-        guard let url,
-              let host = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host else {
-            return nil
-        }
-        return normalise(host: host)
-    }
-
     // Scheme, host and effective port, e.g. "https://a.example:443"; nil
     // without a host. Two URLs with the same origin reach the same server.
     static func normalisedOrigin(_ url: String?) -> String? {
@@ -166,13 +157,16 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // #712: whether a client-certificate challenge from host:port is the
     // saved Hearth server. A port of 0 means unknown and only the host counts.
     static func isSavedServer(host: String, port: Int) -> Bool {
+        // URL, not URLComponents, for the saved host (#728 review): it keeps
+        // an internationalised name in the ASCII form the challenge uses, as
+        // MainViewController.instanceDescriptor() relies on too.
         guard let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey),
-              let components = URLComponents(string: saved.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let savedHost = normalisedHost(saved),
+              let savedUrl = URL(string: saved.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let savedHost = savedUrl.host.flatMap({ normalise(host: $0) }),
               savedHost == normalise(host: host) else {
             return false
         }
-        let savedPort = components.port ?? (components.scheme?.lowercased() == "http" ? 80 : 443)
+        let savedPort = savedUrl.port ?? (savedUrl.scheme?.lowercased() == "http" ? 80 : 443)
         return port == 0 || port == savedPort
     }
 
