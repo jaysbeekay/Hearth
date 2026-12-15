@@ -36,6 +36,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   stop a signed-in member from securing their account. Reset requests are
   always capped per email too, so rotating addresses can't flood one inbox.
   Expired passkey challenges are deleted on the daily scheduler tick.
+- **CI and agent tooling no longer run whatever upstream publishes next**
+  (#713). The Codacy coverage upload downloads a pinned reporter release and
+  checks its SHA-512 instead of piping Codacy's latest install script into
+  bash, and the Codex MCP server packages in `.codex/config.toml` are pinned
+  to exact versions (their own dependencies still resolve at install time).
 - **cross-spawn → 7.1.2** (CVE-2026-137197, CVE-2026-137198, high;
   CVE-2026-137199, critical), in the app and the Docker migrate image.
 - **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker
