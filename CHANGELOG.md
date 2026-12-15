@@ -16,6 +16,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
+  provider calls (including Ollama) checked the configured URL but then
+  followed any redirect, so an endpoint could bounce the request, body and
+  signature included, to a cloud metadata or LAN address the check refuses.
+  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
+  connection test say "HTTP 302: redirects aren't followed", and AI
+  extraction falls back as for any other error. If one of your URLs relied
+  on a redirect, such as http to https, save the final URL instead. Webhook
+  and ntfy requests now time out after 10 seconds and read at most 64 KB of
+  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
+  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
+  (64:ff9b:1::/48) counts as a local address.
 - **cross-spawn → 7.1.2** (CVE-2026-137197, CVE-2026-137198, high;
   CVE-2026-137199, critical), in the app and the Docker migrate image.
 - **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker

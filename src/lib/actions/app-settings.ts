@@ -19,6 +19,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { isValidTimeZone } from "@/lib/duePolicy";
 import { POPULAR_CURRENCIES, isCurrencyCode } from "@/lib/currencyCodes";
 import { aiProviderFetch, isEgressProxyRefusal } from "@/lib/ai/egressProxy";
+import { failureMessage } from "@/lib/net/outbound";
 import { isAiEgressProxyConfigured } from "@/lib/env";
 import { isQualifiedSmtpFrom } from "@/lib/smtpFrom";
 
@@ -450,7 +451,7 @@ export async function testOllamaConnection(): Promise<ActionState> {
           error: `The AI egress proxy refused or failed the request (HTTP ${res.status}). Check its logs (docker compose logs pipelock); a LAN Ollama needs its address in Pipelock's ssrf.ip_allowlist.`,
         };
       }
-      return { error: `Ollama responded with HTTP ${res.status}.` };
+      return { error: `Ollama responded with ${failureMessage(res.status)}.` };
     }
 
     const data = (await res.json()) as { models?: { name: string }[] };
