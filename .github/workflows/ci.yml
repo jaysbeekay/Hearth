@@ -57,11 +57,25 @@ jobs:
       # Codacy shows coverage on each PR and over time. Skipped until the
       # CODACY_PROJECT_TOKEN secret is set (Codacy → Repository → Settings →
       # Integrations → Project API token).
+      # #713: a pinned reporter release, checked against the SHA-512 recorded
+      # here, rather than Codacy's moving get.sh script run with the token in
+      # its environment. To upgrade, change both values; the hash is in the
+      # release's codacy-coverage-reporter-linux.SHA512SUM.
+      - name: Download Codacy coverage reporter
+        if: ${{ env.HAS_CODACY == 'true' && hashFiles('coverage/lcov.info') != '' }}
+        env:
+          CODACY_REPORTER_VERSION: 14.1.4
+          CODACY_REPORTER_SHA512: ee76fd2bff8cea8c1e2230390c99532fcf04e5dfae750b1bfb58699539cbc2d8e319d27dce230a72addb1277302957e026a9de9f2666027609560b96fea7cca7
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/codacy-coverage-reporter" \
+            "https://artifacts.codacy.com/bin/codacy-coverage-reporter/${CODACY_REPORTER_VERSION}/codacy-coverage-reporter-linux"
+          echo "${CODACY_REPORTER_SHA512}  $RUNNER_TEMP/codacy-coverage-reporter" | sha512sum -c -
+          chmod +x "$RUNNER_TEMP/codacy-coverage-reporter"
       - name: Upload coverage to Codacy
         if: ${{ env.HAS_CODACY == 'true' && hashFiles('coverage/lcov.info') != '' }}
         env:
           CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
-        run: bash <(curl -Ls https://coverage.codacy.com/get.sh) report -r coverage/lcov.info
+        run: '"$RUNNER_TEMP/codacy-coverage-reporter" report -r coverage/lcov.info'
 
   build:
     runs-on: ubuntu-latest
