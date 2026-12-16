@@ -7,7 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
-## [0.22.0] - 2026-12-15
+## [0.22.0] - 2026-12-16
 
 ### Added
 
