@@ -16,7 +16,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   fingerprint, and a fingerprint with more than one `=` of padding is
   invalid too. The allowed senders list for email intake had the same flaw,
   where a value of separators alone allowed everyone; it now stops mail being
-  checked until the list is fixed, as any invalid entry does.
+  checked until the list is fixed, as any invalid entry does. **If SFTP
+  backups or email intake stop after upgrading,** check the host key
+  fingerprint (Settings → Backups, or `BACKUP_SFTP_HOST_KEY_FINGERPRINT`) and
+  the allowed senders (Settings → Ingestion, or
+  `EMAIL_INGEST_ALLOWED_SENDERS`): one of them holds only commas or spaces.
+  Clear it, or enter real values.
 - **Email intake checks every address in a From group (#735).** A From
   header such as `me@allowed.example, Team: stranger@x.example;` only had
   its first address checked, so a stranger could ride along with an allowed
