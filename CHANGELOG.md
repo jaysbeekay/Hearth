@@ -19,7 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   checked until the list is fixed, as any invalid entry does. **If SFTP
   backups or email intake stop after upgrading,** check the host key
   fingerprint (Settings → Backups, or `BACKUP_SFTP_HOST_KEY_FINGERPRINT`) and
-  the allowed senders (Settings → Ingestion, or
+  the allowed senders (Settings → Document ingestion, or
   `EMAIL_INGEST_ALLOWED_SENDERS`): one of them holds only commas or spaces.
   Clear it, or enter real values.
 - **Email intake checks every address in a From group (#735).** A From
