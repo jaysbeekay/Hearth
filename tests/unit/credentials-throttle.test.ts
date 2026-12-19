@@ -321,6 +321,19 @@ describe("forwarding headers and the account-wide ceiling (#708)", () => {
     ).resolves.toMatchObject({ email: EMAIL });
   });
 
+  // #742: deliberate. Clearing the ceiling on success would give a guesser
+  // a fresh 50 every time the member signs in.
+  it("keeps earlier wrong passwords on the ceiling after a right one", async () => {
+    for (let i = 0; i < RATE_LIMITS.loginAccount.limit - 1; i++) await wrong(from(`203.0.113.${i % 200}`));
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
+    ).resolves.toMatchObject({ email: EMAIL });
+    await wrong(from("203.0.113.250"));
+    await expect(
+      authorizeCredentials({ email: EMAIL, password: PASSWORD }, from("198.51.100.1")),
+    ).rejects.toMatchObject({ code: "throttled" });
+  });
+
   // #708 review: a value in X-Forwarded-For that isn't an IP address (here
   // with a "|" in it) used to get its own counter, and was read back as part
   // of the account name, so neither limit ever fired.

@@ -9,6 +9,7 @@ import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { computeInboxIntake } from "@/lib/documents/inboxIntake";
 import {
   addRecentSkipped,
+  fromHeaderAddresses,
   getIngestibleAttachments,
   invalidSenderEntries,
   isSenderAllowed,
@@ -104,7 +105,7 @@ export async function runEmailIngestion(
             continue;
           }
 
-          const fromAddresses = (parsed.from?.value ?? []).flatMap((entry) => (entry.address ? [entry.address] : []));
+          const fromAddresses = fromHeaderAddresses(parsed.from);
           const fromAddress = fromAddresses[0] ?? null;
           if (!isSenderAllowed(fromAddresses, allowedSenders)) {
             // #711: marked read so it isn't fetched every poll, but not

@@ -1,5 +1,5 @@
 import { domainToASCII } from "node:url";
-import type { ParsedMail } from "mailparser";
+import type { AddressObject, EmailAddress, ParsedMail } from "mailparser";
 
 export type IngestibleAttachment = {
   filename: string;
@@ -76,14 +76,31 @@ export function addRecentSkipped(recent: SkippedMessage[], from: string, at: str
   return [entry, ...recent].slice(0, MAX_RECENT_SKIPPED);
 }
 
-/** Splits a comma or space separated list into entries. */
+/**
+ * Splits a comma or space separated list into entries. A value of separators
+ * alone comes back as one entry, which invalidSenderEntries reports, rather
+ * than as the empty list that allows everyone (#739 sweep).
+ */
 export function parseAllowedSenders(value: string): string[] {
-  return value.split(/[\s,;]+/).filter(Boolean).map((entry) => canonicalSender(entry) ?? entry);
+  const entries = value.split(/[\s,;]+/).filter(Boolean);
+  if (entries.length === 0 && value.trim()) return [value.trim()];
+  return entries.map((entry) => canonicalSender(entry) ?? entry);
 }
 
 /** The entries that aren't an address or "@domain"; they never match. */
 export function invalidSenderEntries(entries: string[]): string[] {
   return entries.filter((entry) => canonicalSender(entry) !== entry);
+}
+
+/**
+ * Every address in a From header, including the members of a group such as
+ * "Team: a@x.example, b@y.example;", which mailparser keeps under `group`
+ * rather than `address` (#735).
+ */
+export function fromHeaderAddresses(from: AddressObject | undefined): string[] {
+  const flatten = (entries: EmailAddress[]): string[] =>
+    entries.flatMap((entry) => [...(entry.address ? [entry.address] : []), ...flatten(entry.group ?? [])]);
+  return flatten(from?.value ?? []);
 }
 
 /**

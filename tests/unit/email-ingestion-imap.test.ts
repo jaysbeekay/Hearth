@@ -88,18 +88,21 @@ describe("email ingestion IMAP seam", () => {
         mail("Me <ME@example.com>", "b"),
         mail("kid@family.example", "c"),
         mail("someone@notfamily.example", "d"),
+        // #735: a group's members are checked too.
+        mail("me@example.com, Team: stranger@group.example;", "e"),
       ]);
       const result = await runEmailIngestion(() => client);
 
-      expect(result).toEqual({ checked: 4, ingested: 2, skipped: 2 });
+      expect(result).toEqual({ checked: 5, ingested: 2, skipped: 3 });
       expect(prisma.inboxDocument.create).toHaveBeenCalledTimes(2);
       expect(prisma.processedEmailMessage.create).toHaveBeenCalledTimes(2);
-      expect(client.messageFlagsAdd).toHaveBeenCalledTimes(4);
+      expect(client.messageFlagsAdd).toHaveBeenCalledTimes(5);
       // Both skipped senders stay listed, newest first (#711 review).
       const calls = vi.mocked(setAppSetting).mock.calls;
       expect(calls.every(([key]) => key === RECENT_SKIPPED_KEY)).toBe(true);
       const [, saved] = calls[calls.length - 1];
       expect(parseRecentSkipped(saved).map((entry) => entry.from)).toEqual([
+        "me@example.com, stranger@group.example",
         "someone@notfamily.example",
         "stranger@elsewhere.example",
       ]);
