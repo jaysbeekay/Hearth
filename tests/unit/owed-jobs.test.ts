@@ -50,6 +50,19 @@ describe("queueOwedScheduledJobs", () => {
     expect(await queueOwedScheduledJobs(NOW)).toContain("EMAIL_INGEST");
   });
 
+  // #736: the skipped-senders history sits under "emailIngest." but isn't a
+  // settings save, so recording a skip mustn't move the schedule's start.
+  it("still makes up a missed email ingest after a skipped sender is recorded", async () => {
+    configured.emailIngest = true;
+    await db.prisma.appSetting.createMany({
+      data: [
+        { key: "emailIngest.cron", value: "0 3 * * *", updatedAt: new Date(+NOW - 48 * 60 * MINUTE) },
+        { key: "emailIngest.recentSkipped", value: "[]", updatedAt: new Date(+NOW - MINUTE) },
+      ],
+    });
+    expect(await queueOwedScheduledJobs(NOW)).toContain("EMAIL_INGEST");
+  });
+
   it("queues a price refresh when the Wealth module is on and none has run", async () => {
     await setModuleEnabled("WEALTH", true);
     expect(await queueOwedScheduledJobs(NOW)).toContain("PRICE_REFRESH");

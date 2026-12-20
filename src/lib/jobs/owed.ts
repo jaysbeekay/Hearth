@@ -47,8 +47,13 @@ export async function queueOwedScheduledJobs(now: Date = new Date()): Promise<Jo
     // which used to lose that day's Reminder check. A schedule starts no
     // earlier than its settings' last save, so an edit or switching a job
     // back on doesn't run it straight away.
-    const owed = async (type: "REMINDER_CHECK" | "BACKUP_RUN" | "EMAIL_INGEST", pattern: string, settingsPrefix: string) => {
-      note(type, await queueScheduledJob(type, pattern, now, { savedAt: await settingsSavedAt(settingsPrefix) }));
+    const owed = async (
+      type: "REMINDER_CHECK" | "BACKUP_RUN" | "EMAIL_INGEST",
+      pattern: string,
+      settingsPrefix: string,
+      ignoreKeys: string[] = [],
+    ) => {
+      note(type, await queueScheduledJob(type, pattern, now, { savedAt: await settingsSavedAt(settingsPrefix, ignoreKeys) }));
     };
 
     const { cron: reminderCron } = await getReminderConfig();
@@ -61,7 +66,10 @@ export async function queueOwedScheduledJobs(now: Date = new Date()): Promise<Jo
 
     if (await isEmailIngestionConfigured()) {
       const { cron: emailIngestCron } = await getEmailIngestConfig();
-      await owed("EMAIL_INGEST", emailIngestCron, "emailIngest.");
+      // The skipped-senders history is written by each run, not by a save
+      // (#736), so it doesn't move the schedule's start.
+      const { RECENT_SKIPPED_KEY } = await import("@/lib/emailIngestion/parser");
+      await owed("EMAIL_INGEST", emailIngestCron, "emailIngest.", [RECENT_SKIPPED_KEY]);
     }
 
     // Not user-configurable, and only worth running for a household that has

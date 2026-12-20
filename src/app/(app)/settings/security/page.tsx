@@ -30,6 +30,7 @@ const EVENT_LABELS: Record<SecurityEventType, string> = {
   DOCUMENT_SHARE_LINK_CREATED: "Document shared by link",
   DOCUMENT_SHARE_LINK_REVOKED: "Share link revoked",
   AUTOFILL_CONFIRMED: "Auto-filled details confirmed",
+  SECRETS_ENCRYPTION_FAILED: "Stored secrets couldn't be encrypted",
 };
 
 // Events a household member should notice, not just an admin auditing the
@@ -40,6 +41,7 @@ const CONCERNING_EVENTS = new Set<SecurityEventType>([
   "MCP_AUTH_FAILED",
   "MCP_THROTTLED",
   "PASSWORD_RESET_EMAIL_FAILED",
+  "SECRETS_ENCRYPTION_FAILED",
 ]);
 
 // Auto-fill confirmations get their own 100-entry window, so a busy Quick
