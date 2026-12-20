@@ -30,14 +30,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Security (#740).** When `ENCRYPTION_KEY` is set, Hearth encrypts webhook
   and settings secrets that were saved before it at startup. If that failed,
   for example on a locked database, the only trace was a console line and the
-  secrets stayed unencrypted. It's now logged as "Stored secrets couldn't be
-  encrypted", without the error text, which can contain stored values.
-  Restarting Hearth tries again.
+  secrets stayed unencrypted. Settings → Security now shows a warning while
+  it's still the case, even if the database also refused to record it, and
+  logs "Stored secrets couldn't be encrypted" once a day while it keeps
+  happening. Neither includes the error text, which can contain stored
+  values. Restarting Hearth tries again.
 - **Docker image: sqlite from Alpine edge (#752).** CVE-2026-119586 (HIGH) is
   fixed in sqlite 3.55.0-r0, which only Alpine edge has, so the image now
-  takes `sqlite-libs` from there. busybox's CVE-2026-124747 is fixed in the
-  amd64 image; the arm64 image picks up the fix once Alpine edge builds it
-  for arm64.
+  takes `sqlite-libs` from there. busybox's CVE-2026-124747 is fixed in
+  1.38.0-r12: the amd64 image already gets a fixed build from edge, and the
+  arm64 image will once edge publishes one for arm64.
 
 ### Fixed
 

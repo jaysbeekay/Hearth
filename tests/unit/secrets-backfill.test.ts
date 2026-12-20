@@ -12,7 +12,7 @@ const backfills = vi.hoisted(() => ({
 vi.mock("@/lib/appSettings", () => ({ backfillAppSettingSecrets: backfills.settings }));
 vi.mock("@/lib/webhookSecret", () => ({ backfillWebhookSecrets: backfills.webhooks }));
 
-const { backfillStoredSecrets } = await import("@/lib/secretsBackfill");
+const { backfillStoredSecrets, secretsBackfillFailures } = await import("@/lib/secretsBackfill");
 
 const db = setupTestDb();
 
@@ -51,5 +51,34 @@ describe("backfillStoredSecrets", () => {
     }
     expect(backfills.settings).toHaveBeenCalledTimes(1);
     expect(consoleError).toHaveBeenCalledTimes(2);
+  });
+
+  // #753 review: on a locked or read-only database the Security log write
+  // fails too, so the failure is also kept in memory for the Security page.
+  it("keeps the failure visible when the Security log can't be written either", async () => {
+    backfills.webhooks.mockResolvedValue();
+    backfills.settings.mockRejectedValue(new Error("SQLITE_READONLY"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(db.prisma.securityEventLog, "create").mockRejectedValue(new Error("SQLITE_READONLY"));
+
+    await backfillStoredSecrets();
+
+    expect(secretsBackfillFailures()).toEqual(["Settings secrets"]);
+  });
+
+  it("logs a repeated failure once, and clears the warning once a later run succeeds", async () => {
+    backfills.webhooks.mockResolvedValue();
+    backfills.settings.mockRejectedValue(new Error("SQLITE_BUSY"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await backfillStoredSecrets();
+    await backfillStoredSecrets();
+    expect(await events()).toHaveLength(1);
+    expect(secretsBackfillFailures()).toEqual(["Settings secrets"]);
+
+    backfills.settings.mockResolvedValue(1);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await backfillStoredSecrets();
+    expect(secretsBackfillFailures()).toEqual([]);
   });
 });

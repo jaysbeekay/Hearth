@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { JOB_PRIORITY } from "@/lib/jobs/priority";
 import { enqueueJobUnlessPending, queueScheduledJob, type JobType } from "@/lib/jobs/runner";
+import { RECENT_SKIPPED_KEY } from "@/lib/emailIngestion/parser";
 
 /** A price refresh is owed once the last one was queued this long ago. */
 const PRICE_REFRESH_EVERY_MS = 15 * 60_000;
@@ -68,7 +69,6 @@ export async function queueOwedScheduledJobs(now: Date = new Date()): Promise<Jo
       const { cron: emailIngestCron } = await getEmailIngestConfig();
       // The skipped-senders history is written by each run, not by a save
       // (#736), so it doesn't move the schedule's start.
-      const { RECENT_SKIPPED_KEY } = await import("@/lib/emailIngestion/parser");
       await owed("EMAIL_INGEST", emailIngestCron, "emailIngest.", [RECENT_SKIPPED_KEY]);
     }
 
