@@ -152,6 +152,10 @@ export async function authorizeCredentials(
   }
 
   // Signed in: a member who mistyped a few times shouldn't stay near the limit.
+  // The account-wide ceiling is deliberately left alone (#742): it counts
+  // guesses from every address, so clearing it here would hand a guesser a
+  // fresh budget each time the member signs in. Only the attempt just made
+  // was refunded above; a member's own typos won't reach its limit of 50.
   resetRateLimit("login", key);
   resetRateLimit("totp", key);
   return { id: user.id, name: user.name, email: user.email, role: user.role };

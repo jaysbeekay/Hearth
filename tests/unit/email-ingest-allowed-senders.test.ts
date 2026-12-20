@@ -18,6 +18,14 @@ describe("allowed senders", () => {
     expect(isSenderAllowed([], [])).toBe(true);
   });
 
+  // #739 sweep: separators alone aren't an empty list, which would let
+  // everyone in; they're reported as an entry that matches nothing.
+  it("reports a value of separators alone instead of allowing everyone", () => {
+    expect(parseAllowedSenders("  ")).toEqual([]);
+    expect(parseAllowedSenders(" ,; ")).toEqual([",;"]);
+    expect(invalidSenderEntries(parseAllowedSenders(",,"))).toEqual([",,"]);
+  });
+
   it("matches whole addresses and @domains, ignoring case", () => {
     const allowed = parseAllowedSenders(" Me@Example.com, @family.example ;other@x.example ");
     expect(allowed).toEqual(["me@example.com", "@family.example", "other@x.example"]);

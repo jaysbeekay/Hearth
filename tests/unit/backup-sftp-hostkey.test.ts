@@ -116,6 +116,16 @@ describe("SFTP host key check", () => {
     expect(uploads).toEqual([]);
   });
 
+  // #739: a value with no fingerprints in it was treated as unset, so any
+  // host key was accepted. Anything but blank fails closed.
+  it("refuses to connect when the saved value has separators but no fingerprints", async () => {
+    configure(" , ,");
+    const upload = uploadToSftp(Buffer.from("backup"), "contracts-y.db.enc");
+    await expect(upload).rejects.toBeInstanceOf(SftpHostKeyMismatchError);
+    expect(logins).toBe(0);
+    expect(uploads).toEqual([]);
+  });
+
   it("still connects with no fingerprint saved", async () => {
     configure("");
     await uploadToSftp(Buffer.from("backup"), "contracts-z.db.enc");
@@ -146,5 +156,15 @@ describe("parseFingerprints", () => {
     });
     expect(parseFingerprints(`${fp} MD5:aa:bb 256`).invalid).toEqual(["MD5:aa:bb", "256"]);
     expect(parseFingerprints("")).toEqual({ fingerprints: [], invalid: [] });
+    expect(parseFingerprints("  \n ")).toEqual({ fingerprints: [], invalid: [] });
+  });
+
+  // #739: separators alone aren't "unset", and SHA256 base64 has one "=" of
+  // padding at most.
+  it("reports a value with no fingerprints, and extra padding, as invalid", () => {
+    expect(parseFingerprints(",")).toEqual({ fingerprints: [], invalid: [","] });
+    expect(parseFingerprints(" , , ").invalid).toEqual([", ,"]);
+    expect(parseFingerprints(`SHA256:${"A".repeat(43)}==`).invalid).toEqual([`SHA256:${"A".repeat(43)}==`]);
+    expect(parseFingerprints(`SHA256:${"A".repeat(43)}=`).fingerprints).toEqual([`SHA256:${"A".repeat(43)}`]);
   });
 });
