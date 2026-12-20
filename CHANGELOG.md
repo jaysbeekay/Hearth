@@ -26,6 +26,28 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   header such as `me@allowed.example, Team: stranger@x.example;` only had
   its first address checked, so a stranger could ride along with an allowed
   sender.
+- **A failure to encrypt stored secrets at startup now shows in Settings →
+  Security (#740).** When `ENCRYPTION_KEY` is set, Hearth encrypts webhook
+  and settings secrets that were saved before it at startup. If that failed,
+  for example on a locked database, the only trace was a console line and the
+  secrets stayed unencrypted. Settings → Security now shows a warning while
+  it's still the case, even if the database also refused to record it, and
+  logs "Stored secrets couldn't be encrypted" once a day while it keeps
+  happening. Neither includes the error text, which can contain stored
+  values. Restarting Hearth tries again.
+- **Docker image: sqlite from Alpine edge (#752).** CVE-2026-119586 (HIGH) is
+  fixed in sqlite 3.55.0-r0, which only Alpine edge has, so the image now
+  takes `sqlite-libs` from there. busybox's CVE-2026-124747 is fixed in
+  1.38.0-r12: the amd64 image already gets a fixed build from edge, and the
+  arm64 image will once edge publishes one for arm64.
+
+### Fixed
+
+- **Recording a skipped sender no longer moves the email intake schedule
+  (#736).** The list of recently skipped senders is saved alongside the email
+  intake settings, so each skip counted as a settings change and pushed the
+  schedule's start time forward. A missed run, such as a daily check the
+  server slept through, could then be skipped instead of made up.
 
 ## [0.22.0] - 2026-12-16
 

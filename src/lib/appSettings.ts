@@ -86,10 +86,12 @@ export async function getAppSettings(
 // When any setting whose key starts with `prefix` was last saved; null if
 // none is stored. The scheduled-job ticker starts a job's schedule from here,
 // so an edited schedule or a job switched back on doesn't run at once.
-export async function settingsSavedAt(prefix: string): Promise<Date | null> {
+// `ignoreKeys` are rows under the prefix that jobs write themselves, which
+// aren't a save (#736).
+export async function settingsSavedAt(prefix: string, ignoreKeys: string[] = []): Promise<Date | null> {
   try {
     const row = await prisma.appSetting.findFirst({
-      where: { key: { startsWith: prefix } },
+      where: { key: { startsWith: prefix, notIn: ignoreKeys } },
       orderBy: { updatedAt: "desc" },
       select: { updatedAt: true },
     });

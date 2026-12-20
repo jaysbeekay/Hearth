@@ -143,3 +143,31 @@ test("a hint that comes and goes adds and removes its id on the control", async 
   await expect(hint).toHaveCount(0);
   await expect(frequency).not.toHaveAttribute("aria-describedby", /./);
 });
+
+test("a refused settings save keeps what was typed (#737)", async ({ page }) => {
+  // React resets a form after its action returns, even with an error;
+  // SaveChangesGroup puts back what was sent, so nothing typed is lost.
+  const save = page.getByRole("button", { name: "Save changes" });
+
+  await page.goto("/settings/ingestion");
+  await page.locator("#emailIngestHost").fill("imap.typed.example");
+  await page.locator("#emailIngestAllowedSenders").fill("not-an-address");
+  await save.click();
+  await expect(page.locator("[data-field]", { has: page.locator("#emailIngestAllowedSenders") }).getByRole("alert")).toContainText(
+    "not-an-address",
+  );
+  await expect(page.locator("#emailIngestHost")).toHaveValue("imap.typed.example");
+  await expect(page.locator("#emailIngestAllowedSenders")).toHaveValue("not-an-address");
+
+  await page.goto("/settings/backups");
+  await page.locator("#destination").selectOption("SFTP");
+  await page.locator("#sftpHost").fill("sftp.typed.example");
+  await page.locator("#sftpHostKeyFingerprint").fill("SHA256:short");
+  await save.click();
+  await expect(page.locator("[data-field]", { has: page.locator("#sftpHostKeyFingerprint") }).getByRole("alert")).toContainText(
+    "isn't a host key fingerprint",
+  );
+  await expect(page.locator("#destination")).toHaveValue("SFTP");
+  await expect(page.locator("#sftpHost")).toHaveValue("sftp.typed.example");
+  await expect(page.locator("#sftpHostKeyFingerprint")).toHaveValue("SHA256:short");
+});
