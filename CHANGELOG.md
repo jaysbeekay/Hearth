@@ -39,9 +39,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   values. Restarting Hearth tries again.
 - **Docker image: sqlite from Alpine edge (#752).** CVE-2026-119586 (HIGH) is
   fixed in sqlite 3.55.0-r0, which only Alpine edge has, so the image now
-  takes `sqlite-libs` from there. busybox's CVE-2026-124747 is fixed in
-  1.38.0-r12: the amd64 image already gets a fixed build from edge, and the
-  arm64 image will once edge publishes one for arm64.
+  takes `sqlite-libs` from there. busybox's CVE-2026-124747 (HIGH) is fixed
+  in 1.38.0-r12, which the image now requires from edge for both amd64 and
+  arm64.
 
 ### Fixed
 
