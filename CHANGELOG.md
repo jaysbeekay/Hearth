@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-20
+
 ### Security
 
 - **An SFTP host key fingerprint setting with no fingerprints in it no longer
