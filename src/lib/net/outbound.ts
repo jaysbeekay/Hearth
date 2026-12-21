@@ -270,7 +270,9 @@ export async function safeFetch(
     // and signature included, to a metadata or LAN address. The 3xx comes
     // back to the caller as a failed response instead.
     // Set after the caller's init, so a caller can't turn following back on.
-    const response = await fetch(url, { ...init, redirect: "manual", signal: controller.signal });
+    // False positive (node-ssrf): `url` has just passed assertSafeOutboundUrl,
+    // and this is the guarded fetch the rule asks for.
+    const response = await fetch(url, { ...init, redirect: "manual", signal: controller.signal }); // nosemgrep
     const body = await readCapped(response, maxBytes);
     return { response, body };
   } finally {
