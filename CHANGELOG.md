@@ -7,13 +7,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
-### Changed
-
-- **Short release notes.** A GitHub Release now shows the short note from
-  `docs/releases/vX.Y.Z.md`, with a link to the full CHANGELOG section,
-  instead of the whole section and a list of every PR. Without a note,
-  `release.yml` warns and falls back to the old body (README → Releasing).
-
 ### Security
 
 - **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
@@ -28,6 +21,146 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
   IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
   (64:ff9b:1::/48) counts as a local address.
+
+## [0.22.1] - 2026-12-20
+
+### Security
+
+- **An SFTP host key fingerprint setting with no fingerprints in it no longer
+  turns host key checks off (#739).** A value of commas or spaces alone (for
+  example `BACKUP_SFTP_HOST_KEY_FINGERPRINT=","`) was read as unset, so
+  backups connected to any server. It's now refused like any other invalid
+  fingerprint, and a fingerprint with more than one `=` of padding is
+  invalid too. The allowed senders list for email intake had the same flaw,
+  where a value of separators alone allowed everyone; it now stops mail being
+  checked until the list is fixed, as any invalid entry does. **If SFTP
+  backups or email intake stop after upgrading,** check the host key
+  fingerprint (Settings → Backups, or `BACKUP_SFTP_HOST_KEY_FINGERPRINT`) and
+  the allowed senders (Settings → Document ingestion, or
+  `EMAIL_INGEST_ALLOWED_SENDERS`): one of them holds only commas or spaces.
+  Clear it, or enter real values.
+- **Email intake checks every address in a From group (#735).** A From
+  header such as `me@allowed.example, Team: stranger@x.example;` only had
+  its first address checked, so a stranger could ride along with an allowed
+  sender.
+- **A failure to encrypt stored secrets at startup now shows in Settings →
+  Security (#740).** When `ENCRYPTION_KEY` is set, Hearth encrypts webhook
+  and settings secrets that were saved before it at startup. If that failed,
+  for example on a locked database, the only trace was a console line and the
+  secrets stayed unencrypted. Settings → Security now shows a warning while
+  it's still the case, even if the database also refused to record it, and
+  logs "Stored secrets couldn't be encrypted" once a day while it keeps
+  happening. Neither includes the error text, which can contain stored
+  values. Restarting Hearth tries again.
+- **Docker image: sqlite from Alpine edge (#752).** CVE-2026-119586 (HIGH) is
+  fixed in sqlite 3.55.0-r0, which only Alpine edge has, so the image now
+  takes `sqlite-libs` from there. busybox's CVE-2026-124747 (HIGH) is fixed
+  in 1.38.0-r12, which the image now requires from edge for both amd64 and
+  arm64.
+
+### Fixed
+
+- **Recording a skipped sender no longer moves the email intake schedule
+  (#736).** The list of recently skipped senders is saved alongside the email
+  intake settings, so each skip counted as a settings change and pushed the
+  schedule's start time forward. A missed run, such as a daily check the
+  server slept through, could then be skipped instead of made up.
+
+## [0.22.0] - 2026-12-16
+
+### Added
+
+- **Run every scheduled job from an external scheduler (#481).** One
+  `POST /api/cron` call now queues and runs every job that's due, not only
+  the reminder check: backups and email ingestion when they're set up, and
+  price refreshes when Wealth is on. It uses the same decision as the
+  built-in scheduler, so the two can't disagree and overlapping calls run each
+  job once. The reminder check still runs on every call. The response gains an
+  `enqueued` list. Set `DISABLE_INTERNAL_SCHEDULER=true` to turn the built-in
+  scheduler off when you call `/api/cron` yourself; see the README. Docker
+  installs with no `CRON_SECRET` behave as before, with one change: a price
+  refresh that was missed is now caught up, and it only runs while Wealth is
+  on. `/api/cron` and `/api/backup` also compare the secret in constant time.
+
+- **Siri and Shortcuts on iOS (#533).** Three App Shortcuts appear in the
+  Shortcuts app with no setup: "Add a contract in Hearth", "Add a product in
+  Hearth" and "What's due in Hearth" (or "Show what's due in Hearth"). Each
+  opens the app on that screen: in connected mode the WebView goes to
+  `/contracts/new`, `/products/new` or `/dashboard` on your server; in
+  standalone mode the shell opens the add form or the dashboard. If the app
+  isn't ready (mode picker, standalone not purchased, server unreachable, or
+  a form with unsaved input, in standalone or on your server), the shortcut
+  just opens the app. The route is held in memory only and never replayed
+  on a later launch. The iOS deployment target is now iOS 16.0 (App Intents
+  needs it). No SiriKit entitlement, App Group or URL scheme. An unsigned iOS simulator build now
+  runs on pull requests that touch the iOS shell (`ios-check.yml`).
+
+### Changed
+
+- **Short release notes.** A GitHub Release now shows the short note from
+  `docs/releases/vX.Y.Z.md`, with a link to the full CHANGELOG section,
+  instead of the whole section and a list of every PR. Without a note,
+  `release.yml` warns and falls back to the old body (README → Releasing).
+
+### Security
+
+- **Mobile app hardening** (#712). The client certificate (mTLS) is only
+  offered to the saved Hearth server (host and port), not to any other host
+  that asks. The
+  native server-address setting now checks the address itself (https, or
+  http only to a local hostname) and only accepts changes, and certificate
+  imports, from the app's own setup screen, not from the server's pages;
+  switching to a different server (another host, port or scheme) also asks
+  in a native dialog. Forgetting the saved server doesn't ask, since it only
+  takes the app back to its setup screen. A
+  restored standalone backup can no longer give a document a file type
+  uploads don't allow; such documents open as plain downloads.
+- **Forwarding headers are only trusted with `TRUST_PROXY=true`** (#708).
+  Sign-in, password re-confirmation, password reset, passkey and MCP limits
+  used to key on the first `X-Forwarded-For` entry, which a client reaching
+  port 3000 directly writes itself, so changing it on every request skipped
+  the limits; the Security log showed that made-up address too. The header
+  is now ignored unless `TRUST_PROXY=true`, and then the last entry (the one
+  your proxy added) is used, if it is an IP address. The HTTPS compose file
+  sets it. **If you run your own reverse proxy, set `TRUST_PROXY=true`.**
+  Without it Hearth can't tell clients apart, so the Security log shows
+  "unknown" and limits that would key on the address change instead: sign-in
+  is limited per account only, password reset requests per email, and the
+  passkey and MCP limits are shared by every client with higher caps, so one
+  client can't lock everyone else out. One account's wrong passwords are
+  capped at 50 per 15 minutes across all addresses; past that, sign-in for
+  that account pauses, the right password included, and the Security log
+  says so. Re-entering the password for a sensitive change (password,
+  two-factor, passkeys) has its own limit per member, so that pause doesn't
+  stop a signed-in member from securing their account. Reset requests are
+  always capped per email too, so rotating addresses can't flood one inbox.
+  Expired passkey challenges are deleted on the daily scheduler tick.
+- **Email ingestion can be limited to known senders** (#711). Settings,
+  Ingestion has a new "Allowed senders" field (or set
+  `EMAIL_INGEST_ALLOWED_SENDERS`): addresses or `@domains`. Mail from anyone
+  else is marked read and skipped, so strangers can't fill the Inbox or use
+  OCR time; the settings page lists the last 10 senders skipped, and marking
+  a message unread brings it in once the list is fixed. If the list has an
+  entry that isn't an address or `@domain`, no mail is checked (it stays
+  unread) and the settings page says why. Use a mailbox kept for Hearth, not
+  a personal inbox. Empty keeps the old behaviour of accepting any sender.
+- **Property map popups show the property's label as text** (#711), not as
+  HTML.
+- **SFTP backups can check the server's host key** (#710). Settings,
+  Backups has a new "Host key fingerprint" field (or set
+  `BACKUP_SFTP_HOST_KEY_FINGERPRINT`): the server's SHA256 fingerprints, read
+  on the server itself, one per key type. When it's filled in, Hearth refuses
+  to log in or upload if the server presents any other key, so a redirected or
+  spoofed host can't collect the backup or the credentials. Left empty, any key
+  is still accepted, as before.
+- **Secret settings saved before `ENCRYPTION_KEY` was set are now encrypted at
+  startup** (#710). Previously they stayed in plain text in the database until
+  someone saved them again.
+- **CI and agent tooling no longer run whatever upstream publishes next**
+  (#713). The Codacy coverage upload downloads a pinned reporter release and
+  checks its SHA-512 instead of piping Codacy's latest install script into
+  bash, and the Codex MCP server packages in `.codex/config.toml` are pinned
+  to exact versions (their own dependencies still resolve at install time).
 - **cross-spawn → 7.1.2** (CVE-2026-137197, CVE-2026-137198, high;
   CVE-2026-137199, critical), in the app and the Docker migrate image.
 - **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker
@@ -90,7 +223,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Docker migrate image. Dependabot no longer proposes TypeScript 7, which has
   no JavaScript API yet for Next, typescript-eslint or the unit tests to use.
 
-- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.0.3 and browser
+- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.1.0 and browser
   14.0.0 clear the last `npm audit` entries (GHSA-6hxq-p678-4hr2, which
   didn't affect Hearth: it registers passkeys with `attestationType:
   "none"`). Existing passkeys keep signing in with no migration; the stored
@@ -121,18 +254,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [0.21.0] - 2026-11-12
 
 ### Added
-
-- **Run every scheduled job from an external scheduler (#481).** One
-  `POST /api/cron` call now queues and runs every job that's due, not only
-  the reminder check: backups and email ingestion when they're set up, and
-  price refreshes when Wealth is on. It uses the same decision as the
-  built-in scheduler, so the two can't disagree and overlapping calls run each
-  job once. The reminder check still runs on every call. The response gains an
-  `enqueued` list. Set `DISABLE_INTERNAL_SCHEDULER=true` to turn the built-in
-  scheduler off when you call `/api/cron` yourself; see the README. Docker
-  installs with no `CRON_SECRET` behave as before, with one change: a price
-  refresh that was missed is now caught up, and it only runs while Wealth is
-  on. `/api/cron` and `/api/backup` also compare the secret in constant time.
 
 - **Reminders in the phone app (#375, part 3b).** The iOS/Android app
   can't use Web Push, so "Notify this device" there becomes "Notify this
@@ -240,18 +361,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   account signing in on the same browser starts with a fresh panel. Phones
   and narrower windows keep using the Assistant page.
 
-- **Siri and Shortcuts on iOS (#533).** Three App Shortcuts appear in the
-  Shortcuts app with no setup: "Add a contract in Hearth", "Add a product in
-  Hearth" and "What's due in Hearth" (or "Show what's due in Hearth"). Each
-  opens the app on that screen: in connected mode the WebView goes to
-  `/contracts/new`, `/products/new` or `/dashboard` on your server; in
-  standalone mode the shell opens the add form or the dashboard. If the app
-  isn't ready (mode picker, standalone not purchased, server unreachable, or
-  a form with unsaved input, in standalone or on your server), the shortcut
-  just opens the app. The route is held in memory only and never replayed
-  on a later launch. The iOS deployment target is now iOS 16.0 (App Intents
-  needs it). No SiriKit entitlement, App Group or URL scheme. An unsigned iOS simulator build now
-  runs on pull requests that touch the iOS shell (`ios-check.yml`).
 - **Search finds Documents of every record type by their contents (#398).**
   Documents on Service records, Maintenance records, Trip segments, Rental
   statements and Trades now get their text extracted in the background

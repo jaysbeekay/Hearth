@@ -63,6 +63,7 @@ export const env = {
     pass: optional("EMAIL_INGEST_PASSWORD"),
     mailbox: optional("EMAIL_INGEST_MAILBOX", "INBOX"),
     cron: optional("EMAIL_INGEST_CRON_SCHEDULE", "*/10 * * * *"),
+    allowedSenders: optional("EMAIL_INGEST_ALLOWED_SENDERS"),
   },
   barcodeLookup: {
     enabled: optional("BARCODE_LOOKUP_ENABLED", "false") === "true",
@@ -99,6 +100,7 @@ export const env = {
       password: optional("BACKUP_SFTP_PASSWORD"),
       privateKey: optional("BACKUP_SFTP_PRIVATE_KEY"),
       remotePath: optional("BACKUP_SFTP_REMOTE_PATH", "/backups"),
+      hostKeyFingerprint: optional("BACKUP_SFTP_HOST_KEY_FINGERPRINT"),
     },
     local: {
       path: optional("BACKUP_LOCAL_PATH"),

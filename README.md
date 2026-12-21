@@ -321,6 +321,9 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       APP_URL: ${APP_URL:-http://localhost:3000}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
+      # Set to true only behind a reverse proxy that sets X-Forwarded-For.
+      # Port 3000 here is reached directly, so leave it unset. See .env.example.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       REMINDER_DEFAULT_DAYS: ${REMINDER_DEFAULT_DAYS:-30,14,7,1}
       REMINDER_CRON_SCHEDULE: ${REMINDER_CRON_SCHEDULE:-0 8 * * *}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -377,6 +380,7 @@ services:
       BACKUP_SFTP_PASSWORD: ${BACKUP_SFTP_PASSWORD:-}
       BACKUP_SFTP_PRIVATE_KEY: ${BACKUP_SFTP_PRIVATE_KEY:-}
       BACKUP_SFTP_REMOTE_PATH: ${BACKUP_SFTP_REMOTE_PATH:-/backups}
+      BACKUP_SFTP_HOST_KEY_FINGERPRINT: ${BACKUP_SFTP_HOST_KEY_FINGERPRINT:-}
       # Local backups land inside ./data, which is already mounted below —
       # no separate volume needed for this destination to be persisted.
       BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}
@@ -507,6 +511,7 @@ proxy:
 ```bash
 APP_URL=https://hearth.example.com
 AUTH_TRUST_HOST=true   # required so NextAuth trusts the proxied Host header
+TRUST_PROXY=true       # sign-in limits key on the address your proxy puts in X-Forwarded-For
 ```
 
 ## Querying contracts from an LLM (MCP)
@@ -574,18 +579,17 @@ its tool disappears on the next connection.
   token check, so a locked-out address is refused even with a valid token
   until the window passes — put clients that share an address (behind the
   same NAT) on a trusted network.
-- **The throttle trusts `X-Forwarded-For`.** It keys on the header's first
-  entry, so it is only as good as the proxy in front of Hearth. The HTTPS
-  compose file's nginx overwrites the header with the real client address.
-  If you use your own reverse proxy, make it overwrite (not append to)
-  `X-Forwarded-For`, or a client can send its own value and rotate past the
-  throttle. With the plain compose file, port 3000 is reached directly: a
-  client can set the header itself, and honest clients that don't all
-  share one bucket, so ten wrong tokens from anywhere lock out every MCP
-  client for 15 minutes. Use the HTTPS compose file or your own proxy before
-  exposing the endpoint beyond your LAN. The counters live in the one
-  Hearth process, so they don't add up across replicas; the token, not the
-  throttle, is the security boundary.
+- **The throttle trusts `X-Forwarded-For` only with `TRUST_PROXY=true`.**
+  Then it keys on the header's last entry, the one your proxy added, so a
+  value the client sent before it is ignored. The HTTPS compose file's nginx
+  overwrites the header and sets `TRUST_PROXY=true`. Without it (the plain
+  compose file, where port 3000 is reached directly) the header is ignored
+  and every client shares one address, so a higher shared cap applies: 100
+  wrong tokens from anywhere in 15 minutes lock out every MCP client until
+  the window passes. Use the HTTPS compose file or your own
+  proxy, with `TRUST_PROXY=true`, before exposing the endpoint beyond your
+  LAN. The counters live in the one Hearth process, so they don't add up
+  across replicas; the token, not the throttle, is the security boundary.
 - **The import scope adds a review queue, not write access.** A proposal
   can't change or delete anything, but an agent steered by injected text
   could fill the queue with junk or plausible-looking records — read each
@@ -1085,6 +1089,7 @@ for the full list with defaults. Notable ones:
 | `CRON_SECRET` | Optional. If set, enables `POST /api/cron` (with header `x-cron-secret`) so an external scheduler can run every scheduled job that's due, instead of or alongside the built-in scheduler. See "Running scheduled jobs from an external scheduler" below. |
 | `DISABLE_INTERNAL_SCHEDULER` | Optional. Set to `true` to turn off the built-in scheduler when `/api/cron` is called from outside. The job runner keeps running. Without a caller, no scheduled job is queued. |
 | `AUTH_TRUST_HOST` | Set to `true` when running behind a reverse proxy (e.g. nginx) — see "Locking down access with nginx + mTLS" above. |
+| `TRUST_PROXY` | Set to `true` only when a reverse proxy in front of Hearth sets `X-Forwarded-For` (the HTTPS compose file does). Sign-in, password reset, passkey sign-in and MCP limits then key on the last address in that header, which must be the real client's: if a CDN or another proxy sits in front of yours, make your proxy replace the header with the client address (nginx `realip`), or every client looks like the CDN. Unset, the header is ignored, because a client reaching Hearth directly can write its own; sign-in is then limited per account (50 wrong passwords per 15 minutes; past that the account's sign-in pauses for everyone), password resets per email, and passkey and MCP limits are shared by every client with higher caps. Re-entering the password for a sensitive change has its own per-member limit either way. |
 | `MCP_TOKEN` | Optional. If set, enables `GET/POST /api/mcp`, a read-only MCP server for querying contracts from an LLM agent — see "Querying contracts from an LLM (MCP)" above. |
 | `MCP_TOKENS` | Optional. Comma-separated `label:token` pairs, one per MCP client, so each can be revoked on its own and is named in the access log. Enables the endpoint like `MCP_TOKEN`; both can be set. |
 | `MCP_IMPORT_LABELS` | Optional. Comma-separated token labels (`default` for `MCP_TOKEN`) allowed to propose records for import over MCP. Proposals wait in Documents → Imports for approval. Unset keeps every token read-only. |
@@ -1100,10 +1105,10 @@ for the full list with defaults. Notable ones:
 | `SETUP_TOKEN` | Optional. Generate with `openssl rand -hex 16`. If set, the first-run setup screen also asks for this value, so a server that's reachable before you've created your account can't be claimed by someone else — see "Security notes" below. Ignored once setup is complete. |
 | `BACKUP_CRON_SCHEDULE` / `BACKUP_RETENTION_COUNT` | Optional. Schedule (cron syntax, default daily at 03:00) and how many backups to keep per destination (default 7). |
 | `BACKUP_S3_*` | Optional. Pre-populates the S3-compatible backup fields (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, plus `BACKUP_S3_ENDPOINT`/`BACKUP_S3_REGION`/`BACKUP_S3_FORCE_PATH_STYLE` for non-AWS providers) — still requires picking "S3-compatible storage" in the backup destination dropdown under Household settings → Backups to activate it. See "Database backups" above. |
-| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`) — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
+| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `BACKUP_LOCAL_PATH` | Optional. Pre-populates the local-filesystem backup path — still requires picking "Local filesystem" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional. Set both to show a "Sign in with GitHub" button on the login page. Sign-up stays invite-only — GitHub sign-in only works for an email that already has an admin-invited Hearth account. |
-| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. |
+| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) skips mail from anyone else. |
 
 If neither email nor ntfy is configured, the scheduler runs but sends nothing
 (no errors).

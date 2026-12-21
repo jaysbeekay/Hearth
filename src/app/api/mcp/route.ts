@@ -5,6 +5,7 @@ import { checkMcpAuth, configuredMcpTokens, parseImportLabels } from "@/lib/mcp/
 import {
   checkRateLimit,
   clientAddress,
+  mcpAuthLimit,
   consumeRateLimit,
   recordFailedAttempt,
   RATE_LIMITS,
@@ -78,20 +79,22 @@ async function logAuthFailure(type: "MCP_AUTH_FAILED" | "MCP_THROTTLED", address
 async function handle(request: NextRequest) {
   const tokens = configuredMcpTokens();
   const address = clientAddress(request.headers);
+  // Per address when known; otherwise one higher cap shared by every client (#708).
+  const authLimit = mcpAuthLimit(address);
 
   if (tokens.length > 0) {
-    const throttle = checkRateLimit("mcpAuth", address);
+    const throttle = checkRateLimit(authLimit, address);
     if (!throttle.allowed) return tooMany(throttle);
   }
 
   const result = checkMcpAuth(tokens, request.headers.get("authorization"));
   if (!result.ok) {
     if (result.status === 401) {
-      recordFailedAttempt("mcpAuth", address);
+      recordFailedAttempt(authLimit, address);
       await logAuthFailure("MCP_AUTH_FAILED", address);
       // Record the lockout once, when this failure crosses the limit, rather
       // than once per throttled request.
-      if (!checkRateLimit("mcpAuth", address).allowed) await logAuthFailure("MCP_THROTTLED", address);
+      if (!checkRateLimit(authLimit, address).allowed) await logAuthFailure("MCP_THROTTLED", address);
     }
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

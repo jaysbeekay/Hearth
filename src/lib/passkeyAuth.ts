@@ -23,6 +23,16 @@ function relyingParty() {
 }
 
 /**
+ * Deletes challenges past their expiry (#708). A challenge row is only
+ * removed when it's used, and anyone can ask for one without signing in, so
+ * without this the table only grows.
+ */
+export async function purgeExpiredPasskeyChallenges(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.passkeyChallenge.deleteMany({ where: { expiresAt: { lte: now } } });
+  return count;
+}
+
+/**
  * #473 review — the discoverable-credential flow issues its challenge before
  * anyone is identified, so the signature over it is what binds it to a
  * credential. To also bind it to the browser that asked for it, the options
