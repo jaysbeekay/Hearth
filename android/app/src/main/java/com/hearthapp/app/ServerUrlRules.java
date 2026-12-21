@@ -67,14 +67,20 @@ final class ServerUrlRules {
     /**
      * #733: java.net.URL takes almost any host, so check it: dot-separated
      * labels of letters, digits and inner hyphens, 1 to 63 each (IDN hosts
-     * are checked in their xn-- form), or a bracketed IPv6 literal.
+     * are checked in their xn-- form), or a well-formed bracketed IPv6 literal.
      */
     static boolean isValidHost(String rawHost) {
         if (rawHost == null) return false;
         String raw = rawHost.toLowerCase(Locale.ROOT);
         if (raw.startsWith("[") && raw.endsWith("]")) {
-            String inner = raw.substring(1, raw.length() - 1);
-            return inner.contains(":") && IPV6_LITERAL.matcher(inner).matches();
+            // java.net.URI checks an IPv6 literal against RFC 2732, which
+            // java.net.URL doesn't.
+            if (!IPV6_LITERAL.matcher(raw.substring(1, raw.length() - 1)).matches()) return false;
+            try {
+                return new URI("https://" + raw + "/").getHost() != null;
+            } catch (Exception e) {
+                return false;
+            }
         }
         String host = raw.endsWith(".") ? raw.substring(0, raw.length() - 1) : raw;
         String ascii;

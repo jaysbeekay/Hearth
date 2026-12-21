@@ -45,6 +45,9 @@ public class ServerUrlRulesTest {
         assertNull(ServerUrlRules.validServerUrl("https://a!b.example.com"));
         assertNull(ServerUrlRules.validServerUrl("https://" + "a".repeat(64) + ".example.com"));
         assertNull(ServerUrlRules.validServerUrl("https://[not-ipv6]"));
+        assertNull(ServerUrlRules.validServerUrl("https://[:]"));
+        assertNull(ServerUrlRules.validServerUrl("https://[1:2:3:4:5:6:7:8:9]"));
+        assertNull(ServerUrlRules.validServerUrl("https://[fd00:::1]"));
     }
 
     @Test
@@ -56,6 +59,8 @@ public class ServerUrlRulesTest {
         assertEquals("https://192.168.1.20:3000", ServerUrlRules.validServerUrl("https://192.168.1.20:3000"));
         assertEquals("https://hearth.example.com.", ServerUrlRules.validServerUrl("https://hearth.example.com."));
         assertEquals("https://[fd00::1]", ServerUrlRules.validServerUrl("https://[fd00::1]"));
+        assertEquals("http://[::1]", ServerUrlRules.validServerUrl("http://[::1]"));
+        assertEquals("https://[::ffff:192.168.0.1]", ServerUrlRules.validServerUrl("https://[::ffff:192.168.0.1]"));
     }
 
     @Test

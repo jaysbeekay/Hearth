@@ -40,6 +40,9 @@ public class ServerConfigPlugin extends Plugin {
     static final String SERVER_URL_KEY = "server_url";
     private static final String CERT_LABEL_KEY = "cert_label";
 
+    // Only touched on the UI thread (onBundledPage and the dialog's buttons).
+    private boolean importPromptShowing = false;
+
     // ─── Server URL ──────────────────────────────────────────────────────────
 
     @PluginMethod
@@ -119,13 +122,27 @@ public class ServerConfigPlugin extends Plugin {
     public void importClientCertificate(PluginCall call) {
         // #732: like a server switch, the page check can be raced, so the
         // import also needs a yes in a native dialog no page can answer.
-        onBundledPage(call, () -> new AlertDialog.Builder(getActivity())
-                .setTitle("Import a client certificate?")
-                .setMessage(ServerUrlRules.IMPORT_CONFIRMATION_MESSAGE)
-                .setPositiveButton("Choose file", (dialog, which) -> pickCertificateFile(call))
-                .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
-                .setCancelable(false)
-                .show());
+        // One prompt at a time, so a page can't stack them.
+        onBundledPage(call, () -> {
+            if (importPromptShowing) {
+                call.reject("A certificate import is already waiting for an answer.");
+                return;
+            }
+            importPromptShowing = true;
+            new AlertDialog.Builder(getActivity())
+                    .setTitle("Import a client certificate?")
+                    .setMessage(ServerUrlRules.IMPORT_CONFIRMATION_MESSAGE)
+                    .setPositiveButton("Choose file", (dialog, which) -> {
+                        importPromptShowing = false;
+                        pickCertificateFile(call);
+                    })
+                    .setNegativeButton("Cancel", (dialog, which) -> {
+                        importPromptShowing = false;
+                        call.reject("Cancelled");
+                    })
+                    .setCancelable(false)
+                    .show();
+        });
     }
 
     private void pickCertificateFile(PluginCall call) {
