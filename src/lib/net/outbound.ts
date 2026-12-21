@@ -292,17 +292,24 @@ async function readCapped(response: Response, maxBytes: number): Promise<string>
   const chunks: Uint8Array[] = [];
   let total = 0;
 
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const room = maxBytes - total;
-    if (value.byteLength > room) {
-      chunks.push(value.subarray(0, room));
-      await reader.cancel();
-      break;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const room = maxBytes - total;
+      if (value.byteLength > room) {
+        chunks.push(value.subarray(0, room));
+        await reader.cancel();
+        break;
+      }
+      total += value.byteLength;
+      chunks.push(value);
     }
-    total += value.byteLength;
-    chunks.push(value);
+  } catch {
+    // #725 review: the status already came back and decides the outcome, so
+    // a reply that stalls past the timeout or breaks off keeps what arrived
+    // instead of turning a delivered request into a failure (and a resend).
+    await reader.cancel().catch(() => undefined);
   }
 
   return Buffer.concat(chunks).toString("utf8");

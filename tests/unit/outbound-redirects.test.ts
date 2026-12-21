@@ -41,6 +41,13 @@ beforeAll(async () => {
   redirector = http.createServer((req, res) => {
     if (req.url?.startsWith("/ok")) return res.end("fine");
     if (req.url?.startsWith("/big")) return res.end("x".repeat(200 * 1024));
+    // Accepts, then never finishes the reply.
+    if (req.url?.startsWith("/stall")) return res.writeHead(200).write("partial");
+    // Accepts, then drops the connection mid-reply.
+    if (req.url?.startsWith("/drop")) {
+      res.writeHead(200, { "content-length": "1000" }).write("partial");
+      return setTimeout(() => res.destroy(), 20);
+    }
     res.writeHead(307, { location: `${targetUrl}/stolen` }).end();
   });
   const base = await listen(redirector);
@@ -50,6 +57,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   target.close();
+  redirector.closeAllConnections();
   redirector.close();
 });
 
@@ -105,6 +113,26 @@ describe("outbound requests don't follow redirects", () => {
     expect(body).toHaveLength(1024);
     const endpoint = await db.prisma.webhookEndpoint.create({
       data: { name: "Big", url: bigUrl, createdById: (await createTestUser()).id },
+    });
+    expect(await sendTestWebhook(endpoint)).toBe(true);
+    const log = await db.prisma.webhookLog.findFirstOrThrow({ where: { endpointId: endpoint.id } });
+    expect(log).toMatchObject({ success: true, statusCode: 200, message: null });
+  });
+
+  // #725 review: the status decides delivery, so a reply body that stalls or
+  // breaks off after a 200 mustn't turn a delivered webhook into a failure
+  // (and a resend).
+  it("keeps the 200 when the reply body stalls until the timeout", async () => {
+    const stallUrl = okUrl.replace(/\/ok$/, "/stall");
+    const { response, body } = await safeFetch(stallUrl, {}, { timeoutMs: 300 });
+    expect(response.status).toBe(200);
+    expect(body).toBe("partial");
+  });
+
+  it("logs a webhook as delivered when the connection drops after a 200", async () => {
+    const dropUrl = okUrl.replace(/\/ok$/, "/drop");
+    const endpoint = await db.prisma.webhookEndpoint.create({
+      data: { name: "Drop", url: dropUrl, createdById: (await createTestUser()).id },
     });
     expect(await sendTestWebhook(endpoint)).toBe(true);
     const log = await db.prisma.webhookLog.findFirstOrThrow({ where: { endpointId: endpoint.id } });
