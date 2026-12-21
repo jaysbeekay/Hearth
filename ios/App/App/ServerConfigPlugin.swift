@@ -9,7 +9,6 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getServerUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServerUrl", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearServerUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "importClientCertificate", returnType: CAPPluginReturnPromise)
     ]
 
@@ -68,30 +67,48 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @objc func clearServerUrl(_ call: CAPPluginCall) {
-        onBundledPage(call) {
-            UserDefaults.standard.removeObject(forKey: ServerConfigPlugin.serverUrlDefaultsKey)
-            call.resolve()
-            MainViewController.reloadForUpdatedServerUrl()
-        }
-    }
-
     @objc func importClientCertificate(_ call: CAPPluginCall) {
         onBundledPage(call) { [weak self] in
             guard let viewController = self?.bridge?.viewController else {
                 call.reject("No view controller available")
                 return
             }
-            ClientCertManager.shared.presentImportFlow(from: viewController) { result in
-                switch result {
-                case .success(let label):
-                    call.resolve(["label": label])
-                case .failure(let error):
-                    call.reject(error.localizedDescription)
-                }
+            // #732: like a server switch, the page check can be raced, so
+            // the import also needs a yes in a native alert no page can answer.
+            // One prompt at a time, so a page can't stack them.
+            guard let self, !self.importPromptShowing else {
+                call.reject("A certificate import is already waiting for an answer.")
+                return
             }
+            self.importPromptShowing = true
+            let alert = UIAlertController(
+                title: "Import a client certificate?",
+                message: ServerConfigPlugin.importConfirmationMessage,
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+                self?.importPromptShowing = false
+                call.reject("Cancelled")
+            })
+            alert.addAction(UIAlertAction(title: "Choose file", style: .default) { [weak self] _ in
+                self?.importPromptShowing = false
+                ClientCertManager.shared.presentImportFlow(from: viewController) { result in
+                    switch result {
+                    case .success(let label):
+                        call.resolve(["label": label])
+                    case .failure(let error):
+                        call.reject(error.localizedDescription)
+                    }
+                }
+            })
+            viewController.present(alert, animated: true)
         }
     }
+
+    // Only touched on the main queue (onBundledPage and the alert's actions).
+    private var importPromptShowing = false
+
+    static let importConfirmationMessage =
+        "Only continue if you chose Import certificate on Hearth's setup screen."
 
     // #712: runs `action` on the main queue only when the page calling the
     // plugin is one of the app's bundled pages. In connected mode the remote
@@ -119,13 +136,32 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(),
-              let host = components.host, !host.isEmpty,
+              let host = components.host, isValidHost(of: trimmed),
               components.user == nil, components.password == nil else {
             return nil
         }
         if scheme == "https" { return trimmed }
         if scheme == "http" && allowsCleartext(host) { return trimmed }
         return nil
+    }
+
+    // #733: the host as URL (not URLComponents) gives it, the ASCII form the
+    // WebView and MainViewController use, so an internationalised name is
+    // checked as xn-- labels, as Android does. Dot-separated labels of
+    // letters, digits, underscores and inner hyphens, 1 to 63 characters
+    // each, or an IPv6 literal that inet_pton accepts.
+    static func isValidHost(of url: String) -> Bool {
+        guard let raw = URL(string: url)?.host, let h = normalise(host: raw) else { return false }
+        if h.contains(":") {
+            var address = in6_addr()
+            return h.withCString { inet_pton(AF_INET6, $0, &address) } == 1
+        }
+        guard h.count <= 253 else { return false }
+        return h.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            (1...63).contains(label.count)
+                && label.first != "-" && label.last != "-"
+                && label.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" || $0 == "_" }
+        }
     }
 
     static func allowsCleartext(_ hostname: String) -> Bool {

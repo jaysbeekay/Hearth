@@ -6905,6 +6905,12 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
   });
 });
 
+// #733: the native ServerConfig plugin rejects with exactly "Cancelled" when
+// the person turns down one of its dialogs.
+function isNativeCancel(error) {
+  return String(error?.message ?? "") === "Cancelled";
+}
+
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
 	  try {
@@ -6916,7 +6922,9 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 	  } catch (error) {
 	    // #712 review: turning down the native "Switch Hearth server?" prompt
 	    // isn't an error.
-	    if (/cancel/i.test(String(error?.message ?? ""))) {
+	    // #733: both platforms reject a cancel with exactly "Cancelled"; any
+	    // other message is a real error, even one that contains the word.
+	    if (isNativeCancel(error)) {
 	      showStatus(connectedStatus, "Server not changed.", true);
 	      return;
 	    }
@@ -6930,7 +6938,7 @@ $("import-cert-btn").addEventListener("click", async () => {
     const result = await ServerConfig.importClientCertificate();
     showStatus(connectedStatus, result?.label ? `Imported certificate: ${result.label}` : "Certificate imported.", true);
   } catch (error) {
-    if (error?.message && !/cancel/i.test(error.message)) showStatus(connectedStatus, error.message);
+    if (error?.message && !isNativeCancel(error)) showStatus(connectedStatus, error.message);
   }
 });
 
