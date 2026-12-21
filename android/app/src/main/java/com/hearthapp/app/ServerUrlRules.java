@@ -1,10 +1,12 @@
 package com.hearthapp.app;
 
+import java.net.IDN;
 import java.net.URI;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * #712: the checks the native ServerConfig plugin and MtlsWebViewClient apply,
@@ -17,6 +19,12 @@ import java.util.Locale;
 final class ServerUrlRules {
     private static final List<String> CLEARTEXT_HOSTS = Arrays.asList("localhost", "127.0.0.1", "::1");
     private static final List<String> CLEARTEXT_SUFFIXES = Arrays.asList(".local", ".home.arpa");
+    private static final Pattern LABEL = Pattern.compile("[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?");
+    private static final Pattern IPV6_LITERAL = Pattern.compile("[0-9a-f:.]+");
+
+    /** #732: shown in the native dialog before a certificate import. */
+    static final String IMPORT_CONFIRMATION_MESSAGE =
+            "Only continue if you chose Import certificate on Hearth's setup screen.";
 
     private ServerUrlRules() {}
 
@@ -49,11 +57,43 @@ final class ServerUrlRules {
         URL url = parse(trimmed);
         if (url == null) return null;
         String host = normaliseHost(url.getHost());
-        if (host == null || url.getUserInfo() != null) return null;
+        if (!isValidHost(url.getHost()) || url.getUserInfo() != null) return null;
         String scheme = url.getProtocol().toLowerCase(Locale.ROOT);
         if (scheme.equals("https")) return trimmed;
         if (scheme.equals("http") && allowsCleartext(host)) return trimmed;
         return null;
+    }
+
+    /**
+     * #733: java.net.URL takes almost any host, so check it: dot-separated
+     * labels of letters, digits and inner hyphens, 1 to 63 each (IDN hosts
+     * are checked in their xn-- form), or a well-formed bracketed IPv6 literal.
+     */
+    static boolean isValidHost(String rawHost) {
+        if (rawHost == null) return false;
+        String raw = rawHost.toLowerCase(Locale.ROOT);
+        if (raw.startsWith("[") && raw.endsWith("]")) {
+            // java.net.URI checks an IPv6 literal against RFC 2732, which
+            // java.net.URL doesn't.
+            if (!IPV6_LITERAL.matcher(raw.substring(1, raw.length() - 1)).matches()) return false;
+            try {
+                return new URI("https://" + raw + "/").getHost() != null;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        String host = raw.endsWith(".") ? raw.substring(0, raw.length() - 1) : raw;
+        String ascii;
+        try {
+            ascii = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        if (ascii.isEmpty() || ascii.length() > 253) return false;
+        for (String label : ascii.split("\\.", -1)) {
+            if (!LABEL.matcher(label).matches()) return false;
+        }
+        return true;
     }
 
     static boolean allowsCleartext(String hostname) {

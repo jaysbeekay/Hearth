@@ -21,6 +21,21 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
   IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
   (64:ff9b:1::/48) counts as a local address.
+- **Mobile app: a server's pages can no longer reset the app, and need your
+  yes to start a certificate import (#732).** The connected server's pages
+  could reach the native ServerConfig plugin and, by moving to the app's own
+  setup page at the right moment, pass its setup-screen check. The unused
+  "forget the saved server" call is gone. Importing a client certificate now
+  asks first in a native dialog, one at a time, as switching servers already
+  does. A page can still make that question appear, so only answer it if you
+  chose Import certificate yourself.
+- **Mobile app: the server address is checked more strictly (#733).** Android
+  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
+  empty labels, spaces, other stray characters and malformed IPv6 addresses
+  in the host, and check internationalised names in the same (ASCII) form.
+  When the app refuses a server address or a certificate, it shows the
+  reason, even if the reason contains the word "cancel". Before, any such error read as
+  "Server not changed."
 
 ## [0.22.1] - 2026-12-20
 

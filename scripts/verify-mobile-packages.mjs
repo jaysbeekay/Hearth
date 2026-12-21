@@ -193,9 +193,15 @@ for (const marker of [
   "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
   "ServerUrlRules.changesServer(",
   "public void importClientCertificate",
+  // #732: a native yes before a certificate import, as for a server switch.
+  ".setTitle(\"Import a client certificate?\")",
 ]) {
   assertIncludes(androidServerConfigPlugin, marker, "Android ServerConfig plugin");
 }
+
+// #732: nothing in the app clears the saved server, so neither plugin offers
+// it to pages.
+assertNotIncludes(androidServerConfigPlugin, "clearServerUrl", "Android ServerConfig plugin");
 
 const androidMtlsClient = text(join(root, "android/app/src/main/java/com/hearthapp/app/MtlsWebViewClient.java"));
 for (const marker of [
@@ -294,6 +300,8 @@ for (const marker of [
   "Self.validServerUrl(raw)",
   "private func onBundledPage(",
   "title: \"Switch Hearth server?\"",
+  // #732: a native yes before a certificate import, as for a server switch.
+  "title: \"Import a client certificate?\"",
   "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
   "MainViewController.reloadForUpdatedServerUrl()",
@@ -302,6 +310,7 @@ for (const marker of [
 ]) {
   assertIncludes(iosServerConfigPlugin, marker, "iOS ServerConfig plugin");
 }
+assertNotIncludes(iosServerConfigPlugin, "clearServerUrl", "iOS ServerConfig plugin");
 
 const privacyManifest = text(join(root, "ios/App/App/PrivacyInfo.xcprivacy"));
 assertIncludes(privacyManifest, "NSPrivacyAccessedAPITypes", "iOS privacy manifest");
