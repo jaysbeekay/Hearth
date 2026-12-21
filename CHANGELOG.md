@@ -7,6 +7,21 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Security
+
+- **Mobile app: a server's pages can't reset the app or start a certificate
+  import (#732).** The connected server's pages could reach the native
+  ServerConfig plugin and, by moving to the app's own setup page at the right
+  moment, pass its setup-screen check. The unused "forget the saved server"
+  call is gone, and importing a client certificate now asks first in a native
+  dialog that no page can answer, as switching servers already does.
+- **Mobile app: the server address is checked more strictly (#733).** Android
+  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
+  empty labels, spaces and other stray characters in the host. When the app
+  refuses a server address or a certificate, it shows the reason, even if
+  the reason contains the word "cancel". Before, any such error read as
+  "Server not changed."
+
 ## [0.22.1] - 2026-12-20
 
 ### Security

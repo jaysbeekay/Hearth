@@ -9,7 +9,6 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getServerUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServerUrl", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearServerUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "importClientCertificate", returnType: CAPPluginReturnPromise)
     ]
 
@@ -68,30 +67,35 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @objc func clearServerUrl(_ call: CAPPluginCall) {
-        onBundledPage(call) {
-            UserDefaults.standard.removeObject(forKey: ServerConfigPlugin.serverUrlDefaultsKey)
-            call.resolve()
-            MainViewController.reloadForUpdatedServerUrl()
-        }
-    }
-
     @objc func importClientCertificate(_ call: CAPPluginCall) {
         onBundledPage(call) { [weak self] in
             guard let viewController = self?.bridge?.viewController else {
                 call.reject("No view controller available")
                 return
             }
-            ClientCertManager.shared.presentImportFlow(from: viewController) { result in
-                switch result {
-                case .success(let label):
-                    call.resolve(["label": label])
-                case .failure(let error):
-                    call.reject(error.localizedDescription)
+            // #732: like a server switch, the page check can be raced, so
+            // the import also needs a yes in a native alert no page can answer.
+            let alert = UIAlertController(
+                title: "Import a client certificate?",
+                message: ServerConfigPlugin.importConfirmationMessage,
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
+            alert.addAction(UIAlertAction(title: "Choose file", style: .default) { _ in
+                ClientCertManager.shared.presentImportFlow(from: viewController) { result in
+                    switch result {
+                    case .success(let label):
+                        call.resolve(["label": label])
+                    case .failure(let error):
+                        call.reject(error.localizedDescription)
+                    }
                 }
-            }
+            })
+            viewController.present(alert, animated: true)
         }
     }
+
+    static let importConfirmationMessage =
+        "Only continue if you chose Import certificate on Hearth's setup screen."
 
     // #712: runs `action` on the main queue only when the page calling the
     // plugin is one of the app's bundled pages. In connected mode the remote
@@ -119,13 +123,30 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(),
-              let host = components.host, !host.isEmpty,
+              let host = components.host, isValidHost(host),
               components.user == nil, components.password == nil else {
             return nil
         }
         if scheme == "https" { return trimmed }
         if scheme == "http" && allowsCleartext(host) { return trimmed }
         return nil
+    }
+
+    // #733: dot-separated labels of letters, digits, underscores and inner
+    // hyphens, 1 to 63 characters each (any script's letters, so an internationalised name
+    // still passes), or an IPv6 literal. Spaces, empty labels and other
+    // symbols are refused.
+    static func isValidHost(_ host: String) -> Bool {
+        guard let h = normalise(host: host) else { return false }
+        if h.contains(":") {
+            return h.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+        }
+        guard h.count <= 253 else { return false }
+        return h.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            (1...63).contains(label.count)
+                && label.first != "-" && label.last != "-"
+                && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        }
     }
 
     static func allowsCleartext(_ hostname: String) -> Bool {

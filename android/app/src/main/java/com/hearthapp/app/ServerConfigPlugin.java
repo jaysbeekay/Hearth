@@ -92,16 +92,6 @@ public class ServerConfigPlugin extends Plugin {
         });
     }
 
-    @PluginMethod
-    public void clearServerUrl(PluginCall call) {
-        onBundledPage(call, () -> {
-            getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
-                    .edit().remove(SERVER_URL_KEY).apply();
-            call.resolve();
-            getActivity().recreate();
-        });
-    }
-
     /**
      * #712: runs `action` on the UI thread only when the page calling the
      * plugin is one of the app's bundled pages. In connected mode the
@@ -127,7 +117,15 @@ public class ServerConfigPlugin extends Plugin {
      */
     @PluginMethod
     public void importClientCertificate(PluginCall call) {
-        onBundledPage(call, () -> pickCertificateFile(call));
+        // #732: like a server switch, the page check can be raced, so the
+        // import also needs a yes in a native dialog no page can answer.
+        onBundledPage(call, () -> new AlertDialog.Builder(getActivity())
+                .setTitle("Import a client certificate?")
+                .setMessage(ServerUrlRules.IMPORT_CONFIRMATION_MESSAGE)
+                .setPositiveButton("Choose file", (dialog, which) -> pickCertificateFile(call))
+                .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
+                .setCancelable(false)
+                .show());
     }
 
     private void pickCertificateFile(PluginCall call) {

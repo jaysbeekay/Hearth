@@ -34,6 +34,31 @@ public class ServerUrlRulesTest {
     }
 
     @Test
+    public void refusesMalformedHosts() {
+        // #733: java.net.URL parses all of these.
+        assertNull(ServerUrlRules.validServerUrl("https://exa mple.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://a..b"));
+        assertNull(ServerUrlRules.validServerUrl("https://.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://-a.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://a-.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://a%20b.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://a!b.example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://" + "a".repeat(64) + ".example.com"));
+        assertNull(ServerUrlRules.validServerUrl("https://[not-ipv6]"));
+    }
+
+    @Test
+    public void acceptsUnusualButValidHosts() {
+        assertEquals("https://" + "a".repeat(63) + ".example.com",
+                ServerUrlRules.validServerUrl("https://" + "a".repeat(63) + ".example.com"));
+        assertEquals("https://b\u00fccher.example", ServerUrlRules.validServerUrl("https://b\u00fccher.example"));
+        assertEquals("https://xn--bcher-kva.example", ServerUrlRules.validServerUrl("https://xn--bcher-kva.example"));
+        assertEquals("https://192.168.1.20:3000", ServerUrlRules.validServerUrl("https://192.168.1.20:3000"));
+        assertEquals("https://hearth.example.com.", ServerUrlRules.validServerUrl("https://hearth.example.com."));
+        assertEquals("https://[fd00::1]", ServerUrlRules.validServerUrl("https://[fd00::1]"));
+    }
+
+    @Test
     public void certificateGoesOnlyToTheSavedServer() {
         String saved = "https://Hearth.Example.com:8443";
         assertTrue(ServerUrlRules.isSavedServer("hearth.example.com", 8443, saved));
