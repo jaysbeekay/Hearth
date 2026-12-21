@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from "crypto";
 import { test, expect, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
 import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, BASE_URL, DATABASE_URL } from "../env";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, BASE_URL, DATABASE_URL } from "../env";
 
 // #376 — @simplewebauthn 9 → 14. A Chromium virtual authenticator drives the
 // whole passkey lifecycle through the real UI (register, sign in, remove), and
@@ -110,6 +110,13 @@ test("a passkey can be registered, used to sign in, and removed", async ({ page,
   // Register through Settings → Passkeys.
   await page.goto("/settings/passkeys");
   await page.locator("#passkey-nickname").fill(nickname);
+  // #703 — adding one asks for the password again.
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  await expect(page.getByText("Enter your password to add a passkey.")).toBeVisible();
+  await page.getByLabel("Current password").fill("not the password");
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  await expect(page.getByText("Incorrect password.")).toBeVisible();
+  await page.getByLabel("Current password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.getByText(nickname)).toBeVisible();
 

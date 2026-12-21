@@ -11,7 +11,8 @@ import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { ShareLinkRevokeButton } from "@/components/DocumentShareButton";
 import { listActiveShareLinks } from "@/lib/documents/shareLinks";
-import { sectionHeadingClass } from "@/lib/ui";
+import { bannerClass, sectionHeadingClass } from "@/lib/ui";
+import { secretsBackfillFailures } from "@/lib/secretsBackfill";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.security.label };
 
@@ -30,6 +31,7 @@ const EVENT_LABELS: Record<SecurityEventType, string> = {
   DOCUMENT_SHARE_LINK_CREATED: "Document shared by link",
   DOCUMENT_SHARE_LINK_REVOKED: "Share link revoked",
   AUTOFILL_CONFIRMED: "Auto-filled details confirmed",
+  SECRETS_ENCRYPTION_FAILED: "Stored secrets couldn't be encrypted",
 };
 
 // Events a household member should notice, not just an admin auditing the
@@ -40,6 +42,7 @@ const CONCERNING_EVENTS = new Set<SecurityEventType>([
   "MCP_AUTH_FAILED",
   "MCP_THROTTLED",
   "PASSWORD_RESET_EMAIL_FAILED",
+  "SECRETS_ENCRYPTION_FAILED",
 ]);
 
 // Auto-fill confirmations get their own 100-entry window, so a busy Quick
@@ -71,6 +74,7 @@ export default async function SecurityLogPage() {
     getUserPreferences(),
     listActiveShareLinks(),
   ]);
+  const unencrypted = secretsBackfillFailures();
 
   return (
     <PageShell width="form">
@@ -82,6 +86,15 @@ export default async function SecurityLogPage() {
         disablement, account removal, Documents shared by link, and who confirmed a record&apos;s
         auto-filled details. The most recent 100 security events and 100 auto-fill confirmations.
       </p>
+
+      {/* #740 — read from memory, so it shows even when the database that
+          stopped the backfill also refused the Security log entry. */}
+      {unencrypted.length > 0 && (
+        <p role="alert" className={bannerClass("warning")}>
+          {unencrypted.join(" and ")} couldn&apos;t be encrypted when Hearth last started, so they are
+          still stored unencrypted. Check the server log for the cause, then restart Hearth.
+        </p>
+      )}
 
       {/* #374 — links that open a Document without signing in, until they expire. */}
       <Card as="section" aria-labelledby="share-links-heading">

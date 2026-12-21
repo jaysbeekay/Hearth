@@ -118,6 +118,7 @@ export function EmailIngestForm({
     secure: boolean;
     user: string;
     mailbox: string;
+    allowedSenders: string;
     passwordIsSet: boolean;
   };
 }) {
@@ -139,6 +140,13 @@ export function EmailIngestForm({
         </Field>
         <Field label="Mailbox folder" htmlFor="emailIngestMailbox">
           <input id="emailIngestMailbox" name="emailIngestMailbox" defaultValue={current.mailbox || "INBOX"} placeholder="INBOX" className={inputClass} />
+        </Field>
+        <Field
+          label="Allowed senders"
+          htmlFor="emailIngestAllowedSenders"
+          hint="Addresses or @domains (that exact domain, not its subdomains), separated by commas. Mail from anyone else is marked read and skipped, so use a mailbox kept for Hearth, not a personal inbox. Leave empty to accept any sender, or the list in EMAIL_INGEST_ALLOWED_SENDERS if that is set. Sender addresses can be forged, so this keeps out strangers, not a determined attacker."
+        >
+          <input id="emailIngestAllowedSenders" name="emailIngestAllowedSenders" defaultValue={current.allowedSenders} placeholder="you@example.com, @family.example" className={inputClass} />
         </Field>
         <Field label="" htmlFor="emailIngestSecure" hint="Enable for implicit TLS (typically port 993)">
           <div className="flex items-center gap-2 pt-1">
@@ -303,6 +311,7 @@ export function BackupDestinationForm({
       port: number;
       username: string;
       remotePath: string;
+      hostKeyFingerprint: string;
       passwordIsSet: boolean;
       privateKeyIsSet: boolean;
     };
@@ -386,6 +395,19 @@ export function BackupDestinationForm({
           </Field>
           <Field label="Private key (PEM)" htmlFor="sftpPrivateKey">
             <SensitiveField id="sftpPrivateKey" name="sftpPrivateKey" isSet={current.sftp.privateKeyIsSet} />
+          </Field>
+          <Field
+            label="Host key fingerprint"
+            htmlFor="sftpHostKeyFingerprint"
+            hint="Recommended. One or more SHA256 fingerprints, separated by commas. Read them on the server itself with ssh-keygen -lf on each /etc/ssh/ssh_host_*_key.pub, and save all of them. Left empty, any server answering at this address is accepted."
+          >
+            <input
+              id="sftpHostKeyFingerprint"
+              name="sftpHostKeyFingerprint"
+              defaultValue={current.sftp.hostKeyFingerprint}
+              placeholder="SHA256:…"
+              className={inputClass}
+            />
           </Field>
         </div>
       )}

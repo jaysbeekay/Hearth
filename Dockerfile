@@ -70,7 +70,21 @@ RUN apk upgrade --no-cache && \
     # 1.4-r0 on edge/main only, v3.24 still has 1.3.2-r1. libz.so.1 keeps its
     # soname, so the edge build is a drop-in for what links it. Drop this
     # once v3.24 ships 1.4.
-    apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'giflib=5.2.2-r2' 'zlib=1.4-r0'
+    # busybox's CVE-2026-140044 (HIGH): same story as of 2026-12-12, fixed in
+    # 1.38.0-r9 on edge/main only, v3.24 still has 1.37.0-r32. busybox-binsh
+    # and ssl_client are built from the same source and require the matching
+    # version, so all three move together; they only need musl's soname.
+    # A minimum (>=) rather than an exact pin, because edge only keeps its
+    # latest build and an exact version would stop resolving when it moves.
+    # busybox's CVE-2026-124747 (HIGH, #752) is fixed in 1.38.0-r12, which
+    # edge/main has for both x86_64 and aarch64 as of 2026-12-20, so that's
+    # the minimum. Drop this once v3.24 ships 1.38.0-r12 or later.
+    # sqlite's CVE-2026-119586 (HIGH, #752): fixed in 3.55.0-r0 on edge/main
+    # only, v3.24 still has 3.54.1-r1. sqlite-libs comes in through nss
+    # (poppler-utils) and only needs musl's soname. Drop this once v3.24
+    # ships 3.55.0-r0.
+    apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'giflib=5.2.2-r2' 'zlib=1.4-r0' \
+        'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12' 'sqlite-libs>=3.55.0-r0'
 
 # The base image ships a full npm CLI under /usr/local/lib/node_modules/npm,
 # bundled with npm's own vendored dependencies (tar, brace-expansion,

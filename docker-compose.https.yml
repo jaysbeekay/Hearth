@@ -35,6 +35,10 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       APP_URL: ${APP_URL:-https://localhost}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
+      # nginx below overwrites X-Forwarded-For, so sign-in limits can key on
+      # the real client address. See .env.example. Only safe while port 3000
+      # is exposed to nginx alone: don't add a "3000:3000" ports mapping.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
       REMINDER_DEFAULT_DAYS: ${REMINDER_DEFAULT_DAYS:-30,14,7,1}
       REMINDER_CRON_SCHEDULE: ${REMINDER_CRON_SCHEDULE:-0 8 * * *}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -83,6 +87,7 @@ services:
       BACKUP_SFTP_PASSWORD: ${BACKUP_SFTP_PASSWORD:-}
       BACKUP_SFTP_PRIVATE_KEY: ${BACKUP_SFTP_PRIVATE_KEY:-}
       BACKUP_SFTP_REMOTE_PATH: ${BACKUP_SFTP_REMOTE_PATH:-/backups}
+      BACKUP_SFTP_HOST_KEY_FINGERPRINT: ${BACKUP_SFTP_HOST_KEY_FINGERPRINT:-}
       # Local backups land inside ./data, which is already mounted below —
       # no separate volume needed for this destination to be persisted.
       BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}
