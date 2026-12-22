@@ -40,7 +40,7 @@ export function Sidebar({
   // Pinned to the viewport, so the account menu stays at the bottom-left
   // however long the page is; z-30 keeps its popover above the page.
   return (
-    <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface md:flex">
+    <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface pt-[env(safe-area-inset-top)] md:flex">
       <div className="flex items-center gap-2 px-6 py-4">
         <Flame size={20} className="text-accent" />
         <span className="text-xl font-medium">Hearth</span>
