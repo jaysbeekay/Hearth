@@ -24,6 +24,9 @@ test("#368: a calendar feed can be created from Upcoming", async ({ page }) => {
 
   const dialog = page.getByRole("dialog", { name: "Calendar feed" });
   await expect(dialog).toBeVisible();
+  // The e2e server's APP_URL is localhost (#768 review): the feed is offered,
+  // with a warning that other devices can't open it.
+  await expect(dialog.getByText("only a calendar app on the computer running Hearth")).toBeVisible();
   await dialog.getByRole("button", { name: /Create calendar feed|Generate new URL/ }).click();
 
   const feedUrl = dialog.locator("input[readonly]");

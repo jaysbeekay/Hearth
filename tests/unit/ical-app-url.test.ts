@@ -60,7 +60,33 @@ describe("IcalTokenSection without APP_URL (#760)", () => {
     expect(html).not.toContain("Create calendar feed");
   });
 
-  it("still lets an existing feed be revoked", () => {
-    expect(render(true)).toContain("Revoke feed");
+  it("still lets an existing feed be revoked, and says it keeps working", () => {
+    const html = render(true);
+    expect(html).toContain("Revoke feed");
+    expect(html).toContain("keeps working");
   });
+});
+
+// #768 review: the Compose file and .env.example default APP_URL to
+// http://localhost:3000. A calendar on the server itself can use that, so the
+// feed is still offered, with a warning that other devices can't.
+describe("IcalTokenSection with a loopback APP_URL (#768 review)", () => {
+  const render = (appUrl: string) =>
+    renderToStaticMarkup(createElement(IcalTokenSection, { hasToken: false, appUrl }));
+
+  it.each(["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost"])(
+    "offers the feed and warns other devices can't open %s",
+    (url) => {
+      const html = render(url);
+      expect(html).toContain("Create calendar feed");
+      expect(html).toContain("only a calendar app on the computer");
+    },
+  );
+
+  it.each(["https://hearth.example.com", "http://192.168.1.20:3000", "http://hearth.local:3000"])(
+    "doesn't warn for %s",
+    (url) => {
+      expect(render(url)).not.toContain("only a calendar app on the computer");
+    },
+  );
 });

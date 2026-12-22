@@ -29,6 +29,18 @@ function webcalUrl(url: string): string {
   return url.replace(/^https?:\/\//, "webcal://");
 }
 
+// The Compose file and .env.example default APP_URL to http://localhost:3000
+// (#768 review). That works for a calendar on the server itself, so the feed
+// is still offered, but a phone subscribing to it gets nothing.
+function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+}
+
 export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
   const [genState, genAction] = useActionState<IcalActionState, FormData>(generateIcalToken, null);
   const [revokeState, revokeAction] = useActionState<IcalActionState, FormData>(
@@ -88,7 +100,15 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
         <p className={bannerClass("neutral", "mb-3 text-sm")}>
           Set APP_URL to the address other devices use to open Hearth, then restart it to create a
           calendar feed. Without it, the feed&apos;s URL would point at localhost, which only works
-          on the server itself.
+          on the server itself.{hasToken && " A feed you already subscribed to keeps working."}
+        </p>
+      )}
+
+      {appUrl && isLoopback(appUrl) && (
+        <p className={bannerClass("warning", "mb-3 text-sm")}>
+          This feed&apos;s URL uses {new URL(appUrl).host}, so only a calendar app on the computer
+          running Hearth can open it. To subscribe from a phone or another computer, set APP_URL
+          to the address they use to open Hearth, restart it, then generate a new URL.
         </p>
       )}
 

@@ -48,7 +48,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
   leaves record links out, and Calendar feed asks you to set APP_URL before
-  creating a feed. An existing feed can still be revoked.
+  creating a feed. An existing feed keeps working and can still be revoked.
+  When APP_URL is set to localhost, which is the Docker Compose default,
+  Calendar feed still creates the feed but warns that only a calendar on the
+  server itself can open it.
 
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
