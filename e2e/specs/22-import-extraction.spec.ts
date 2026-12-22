@@ -402,6 +402,100 @@ test.describe("bulk document import and extraction", () => {
     }
   });
 
+  // #792 — "File as" used to show Contract and then switch, Save vanished
+  // while saving, and a saved row still said to review it.
+  test("a row says what is happening while it scans, saves and is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const name = `states-${Date.now()}`;
+    let release = () => {};
+    const hold = () => new Promise<void>((resolve) => (release = resolve));
+    let held = hold();
+    await page.route("**/api/import/extract", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: `${name}.pdf`,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+    });
+    const fileAs = page.getByRole("combobox", { name: `File as ${name}.pdf` });
+    await expect(page.getByText("Scanning…")).toBeVisible();
+    await expect(page.getByText("1 file queued")).toBeVisible();
+    await expect(fileAs).toHaveCount(0);
+    release();
+    await expect(fileAs).toHaveValue("PRODUCT", { timeout: 30_000 });
+    await expect(page.getByLabel(/^Brand/)).toHaveValue("Bosch");
+    await expect(page.getByText(/before saving\.?$/).first()).toBeVisible();
+
+    held = hold();
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
+    await expect(page.getByText("1 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/queued/)).toHaveCount(0);
+    await expect(page.locator("main").getByText(/before saving/)).toHaveCount(0);
+  });
+
+  test("Save all stays, as Saving…, until every file is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const names = [`all-a-${Date.now()}.pdf`, `all-b-${Date.now()}.pdf`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({ name, mimeType: "application/pdf", buffer: pdfBytes() })),
+    );
+    for (const name of names) {
+      await page.getByRole("combobox", { name: `File as ${name}` }).selectOption("INBOX", { timeout: 30_000 });
+    }
+    let posts = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST" && ++posts === 2) await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save all (2)" }).click();
+    await expect(page.getByText("1 file queued · 1 saved")).toBeVisible({ timeout: 30_000 });
+    // Save all's own button, and the second row's.
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(2);
+    release();
+    await expect(page.getByText("2 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(0);
+  });
+
+  // #792 — nothing can be dragged on a phone.
+  test("the upload area suits the screen: drag on a computer, a button on a phone", async ({ page, browser }) => {
+    const drag = "Drag a file here or click to browse";
+    const choose = "Choose a photo or PDF";
+    await page.goto("/import");
+    await expect(page.getByText(drag)).toBeVisible();
+    await expect(page.getByText(choose)).toBeHidden();
+
+    const phone = await browser.newContext({
+      storageState: ADMIN_AUTH_FILE,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touch = await phone.newPage();
+    for (const path of ["/import", "/products/new"]) {
+      await touch.goto(path);
+      await expect(touch.getByText(choose).first()).toBeVisible();
+      await expect(touch.getByText(drag).first()).toBeHidden();
+    }
+    await expect(touch.getByText("Choose a photo", { exact: true })).toBeAttached();
+    await touch.goto("/import");
+    const picker = touch.waitForEvent("filechooser");
+    await touch.getByText(choose).tap();
+    expect((await picker).isMultiple()).toBe(true);
+    await phone.close();
+  });
+
   test("import page is reachable from the dashboard", async ({ page }) => {
     await page.goto("/dashboard");
     await page.getByRole("link", { name: "Upload a document" }).click();

@@ -8,6 +8,7 @@ import { CATEGORY_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { EndDateNote } from "@/components/EndDateNote";
+import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
@@ -187,6 +188,15 @@ function lacksEndDate(row: Row) {
   return (row.type === "CONTRACT" && !row.contract.endDate) || (row.type === "PRODUCT" && !row.product.warrantyEndDate);
 }
 
+/** "2 files queued", "1 saved", or both while some are still to save (#792). */
+function queueSummary(rows: Row[]) {
+  const saved = rows.filter((r) => r.status === "saved").length;
+  const queued = rows.length - saved;
+  return [queued > 0 && `${queued} ${queued === 1 ? "file" : "files"} queued`, saved > 0 && `${saved} saved`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** Whether a saved row's record is held for a quick check (it was saved unconfirmed). */
 function needsCheck(row: Row) {
   if (row.type === "CONTRACT") return row.extractionUsed && !confirmedOnSave(row, row.contractAutoFilled);
@@ -240,6 +250,7 @@ export function ImportClient({
   const [rows, setRows] = useState<Row[]>([]);
   const [bulk, setBulk] = useState<BulkPatch>(EMPTY_BULK);
   const [dragOver, setDragOver] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const inventoryEnabled = enabledModules.includes("INVENTORY");
@@ -420,14 +431,19 @@ export function ImportClient({
     let added = 0;
     let toCheck = 0;
     let undated = 0;
-    for (const row of rows) {
-      if (row.status === "ready" || row.status === "error") {
-        if (await saveRow(row, true)) {
-          added += 1;
-          if (needsCheck(row)) toCheck += 1;
-          if (lacksEndDate(row)) undated += 1;
+    setSavingAll(true);
+    try {
+      for (const row of rows) {
+        if (row.status === "ready" || row.status === "error") {
+          if (await saveRow(row, true)) {
+            added += 1;
+            if (needsCheck(row)) toCheck += 1;
+            if (lacksEndDate(row)) undated += 1;
+          }
         }
       }
+    } finally {
+      setSavingAll(false);
     }
     if (undated > 0) {
       showToast(
@@ -492,8 +508,8 @@ export function ImportClient({
         }`}
       >
         <Upload size={20} className="text-muted" />
-        <p className="text-sm font-medium">Drag a file here or click to browse</p>
-        <p className="text-xs text-muted">Drop in more than one at a time if you have several — each is scanned and added to the list below</p>
+        <UploadPrompt />
+        <p className="text-xs text-muted">You can add several at once. Each is scanned and added to the list below.</p>
         {/* #285 — capture-time disclosure that this isn't private storage. */}
         <p className="text-xs text-muted">Visible to your whole household once saved.</p>
         <input
@@ -514,15 +530,16 @@ export function ImportClient({
         <>
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted">
-              {rows.length} {rows.length === 1 ? "file" : "files"} queued
+              {queueSummary(rows)}
             </p>
-            {readyCount > 1 && (
+            {(savingAll || readyCount > 1) && (
               <button
                 type="button"
                 onClick={saveAll}
+                disabled={savingAll}
                 className={buttonClass("primary")}
               >
-                Save all ({readyCount})
+                {savingAll ? "Saving…" : `Save all (${readyCount})`}
               </button>
             )}
           </div>
@@ -659,33 +676,38 @@ export function ImportClient({
                         </span>
                       ) : (
                         <>
-                          <label
-                            id={`${row.id}-type-label`}
-                            htmlFor={`${row.id}-type`}
-                            className="whitespace-nowrap text-xs font-medium text-muted"
-                          >
-                            File as
-                          </label>
-                          <select
-                            id={`${row.id}-type`}
-                            aria-labelledby={`${row.id}-type-label ${row.id}-name`}
-                            aria-describedby={typeNote ? `${row.id}-type-note` : undefined}
-                            value={row.type}
-                            disabled={row.status === "scanning" || row.status === "saving"}
-                            onChange={(e) => {
-                              // #358 — the scan already covered every type.
-                              const type = e.target.value as UploadRowType;
-                              setRows((prev) =>
-                                prev.map((r) => (r.id === row.id ? { ...withType(r, type), typeSource: "user" } : r)),
-                              );
-                            }}
-                            className={inputClass}
-                          >
-                            <option value="CONTRACT">Contract</option>
-                            <option value="PRODUCT">Warranty</option>
-                            {inventoryEnabled && <option value="INVENTORY">Item</option>}
-                            <option value="INBOX">Save to review later</option>
-                          </select>
+                          {/* #792 — hidden while scanning: it would show a type the scan then changes. */}
+                          {row.status !== "scanning" && (
+                            <>
+                              <label
+                                id={`${row.id}-type-label`}
+                                htmlFor={`${row.id}-type`}
+                                className="whitespace-nowrap text-xs font-medium text-muted"
+                              >
+                                File as
+                              </label>
+                              <select
+                                id={`${row.id}-type`}
+                                aria-labelledby={`${row.id}-type-label ${row.id}-name`}
+                                aria-describedby={typeNote ? `${row.id}-type-note` : undefined}
+                                value={row.type}
+                                disabled={row.status === "saving"}
+                                onChange={(e) => {
+                                  // #358 — the scan already covered every type.
+                                  const type = e.target.value as UploadRowType;
+                                  setRows((prev) =>
+                                    prev.map((r) => (r.id === row.id ? { ...withType(r, type), typeSource: "user" } : r)),
+                                  );
+                                }}
+                                className={inputClass}
+                              >
+                                <option value="CONTRACT">Contract</option>
+                                <option value="PRODUCT">Warranty</option>
+                                {inventoryEnabled && <option value="INVENTORY">Item</option>}
+                                <option value="INBOX">Save to review later</option>
+                              </select>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => removeRow(row.id)}
@@ -714,7 +736,7 @@ export function ImportClient({
                     </p>
                   )}
 
-                  {row.scanMessage && row.status !== "scanning" && (
+                  {row.scanMessage && row.status !== "scanning" && row.status !== "saved" && (
                     <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                       {row.scanMessage}
                     </p>
@@ -855,7 +877,7 @@ export function ImportClient({
                             className={fieldClass(row.productAutoFilled.description)}
                           />
                         </RowField>
-                        <RowField label="Manufacturer" htmlFor={`${row.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer}>
+                        <RowField label="Brand" htmlFor={`${row.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer}>
                           <input
                             id={`${row.id}-manufacturer`}
                             value={row.product.manufacturer}
@@ -1043,13 +1065,14 @@ export function ImportClient({
 
                   {row.error && <p className="mt-2 text-xs text-danger">{row.error}</p>}
 
-                  {(row.status === "ready" || row.status === "error") && (
+                  {(row.status === "ready" || row.status === "saving" || row.status === "error") && (
                     <button
                       type="button"
                       onClick={() => saveRow(row)}
+                      disabled={row.status === "saving"}
                       className={`mt-3 ${buttonClass("secondary")}`}
                     >
-                      Save
+                      {row.status === "saving" ? "Saving…" : "Save"}
                     </button>
                   )}
                   {row.status === "saved" && row.href && (

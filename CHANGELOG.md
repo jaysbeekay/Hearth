@@ -52,6 +52,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   scan flags it. The `mysql2` override is now `^3.25.0` in both
   `package.json` and `docker/migrate/package.json`.
 
+### Changed
+
+- **The upload screen is clearer, above all on a phone** (#792). Touch screens
+  show a "Choose a photo or PDF" button instead of "Drag a file here". "File
+  as" waits until the scan has finished, Save stays as "Saving…", and a saved
+  file no longer says to review it: the list counts "1 saved". "Manufacturer"
+  is now "Brand" on every screen, in the standalone app too.
+
 ### Fixed
 
 - **Hearth says when a missing end date means no reminders** (#789). A

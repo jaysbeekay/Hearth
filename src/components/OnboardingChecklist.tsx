@@ -68,7 +68,7 @@ export function OnboardingChecklist({
       <div className="space-y-1">
         <h2 className={sectionHeadingClass()}>Add your first document</h2>
         <p className="mx-auto max-w-md text-sm text-muted">
-          Drop in a PDF and Hearth fills in the details for you — review and save in seconds.
+          Add a photo or PDF and Hearth fills in the details for you. Check them, then save.
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">

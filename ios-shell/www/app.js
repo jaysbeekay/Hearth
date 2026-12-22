@@ -4507,7 +4507,7 @@ function renderDetailRows(type, row) {
     ],
     products: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
-      ["Manufacturer", row.manufacturer],
+      ["Brand", row.manufacturer],
       ["Model", row.model],
       ["Vendor", row.vendor],
       ["Serial", row.serial_number],
@@ -5118,7 +5118,7 @@ function formFields(type, row) {
     return `
       <div class="field-grid">
         <label>Description<input name="description" value="${escapeAttr(row?.description)}" required /></label>
-        <label>Manufacturer<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
+        <label>Brand<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Vendor<input name="vendor" value="${escapeAttr(row?.vendor)}" /></label>
         <label>Serial number<input name="serialNumber" value="${escapeAttr(row?.serial_number)}" /></label>
