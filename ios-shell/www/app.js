@@ -664,17 +664,22 @@ function allowsCleartext(hostname) {
 // #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
   const typed = raw.trim().replace(/\/+$/, "");
-  const trimmed = /^[a-z][a-z0-9+.-]*:(\/\/|$)/i.test(typed) ? typed : `https://${typed}`;
-  if (!/^https?:\/\/\S+$/i.test(trimmed) || !URL.canParse(trimmed)) {
+  const trimmed = /^(https?:|[a-z][a-z0-9+.-]*:(\/\/|$))/i.test(typed) ? typed : `https://${typed}`;
+  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) && URL.canParse(trimmed) ? new URL(trimmed) : null;
+  if (!parsed || parsed.username || parsed.password) {
     throw new Error("That isn't a server address. Try one like hearth.example.com.");
   }
-  const parsed = new URL(trimmed);
   if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
     throw new Error(
       `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
     );
   }
   return trimmed;
+}
+
+/** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
+function isIpAddress(hostname) {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.startsWith("[");
 }
 
 /** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
@@ -686,6 +691,12 @@ function httpAlternative(url) {
 
 function recordAttempt(url) {
   localStorage.setItem(LAST_ATTEMPT_KEY, JSON.stringify({ url, ts: Date.now() }));
+  sessionStorage.setItem(LAST_ATTEMPT_KEY, url);
+}
+
+function forgetAttempt() {
+  localStorage.removeItem(LAST_ATTEMPT_KEY);
+  sessionStorage.removeItem(LAST_ATTEMPT_KEY);
 }
 
 // `path` is a Siri route's server path (#533), from the fixed list in
@@ -698,9 +709,6 @@ function navigateToConnectedServer(rawUrl, path = "") {
     destination.search = "";
     destination.hash = "";
   }
-  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
-    throw new Error("Address must start with http:// or https://");
-  }
   const testHook = window.__hearthStandaloneTest?.onConnectedNavigate;
   if (typeof testHook === "function") {
     testHook(destination.href.replace(/\/+$/, ""));
@@ -710,6 +718,11 @@ function navigateToConnectedServer(rawUrl, path = "") {
 }
 
 function recentFailedAttempt() {
+  // #781: session storage lasts as long as this web view. If it holds an
+  // attempt, that load failed and the native side came back here, however long
+  // that took. A new launch or a newly saved address starts without one.
+  const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
+  if (tried) return tried;
   try {
     const raw = localStorage.getItem(LAST_ATTEMPT_KEY);
     if (!raw) return null;
@@ -2232,13 +2245,15 @@ async function autoConnectIfSaved() {
   $("server-url").value = normalizedUrl;
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
-    localStorage.removeItem(LAST_ATTEMPT_KEY);
+    forgetAttempt();
     const http = httpAlternative(normalizedUrl);
-    showStatus(
-      connectedStatus,
-      `Could not reach ${normalizedUrl}. Check the address and try again.` +
-        (http ? " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network." : ""),
-    );
+    let help = "";
+    if (http) {
+      help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
+    } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
+      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+    }
+    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
     return;
   }
