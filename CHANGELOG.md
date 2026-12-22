@@ -54,9 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **iOS app: the privacy manifest declares UserDefaults** (#835). The app
-  keeps the saved server address there. App Store Connect can refuse an
-  upload that doesn't declare it.
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -67,6 +69,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **iOS app: the privacy manifest declares UserDefaults** (#835). The app
+  keeps the saved server address there. App Store Connect can refuse an
+  upload that doesn't declare it.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
@@ -107,6 +112,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 

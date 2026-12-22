@@ -20,6 +20,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // iOS only reports the safe-area insets the layout pads for with this (#783).
+  viewportFit: "cover",
   // Browser/OS chrome matches the page background in each theme (#408).
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f6f6f4" },
