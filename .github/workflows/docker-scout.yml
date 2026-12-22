@@ -78,6 +78,40 @@ jobs:
           tags: ${{ env.IMAGE_TAG }}
           cache-from: type=gha,scope=${{ matrix.cache }}
 
+      # #780: the action fetches its own program from GitHub's API without a
+      # token, so it shares the runner address's small anonymous allowance and
+      # stops with "Unexpected HTTP response: 403" once that is used up. It
+      # uses a copy it finds in its dist folder, so put the same release there
+      # first, downloaded with the job's token. Only this download is retried;
+      # if it never works the job fails here, before the scan.
+      - name: Download the Docker Scout program
+        if: ${{ env.HAS_DOCKERHUB == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: docker-scout-action_linux_${{ matrix.arch }}
+        run: |
+          shopt -s nullglob
+          dirs=("$RUNNER_WORKSPACE"/../_actions/docker/scout-action/*/)
+          if [ "${#dirs[@]}" -ne 1 ]; then
+            echo "::error::Expected one copy of docker/scout-action on the runner, found ${#dirs[@]}."
+            exit 1
+          fi
+          # The release the pinned action would download itself.
+          version=$(sed -nE 's/^[[:space:]]*const version = "(v[0-9.]+)";.*/\1/p' "${dirs[0]}index.js")
+          if [ -z "$version" ]; then
+            echo "::error::Couldn't read the release version from docker/scout-action."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if gh release download "$version" --repo docker/scout-action --pattern "$ASSET" --dir "${dirs[0]}dist" --clobber; then
+              exit 0
+            fi
+            echo "Download attempt $attempt failed."
+            sleep $((attempt * 10))
+          done
+          echo "::error::Couldn't download Docker Scout $version, so the image was not scanned."
+          exit 1
+
       - name: Docker Scout CVEs (blocks on critical/high severity)
         if: ${{ env.HAS_DOCKERHUB == 'true' }}
         id: docker-scout
