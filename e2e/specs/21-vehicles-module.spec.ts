@@ -106,7 +106,7 @@ test.describe.serial("Vehicles module", () => {
     const row = page.locator("div.rounded-lg.border.border-border.bg-surface", {
       hasText: "Updated Service Record",
     });
-    await row.getByRole("button", { name: /^More actions for / }).click();
+    await row.getByRole("button", { name: "More actions for Updated Service Record", exact: true }).click();
     await row.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
 
@@ -155,7 +155,7 @@ test.describe.serial("Vehicles module", () => {
       timeout: 30_000,
     });
 
-    await row.getByRole("button", { name: /^More actions for / }).click();
+    await row.getByRole("button", { name: "More actions for Test Purchase Record", exact: true }).click();
     await row.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.locator("body")).not.toContainText("Test Purchase Record");

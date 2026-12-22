@@ -52,6 +52,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   scan flags it. The `mysql2` override is now `^3.25.0` in both
   `package.json` and `docker/migrate/package.json`.
 
+### Changed
+
+- **Tidier date fields, document rows and setup** (#795). On a phone, date
+  fields stay inside their card and say "Choose a date" while empty. The date
+  is repeated underneath only when your browser writes dates in a different
+  order from your household's format. Share and Delete on a document's row are
+  now in its "⋮" menu, with labels. Setup has a "Show password" tick box.
+
 ### Fixed
 
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when

@@ -2,8 +2,9 @@
 
 import { Share2 } from "lucide-react";
 import { DetailOverflowMenu, useCloseOverflowMenu } from "@/components/DetailOverflowMenu";
+import { useCanWrite } from "@/components/CanWriteProvider";
 import { DocumentDeleteButton } from "@/components/DocumentDeleteButton";
-import { useDocumentShare, type SharedDocument } from "@/components/DocumentShareButton";
+import { DocumentShareButton, useDocumentShare, type SharedDocument } from "@/components/DocumentShareButton";
 import type { OwnedDocumentKind } from "@/lib/documents/kinds";
 import { menuItemClass } from "@/lib/ui";
 
@@ -26,12 +27,20 @@ function ShareItem({ share, pending }: { share: () => Promise<boolean>; pending:
   );
 }
 
+type Props = SharedDocument & { kind: OwnedDocumentKind; ownerId: string };
+
 /** #795 — Share and Delete for one Document in a list, behind its ⋮ button. */
-export function DocumentRowMenu({
-  kind,
-  ownerId,
-  ...document
-}: SharedDocument & { kind: OwnedDocumentKind; ownerId: string }) {
+export function DocumentRowMenu({ kind, ownerId, ...document }: Props) {
+  // Read-only members can't delete, and a menu with only Share in it is one
+  // tap too many.
+  return useCanWrite() ? (
+    <ShareAndDeleteMenu kind={kind} ownerId={ownerId} {...document} />
+  ) : (
+    <DocumentShareButton {...document} />
+  );
+}
+
+function ShareAndDeleteMenu({ kind, ownerId, ...document }: Props) {
   // Held here, not in the menu: the share link dialog outlives the menu.
   const { share, pending, dialog } = useDocumentShare(document);
   return (
