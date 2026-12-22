@@ -49,7 +49,8 @@ describe("native plugin registration", () => {
   });
 
   // #787 — Android's WebView refuses a custom scheme with a host as an allowed
-  // origin, and Capacitor then leaves server pages without their plugin list.
+  // origin, and Capacitor then leaves a server on its own port without its
+  // plugin list.
   // The scheme is set twice: in the config, and again for a saved server.
   it("serves the Android app from a scheme the WebView accepts as an origin", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
