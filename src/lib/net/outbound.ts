@@ -1,5 +1,7 @@
+import type { LookupAddress } from "node:dns";
 import dns from "node:dns/promises";
 import net from "node:net";
+import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
 
 // Guards for outbound requests to destinations an administrator configures:
 // webhook endpoints, the ntfy server and the Ollama base URL (#167).
@@ -30,12 +32,11 @@ import net from "node:net";
 // unsaveable. An unresolvable host is passed through and fails, if it fails,
 // at connect time with an ordinary network error.
 //
-// Known limitation, deliberately not claimed as fixed: addresses are checked
-// and then fetch() resolves the name again, so a host that flips between a
-// permitted and a metadata address between the two lookups isn't caught.
-// Closing that needs a connection-pinning agent (an undici Agent whose
-// connect.lookup checks the resolved address). That hasn't been built yet;
-// it is not blocked on anything.
+// safeFetch also checks the addresses its connection uses (#709): its undici
+// Agent resolves the name itself and refuses an address the check above
+// would refuse, so a name that answers a permitted address to the check and
+// a metadata address to the connection isn't followed. aiProviderFetch
+// (src/lib/ai/egressProxy.ts) still checks the name only (#769).
 
 export class UnsafeOutboundUrlError extends Error {}
 
@@ -197,24 +198,56 @@ export async function assertSafeOutboundUrl(
   // is already an address must not get a second, different answer.
   const addresses = net.isIP(hostname) ? [hostname] : await resolveQuietly(hostname);
 
-  for (const address of addresses) {
-    const classification = classifyAddress(address);
-
-    if (classification === "metadata") {
-      throw new UnsafeOutboundUrlError(
-        `${parsed.hostname} resolves to ${address}, a cloud instance-metadata address.`,
-      );
-    }
-
-    if (classification === "local" && !allowLocal) {
-      throw new UnsafeOutboundUrlError(
-        `${parsed.hostname} resolves to ${address} on this machine's own network, and ` +
-          "BLOCK_PRIVATE_NETWORK_TARGETS is set.",
-      );
-    }
-  }
+  for (const address of addresses) assertAllowedAddress(parsed.hostname, address, allowLocal);
 
   return parsed;
+}
+
+function assertAllowedAddress(hostname: string, address: string, allowLocal: boolean): void {
+  const classification = classifyAddress(address);
+
+  if (classification === "metadata") {
+    throw new UnsafeOutboundUrlError(`${hostname} resolves to ${address}, a cloud instance-metadata address.`);
+  }
+
+  if (classification === "local" && !allowLocal) {
+    throw new UnsafeOutboundUrlError(
+      `${hostname} resolves to ${address} on this machine's own network, and ` +
+        "BLOCK_PRIVATE_NETWORK_TARGETS is set.",
+    );
+  }
+}
+
+type LookupCallback = (error: Error | null, address: string | LookupAddress[], family?: number) => void;
+
+/**
+ * The connection's own DNS lookup (#709): every address the name resolves to
+ * is checked as assertSafeOutboundUrl checks them, and the connection goes to
+ * the first one, so it can't reach an address the check would refuse.
+ */
+export function pinnedLookup(allowLocal: boolean) {
+  return (hostname: string, options: { all?: boolean }, callback: LookupCallback): void => {
+    dns
+      .lookup(hostname, { all: true })
+      .then((entries) => {
+        if (entries.length === 0) throw new Error(`${hostname} didn't resolve to an address.`);
+        for (const entry of entries) assertAllowedAddress(hostname, entry.address, allowLocal);
+        if (options.all) callback(null, entries);
+        else callback(null, entries[0].address, entries[0].family);
+      })
+      .catch((error: Error) => callback(error, ""));
+  };
+}
+
+const pinnedAgents = new Map<boolean, Agent>();
+
+function pinnedAgent(allowLocal: boolean): Agent {
+  let agent = pinnedAgents.get(allowLocal);
+  if (!agent) {
+    agent = new Agent({ connect: { lookup: pinnedLookup(allowLocal) } });
+    pinnedAgents.set(allowLocal, agent);
+  }
+  return agent;
 }
 
 /**
@@ -231,6 +264,9 @@ async function resolveQuietly(hostname: string): Promise<string[]> {
     return [];
   }
 }
+
+/** The request options safeFetch passes on. It sets redirect, signal and dispatcher itself. */
+export type SafeFetchInit = Pick<UndiciRequestInit, "method" | "headers" | "body" | "redirect">;
 
 export interface SafeFetchOptions extends OutboundUrlOptions {
   timeoutMs?: number;
@@ -251,11 +287,17 @@ const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
  * is cut off there, not treated as a failure: the status alone says whether
  * the request was delivered (#709 review).
  */
+/** What callers read from a safeFetch reply; the body is read here, capped. */
+export interface SafeFetchResponse {
+  ok: boolean;
+  status: number;
+}
+
 export async function safeFetch(
   rawUrl: string,
-  init: RequestInit = {},
+  init: SafeFetchInit = {},
   options: SafeFetchOptions = {},
-): Promise<{ response: Response; body: string }> {
+): Promise<{ response: SafeFetchResponse; body: string }> {
   const url = await assertSafeOutboundUrl(rawUrl, options);
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -272,7 +314,19 @@ export async function safeFetch(
     // Set after the caller's init, so a caller can't turn following back on.
     // False positive (node-ssrf): `url` has just passed assertSafeOutboundUrl,
     // and this is the guarded fetch the rule asks for.
-    const response = await fetch(url, { ...init, redirect: "manual", signal: controller.signal }); // nosemgrep
+    // The dispatcher's lookup checks the addresses this connection uses.
+    const allowLocal = options.allowLocal ?? localAllowedByDefault();
+    const response = await undiciFetch(url, {
+      ...init,
+      redirect: "manual",
+      signal: controller.signal,
+      dispatcher: pinnedAgent(allowLocal),
+    }).catch((error: unknown) => {
+      // A refusal at connect time arrives as fetch's "fetch failed"; pass on
+      // the refusal itself, so delivery logs say why, as for the check above.
+      const cause = error instanceof Error ? error.cause : undefined;
+      throw cause instanceof UnsafeOutboundUrlError ? cause : error;
+    }); // nosemgrep
     const body = await readCapped(response, maxBytes);
     return { response, body };
   } finally {
@@ -285,7 +339,7 @@ export function failureMessage(status: number): string {
   return status >= 300 && status < 400 ? `HTTP ${status}: redirects aren't followed` : `HTTP ${status}`;
 }
 
-async function readCapped(response: Response, maxBytes: number): Promise<string> {
+async function readCapped(response: Awaited<ReturnType<typeof undiciFetch>>, maxBytes: number): Promise<string> {
   if (!response.body) return "";
 
   const reader = response.body.getReader();

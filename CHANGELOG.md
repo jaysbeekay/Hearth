@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Webhooks, ntfy and Web Push connect only to an address that passed the
+  outbound check** (#709). The check looked up the destination's name, and
+  then the request looked it up again, so a name that changed its answer in
+  between (DNS rebinding) could reach a cloud metadata address, or a local
+  one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
+  check itself, and the delivery log says "Refused to deliver" with the
+  reason. AI provider calls follow in #769.
+
 - **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
   provider calls (including Ollama) checked the configured URL but then
   followed any redirect, so an endpoint could bounce the request, body and
