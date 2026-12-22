@@ -176,12 +176,24 @@ encrypts it (AES-256-GCM, `ENCRYPTION_KEY`), then `s3.ts`/`sftp.ts` upload to wh
 destinations are configured; `scheduler.ts` runs this on `BACKUP_CRON_SCHEDULE` and prunes
 past `BACKUP_RETENTION_COUNT`. Also triggerable from Settings (admin) or `POST /api/backup`.
 
-**MCP server** (`src/lib/mcp/server.ts`, mounted at `/api/mcp`): read-only tools
-(`list_contracts`, `get_contract`, `search_contracts`, `upcoming_renewals`,
-`spend_summary`, `whats_due`) for LLM agents to query household data. The queries live in
-`src/lib/domainQueries.ts`, shared with the Assistant's read tools. Gated on `MCP_TOKEN`
-(`Authorization: Bearer` — endpoint 404s if unset, same pattern as `CRON_SECRET`). Never
-add a write tool here or return credentials/raw document bytes.
+**MCP server** (`src/lib/mcp/server.ts`, mounted at `/api/mcp`): tools for LLM agents to
+query household data. Gated on `MCP_TOKEN`, or `MCP_TOKENS` for one revocable
+`label:token` pair per client (`Authorization: Bearer`; the endpoint 404s if neither is
+set, same pattern as `CRON_SECRET`), and rate-limited.
+- Read-only, always on: `list_contracts`, `get_contract`, `search_contracts`,
+  `upcoming_renewals`, `spend_summary`, `whats_due`, `list_products`.
+- Read-only, only while their module is enabled: `list_trips` (TRAVEL), `list_vehicles`
+  (VEHICLES), `list_properties` (HOME), `list_inventory_items` (INVENTORY), `net_worth`
+  (WEALTH).
+- Import proposals, only for token labels in `MCP_IMPORT_LABELS`:
+  `propose_import_contract`, `propose_import_product`, `propose_import_inventory_item`
+  (INVENTORY). These validate against the form's schema and stage an
+  `McpImportProposal` (`src/lib/mcp/imports.ts`); nothing is written until a household
+  member approves it in Documents → Imports.
+
+The read queries live in `src/lib/domainQueries.ts`, shared with the Assistant's read
+tools. Never add a tool that writes a record directly (staged proposals only), and never
+return credentials or raw document bytes.
 
 **Wealth module** (`src/lib/wealth.ts`, `src/lib/prices.ts`): live price feeds from Yahoo
 Finance (equities) and CoinGecko (crypto), cached and refreshed every 15 min. Cost basis is

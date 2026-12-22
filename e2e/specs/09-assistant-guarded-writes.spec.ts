@@ -107,6 +107,15 @@ test("assistant proposes a contract, confirming creates it and cancelling doesn'
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByText("Created the contract successfully.")).toBeVisible();
 
+    // #610: re-opened, the conversation shows the proposal read-only, without
+    // saying the change wasn't made, and with nothing left to confirm.
+    await expect(page).toHaveURL(/\/assistant\?thread=/);
+    await page.reload();
+    const expired = page.getByTestId("expired-proposal");
+    await expect(expired).toContainText('Add contract "Netflix Subscription"');
+    await expect(expired).toContainText("If you confirmed it before, it's already saved");
+    await expect(page.getByRole("button", { name: "Confirm" })).toHaveCount(0);
+
     await page.goto("/contracts");
     await expect(page.getByText("Netflix Subscription").first()).toBeVisible();
 
