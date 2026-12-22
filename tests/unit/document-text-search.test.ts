@@ -500,6 +500,72 @@ describe("Contract and Product Document extraction (#679)", () => {
     const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
     expect(ocr.map((j) => [j.status, j.attempts, j.lastError])).toEqual([["DONE", 1, null]]);
   });
+
+  // #763 — a job that used its last attempt leaves the Document FAILED, as
+  // the other kinds do, instead of PENDING with nothing queued for it.
+  // Here the row names a file that isn't on disk, as after a half-restored backup.
+  it.each(["CONTRACT", "PRODUCT"] as const)(
+    "marks a %s Document FAILED once its file couldn't be read three times",
+    async (kind) => {
+      const o = kind === "CONTRACT" ? await contract() : await product();
+      const doc = await addDocumentCommand(kind, o.id, { file: pdf("missing"), productKind: "INVOICE" });
+      const args = { where: { id: doc.id }, data: { storedName: "not-on-disk.pdf" } };
+      const row = kind === "CONTRACT" ? await db.prisma.document.update(args) : await db.prisma.productDocument.update(args);
+      expect(row.extractionStatus).toBe("PENDING");
+
+      await drainJobsOverTime();
+
+      const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+      expect(ocr.map((j) => [j.status, j.attempts])).toEqual([["FAILED", 3]]);
+      const read = { where: { id: doc.id } };
+      const after =
+        kind === "CONTRACT" ? await db.prisma.document.findUniqueOrThrow(read) : await db.prisma.productDocument.findUniqueOrThrow(read);
+      expect(after.extractionStatus).toBe("FAILED");
+    },
+  );
+
+  it("marks a Contract Document FAILED when its last attempt's lease runs out", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("lease") });
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect(row.extractionStatus).toBe("FAILED");
+  });
+
+  it("leaves a Contract Document that finished on an earlier run as it is", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("done already") });
+    await drainJobs();
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "done already"]);
+  });
+
+  // Sibling of #763: an Inbox Document's job settles it the same way.
+  it("marks an Inbox Document FAILED once its file couldn't be read three times", async () => {
+    const row = await db.prisma.inboxDocument.create({
+      data: { filename: "scan.pdf", storedName: "not-on-disk.pdf", mimeType: "application/pdf", size: 10, uploadedById: actorId },
+    });
+    await queueDocumentExtraction({ kind: "inbox", id: row.id, storedName: row.storedName, mimeType: row.mimeType });
+
+    await drainJobsOverTime();
+
+    const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+    expect(ocr.map((j) => [j.status, j.attempts])).toEqual([["FAILED", 3]]);
+    expect((await db.prisma.inboxDocument.findUniqueOrThrow({ where: { id: row.id } })).extractionStatus).toBe("FAILED");
+  });
 });
 
 // A Document filed before #398: its row has no extraction status and

@@ -263,7 +263,16 @@ export async function runOneJob(options: RunOptions = {}) {
 async function settleFailedOcr(payload: string, error: unknown) {
   try {
     const parsed: unknown = JSON.parse(payload);
-    if (isSearchTextKind((parsed as { kind?: unknown } | null)?.kind)) await giveUpSearchTextJob(parsed, error);
+    const { kind, id } = (parsed ?? {}) as { kind?: unknown; id?: unknown };
+    if (isSearchTextKind(kind)) await giveUpSearchTextJob(parsed, error);
+    else if ((kind === "contract" || kind === "product") && typeof id === "string") {
+      // #763: Contract and Product Documents settle through the Document command.
+      const { giveUpExtractedTextCommand } = await import("@/lib/commands/documents");
+      await giveUpExtractedTextCommand(kind === "contract" ? "CONTRACT" : "PRODUCT", id);
+    } else if (kind === "inbox" && typeof id === "string") {
+      // No Inbox command yet (#762): written directly, like its other writes.
+      await prisma.inboxDocument.updateMany({ where: { id, extractionStatus: "PENDING" }, data: { extractionStatus: "FAILED" } });
+    }
   } catch (settleError) {
     console.error("[jobs] couldn't settle a failed text extraction", settleError);
   }
