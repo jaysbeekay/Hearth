@@ -176,8 +176,8 @@ interface RowState {
   type: EntityType;
   error?: string;
   scanMessage?: string;
-  /** #827 — the last scan was refused or failed, so it can be run again. */
-  scanFailed?: boolean;
+  /** #827 — the types whose last scan was refused or failed, so it can be run again. */
+  failedScans: Partial<Record<EntityType, boolean>>;
   source?: ExtractionSource;
   // #359 — the person changed a field or link on this row before saving.
   edited?: boolean;
@@ -201,6 +201,7 @@ function emptyRowState(initialType: EntityType = "CONTRACT"): RowState {
   return {
     status: "scanning",
     type: initialType,
+    failedScans: {},
     contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
     contractPropertyId: "",
     contractVehicleId: "",
@@ -313,14 +314,14 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
   const { source, textUnavailable, failure } = answer;
   const untouched = emptyRowState();
   const baseName = filename.replace(/\.[^.]+$/, "");
-  // After a failed scan the fields may hold what the person typed meanwhile
-  // (#827). Otherwise the scan replaces them, as when the type changes.
+  // After a failed scan for this type, its fields hold only what the person
+  // typed since (#827). Otherwise the scan replaces them, as when the type changes.
   const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A) =>
-    row.scanFailed ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
+    row.failedScans[type] ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
   const base = {
     status: "ready" as const,
     source,
-    scanFailed: failure !== undefined,
+    failedScans: { ...row.failedScans, [type]: failure !== undefined },
     scanMessage: failure ?? extractionMessage(source, Object.keys(fields).length, textUnavailable),
   };
   if (type === "CONTRACT") {
@@ -751,7 +752,7 @@ export function InboxReviewClient({
               </p>
             )}
 
-            {!isDuplicatePending && row.scanFailed && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && row.failedScans[row.type] && (row.status === "ready" || row.status === "error") && (
               <button
                 type="button"
                 onClick={() => void scan(doc.id, row.type, doc.filename)}

@@ -240,6 +240,48 @@ test.describe("bulk document import and extraction", () => {
     await expect(row.getByRole("button", { name: "Scan again" })).toHaveCount(0);
   });
 
+  test("a failed Inbox scan for one type doesn't make another type's scanned values look typed", async ({ page }) => {
+    const filename = `inbox-types-${Date.now()}.pdf`;
+    let brand = "First Brand";
+    let failContract = true;
+    await page.route("**/api/documents/inbox/*/extract", (route) => {
+      const { target } = route.request().postDataJSON() as { target: string };
+      if (target === "PRODUCT") {
+        return route.fulfill({ json: { fields: { description: "Dishwasher", manufacturer: brand }, source: "heuristic" } });
+      }
+      if (failContract) return route.fulfill({ status: 500, json: { error: "No" } });
+      return route.fulfill({ json: { fields: { title: "Power plan", provider: "Scanned Energy" }, source: "heuristic" } });
+    });
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([filename]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    const type = row.getByLabel(/File .* as/);
+    const manufacturer = row.locator('input[id$="-manufacturer"]');
+    await type.selectOption("PRODUCT");
+    await expect(manufacturer).toHaveValue("First Brand");
+    await type.selectOption("CONTRACT");
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    await row.locator('input[id$="-provider"]').fill("Typed Energy");
+
+    brand = "Second Brand";
+    await type.selectOption("PRODUCT");
+    await expect(manufacturer).toHaveValue("Second Brand");
+    await expect(row.locator("label", { has: page.locator("span") }).filter({ hasText: "auto-filled from document" })).toHaveCount(2);
+
+    // What was typed after the failed Contract scan is still kept.
+    failContract = false;
+    await type.selectOption("CONTRACT");
+    await expect(row.locator('input[id$="-title"]')).toHaveValue("Power plan");
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+  });
+
   test("Upload says a scan was refused, and scanning again keeps the type and what was typed", async ({ page }) => {
     let refuse = true;
     await page.route("**/api/import/extract", (route) =>
