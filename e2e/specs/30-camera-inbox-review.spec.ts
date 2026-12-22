@@ -210,37 +210,41 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
     name: filename,
     mimeType: "application/pdf",
-    buffer: textPdfBytes(["Overlap Insurance Pty Ltd", `Policy ${Date.now()}`, "Start Date: 2026-06-01", "End Date: 2027-06-01"]),
+    buffer: textPdfBytes([`Overlap Insurance ${Date.now()}`]),
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
-  await page.goto("/documents/inbox");
-  const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
-  const href = await row.locator('a[href^="/api/documents/inbox/"]').first().getAttribute("href");
-
-  // This document's first scan answers last. The test server runs React in
-  // development mode, which starts every row's opening scan twice.
-  let started = 0;
+  // The answers are the test's own, so the server's scan limit can't empty
+  // them. This document's first scan answers last: the test server runs React
+  // in development mode, which starts every row's opening scan twice.
+  let scans = 0;
   let release = () => {};
   const edited = new Promise<void>((resolve) => { release = resolve; });
   let lateAnswers = 0;
-  await page.route(`**${href}/extract`, async (route) => {
-    const isFirst = ++started === 1;
-    const response = await route.fetch();
+  await page.goto("/documents?view=all");
+  const href = await page
+    .locator('a[href^="/api/documents/inbox/"]', { hasText: filename })
+    .first()
+    .getAttribute("href");
+  expect(href).toBeTruthy();
+  await page.route("**/api/documents/inbox/*/extract", async (route) => {
+    const isFirst = route.request().url().includes(`${href}/`) && ++scans === 1;
     if (isFirst) await edited;
-    await route.fulfill({ response });
+    await route.fulfill({ json: { fields: { title: "Scanned title", endDate: "2027-06-01" }, source: "heuristic" } });
     if (isFirst) lateAnswers += 1;
   });
-  await page.reload();
 
+  await page.goto("/documents/inbox");
+  const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+  const title = row.locator('input[id$="-title"]');
   const endDate = row.locator('input[id$="-endDate"]');
-  await expect(endDate).toHaveValue("2027-06-01", { timeout: 20_000 });
+  await expect(endDate).toHaveValue("2027-06-01");
   await endDate.fill("");
-  await row.locator('input[id$="-title"]').fill("My own title");
+  await title.fill("My own title");
 
   release();
   await expect.poll(() => lateAnswers).toBe(1);
-  await page.waitForTimeout(500); // for the late answers to be handled
-  await expect(row.locator('input[id$="-title"]')).toHaveValue("My own title");
+  await page.waitForTimeout(500); // for the late answer to be handled
+  await expect(title).toHaveValue("My own title");
   await expect(endDate).toHaveValue("");
 });
