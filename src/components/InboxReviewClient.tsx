@@ -487,7 +487,14 @@ export function InboxReviewClient({
     updateRow(id, { status: "scanning" });
     const answer = await previewFields(id, type);
     if (scanCounts.current.get(id) !== scanNumber) return;
-    setRows((prev) => ({ ...prev, [id]: { ...prev[id], ...scannedRow(prev[id], type, filename, answer) } }));
+    setRows((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([rowId, row]) => [
+          rowId,
+          rowId === id ? { ...row, ...scannedRow(row, type, filename, answer) } : row,
+        ]),
+      ),
+    );
   }
 
   async function classify(doc: InboxDocSummary) {
@@ -754,7 +761,7 @@ export function InboxReviewClient({
             {!isDuplicatePending && row.scanFailed && (row.status === "ready" || row.status === "error") && (
               <button
                 type="button"
-                onClick={() => scan(doc.id, row.type, doc.filename)}
+                onClick={() => void scan(doc.id, row.type, doc.filename)}
                 className={buttonClass("secondary", {}, "mb-2")}
               >
                 Scan again
