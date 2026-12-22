@@ -141,7 +141,7 @@ export function OfflineSyncManager() {
         <button
           type="button"
           onClick={() => { setConfirmDiscard(true); }}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline pointer-coarse:min-h-11"
         >
           Discard
         </button>
@@ -212,7 +212,7 @@ export function OfflineSyncManager() {
       {syncState === "idle" && pendingCount > 0 && navigator?.onLine && (
         <button
           onClick={() => runSync()}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline pointer-coarse:min-h-11"
         >
           Sync now
         </button>

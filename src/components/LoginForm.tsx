@@ -6,9 +6,10 @@ import { login, type ActionState } from "@/lib/actions/auth";
 import { SubmitButton } from "@/components/SubmitButton";
 import { FormMessage } from "@/components/FormMessage";
 import { inputClass } from "@/components/SelectWrapper";
-import { dimmedClass } from "@/lib/ui";
+import { dimmedClass, tapRowClass } from "@/lib/ui";
 import { PasskeySignInButton } from "@/components/PasskeySignInButton";
 import { GithubSignInButton } from "@/components/GithubSignInButton";
+import { cn } from "@/lib/utils";
 
 export function LoginForm({
   smtpConfigured = false,
@@ -63,7 +64,7 @@ export function LoginForm({
             {smtpConfigured ? (
               <Link
                 href="/forgot-password"
-                className="text-xs text-accent hover:underline"
+                className={cn("text-xs text-accent hover:underline", tapRowClass)}
               >
                 Forgot your password?
               </Link>

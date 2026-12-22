@@ -109,6 +109,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields and small controls are easier to tap on a phone** (#838). On a
+  touch screen, text fields and menus are 44px tall instead of 36px, and
+  checkboxes, document links and buttons, tabs, "Details" and other links
+  that stand on their own have a tap area of at least 44px that doesn't
+  reach over the next one. With a mouse nothing changes.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.

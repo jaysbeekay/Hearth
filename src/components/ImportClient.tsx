@@ -4,14 +4,14 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, FileText, X, Check, Loader2 } from "lucide-react";
 import { importContract, importProduct, importInventoryItem, saveToInbox } from "@/lib/actions/import";
-import { CATEGORY_LABELS } from "@/lib/utils";
+import { cn, CATEGORY_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { LinkedToField } from "@/components/LinkedToField";
 import { extractionMessage } from "@/lib/autoFillHighlight";
 import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
-import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass } from "@/lib/ui";
+import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapRowClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
@@ -492,7 +492,7 @@ export function ImportClient({
           {pendingRows.length > 1 && (
             <Card className="space-y-3" aria-label="Apply to selected files">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-sm font-medium">
+                <label className="flex items-center gap-2 text-sm font-medium pointer-coarse:min-h-11">
                   <input
                     type="checkbox"
                     checked={selectedRows.length === pendingRows.length}
@@ -600,14 +600,16 @@ export function ImportClient({
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
                       {pendingRows.length > 1 && (row.status === "ready" || row.status === "error") && (
-                        <input
-                          type="checkbox"
-                          checked={row.selected === true}
-                          onChange={(e) => {
-                            updateRow(row.id, { selected: e.target.checked });
-                          }}
-                          aria-label={`Select ${row.file.name}`}
-                        />
+                        <label className="flex shrink-0 items-center justify-center pointer-coarse:size-11">
+                          <input
+                            type="checkbox"
+                            checked={row.selected === true}
+                            onChange={(e) => {
+                              updateRow(row.id, { selected: e.target.checked });
+                            }}
+                            aria-label={`Select ${row.file.name}`}
+                          />
+                        </label>
                       )}
                       <FileText size={16} className="shrink-0 text-muted" />
                       <span id={`${row.id}-name`} className="min-w-0 truncate text-sm font-medium">
@@ -985,7 +987,7 @@ export function ImportClient({
                     </button>
                   )}
                   {row.status === "saved" && row.href && (
-                    <a href={row.href} className="mt-2 inline-block text-xs text-accent hover:underline">
+                    <a href={row.href} className={cn("mt-2 inline-block text-xs text-accent hover:underline", tapRowClass)}>
                       View →
                     </a>
                   )}

@@ -173,7 +173,7 @@ export function TradeForm({
                   <button
                     type="button"
                     onClick={applyMarketPrice}
-                    className="text-accent hover:underline"
+                    className="text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                   >
                     Use
                   </button>

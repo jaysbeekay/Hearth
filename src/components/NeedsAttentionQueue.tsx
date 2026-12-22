@@ -62,7 +62,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
       {items.map((item) => {
         const row = (
           <Card as="li" data-focus-row className="flex flex-wrap items-center gap-3 md:flex-nowrap">
-            <Link href={item.href} className="min-w-0 flex-1 hover:underline">
+            <Link href={item.href} className="min-w-0 flex-1 hover:underline pointer-coarse:-my-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:flex-col pointer-coarse:justify-center">
               <p className="truncate text-sm font-medium">{item.title}</p>
               {item.subtitle && (
                 <p className="truncate text-xs text-muted">{item.subtitle}</p>

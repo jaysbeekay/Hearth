@@ -121,7 +121,7 @@ export function McpImportReviewClient({
 
       {canWrite && (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="mr-auto flex items-center gap-2 text-sm">
+          <label className="mr-auto flex items-center gap-2 text-sm pointer-coarse:min-h-11">
             <input
               type="checkbox"
               checked={allSelected}
@@ -159,15 +159,16 @@ export function McpImportReviewClient({
           <Card as="li" key={proposal.id} id={`import-${proposal.id}`} className="scroll-mt-4 space-y-3">
             <div className="flex flex-wrap items-start gap-3">
               {canWrite && (
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  aria-label={`Select ${proposal.summary}`}
-                  checked={selected.has(proposal.id)}
-                  onChange={() => {
-                    toggle(proposal.id);
-                  }}
-                />
+                <label className="mt-1 flex pointer-coarse:-mx-3.5 pointer-coarse:-my-2.5 pointer-coarse:size-11 pointer-coarse:items-center pointer-coarse:justify-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${proposal.summary}`}
+                    checked={selected.has(proposal.id)}
+                    onChange={() => {
+                      toggle(proposal.id);
+                    }}
+                  />
+                </label>
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">

@@ -72,7 +72,7 @@ export function DocumentLink({
       <a
         href={href}
         onClick={handleClick}
-        className={!online && !cached ? cn(className, offlineClass) : className}
+        className={cn(className, "pointer-coarse:min-h-11", !online && !cached && offlineClass)}
         aria-disabled={!online && !cached}
       >
         {children}
@@ -83,7 +83,7 @@ export function DocumentLink({
         disabled={downloading || cached}
         aria-label={cached ? `${filename} is available offline` : `Download ${filename} for offline use`}
         title={cached ? "Available offline" : "Download for offline use"}
-        className={`shrink-0 rounded-lg p-1.5 ${cached ? "text-success" : "text-muted hover:text-foreground"}`}
+        className={`shrink-0 rounded-lg p-1.5 pointer-coarse:p-3.5 ${cached ? "text-success" : "text-muted hover:text-foreground"}`}
       >
         <Download size={16} />
       </button>

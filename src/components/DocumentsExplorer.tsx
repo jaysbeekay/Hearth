@@ -12,7 +12,7 @@ import { documentFileHref } from "@/lib/documents/kinds";
 
 import { humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
-import { buttonClass, emptyStateClass, selectClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, selectClass, tapRowClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 
@@ -194,7 +194,7 @@ export function DocumentsExplorer({
                     <td className="max-w-xs px-4 py-2">
                       <div className="flex items-center gap-2">
                         <Pill className="shrink-0">{doc.type}</Pill>
-                        <Link href={doc.parentHref} className="truncate text-accent hover:underline">
+                        <Link href={doc.parentHref} className="truncate text-accent hover:underline pointer-coarse:py-3">
                           {doc.parentTitle}
                         </Link>
                       </div>
@@ -250,7 +250,7 @@ export function DocumentsExplorer({
                     <FileIcon mimeType={doc.mimeType} />
                     <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                   </DocumentLink>
-                  <div className="flex shrink-0 items-center">
+                  <div className="flex shrink-0 items-center pointer-coarse:gap-2">
                     {isPreviewable(doc.mimeType) && (
                       <button
                         type="button"
@@ -271,13 +271,13 @@ export function DocumentsExplorer({
                     )}
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs pointer-coarse:items-center">
                   <dt className="text-muted">Document type</dt>
                   <dd>{documentTypeLabel(doc.category)}</dd>
                   <dt className="text-muted">Belongs to</dt>
                   <dd className="min-w-0 truncate">
                     {doc.type} ·{" "}
-                    <Link href={doc.parentHref} className="text-accent hover:underline">
+                    <Link href={doc.parentHref} className={`text-accent hover:underline ${tapRowClass}`}>
                       {doc.parentTitle}
                     </Link>
                   </dd>

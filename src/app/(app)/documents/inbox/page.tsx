@@ -11,6 +11,8 @@ import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PageShell } from "@/components/ui/PageShell";
+import { tapRowClass } from "@/lib/ui";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Inbox" };
 
@@ -134,7 +136,7 @@ export default async function InboxPage({
       {(page > 0 || hasMore) && (
         <div className="flex items-center justify-between border-t border-border pt-4">
           {page > 0 ? (
-            <Link href={`/documents/inbox?page=${page - 1}`} className="inline-flex items-center gap-1 text-sm text-accent hover:underline">
+            <Link href={`/documents/inbox?page=${page - 1}`} className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapRowClass)}>
               <ChevronLeft size={16} aria-hidden />
               Newer
             </Link>
@@ -142,7 +144,7 @@ export default async function InboxPage({
             <span />
           )}
           {hasMore && (
-            <Link href={`/documents/inbox?page=${page + 1}`} className="inline-flex items-center gap-1 text-sm text-accent hover:underline">
+            <Link href={`/documents/inbox?page=${page + 1}`} className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapRowClass)}>
               Older
               <ChevronRight size={16} aria-hidden />
             </Link>
