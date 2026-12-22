@@ -399,6 +399,23 @@ export async function recordExtractedTextCommand(
   if (kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
 }
 
+/**
+ * A Contract or Product Document whose extraction job used its last attempt
+ * (#763) leaves PENDING, so it isn't shown as still in progress with nothing
+ * queued for it. One that finished on an earlier run is left as it is.
+ */
+export async function giveUpExtractedTextCommand(kind: "CONTRACT" | "PRODUCT", id: string): Promise<void> {
+  const pending = { extractionStatus: "PENDING" };
+  const failed = { extractionStatus: "FAILED" };
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({ where: { id, ...pending }, data: failed });
+  // Only the status changes, so the staged Item copy is updated directly: a
+  // full resync copies the file first, and the file may be what's missing
+  // (#767 review).
+  if (count > 0 && kind === "PRODUCT") {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+  }
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /** A Document of a known kind, or null. No module gate: callers decide. */
