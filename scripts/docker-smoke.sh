@@ -163,6 +163,21 @@ check_running_image() { # check_running_image <container>
   done
   echo "-- MCP tools answer: $tools"
 
+  # Account recovery (#810), as root: docker exec's default user. The server
+  # must still be able to write afterwards, so nothing may be left root-owned.
+  docker exec "$c" node -e '
+    const { DatabaseSync } = require("node:sqlite");
+    new DatabaseSync("/app/data/app.db", { timeout: 10000 }).prepare("INSERT OR IGNORE INTO users (id, name, email, passwordHash, role) VALUES (?, ?, ?, ?, ?)")
+      .run("smoke", "Smoke", "smoke@example.test", "!", "ADMIN");' || fail "couldn't add a test account"
+  local reset
+  reset="$(docker exec "$c" node scripts/reset-password.mjs smoke@example.test)" || fail "reset-password failed"
+  reset="$(grep -oE '/reset-password/[A-Za-z0-9_-]+' <<<"$reset")" || fail "reset-password printed no link"
+  local page
+  page="$(curl -sf "http://localhost:$PORT$reset")" || fail "the reset link didn't open"
+  grep -q 'id="password"' <<<"$page" || fail "the server doesn't accept the printed reset link"
+  [ -z "$(docker exec "$c" find /app/data -user root)" ] || fail "reset-password left root-owned files in /app/data"
+  echo "-- reset-password prints a link the server accepts"
+
   if grep -E "Cannot find module|ENOENT|MODULE_NOT_FOUND" <<<"$(docker logs "$c" 2>&1)"; then
     fail "server log shows a missing file or module"
   fi
