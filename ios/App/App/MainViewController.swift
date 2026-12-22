@@ -1,5 +1,6 @@
 import Capacitor
 import UIKit
+import WebKit
 
 // ServerConfigPlugin and IntentsPlugin are local to the app target (not npm
 // packages), so they aren't in capacitor.config.json's auto-registered
@@ -12,6 +13,19 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ServerConfigPlugin())
         bridge?.registerPluginInstance(HearthScanPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
+
+        // instanceDescriptor() names a plain-http server as the bridge's
+        // serverURL only so that its pages are trusted. Undo what else that
+        // does: the app still starts on its own bundled page, and the server's
+        // pages may not read the app's bundled and on-device files.
+        if let bridge = bridge as? CapacitorBridge {
+            (webView as? BundledStartWebView)?.startURL = bridge.config.localURL
+            bridge.webViewAssetHandler.setServerUrl(bridge.config.localURL)
+        }
+    }
+
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        BundledStartWebView(frame: frame, configuration: configuration)
     }
 
     // By default Capacitor opens any toplevel navigation to an external host
@@ -24,9 +38,16 @@ class MainViewController: CAPBridgeViewController {
     // including certificate import — not just the user's own server).
     override func instanceDescriptor() -> InstanceDescriptor {
         let descriptor = super.instanceDescriptor()
-        if let saved = UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey),
-           let host = URL(string: saved)?.host {
+        let saved = UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey)
+        if let saved, let host = URL(string: saved)?.host {
             descriptor.allowedNavigationHostnames += [host]
+        }
+        // #787: Capacitor takes native calls from an allowed host only over
+        // https, and drops the rest without answering. Its serverURL is the
+        // one http origin it accepts, matched on scheme, host and port. See
+        // capacitorDidLoad() for the parts of serverURL that are undone.
+        if let origin = ServerConfigPlugin.cleartextOrigin(saved) {
+            descriptor.serverURL = origin
         }
         return descriptor
     }
@@ -40,5 +61,17 @@ class MainViewController: CAPBridgeViewController {
     static func reloadForUpdatedServerUrl() {
         guard let window = (UIApplication.shared.delegate as? AppDelegate)?.window else { return }
         window.rootViewController = MainViewController()
+    }
+}
+
+// Capacitor's first load goes to its serverURL; this sends that one load to
+// the app's bundled page instead, which decides where to go next.
+private final class BundledStartWebView: WKWebView {
+    var startURL: URL?
+
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        guard let url = startURL else { return super.load(request) }
+        startURL = nil
+        return super.load(URLRequest(url: url))
     }
 }

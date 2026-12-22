@@ -48,6 +48,17 @@ describe("native plugin registration", () => {
     }
   });
 
+  // #787 — an http server's pages are trusted through Capacitor's serverURL,
+  // which would also open the app on the server and let its pages read the
+  // app's files. The three lines only make sense together, and no CI job runs
+  // the iOS app.
+  it("undoes the side effects of trusting an http server on iOS", () => {
+    const controller = read(path.join(iosDir, "MainViewController.swift"));
+    expect(controller).toContain("ServerConfigPlugin.cleartextOrigin(saved)");
+    expect(controller).toContain("startURL = bridge.config.localURL");
+    expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
+  });
+
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {

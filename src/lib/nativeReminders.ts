@@ -157,6 +157,36 @@ export class DeviceRemindersSuperseded extends Error {
   }
 }
 
+/** Thrown when the phone app drops a native call instead of answering it. */
+export class DeviceAppNotAnswering extends Error {
+  constructor() {
+    super("The Hearth app on this phone didn't respond. Update the app or restart it, then try again.");
+  }
+}
+
+/** How long the app has to answer a call that shows nothing to the person. */
+export const NATIVE_ANSWER_MS = 5000;
+
+/**
+ * The notification permission, or null if the app can't say. #787: Capacitor
+ * drops a call from a page it doesn't trust without settling its promise, so
+ * this is asked, with a time limit, before anything that would wait on it.
+ */
+async function nativePermission(): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering()), NATIVE_ANSWER_MS);
+  });
+  const answer = localNotifications()
+    .checkPermissions()
+    .then(({ display }) => display, () => null);
+  try {
+    return await Promise.race([answer, tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Every native schedule and cancel runs one at a time, in the order asked,
  * so two of them never interleave: an id is never scheduled after the write
@@ -164,7 +194,12 @@ export class DeviceRemindersSuperseded extends Error {
  */
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(fn, fn);
+  // A call the app drops would otherwise hold up every one queued behind it.
+  const turn = async () => {
+    await nativePermission();
+    return fn();
+  };
+  const run = queue.then(turn, turn);
   queue = run.catch(() => {});
   return run;
 }
@@ -204,9 +239,9 @@ export function cancelDeviceReminders(): Promise<void> {
 
 /** Asks for notification permission. Whether it's granted. */
 export async function allowDeviceNotifications(): Promise<boolean> {
-  const ln = localNotifications();
-  if ((await ln.checkPermissions()).display === "granted") return true;
-  return (await ln.requestPermissions()).display === "granted";
+  if ((await nativePermission()) === "granted") return true;
+  // No time limit here: the person may take a while over the prompt.
+  return (await localNotifications().requestPermissions()).display === "granted";
 }
 
 /**

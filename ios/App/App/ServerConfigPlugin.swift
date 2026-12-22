@@ -183,6 +183,22 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         return "\(scheme)://\(host):\(port)"
     }
 
+    // #787: the scheme, host and port of the saved server when it is plain
+    // http to a local host, for MainViewController to make the bridge trust;
+    // nil otherwise. The saved address is checked again because it can also be
+    // typed in iOS Settings, which checks nothing.
+    static func cleartextOrigin(_ saved: String?) -> String? {
+        guard let saved, let valid = validServerUrl(saved),
+              let url = URL(string: valid), url.scheme?.lowercased() == "http",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.string
+    }
+
     static func normalise(host: String) -> String? {
         var h = host.lowercased()
         if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }

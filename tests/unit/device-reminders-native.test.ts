@@ -6,6 +6,8 @@ import type { DeviceReminder } from "@/lib/notifications/deviceReminders";
 // out wins over its late answer.
 
 const plugin = {
+  checkPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
+  requestPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
   createChannel: vi.fn(async () => {}),
   schedule: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
   cancel: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
@@ -237,6 +239,54 @@ describe("scheduleDeviceReminders without storage", () => {
     };
     fetchReminders.mockResolvedValueOnce({ reminders: [reminder("a", 2)] });
     await expect(syncDeviceReminders("u1")).rejects.toThrow("app storage isn't available");
+  });
+});
+
+// #787 — the phone app can drop a native call without answering it (Capacitor
+// does for an origin it doesn't trust), so the promise never settles.
+describe("when the phone app never answers", () => {
+  const never = () => new Promise<never>(() => {});
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    plugin.checkPermissions.mockReset().mockImplementation(async () => ({ display: "granted" }));
+    plugin.requestPermissions.mockReset().mockImplementation(async () => ({ display: "granted" }));
+  });
+
+  it("fails Notify this phone instead of waiting forever", async () => {
+    plugin.checkPermissions.mockImplementation(never);
+    const result = expect(native.allowDeviceNotifications()).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await result;
+    expect(plugin.requestPermissions).not.toHaveBeenCalled();
+  });
+
+  it("waits as long as it takes for the person to answer the permission prompt", async () => {
+    plugin.checkPermissions.mockResolvedValue({ display: "prompt" });
+    let answer!: (value: { display: string }) => void;
+    plugin.requestPermissions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const allowed = native.allowDeviceNotifications();
+    await vi.advanceTimersByTimeAsync(10 * native.NATIVE_ANSWER_MS);
+    answer({ display: "granted" });
+    expect(await allowed).toBe(true);
+  });
+
+  it("fails a cancel, and lets the next one through once the app answers", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockImplementationOnce(never);
+    const first = expect(native.cancelDeviceReminders()).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    const second = native.cancelDeviceReminders();
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await first;
+    await second;
+    expect(cancelledIds()).toEqual([7]);
+  });
+
+  it("still cancels when the permission check itself fails", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("no permission state"));
+    await native.cancelDeviceReminders();
+    expect(cancelledIds()).toEqual([7]);
   });
 });
 
