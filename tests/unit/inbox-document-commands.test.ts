@@ -2,7 +2,7 @@
 // upload actions, the fallback for a failed attach, email ingestion and the
 // text extraction job. Real rows and real files; only text extraction, the
 // session and the mailbox are stubbed.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
@@ -36,6 +36,7 @@ import {
 import { addDocumentCommand } from "@/lib/commands/documents";
 import { addInboxDocumentCommand, deleteInboxDocumentCommand } from "@/lib/commands/inboxDocuments";
 import { RecordNotFoundError } from "@/lib/commands/shared";
+import { reconcileDocumentStore } from "@/lib/documentStore";
 import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { queueDocumentExtraction } from "@/lib/documents/queueExtraction";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
@@ -221,6 +222,46 @@ describe("leaving the Inbox", () => {
     error.mockRestore();
     expect(await db.prisma.document.count({ where: { supersedesId: old.id } })).toBe(1);
     expect(await rows()).toEqual([]);
+
+    // The daily sweep removes the file left behind.
+    expect(inboxFiles()).toEqual([doc.storedName]);
+    const anHourAgo = new Date(Date.now() - 60 * 60_000);
+    utimesSync(path.join(db.uploadsDir, "inbox", doc.storedName), anHourAgo, anHourAgo);
+    await reconcileDocumentStore();
+    expect(inboxFiles()).toEqual([]);
+  });
+
+  // Someone else discards the Document while it's being filed: a trigger
+  // removes its Inbox row as soon as the new record or version is written.
+  async function whileDiscardedOn<T>(table: string, run: () => Promise<T>) {
+    await db.prisma.$executeRawUnsafe(
+      `CREATE TRIGGER discard_inbox AFTER INSERT ON ${table} BEGIN DELETE FROM inbox_documents; END`,
+    );
+    try {
+      return await run();
+    } finally {
+      await db.prisma.$executeRawUnsafe("DROP TRIGGER discard_inbox");
+    }
+  }
+
+  it("still reports a Contract as saved when the Document left the Inbox meanwhile", async () => {
+    const doc = await inboxed();
+    const fields = form({ title: "Power", category: "OTHER", provider: "Acme", renewalType: "MANUAL_RENEWAL" });
+    const result = await whileDiscardedOn("contracts", () => classifyInboxDocument(doc.id, "CONTRACT", fields));
+    expect(result).toMatchObject({ success: "Saved" });
+    expect(await db.prisma.contract.count()).toBe(1);
+    expect(await db.prisma.document.count({ where: { contractId: result.id } })).toBe(1);
+  });
+
+  it("says so, and keeps no new version, when the Document left the Inbox while being attached", async () => {
+    const { id: ownerId } = await contract();
+    const old = await addDocumentCommand("CONTRACT", ownerId, { file: pdf("old.pdf") });
+    const doc = await inboxed();
+    const result = await whileDiscardedOn("documents", () =>
+      attachInboxDocumentAsVersion(doc.id, "CONTRACT", ownerId, old.id),
+    );
+    expect(result).toEqual({ error: "Document not found." });
+    expect(await db.prisma.document.count()).toBe(1);
   });
 
   it("takes the new version back when it couldn't leave the Inbox", async () => {

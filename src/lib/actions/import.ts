@@ -21,7 +21,7 @@ import { documentCommandError } from "@/lib/documents/commandErrors";
 import { createContractCommand } from "@/lib/commands/contracts";
 import { createProductCommand } from "@/lib/commands/products";
 import { createInventoryItemCommand } from "@/lib/commands/inventory";
-import { RecordValidationError } from "@/lib/commands/shared";
+import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
 import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
@@ -193,7 +193,15 @@ export async function classifyInboxDocument(
         ? await importProduct(fields)
         : await importInventoryItem(fields);
 
-  if (!result.error) await deleteInboxDocumentCommand(inboxId);
+  if (!result.error) {
+    try {
+      await deleteInboxDocumentCommand(inboxId);
+    } catch (error) {
+      // Someone else took it out of the Inbox meanwhile. It's filed either
+      // way, so this isn't a failed save.
+      if (!(error instanceof RecordNotFoundError)) throw error;
+    }
+  }
 
   return result;
 }
@@ -276,7 +284,8 @@ export async function attachInboxDocumentAsVersion(
         cause: new AggregateError([error, rollbackError]),
       });
     }
-    throw error;
+    // Discarded or filed by someone else meanwhile: said, not thrown.
+    return documentCommandError(error);
   }
 
   return { success: "Attached as a new version." };
