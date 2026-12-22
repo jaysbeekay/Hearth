@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
+import { PASSKEYS_NEED_APP_URL, passkeysEnabled } from "@/lib/passkeyAuth";
 import {
   parseTransports,
   SUPPORTED_ALGORITHM_IDS,
@@ -18,6 +19,9 @@ export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!passkeysEnabled()) {
+    return NextResponse.json({ error: PASSKEYS_NEED_APP_URL }, { status: 503 });
   }
 
   // Each challenge writes a row. Keyed by member, after the session check,

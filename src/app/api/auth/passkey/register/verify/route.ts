@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { verifyPasskeyRegistration } from "@/lib/passkeyAuth";
+import { PASSKEYS_NEED_APP_URL, passkeysEnabled, verifyPasskeyRegistration } from "@/lib/passkeyAuth";
 
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!passkeysEnabled()) {
+    return NextResponse.json({ error: PASSKEYS_NEED_APP_URL }, { status: 503 });
   }
 
   let body: { response: RegistrationResponseJSON; nickname?: string };

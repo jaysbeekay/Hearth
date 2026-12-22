@@ -37,6 +37,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reason, even if the reason contains the word "cancel". Before, any such error read as
   "Server not changed."
 
+### Fixed
+
+- **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
+  APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
+  registration failed", or, on localhost, saved a passkey that stopped working
+  once APP_URL was set. Settings → Passkeys now says to set APP_URL instead of
+  offering Register, and the passkey sign-in and registration endpoints refuse
+  with the same reason. Passkeys you already have work again once APP_URL is
+  set to the address they were registered on.
+
 ## [0.22.1] - 2026-12-20
 
 ### Security

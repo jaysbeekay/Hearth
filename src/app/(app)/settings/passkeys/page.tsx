@@ -8,7 +8,8 @@ import { BackLink } from "@/components/BackLink";
 import { SETTINGS_ROUTES, settingsBackLink } from "@/lib/routeLabels";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { sectionHeadingClass } from "@/lib/ui";
+import { bannerClass, sectionHeadingClass } from "@/lib/ui";
+import { PASSKEYS_NEED_APP_URL, passkeysEnabled } from "@/lib/passkeyAuth";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.passkeys.label };
 
@@ -57,10 +58,19 @@ export default async function PasskeysPage() {
 
       <Card as="section">
         <h2 className={sectionHeadingClass("mb-3")}>Register a new passkey</h2>
-        <p className="mb-4 text-sm text-muted">
-          Give it an optional nickname so you can identify it later (e.g. &quot;iPhone 16 Face ID&quot;).
-        </p>
-        <PasskeyRegisterButton />
+        {/* #628: without APP_URL there's no Relying Party ID to register against. */}
+        {passkeysEnabled() ? (
+          <>
+            <p className="mb-4 text-sm text-muted">
+              Give it an optional nickname so you can identify it later (e.g. &quot;iPhone 16 Face ID&quot;).
+            </p>
+            <PasskeyRegisterButton />
+          </>
+        ) : (
+          <p className={bannerClass("warning")} data-testid="passkeys-need-app-url">
+            {PASSKEYS_NEED_APP_URL}
+          </p>
+        )}
       </Card>
     </PageShell>
   );

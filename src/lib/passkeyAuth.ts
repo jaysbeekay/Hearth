@@ -5,7 +5,7 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
-import { env } from "@/lib/env";
+import { env, isAppUrlConfigured } from "@/lib/env";
 import {
   SUPPORTED_ALGORITHM_IDS,
   toStoredPasskey,
@@ -17,6 +17,14 @@ import {
 // Server side of passkey sign-in and registration (#376). Kept out of
 // auth.ts and the route handlers so the challenge and credential checks can
 // be unit tested against a real database.
+
+// #628: the Relying Party ID is APP_URL's hostname. Without APP_URL,
+// env.appUrl falls back to http://localhost:3000, and a passkey registered
+// for "localhost" stops working once APP_URL is set, so passkeys stay off
+// until it is.
+export const passkeysEnabled = () => isAppUrlConfigured();
+export const PASSKEYS_NEED_APP_URL =
+  "Passkeys need APP_URL. Set it to the address you open Hearth on, then restart Hearth.";
 
 function relyingParty() {
   return { origin: env.appUrl, rpId: new URL(env.appUrl).hostname };
@@ -100,6 +108,7 @@ export async function authorizePasskey(
   input: PasskeySignInInput | undefined,
   browserChallenge: string | null,
 ) {
+  if (!passkeysEnabled()) return null;
   if (
     typeof input?.credentialId !== "string" ||
     typeof input.assertionJSON !== "string" ||
@@ -179,6 +188,7 @@ export async function verifyPasskeyRegistration(
   userId: string,
   response: RegistrationResponseJSON,
 ): Promise<RegistrationResult> {
+  if (!passkeysEnabled()) return { ok: false, status: 503, error: PASSKEYS_NEED_APP_URL };
   const pending = await prisma.passkeyChallenge.findMany({
     where: { userId, type: "registration", expiresAt: { gt: new Date() } },
     select: { challenge: true },
