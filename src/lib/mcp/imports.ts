@@ -134,7 +134,7 @@ export async function proposeImport(
   tokenLabel: string,
 ): Promise<ProposeResult> {
   // #817 — the schemas' own fallback is AUD, whatever the household uses.
-  const parsed = validate(kind, { ...input, currency: input.currency ?? (await getHouseholdCurrency()) });
+  const parsed = validate(kind, { ...input, currency: input.currency || (await getHouseholdCurrency()) });
   if (!parsed.success) return { ok: false, error: issueMessage(parsed.error) };
 
   const full = {

@@ -61,6 +61,7 @@ describe("an MCP import", () => {
 
   it("uses the household's currency when it gives none", async () => {
     expect((await approved())?.currency).toBe("NZD");
+    expect((await approved(""))?.currency).toBe("NZD");
   });
 
   it("keeps the currency it gives", async () => {
@@ -76,6 +77,7 @@ describe("the Assistant", () => {
     const ctx = { userId, role: "MEMBER" as const, enabledModules: new Set<never>() };
     const propose = async (values: object) => JSON.parse(await runTool(tool, values, ctx));
     expect(await propose(input)).toMatchObject({ data: { currency: "ZAR" } });
+    expect(await propose({ ...input, currency: "" })).toMatchObject({ data: { currency: "ZAR" } });
     expect(await propose({ ...input, currency: "USD" })).toMatchObject({ data: { currency: "USD" } });
   });
 });

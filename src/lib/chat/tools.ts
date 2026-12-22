@@ -339,7 +339,7 @@ function datesOutOfOrder(start: Date | null | undefined, end: Date | null | unde
 
 // #817 — with no currency named, the member's own rather than the schemas' AUD.
 async function withCurrency(input: Record<string, unknown>, userId?: string) {
-  return { ...input, currency: input.currency ?? (await defaultSpendCurrency(userId)) };
+  return { ...input, currency: input.currency || (await defaultSpendCurrency(userId)) };
 }
 
 const proposeCreateContractTool = defineTool({
