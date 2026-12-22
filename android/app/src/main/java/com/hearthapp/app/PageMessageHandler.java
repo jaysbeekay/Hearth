@@ -20,7 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * use; see ServerUrlRules.mayCallPlugin.
  *
  * The origin comes with each message, so a page can't get past the check by
- * navigating while its call is waiting. Answers go back to the page that asked.
+ * navigating while its call is waiting. Answers go back to the page that asked,
+ * or nowhere once it is gone. An old WebView (see postMessage) can't promise
+ * either, as with Capacitor's own handler.
  */
 final class PageMessageHandler extends MessageHandler {
     private static final String JS_NAME = "androidBridge";
@@ -28,6 +30,7 @@ final class PageMessageHandler extends MessageHandler {
     private final Bridge bridge;
     private final WebView webView;
     private final Map<String, JavaScriptReplyProxy> replies = new ConcurrentHashMap<>();
+    private boolean fallback = false;
 
     /** Must run before the first page loads: a plugin's load() does. */
     static void install(Bridge bridge) {
@@ -65,10 +68,11 @@ final class PageMessageHandler extends MessageHandler {
                 Logger.warn("Page messages: an origin rule was refused, using the fallback");
             }
         }
+        fallback = true;
         webView.addJavascriptInterface(this, JS_NAME);
     }
 
-    /** Only for an old WebView, which doesn't say who sent the message. */
+    /** Only for an old WebView, which doesn't say who sent the message: this goes by the page showing now. */
     @Override
     @JavascriptInterface
     public void postMessage(String json) {
@@ -91,7 +95,11 @@ final class PageMessageHandler extends MessageHandler {
             String callbackId = message.getString("callbackId");
             PluginCall call =
                     new PluginCall(this, pluginId, callbackId, methodName, message.getJSObject("options", new JSObject()));
-            if (reply != null && callbackId != null) replies.put(callbackId, reply);
+            if (reply != null && callbackId != null) {
+                // Each page has its own reply channel, so any other one belongs to a page that is gone.
+                replies.values().removeIf(other -> other != reply);
+                replies.put(callbackId, reply);
+            }
             if (!ServerUrlRules.mayCallPlugin(pluginId, page, bridge.getLocalUrl())) {
                 Logger.warn("Refused a server page's call to " + pluginId);
                 call.reject("Not available to a server's pages.");
@@ -107,8 +115,12 @@ final class PageMessageHandler extends MessageHandler {
     public void sendResponseMessage(PluginCall call, PluginResult success, PluginResult error) {
         String callbackId = call.getCallbackId();
         JavaScriptReplyProxy reply = callbackId == null ? null : replies.get(callbackId);
-        if (reply == null || PluginCall.CALLBACK_ID_DANGLING.equals(callbackId)) {
+        if (fallback || PluginCall.CALLBACK_ID_DANGLING.equals(callbackId)) {
             super.sendResponseMessage(call, success, error);
+            return;
+        }
+        if (reply == null) {
+            if (!call.isKeptAlive()) call.release(bridge);
             return;
         }
         PluginResult data = new PluginResult();
