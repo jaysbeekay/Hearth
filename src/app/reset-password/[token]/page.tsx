@@ -5,7 +5,7 @@ import { hashToken } from "@/lib/crypto";
 import { ResetPasswordForm } from "@/components/ResetPasswordForm";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { inlineLinkClass } from "@/lib/ui";
+import { inlineLinkClass, centeredPageClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Reset password" };
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export default async function ResetPasswordPage({
   const valid = isTokenValid(resetToken);
 
   return (
-    <div className="flex flex-1 items-center justify-center px-4 py-8">
+    <div className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Choose a new password</h1>
