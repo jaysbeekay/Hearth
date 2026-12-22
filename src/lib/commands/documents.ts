@@ -369,6 +369,33 @@ export interface DocumentScope {
   ownerId?: string;
 }
 
+// ── Extraction results ─────────────────────────────────────────────────────
+
+/**
+ * #679 — an OCR_DOCUMENT job for a Contract or Product Document records what
+ * it found here, as every Document write is recorded (ADR 0003). A Document
+ * purged since its job was queued is skipped before its file is read:
+ * nothing to extract and no error to retry, as the search-text kinds do.
+ * `extract` reads the file and extracts its text; it's passed in so this
+ * module doesn't load the extraction tools.
+ */
+export async function recordExtractedTextCommand(
+  kind: "CONTRACT" | "PRODUCT",
+  id: string,
+  extract: (doc: DocumentRecord) => Promise<string | null>,
+): Promise<void> {
+  const doc = await findDocument(kind, id);
+  if (!doc) return;
+  const text = await extract(doc);
+  await KINDS[kind].delegate(prisma).updateMany({
+    where: { id },
+    data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
+  });
+  // Not caught (#445 review): a failed mirror fails the job, so it is
+  // retried rather than leaving the staged copy with stale text.
+  if (kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /** A Document of a known kind, or null. No module gate: callers decide. */

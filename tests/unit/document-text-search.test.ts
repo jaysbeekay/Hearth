@@ -443,6 +443,52 @@ describe("Extraction on upload", () => {
   });
 });
 
+// #679 — Contract and Product Documents record their extracted text
+// through the Document command, like every other Document write. A purged
+// one finishes its job quietly, as the kinds above do, instead of failing
+// three times over a file that's gone.
+describe("Contract and Product Document extraction (#679)", () => {
+  async function contract() {
+    return db.prisma.contract.create({
+      data: { title: "Broadband", category: "OTHER", provider: "ISP", renewalType: "FIXED_TERM", createdById: actorId },
+    });
+  }
+  async function product() {
+    return db.prisma.product.create({ data: { description: "TV", createdById: actorId } });
+  }
+
+  it("stores a Contract Document's text", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("early termination fee") });
+    await drainJobs();
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "early termination fee"]);
+  });
+
+  it("stores a Product invoice's text", async () => {
+    const p = await product();
+    const doc = await addDocumentCommand("PRODUCT", p.id, { file: pdf("model 55X90L"), productKind: "INVOICE" });
+    await drainJobs();
+    const row = await db.prisma.productDocument.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "model 55X90L"]);
+  });
+
+  it.each([
+    ["CONTRACT", contract, (id: string) => db.prisma.document.update({ where: { id }, data: { deletedAt: new Date() } })],
+    ["PRODUCT", product, (id: string) => db.prisma.productDocument.update({ where: { id }, data: { deletedAt: new Date() } })],
+  ] as const)("finishes quietly when a %s Document was purged before its turn", async (kind, owner, trash) => {
+    const o = await owner();
+    const doc = await addDocumentCommand(kind, o.id, { file: pdf("gone"), productKind: "INVOICE" });
+    await trash(doc.id);
+    await purgeDocument(kind, doc.id);
+
+    await drainJobs();
+
+    const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+    expect(ocr.map((j) => [j.status, j.attempts, j.lastError])).toEqual([["DONE", 1, null]]);
+  });
+});
+
 // A Document filed before #398: its row has no extraction status and
 // nothing is queued for it, the way the migration leaves old rows. The file
 // is saved by its owner's real store, so it's really on disk where the
