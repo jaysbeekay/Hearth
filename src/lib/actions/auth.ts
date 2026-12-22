@@ -30,15 +30,16 @@ import { buildConfiguredAppUrl, isUsableOneTimeToken } from "@/lib/authTokens";
 import {
   checkRateLimit,
   clientAddress,
+  isKnownAddress,
   consumeRateLimit,
   RATE_LIMITS,
-  recordFailedAttempt,
-  resetRateLimit,
 } from "@/lib/rateLimit";
 import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
+import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { safeCallbackPath } from "@/lib/callbackUrl";
+import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 
@@ -145,12 +146,22 @@ export async function setupAdmin(
     `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
   );
 
-  await signIn("credentials", {
-    email: parsed.data.email,
-    password: parsed.data.password,
-    // With the assistant ticked, finish by choosing its AI provider.
-    redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
-  });
+  try {
+    await signIn("credentials", {
+      email: parsed.data.email,
+      password: parsed.data.password,
+      // With the assistant ticked, finish by choosing its AI provider.
+      redirectTo: wantsAssistant ? "/settings/ai?welcome=assistant" : "/dashboard",
+    });
+  } catch (error) {
+    // #702 — the account exists now; if signing in is refused (e.g. this
+    // address hit the sign-in throttle), send them to sign in by hand rather
+    // than a server error.
+    if (error instanceof AuthError) {
+      return { success: "Setup is complete. Sign in with your new account." };
+    }
+    throw error;
+  }
 
   return null;
 }
@@ -170,29 +181,24 @@ export async function login(
   const totpCodeRaw = formData.get("totpCode");
   const totpCode = typeof totpCodeRaw === "string" ? totpCodeRaw.trim() : "";
 
-  // Keyed by account *and* address: keying on the account alone would let an
-  // attacker lock every household member out by guessing against each in
-  // turn, and keying on the address alone would lock out a whole household
-  // behind one NAT.
   const requestHeaders = await headers();
   const address = clientAddress(requestHeaders);
-  const throttleKey = `${parsed.data.email}|${address}`;
+  // The same keys and counters authorizeCredentials() enforces (#702). This
+  // check only gives the form its friendly message without spending a
+  // bcrypt compare; authorizeCredentials() does the counting.
   // #341 — re-validated here rather than trusted from the hidden field: it's
   // client-supplied, and an unchecked value would make this an open redirect.
   const redirectTo = safeCallbackPath(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  const limitName = totpCode ? "totp" : "login";
-  // Only failures count — see checkRateLimit's note. A successful signIn()
-  // throws a redirect, so an attempt-counting model would never get to clear
-  // the counter and would throttle ordinary repeated sign-ins.
-  const throttle = checkRateLimit(limitName, throttleKey);
-  if (!throttle.allowed) {
+  const throttle = credentialsThrottle(parsed.data.email, address, totpCode);
+  if (throttle) {
     await logSecurityEvent({
       type: "LOGIN_THROTTLED",
       email: parsed.data.email,
       address,
+      detail: throttleDetail(throttle),
     });
     const minutes = Math.ceil(throttle.retryAfterSeconds / 60);
     return {
@@ -214,28 +220,23 @@ export async function login(
       redirectTo,
     });
   } catch (error) {
+    // authorizeCredentials() has already counted and logged the failure.
     if (error instanceof CredentialsSignin) {
-      // "TOTP required" isn't a failed guess — the password was right and the
-      // form is simply asking for the second factor next.
-      if (error.code === "totp_required") {
-        resetRateLimit("login", throttleKey);
-        return { totpRequired: true };
-      }
+      if (error.code === "totp_required") return { totpRequired: true };
       if (error.code === "invalid_totp") {
-        recordFailedAttempt("totp", throttleKey);
         return {
           totpRequired: true,
           error: "Invalid code. Check your authenticator app or use a recovery code.",
         };
       }
+      if (error.code === "throttled") {
+        return {
+          error: "Too many attempts. Try again later.",
+          ...(totpCode ? { totpRequired: true } : {}),
+        };
+      }
     }
     if (error instanceof AuthError) {
-      recordFailedAttempt(limitName, throttleKey);
-      await logSecurityEvent({
-        type: "LOGIN_FAILED",
-        email: parsed.data.email,
-        address,
-      });
       return { error: "Invalid email or password." };
     }
     // Anything else is the success-path redirect NextAuth throws, or a real
@@ -518,8 +519,16 @@ export async function changePassword(
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) return { error: "User not found." };
 
-  const valid = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
-  if (!valid) return { error: "Current password is incorrect." };
+  // #708: counted against the login throttle, like every password check.
+  const confirmation = await confirmCurrentPassword(
+    user.id,
+    parsed.data.currentPassword,
+    await headers(),
+    "change your password",
+  );
+  if (!confirmation.ok) {
+    return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
+  }
 
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
@@ -539,7 +548,10 @@ export async function changePassword(
   ]);
   await logSecurityEvent({ type: "PASSWORD_CHANGED", userId: user.id, email: user.email });
 
-  await signOut({ redirectTo: "/login?passwordChanged=1" });
+  // Unlike a reset, a signed-in change proves the old password, so passkeys
+  // stay (#703). Say so on the login page, so they aren't a surprise.
+  const passkeys = await prisma.passkeyCredential.count({ where: { userId: user.id } });
+  await signOut({ redirectTo: passkeys > 0 ? "/login?passwordChanged=1&passkeysKept=1" : "/login?passwordChanged=1" });
   return { success: "Password updated." };
 }
 
@@ -558,12 +570,18 @@ export async function disableTotp(
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) return { error: "User not found." };
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
-  if (!valid) return { error: "Incorrect password." };
+  // #708: counted against the login throttle, like every password check.
+  const confirmation = await confirmCurrentPassword(
+    user.id,
+    password,
+    await headers(),
+    "turn off two-factor authentication",
+  );
+  if (!confirmation.ok) return { error: confirmation.error };
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null },
+    data: { totpSecret: null, totpEnabled: false, totpRecoveryCodes: null, totpLastUsedStep: null },
   });
   await logSecurityEvent({ type: "TOTP_DISABLED", userId: user.id, email: user.email });
 
@@ -576,7 +594,7 @@ const GENERIC_RESET_MESSAGE = "If that email exists, we've sent a password reset
 // Anyone can ask for a reset without signing in, so these rows share one
 // budget across all addresses (passwordResetLog); past it, one row says
 // logging is paused. A failed send is always logged: it needs a real account
-// and is capped by the per-address send limit.
+// and is capped by the per-email send limit.
 async function logResetRequest(email: string, address: string, detail: string, userId?: string) {
   if (!checkRateLimit("passwordResetLog", "all").allowed) return;
   consumeRateLimit("passwordResetLog", "all");
@@ -592,6 +610,20 @@ async function logResetRequest(email: string, address: string, detail: string, u
   });
 }
 
+/**
+ * Counts a reset request against its email's cap and, when the address is
+ * known, its address's. "refused" when either is already used up; otherwise
+ * which one this request just used up ("email" or "address"), or null.
+ */
+function resetThrottle(email: string, address: string): "refused" | "email" | "address" | null {
+  const byEmail = consumeRateLimit("passwordReset", `email:${email}`);
+  const byAddress = isKnownAddress(address) ? consumeRateLimit("passwordReset", address) : null;
+  if (!byEmail.allowed || (byAddress && !byAddress.allowed)) return "refused";
+  if (byEmail.remaining === 0) return "email";
+  if (byAddress?.remaining === 0) return "address";
+  return null;
+}
+
 export async function requestPasswordReset(
   _prevState: ActionState,
   formData: FormData,
@@ -601,22 +633,24 @@ export async function requestPasswordReset(
     return { ...issueState(parsed.error) };
   }
 
-  // Capped per address rather than per email — the email is whatever the
-  // caller typed. This bounds both enumeration attempts and the volume of
-  // mail the app can be made to send.
+  // Capped per email, so rotating addresses can't flood one inbox, and also
+  // per address where the address is known, which bounds enumeration and the
+  // mail one client can make the app send. Without TRUST_PROXY every client
+  // shares one address, so a per-address cap there would let anyone use up
+  // everyone's resets; only the per-email cap applies (#708).
   const address = clientAddress(await headers());
-  const resetThrottle = consumeRateLimit("passwordReset", address);
-  if (!resetThrottle.allowed) {
+  const refusedBy = resetThrottle(parsed.data.email, address);
+  if (refusedBy === "refused") {
     // Same generic response as the success path: whether the throttle fired
     // must not reveal that the account exists. Not logged: the request that
-    // used up the address's last slot already said so.
+    // used up the last slot already said so.
     return { success: GENERIC_RESET_MESSAGE };
   }
-  if (resetThrottle.remaining === 0) {
+  if (refusedBy) {
     await logResetRequest(
       parsed.data.email,
       address,
-      "Throttled: this address has used its reset requests for the hour; further ones are refused",
+      `Throttled: this ${refusedBy} has used its reset requests for the hour; further ones are refused`,
     );
   }
 
@@ -698,6 +732,10 @@ async function setPasswordWithToken(
     // device that was signed in with it. Invitations share this path; a new
     // member has no devices yet, so it deletes nothing there.
     await tx.pushSubscription.deleteMany({ where: { userId: token.userId } });
+    // #703 — and remove its passkeys: one added from a hijacked
+    // session would otherwise keep signing in after the reset. The member
+    // adds them again once signed in. A new member has none yet.
+    await tx.passkeyCredential.deleteMany({ where: { userId: token.userId } });
     await tx.passwordResetToken.updateMany({
       where: { userId: token.userId, usedAt: null },
       data: { usedAt: now },
@@ -735,7 +773,11 @@ export async function resetPassword(
   if (!(await setPasswordWithToken(resetToken, passwordHash))) {
     return { error: "This reset link is invalid or has expired." };
   }
-  await logSecurityEvent({ type: "PASSWORD_RESET_COMPLETED", userId: resetToken.userId });
+  await logSecurityEvent({
+    type: "PASSWORD_RESET_COMPLETED",
+    userId: resetToken.userId,
+    detail: "Signed out everywhere; push devices and passkeys removed",
+  });
 
   // A reset ends here and sends the person to the login page to sign in
   // with the new password (ResetPasswordForm's "Continue to sign in"). It

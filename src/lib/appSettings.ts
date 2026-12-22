@@ -86,10 +86,12 @@ export async function getAppSettings(
 // When any setting whose key starts with `prefix` was last saved; null if
 // none is stored. The scheduled-job ticker starts a job's schedule from here,
 // so an edited schedule or a job switched back on doesn't run at once.
-export async function settingsSavedAt(prefix: string): Promise<Date | null> {
+// `ignoreKeys` are rows under the prefix that jobs write themselves, which
+// aren't a save (#736).
+export async function settingsSavedAt(prefix: string, ignoreKeys: string[] = []): Promise<Date | null> {
   try {
     const row = await prisma.appSetting.findFirst({
-      where: { key: { startsWith: prefix } },
+      where: { key: { startsWith: prefix, notIn: ignoreKeys } },
       orderBy: { updatedAt: "desc" },
       select: { updatedAt: true },
     });
@@ -119,6 +121,31 @@ export async function setAppSetting(key: string, value: string): Promise<void> {
 export function encodeAppSetting(key: string, value: string): { value: string; encrypted: boolean } {
   const encrypted = ENCRYPTED_KEYS.has(key) && isEncryptionConfigured();
   return { value: encrypted ? encryptSecret(value) : value, encrypted };
+}
+
+/**
+ * Encrypts secret settings saved before ENCRYPTION_KEY was set (#710). They
+ * otherwise stay in the clear until someone saves them again. Idempotent:
+ * once done, nothing matches. Conditional on the row being unchanged, so a
+ * save racing this keeps its own value. Returns how many rows it encrypted.
+ */
+export async function backfillAppSettingSecrets(): Promise<number> {
+  if (!isEncryptionConfigured()) return 0;
+  const plaintext = await prisma.appSetting.findMany({
+    where: { encrypted: false, key: { in: [...ENCRYPTED_KEYS] } },
+  });
+  let done = 0;
+  for (const row of plaintext) {
+    if (!row.value) continue;
+    const { count } = await prisma.appSetting.updateMany({
+      where: { key: row.key, encrypted: false, value: row.value },
+      // Keep updatedAt: settingsSavedAt() reads it as the schedule anchor for
+      // backups and email ingestion, and encrypting isn't a save (#726 review).
+      data: { value: encryptSecret(row.value), encrypted: true, updatedAt: row.updatedAt },
+    });
+    done += count;
+  }
+  return done;
 }
 
 // Returns whether a key currently has a value stored in the DB.
@@ -171,6 +198,7 @@ export async function getEmailIngestConfig() {
       "emailIngest.password",
       "emailIngest.mailbox",
       "emailIngest.cron",
+      "emailIngest.allowedSenders",
     ],
     {
       "emailIngest.host": env.emailIngest.host,
@@ -180,6 +208,7 @@ export async function getEmailIngestConfig() {
       "emailIngest.password": env.emailIngest.pass,
       "emailIngest.mailbox": env.emailIngest.mailbox,
       "emailIngest.cron": env.emailIngest.cron,
+      "emailIngest.allowedSenders": env.emailIngest.allowedSenders,
     },
   );
   return {
@@ -190,6 +219,7 @@ export async function getEmailIngestConfig() {
     pass: s["emailIngest.password"],
     mailbox: s["emailIngest.mailbox"] || "INBOX",
     cron: s["emailIngest.cron"] || "*/10 * * * *",
+    allowedSenders: s["emailIngest.allowedSenders"],
   };
 }
 
@@ -287,6 +317,7 @@ export async function getSftpConfig() {
       "backup.sftp.password",
       "backup.sftp.privateKey",
       "backup.sftp.remotePath",
+      "backup.sftp.hostKeyFingerprint",
     ],
     {
       "backup.sftp.host": env.backup.sftp.host,
@@ -295,6 +326,7 @@ export async function getSftpConfig() {
       "backup.sftp.password": env.backup.sftp.password,
       "backup.sftp.privateKey": env.backup.sftp.privateKey,
       "backup.sftp.remotePath": env.backup.sftp.remotePath,
+      "backup.sftp.hostKeyFingerprint": env.backup.sftp.hostKeyFingerprint,
     },
   );
   return {
@@ -304,6 +336,7 @@ export async function getSftpConfig() {
     password: s["backup.sftp.password"],
     privateKey: s["backup.sftp.privateKey"],
     remotePath: s["backup.sftp.remotePath"] || "/backups",
+    hostKeyFingerprint: s["backup.sftp.hostKeyFingerprint"],
   };
 }
 

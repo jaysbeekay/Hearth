@@ -40,6 +40,9 @@ public class ServerConfigPlugin extends Plugin {
     static final String SERVER_URL_KEY = "server_url";
     private static final String CERT_LABEL_KEY = "cert_label";
 
+    // Only touched on the UI thread (onBundledPage and the dialog's buttons).
+    private boolean importPromptShowing = false;
+
     // ─── Server URL ──────────────────────────────────────────────────────────
 
     @PluginMethod
@@ -52,25 +55,61 @@ public class ServerConfigPlugin extends Plugin {
 
     @PluginMethod
     public void setServerUrl(PluginCall call) {
-        String url = call.getString("url");
-        if (url == null || url.trim().isEmpty()) {
+        String raw = call.getString("url");
+        if (raw == null || raw.trim().isEmpty()) {
             call.reject("Missing url");
             return;
         }
-        getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
-                .edit().putString(SERVER_URL_KEY, url.trim()).apply();
-        call.resolve();
-        // Recreate so MainActivity.onCreate() rebuilds the bridge config with
-        // the new hostname in allowNavigation — mirrors iOS reloadForUpdatedServerUrl().
-        getActivity().runOnUiThread(() -> getActivity().recreate());
+        // #712: the JS shell checks the address too, but the bridge is also
+        // reachable from the server's own pages, so check it here as well.
+        String url = ServerUrlRules.validServerUrl(raw);
+        if (url == null) {
+            call.reject("Address must be https://, or http:// to a local hostname");
+            return;
+        }
+        onBundledPage(call, () -> {
+            SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE);
+            Runnable save = () -> {
+                prefs.edit().putString(SERVER_URL_KEY, url).apply();
+                call.resolve();
+                // Recreate so MainActivity.onCreate() rebuilds the bridge config with
+                // the new hostname in allowNavigation — mirrors iOS reloadForUpdatedServerUrl().
+                getActivity().recreate();
+            };
+            // #712 review: the page check runs when the call is handled, not when
+            // it was sent, so a server page could race it by navigating to the
+            // bundled page. Moving to a different server therefore also needs
+            // the person's yes in a native dialog no page can answer.
+            if (!ServerUrlRules.changesServer(prefs.getString(SERVER_URL_KEY, null), url)) {
+                save.run();
+                return;
+            }
+            new AlertDialog.Builder(getActivity())
+                    .setTitle("Switch Hearth server?")
+                    .setMessage("Connect this app to " + ServerUrlRules.originOf(url) + " instead of "
+                            + ServerUrlRules.originOf(prefs.getString(SERVER_URL_KEY, null)) + "?")
+                    .setPositiveButton("Switch", (dialog, which) -> save.run())
+                    .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
+                    .setCancelable(false)
+                    .show();
+        });
     }
 
-    @PluginMethod
-    public void clearServerUrl(PluginCall call) {
-        getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
-                .edit().remove(SERVER_URL_KEY).apply();
-        call.resolve();
-        getActivity().runOnUiThread(() -> getActivity().recreate());
+    /**
+     * #712: runs `action` on the UI thread only when the page calling the
+     * plugin is one of the app's bundled pages. In connected mode the
+     * remote server's pages can reach this plugin too, and must not be able
+     * to repoint the app or swap its certificate.
+     */
+    private void onBundledPage(PluginCall call, Runnable action) {
+        getActivity().runOnUiThread(() -> {
+            String page = getBridge().getWebView().getUrl();
+            if (!ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())) {
+                call.reject("Only Hearth's own setup screen can change this.");
+                return;
+            }
+            action.run();
+        });
     }
 
     // ─── Client certificate (mTLS) ───────────────────────────────────────────
@@ -81,6 +120,32 @@ public class ServerConfigPlugin extends Plugin {
      */
     @PluginMethod
     public void importClientCertificate(PluginCall call) {
+        // #732: like a server switch, the page check can be raced, so the
+        // import also needs a yes in a native dialog no page can answer.
+        // One prompt at a time, so a page can't stack them.
+        onBundledPage(call, () -> {
+            if (importPromptShowing) {
+                call.reject("A certificate import is already waiting for an answer.");
+                return;
+            }
+            importPromptShowing = true;
+            new AlertDialog.Builder(getActivity())
+                    .setTitle("Import a client certificate?")
+                    .setMessage(ServerUrlRules.IMPORT_CONFIRMATION_MESSAGE)
+                    .setPositiveButton("Choose file", (dialog, which) -> {
+                        importPromptShowing = false;
+                        pickCertificateFile(call);
+                    })
+                    .setNegativeButton("Cancel", (dialog, which) -> {
+                        importPromptShowing = false;
+                        call.reject("Cancelled");
+                    })
+                    .setCancelable(false)
+                    .show();
+        });
+    }
+
+    private void pickCertificateFile(PluginCall call) {
         saveCall(call);
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");

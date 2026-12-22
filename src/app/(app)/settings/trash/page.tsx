@@ -176,7 +176,7 @@ export default async function TrashPage() {
             const Icon = meta.icon;
             const remaining = daysLeft(entry.deletedAt);
             return (
-              <li key={`${entry.domain}-${entry.id}`} data-focus-row className="flex items-center justify-between gap-3 p-4">
+              <li key={`${entry.domain}-${entry.id}`} data-focus-row className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-3">
                   <Icon size={16} className="mt-0.5 shrink-0 text-muted" />
                   <div className="min-w-0">
@@ -194,7 +194,9 @@ export default async function TrashPage() {
                   </div>
                 </div>
                 {canWrite && (
-                  <div className="flex shrink-0 items-center gap-2">
+                  // #688 — below sm the buttons go under the name, which
+                  // they otherwise squeezed to a few letters on a phone.
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                     <TrashRestoreButton action={restoreAction.bind(null, entry.domain, entry.id, entry.documentKind)} />
                     <ConfirmForm
                       removesRow

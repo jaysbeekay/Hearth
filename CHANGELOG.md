@@ -9,6 +9,251 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
+  provider calls (including Ollama) checked the configured URL but then
+  followed any redirect, so an endpoint could bounce the request, body and
+  signature included, to a cloud metadata or LAN address the check refuses.
+  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
+  connection test say "HTTP 302: redirects aren't followed", and AI
+  extraction falls back as for any other error. If one of your URLs relied
+  on a redirect, such as http to https, save the final URL instead. Webhook
+  and ntfy requests now time out after 10 seconds and read at most 64 KB of
+  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
+  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
+  (64:ff9b:1::/48) counts as a local address.
+- **Mobile app: a server's pages can no longer reset the app, and need your
+  yes to start a certificate import (#732).** The connected server's pages
+  could reach the native ServerConfig plugin and, by moving to the app's own
+  setup page at the right moment, pass its setup-screen check. The unused
+  "forget the saved server" call is gone. Importing a client certificate now
+  asks first in a native dialog, one at a time, as switching servers already
+  does. A page can still make that question appear, so only answer it if you
+  chose Import certificate yourself.
+- **Mobile app: the server address is checked more strictly (#733).** Android
+  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
+  empty labels, spaces, other stray characters and malformed IPv6 addresses
+  in the host, and check internationalised names in the same (ASCII) form.
+  When the app refuses a server address or a certificate, it shows the
+  reason, even if the reason contains the word "cancel". Before, any such error read as
+  "Server not changed."
+- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
+  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
+  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
+  scan flags it. The `mysql2` override is now `^3.25.0` in both
+  `package.json` and `docker/migrate/package.json`.
+
+### Fixed
+
+- **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
+  Vehicles off hid them everywhere except the Reminder scheduler, Reminder
+  health and the test Reminder, which kept reminding about their rego,
+  insurance and service dates. These now load Due records through the same
+  module, which applies the module gates, Trash and Archived filters once.
+  The standalone phone app had the same gap in its device Reminders and now
+  drops them when Vehicles is hidden. Turning Vehicles back on brings the
+  Reminders back.
+
+- **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
+  APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
+  registration failed", or, on localhost, saved a passkey that stopped working
+  once APP_URL was set. Settings → Passkeys now says to set APP_URL instead of
+  offering Register, and the passkey sign-in and registration endpoints refuse
+  with the same reason. The same goes when APP_URL names another address than
+  the one you opened Hearth at, as with the Docker Compose default
+  (`http://localhost:3000`) opened at a LAN address. Passkeys registered on
+  localhost without APP_URL can't be used to sign in until APP_URL is set to
+  that address (sign in with your password meanwhile); they stay listed in
+  Settings → Passkeys, where you can remove them.
+
+## [0.22.1] - 2026-12-20
+
+### Security
+
+- **An SFTP host key fingerprint setting with no fingerprints in it no longer
+  turns host key checks off (#739).** A value of commas or spaces alone (for
+  example `BACKUP_SFTP_HOST_KEY_FINGERPRINT=","`) was read as unset, so
+  backups connected to any server. It's now refused like any other invalid
+  fingerprint, and a fingerprint with more than one `=` of padding is
+  invalid too. The allowed senders list for email intake had the same flaw,
+  where a value of separators alone allowed everyone; it now stops mail being
+  checked until the list is fixed, as any invalid entry does. **If SFTP
+  backups or email intake stop after upgrading,** check the host key
+  fingerprint (Settings → Backups, or `BACKUP_SFTP_HOST_KEY_FINGERPRINT`) and
+  the allowed senders (Settings → Document ingestion, or
+  `EMAIL_INGEST_ALLOWED_SENDERS`): one of them holds only commas or spaces.
+  Clear it, or enter real values.
+- **Email intake checks every address in a From group (#735).** A From
+  header such as `me@allowed.example, Team: stranger@x.example;` only had
+  its first address checked, so a stranger could ride along with an allowed
+  sender.
+- **A failure to encrypt stored secrets at startup now shows in Settings →
+  Security (#740).** When `ENCRYPTION_KEY` is set, Hearth encrypts webhook
+  and settings secrets that were saved before it at startup. If that failed,
+  for example on a locked database, the only trace was a console line and the
+  secrets stayed unencrypted. Settings → Security now shows a warning while
+  it's still the case, even if the database also refused to record it, and
+  logs "Stored secrets couldn't be encrypted" once a day while it keeps
+  happening. Neither includes the error text, which can contain stored
+  values. Restarting Hearth tries again.
+- **Docker image: sqlite from Alpine edge (#752).** CVE-2026-119586 (HIGH) is
+  fixed in sqlite 3.55.0-r0, which only Alpine edge has, so the image now
+  takes `sqlite-libs` from there. busybox's CVE-2026-124747 (HIGH) is fixed
+  in 1.38.0-r12, which the image now requires from edge for both amd64 and
+  arm64.
+
+### Fixed
+
+- **Recording a skipped sender no longer moves the email intake schedule
+  (#736).** The list of recently skipped senders is saved alongside the email
+  intake settings, so each skip counted as a settings change and pushed the
+  schedule's start time forward. A missed run, such as a daily check the
+  server slept through, could then be skipped instead of made up.
+
+## [0.22.0] - 2026-12-16
+
+### Added
+
+- **Run every scheduled job from an external scheduler (#481).** One
+  `POST /api/cron` call now queues and runs every job that's due, not only
+  the reminder check: backups and email ingestion when they're set up, and
+  price refreshes when Wealth is on. It uses the same decision as the
+  built-in scheduler, so the two can't disagree and overlapping calls run each
+  job once. The reminder check still runs on every call. The response gains an
+  `enqueued` list. Set `DISABLE_INTERNAL_SCHEDULER=true` to turn the built-in
+  scheduler off when you call `/api/cron` yourself; see the README. Docker
+  installs with no `CRON_SECRET` behave as before, with one change: a price
+  refresh that was missed is now caught up, and it only runs while Wealth is
+  on. `/api/cron` and `/api/backup` also compare the secret in constant time.
+
+- **Siri and Shortcuts on iOS (#533).** Three App Shortcuts appear in the
+  Shortcuts app with no setup: "Add a contract in Hearth", "Add a product in
+  Hearth" and "What's due in Hearth" (or "Show what's due in Hearth"). Each
+  opens the app on that screen: in connected mode the WebView goes to
+  `/contracts/new`, `/products/new` or `/dashboard` on your server; in
+  standalone mode the shell opens the add form or the dashboard. If the app
+  isn't ready (mode picker, standalone not purchased, server unreachable, or
+  a form with unsaved input, in standalone or on your server), the shortcut
+  just opens the app. The route is held in memory only and never replayed
+  on a later launch. The iOS deployment target is now iOS 16.0 (App Intents
+  needs it). No SiriKit entitlement, App Group or URL scheme. An unsigned iOS simulator build now
+  runs on pull requests that touch the iOS shell (`ios-check.yml`).
+
+### Changed
+
+- **Short release notes.** A GitHub Release now shows the short note from
+  `docs/releases/vX.Y.Z.md`, with a link to the full CHANGELOG section,
+  instead of the whole section and a list of every PR. Without a note,
+  `release.yml` warns and falls back to the old body (README → Releasing).
+
+### Security
+
+- **Mobile app hardening** (#712). The client certificate (mTLS) is only
+  offered to the saved Hearth server (host and port), not to any other host
+  that asks. The
+  native server-address setting now checks the address itself (https, or
+  http only to a local hostname) and only accepts changes, and certificate
+  imports, from the app's own setup screen, not from the server's pages;
+  switching to a different server (another host, port or scheme) also asks
+  in a native dialog. Forgetting the saved server doesn't ask, since it only
+  takes the app back to its setup screen. A
+  restored standalone backup can no longer give a document a file type
+  uploads don't allow; such documents open as plain downloads.
+- **Forwarding headers are only trusted with `TRUST_PROXY=true`** (#708).
+  Sign-in, password re-confirmation, password reset, passkey and MCP limits
+  used to key on the first `X-Forwarded-For` entry, which a client reaching
+  port 3000 directly writes itself, so changing it on every request skipped
+  the limits; the Security log showed that made-up address too. The header
+  is now ignored unless `TRUST_PROXY=true`, and then the last entry (the one
+  your proxy added) is used, if it is an IP address. The HTTPS compose file
+  sets it. **If you run your own reverse proxy, set `TRUST_PROXY=true`.**
+  Without it Hearth can't tell clients apart, so the Security log shows
+  "unknown" and limits that would key on the address change instead: sign-in
+  is limited per account only, password reset requests per email, and the
+  passkey and MCP limits are shared by every client with higher caps, so one
+  client can't lock everyone else out. One account's wrong passwords are
+  capped at 50 per 15 minutes across all addresses; past that, sign-in for
+  that account pauses, the right password included, and the Security log
+  says so. Re-entering the password for a sensitive change (password,
+  two-factor, passkeys) has its own limit per member, so that pause doesn't
+  stop a signed-in member from securing their account. Reset requests are
+  always capped per email too, so rotating addresses can't flood one inbox.
+  Expired passkey challenges are deleted on the daily scheduler tick.
+- **Email ingestion can be limited to known senders** (#711). Settings,
+  Ingestion has a new "Allowed senders" field (or set
+  `EMAIL_INGEST_ALLOWED_SENDERS`): addresses or `@domains`. Mail from anyone
+  else is marked read and skipped, so strangers can't fill the Inbox or use
+  OCR time; the settings page lists the last 10 senders skipped, and marking
+  a message unread brings it in once the list is fixed. If the list has an
+  entry that isn't an address or `@domain`, no mail is checked (it stays
+  unread) and the settings page says why. Use a mailbox kept for Hearth, not
+  a personal inbox. Empty keeps the old behaviour of accepting any sender.
+- **Property map popups show the property's label as text** (#711), not as
+  HTML.
+- **SFTP backups can check the server's host key** (#710). Settings,
+  Backups has a new "Host key fingerprint" field (or set
+  `BACKUP_SFTP_HOST_KEY_FINGERPRINT`): the server's SHA256 fingerprints, read
+  on the server itself, one per key type. When it's filled in, Hearth refuses
+  to log in or upload if the server presents any other key, so a redirected or
+  spoofed host can't collect the backup or the credentials. Left empty, any key
+  is still accepted, as before.
+- **Secret settings saved before `ENCRYPTION_KEY` was set are now encrypted at
+  startup** (#710). Previously they stayed in plain text in the database until
+  someone saved them again.
+- **CI and agent tooling no longer run whatever upstream publishes next**
+  (#713). The Codacy coverage upload downloads a pinned reporter release and
+  checks its SHA-512 instead of piping Codacy's latest install script into
+  bash, and the Codex MCP server packages in `.codex/config.toml` are pinned
+  to exact versions (their own dependencies still resolve at install time).
+- **cross-spawn → 7.1.2** (CVE-2026-137197, CVE-2026-137198, high;
+  CVE-2026-137199, critical), in the app and the Docker migrate image.
+- **busybox 1.38 from Alpine edge (CVE-2026-140044, high).** The Docker
+  image now takes `busybox`, `busybox-binsh` and `ssl_client` 1.38.0-r9 or
+  later from edge, the way it took giflib and zlib before v3.24 caught up.
+  Drop it once v3.24 ships the fix.
+
+- **Field extraction no longer stalls on very long lines** (#711). The
+  labelled-value patterns took time quadratic in a line's length, so one huge
+  line in an uploaded or emailed document could block the server; lines over
+  500 characters are now skipped when looking for a labelled value, and only
+  the first 200 labelled lines are tried. The email-address pattern and the
+  parser for AI providers' JSON replies had the same problem and are fixed.
+- **Backup pruning only deletes Hearth's own backups** (#710). Local, SFTP
+  and S3 pruning used to remove every file in the backup directory (or
+  under the bucket's `backups/` prefix) beyond the newest N; they now only
+  consider `contracts-<timestamp>.db.enc` files. Copies you renamed by hand
+  are left alone, so clear those out yourself. S3 pruning also reads every
+  page of the listing, so a bucket with over 1,000 backups keeps the newest.
+- **Two-factor codes work once** (#708). A code that has signed in, or
+  one older than it, is refused, and a recovery code sent twice at once
+  is accepted only once. The code you type to turn two-factor on counts as used,
+  so to sign in straight afterwards, wait for the next code.
+- **Adding a passkey asks for your password** (#703). A passkey signs
+  in on its own, so a signed-in session is no longer enough to add one.
+  Resetting a forgotten password now also removes the account's passkeys;
+  add them again after signing in. Changing your password while signed in
+  keeps them, and the sign-in page says so.
+- **Turning on two-factor asks for your password** (#708), so a
+  signed-in session alone can't put an authenticator on the account and
+  lock its member out. It also can't replace an authenticator that's
+  already on: turn it off first. Wrong passwords when turning two-factor
+  on or off, or changing your password, now count towards the sign-in
+  limit for that account.
+- **Sign-in throttle on every route** (#702). The password and TOTP attempt
+  limits are now enforced in the credentials provider itself, so a client
+  posting straight to NextAuth's credentials callback gets the same limits
+  and Security log entries as the login form.
+- **`docker-compose.https.yml` now passes `SETUP_TOKEN`** (#704), and the
+  other variables it had fallen behind on (`AUTH_TRUST_HOST`,
+  `DISABLE_INTERNAL_SCHEDULER`, `AI_EGRESS_PROXY_URL`,
+  `AI_EGRESS_PROXY_CA_CERT`, `BACKUP_LOCAL_PATH`). Before, the first-run setup
+  gate was off on HTTPS compose deployments even with `SETUP_TOKEN` set.
+  README's copy of `docker-compose.yml` is brought back in line too; it still
+  had a guessable default `NTFY_TOPIC`.
+- **`effect` → 3.22.0+** through an `@prisma/config` override
+  (CVE-2026-121707, an inefficient regular expression), mirrored in the
+  Docker migrate image. Prisma pins `effect` 3.20.0 for its config loader;
+  it isn't used anywhere else.
+
 - **`hono` → 4.13.16+** through its override (five advisories: CSRF,
   form validation, `mount()` and RegExpRouter middleware bypasses, and
   `css` helper escaping), mirrored in the Docker migrate image. Hono reaches
@@ -21,7 +266,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Docker migrate image. Dependabot no longer proposes TypeScript 7, which has
   no JavaScript API yet for Next, typescript-eslint or the unit tests to use.
 
-- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.0.3 and browser
+- **Passkeys: `@simplewebauthn` 9 → 14 (#376).** Server 14.1.0 and browser
   14.0.0 clear the last `npm audit` entries (GHSA-6hxq-p678-4hr2, which
   didn't affect Hearth: it registers passkeys with `attestationType:
   "none"`). Existing passkeys keep signing in with no migration; the stored
@@ -37,14 +282,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
-  Vehicles off hid them everywhere except the Reminder scheduler, Reminder
-  health and the test Reminder, which kept reminding about their rego,
-  insurance and service dates. These now load Due records through the same
-  module, which applies the module gates, Trash and Archived filters once.
-  The standalone phone app had the same gap in its device Reminders and now
-  drops them when Vehicles is hidden. Turning Vehicles back on brings the
-  Reminders back.
+- **Document rows on phones and tablets (#688).** When a Document list is
+  narrow, a Document's type picker and action buttons now sit on their own line
+  under the filename. Beside it they squeezed the filename to nothing and, on an
+  iPhone, made the whole record page wider than the screen, which the installed
+  home-screen app showed cut off. A long filename no longer makes the Documents
+  page wider than a phone, and Recently deleted rows put Restore and Delete
+  permanently under the entry's name on a phone.
 
 - **A refused passkey says so.** Signing in with a passkey Hearth doesn't
   know (for example one removed in Settings) used to drop silently back to

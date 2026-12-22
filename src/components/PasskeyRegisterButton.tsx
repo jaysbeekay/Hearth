@@ -15,7 +15,14 @@ export function PasskeyRegisterButton() {
     setError(null);
     setPending(true);
     try {
-      const optRes = await fetch("/api/auth/passkey/register/options", { method: "POST" });
+      // A passkey signs in on its own, so adding one asks for the password.
+      const passwordInput = document.getElementById("passkey-password") as HTMLInputElement | null;
+      const optRes = await fetch("/api/auth/passkey/register/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput?.value ?? "" }),
+      });
+
       if (!optRes.ok) {
         const body = await optRes.json().catch(() => ({}));
         setError(body.error ?? "Failed to start registration.");
@@ -54,12 +61,37 @@ export function PasskeyRegisterButton() {
     } catch {
       setError("An unexpected error occurred. Try again.");
     } finally {
+      const passwordInput = document.getElementById("passkey-password") as HTMLInputElement | null;
+      if (passwordInput) passwordInput.value = "";
       setPending(false);
     }
   }
 
   return (
+    // Not a <form>: before hydration a native submit would send the password
+    // in a GET query string. Enter in the password field registers instead.
     <div className="space-y-3">
+      <div className="space-y-1">
+        <label htmlFor="passkey-password" className="text-sm font-medium">
+          Current password
+        </label>
+        <input
+          id="passkey-password"
+          type="password"
+          autoComplete="current-password"
+          aria-describedby="passkey-password-hint"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !pending) {
+              event.preventDefault();
+              void register();
+            }
+          }}
+          className={inputClass}
+        />
+        <p id="passkey-password-hint" className="text-xs text-muted">
+          A passkey signs you in on its own, so adding one needs your password.
+        </p>
+      </div>
       <div className="flex gap-2">
         <input
           id="passkey-nickname"
@@ -77,7 +109,11 @@ export function PasskeyRegisterButton() {
           {pending ? "Registering…" : "Add passkey"}
         </button>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import { getLocalConfig } from "@/lib/appSettings";
+import { isBackupFileName } from "@/lib/backup/fileName";
 
 export async function uploadToLocal(data: Buffer, fileName: string): Promise<void> {
   const { path: dir } = await getLocalConfig();
@@ -10,7 +11,8 @@ export async function uploadToLocal(data: Buffer, fileName: string): Promise<voi
 
 export async function pruneLocal(retentionCount: number): Promise<void> {
   const { path: dir } = await getLocalConfig();
-  const entries = await readdir(dir);
+  // Only Hearth's own backups: the directory may hold other files.
+  const entries = (await readdir(dir)).filter(isBackupFileName);
   const files = await Promise.all(
     entries.map(async (name) => {
       const { mtimeMs } = await stat(path.join(dir, name));

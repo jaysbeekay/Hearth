@@ -5,7 +5,6 @@ import { readDocument, readProductDocument, readInboxDocument } from "@/lib/stor
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { runBackup } from "@/lib/backup/scheduler";
 import { runEmailIngestion } from "@/lib/emailIngestion/scheduler";
-import { syncLegacyDocument } from "@/lib/items/syncLegacyDocument";
 import { giveUpSearchTextJob, isSearchTextKind, processSearchTextJob, runDocumentTextBackfill } from "@/lib/documents/documentText";
 import { JOB_PRIORITY } from "@/lib/jobs/priority";
 import { cronOwed } from "@/lib/jobs/cronDue";
@@ -222,6 +221,12 @@ interface RunOptions {
   timeoutMs?: number;
   /** Only claim jobs at this priority or above (JOB_PRIORITY). */
   minPriority?: number;
+  /**
+   * runPendingJobs only: stop claiming new jobs once this long has passed
+   * since it started. A job already running isn't cut short, and what's left
+   * stays queued for the next call or the in-process runner.
+   */
+  budgetMs?: number;
 }
 
 export async function runOneJob(options: RunOptions = {}) {
@@ -266,20 +271,27 @@ async function settleFailedOcr(payload: string, error: unknown) {
 
 async function processOcr(payload: ExtractionJobPayload) {
   if (isSearchTextKind(payload.kind)) return processSearchTextJob(payload);
-  const buffer = payload.kind === "contract" ? await readDocument(payload.ownerId!, payload.storedName) : payload.kind === "product" ? await readProductDocument(payload.ownerId!, payload.storedName) : await readInboxDocument(payload.storedName);
-  const text = await extractSearchableText(buffer, payload.mimeType);
-  if (payload.kind === "contract") await prisma.document.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
-  else if (payload.kind === "product") {
-    await prisma.productDocument.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
-    // Not caught (#445 review): a failed mirror fails the job, so it is
-    // retried rather than leaving the staged copy with stale text.
-    await syncLegacyDocument("PRODUCT", payload.id);
+  if (payload.kind === "contract" || payload.kind === "product") {
+    // #679: recorded through the Document command. Imported here, not at the
+    // top, because the command queues extraction jobs through this module.
+    const { recordExtractedTextCommand } = await import("@/lib/commands/documents");
+    const kind = payload.kind === "contract" ? "CONTRACT" : "PRODUCT";
+    const read = kind === "CONTRACT" ? readDocument : readProductDocument;
+    await recordExtractedTextCommand(kind, payload.id, async (doc) =>
+      extractSearchableText(await read(doc.ownerId, doc.storedName), doc.mimeType),
+    );
+    return;
   }
-  else await prisma.inboxDocument.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
+  // Inbox Documents have no command yet: import, email ingestion and the
+  // inbox fallback all write them directly too.
+  const text = await extractSearchableText(await readInboxDocument(payload.storedName), payload.mimeType);
+  await prisma.inboxDocument.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
 }
 
 export async function runPendingJobs(limit = 4, options: RunOptions = {}): Promise<void> {
+  const startedAt = Date.now();
   for (let i = 0; i < limit; i += 1) {
+    if (options.budgetMs !== undefined && Date.now() - startedAt >= options.budgetMs) break;
     if (!(await runOneJob(options))) break;
   }
 }
