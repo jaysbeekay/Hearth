@@ -54,6 +54,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
+- **List cards stay readable with the Assistant panel open** (#772). The
+  card grids chose their columns from the window width, so with the panel
+  open a 1280px window fitted three cards into about 600px and cut titles
+  down to one letter. Every list (contracts, warranties, items, properties,
+  vehicles, trips, wealth) now fits as many columns as the space beside the
+  panel allows, keeping each card at least 18rem wide.
 - **Docker Compose no longer defaults APP_URL to localhost** (#773). The
   default made a stock install count APP_URL as set, so reminder emails,
   pushes and password resets carried localhost links that open nothing on
@@ -63,12 +74,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
-- **List cards stay readable with the Assistant panel open** (#772). The
-  card grids chose their columns from the window width, so with the panel
-  open a 1280px window fitted three cards into about 600px and cut titles
-  down to one letter. Every list (contracts, warranties, items, properties,
-  vehicles, trips, wealth) now fits as many columns as the space beside the
-  panel allows, keeping each card at least 18rem wide.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
@@ -113,6 +118,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
