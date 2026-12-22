@@ -73,6 +73,16 @@ describe("compose files pass the app the same environment", () => {
     }
   });
 
+  // #773 — a localhost default made isAppUrlConfigured() true on a stock
+  // install, so reminder emails, pushes and password resets carried
+  // http://localhost links that open nothing on the recipient's device.
+  it("has no default APP_URL in either file or in .env.example (#773)", () => {
+    for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
+      expect(read(file)).toMatch(/^ {6}APP_URL: \$\{APP_URL:-\}$/m);
+    }
+    expect(read(".env.example")).toMatch(/^APP_URL=""$/m);
+  });
+
   // README carried an older copy that had drifted the same way (no
   // SETUP_TOKEN, a guessable NTFY_TOPIC default).
   it("matches README's copy of docker-compose.yml", () => {
