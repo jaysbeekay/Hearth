@@ -51,11 +51,13 @@ interface ProductFields {
   vendor: string;
 }
 
+type ProductAutoFilled = Partial<Record<keyof ProductFields, boolean>>;
+
 // #788 — read by the scan, so shown and saved with the rest.
 const PRODUCT_DETAIL_FIELDS = [
-  { key: "model", label: "Model" },
-  { key: "serialNumber", label: "Serial number" },
-  { key: "vendor", label: "Vendor / retailer" },
+  { key: "model", label: "Model", value: (p: ProductFields) => p.model, filled: (a: ProductAutoFilled) => a.model },
+  { key: "serialNumber", label: "Serial number", value: (p: ProductFields) => p.serialNumber, filled: (a: ProductAutoFilled) => a.serialNumber },
+  { key: "vendor", label: "Vendor / retailer", value: (p: ProductFields) => p.vendor, filled: (a: ProductAutoFilled) => a.vendor },
 ] as const;
 
 interface InventoryFields {
@@ -114,7 +116,7 @@ interface Row {
   productPropertyId: string;
   inventory: InventoryFields;
   contractAutoFilled: Partial<Record<keyof ContractFields, boolean>>;
-  productAutoFilled: Partial<Record<keyof ProductFields, boolean>>;
+  productAutoFilled: ProductAutoFilled;
   inventoryAutoFilled: Partial<Record<keyof InventoryFields, boolean>>;
 }
 
@@ -387,7 +389,7 @@ export function ImportClient({
       formData.append("price", row.product.price);
       formData.append("purchaseDate", row.product.purchaseDate);
       formData.append("warrantyEndDate", row.product.warrantyEndDate);
-      for (const { key } of PRODUCT_DETAIL_FIELDS) formData.append(key, row.product[key]);
+      for (const { key, value } of PRODUCT_DETAIL_FIELDS) formData.append(key, value(row.product));
       if (row.productPropertyId) formData.append("propertyId", row.productPropertyId);
       formData.append("extractionUsed", row.extractionUsed ? "1" : "0");
       formData.append("confirmExtraction", confirmedOnSave(row, row.productAutoFilled) ? "1" : "0");
@@ -923,11 +925,11 @@ export function ImportClient({
                             }}
                           />
                         </RowField>
-                        {PRODUCT_DETAIL_FIELDS.map(({ key, label }) => (
-                          <RowField key={key} label={label} htmlFor={`${row.id}-${key}`} autoFilled={row.productAutoFilled[key]}>
+                        {PRODUCT_DETAIL_FIELDS.map(({ key, label, value, filled }) => (
+                          <RowField key={key} label={label} htmlFor={`${row.id}-${key}`} autoFilled={filled(row.productAutoFilled)}>
                             <input
                               id={`${row.id}-${key}`}
-                              value={row.product[key]}
+                              value={value(row.product)}
                               disabled={row.status === "saving"}
                               onChange={(e) => {
                                 editRow(row.id, {
@@ -935,7 +937,7 @@ export function ImportClient({
                                   productAutoFilled: { ...row.productAutoFilled, [key]: false },
                                 });
                               }}
-                              className={fieldClass(row.productAutoFilled[key])}
+                              className={fieldClass(filled(row.productAutoFilled))}
                             />
                           </RowField>
                         ))}

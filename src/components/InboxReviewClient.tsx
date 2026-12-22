@@ -154,12 +154,15 @@ interface ProductFields {
   vendor: string;
 }
 
+type ProductAutoFilled = Partial<Record<keyof ProductFields, boolean>>;
+
 // #788 — read by the scan, so shown and saved with the rest.
 const PRODUCT_DETAIL_FIELDS = [
-  { key: "model", label: "Model" },
-  { key: "serialNumber", label: "Serial number" },
-  { key: "vendor", label: "Vendor / retailer" },
+  { key: "model", label: "Model", value: (p: ProductFields) => p.model, filled: (a: ProductAutoFilled) => a.model },
+  { key: "serialNumber", label: "Serial number", value: (p: ProductFields) => p.serialNumber, filled: (a: ProductAutoFilled) => a.serialNumber },
+  { key: "vendor", label: "Vendor / retailer", value: (p: ProductFields) => p.vendor, filled: (a: ProductAutoFilled) => a.vendor },
 ] as const;
+
 interface InventoryFields {
   label: string;
   category: string;
@@ -187,7 +190,7 @@ interface RowState {
   productPropertyId: string;
   inventory: InventoryFields;
   contractAutoFilled: Partial<Record<keyof ContractFields, boolean>>;
-  productAutoFilled: Partial<Record<keyof ProductFields, boolean>>;
+  productAutoFilled: ProductAutoFilled;
   inventoryAutoFilled: Partial<Record<keyof InventoryFields, boolean>>;
 }
 
@@ -305,9 +308,9 @@ async function previewFields(docId: string, type: EntityType, filename: string) 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target: type }),
   });
-  if (!res.ok) return { fields: {} as Record<string, string>, source: "none" as ExtractionSource };
+  if (!res.ok) return { fields: {} as Partial<Record<string, string>>, source: "none" as ExtractionSource };
   const data = (await res.json()) as {
-    fields: Record<string, string>;
+    fields: Partial<Record<string, string>>;
     source?: ExtractionSource;
     textUnavailable?: boolean;
   };
@@ -484,7 +487,7 @@ export function InboxReviewClient({
       fields.append("price", row.product.price);
       fields.append("purchaseDate", row.product.purchaseDate);
       fields.append("warrantyEndDate", row.product.warrantyEndDate);
-      for (const { key } of PRODUCT_DETAIL_FIELDS) fields.append(key, row.product[key]);
+      for (const { key, value } of PRODUCT_DETAIL_FIELDS) fields.append(key, value(row.product));
       if (row.productPropertyId) fields.append("propertyId", row.productPropertyId);
       fields.append("extractionUsed", Object.values(row.productAutoFilled).some(Boolean) ? "1" : "0");
       fields.append(
@@ -922,11 +925,11 @@ export function InboxReviewClient({
                       }}
                     />
                   </RowField>
-                  {PRODUCT_DETAIL_FIELDS.map(({ key, label }) => (
-                    <RowField key={key} label={label} htmlFor={`${doc.id}-${key}`} autoFilled={row.productAutoFilled[key]} isAi={rowIsAi}>
+                  {PRODUCT_DETAIL_FIELDS.map(({ key, label, value, filled }) => (
+                    <RowField key={key} label={label} htmlFor={`${doc.id}-${key}`} autoFilled={filled(row.productAutoFilled)} isAi={rowIsAi}>
                       <input
                         id={`${doc.id}-${key}`}
-                        value={row.product[key]}
+                        value={value(row.product)}
                         disabled={row.status === "saving"}
                         onChange={(e) => {
                           editRow(doc.id, {
@@ -934,7 +937,7 @@ export function InboxReviewClient({
                             productAutoFilled: { ...row.productAutoFilled, [key]: false },
                           });
                         }}
-                        className={fieldClass(row.productAutoFilled[key], rowIsAi)}
+                        className={fieldClass(filled(row.productAutoFilled), rowIsAi)}
                       />
                     </RowField>
                   ))}
