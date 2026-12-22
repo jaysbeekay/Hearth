@@ -10,9 +10,11 @@ import type { DocumentKind } from "@/lib/documents/documentQueries";
 import { searchDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
 import {
+  bothMatch,
   contractFilterWheres,
   contractMissingParts,
   CONTRACT_MISSING_SELECT,
+  contractRules,
   hasListFilters,
   inventoryMissingParts,
   inventoryRules,
@@ -20,9 +22,11 @@ import {
   productFilterWheres,
   productMissingParts,
   PRODUCT_MISSING_SELECT,
+  productRules,
   vehicleFilterWheres,
   vehicleMissingParts,
   VEHICLE_MISSING_SELECT,
+  vehicleRules,
 } from "@/lib/recordFilters";
 import {
   CONTRACT_DUE_SELECT,
@@ -127,6 +131,14 @@ export async function GET(request: NextRequest) {
   const warrantyDue = filters.due && dueContext ? warrantyDueFilter(filters.due, dueContext) : null;
   const vehicleDue = filters.due && dueContext ? vehicleDueFilter(filters.due, dueContext) : null;
 
+  // Missing key details is rough in the database too (ADR 0007). A query with
+  // anything left to check in memory can't be limited until after that check.
+  const { missingDetails } = filters;
+  const contractMatches = bothMatch(contractDue?.matches, missingDetails && contractRules.missingDetails.matches);
+  const warrantyMatches = bothMatch(warrantyDue?.matches, missingDetails && productRules.missingDetails.matches);
+  const vehicleMatches = bothMatch(vehicleDue?.matches, missingDetails && vehicleRules.missingDetails.matches);
+  const inventoryMatches = missingDetails ? inventoryRules.missingDetails.matches : null;
+
   const enabledModules = await getEnabledModuleKeys();
   const contains = { contains: q };
   const qNormalized = q.toLowerCase();
@@ -195,10 +207,10 @@ export async function GET(request: NextRequest) {
         // isContractAlias/missing* results, which can return far more rows
         // than LIMIT with no relevance signal to rank by otherwise.
         orderBy: { createdAt: "desc" },
-        // Under Due the in-memory check runs first, so the limit applies after it.
-        ...(contractDue ? {} : { take: LIMIT }),
+        // With an in-memory check the limit applies after it.
+        ...(contractMatches ? {} : { take: LIMIT }),
       })
-      .then((rows) => (contractDue ? rows.filter(contractDue.matches).slice(0, LIMIT) : rows))
+      .then((rows) => (contractMatches ? rows.filter(contractMatches).slice(0, LIMIT) : rows))
       .then((rows) =>
         rows.map((r) => ({
           id: r.id,
@@ -250,9 +262,9 @@ export async function GET(request: NextRequest) {
         },
         // See the equivalent comment on the contract query above.
         orderBy: { createdAt: "desc" },
-        ...(warrantyDue ? {} : { take: LIMIT }),
+        ...(warrantyMatches ? {} : { take: LIMIT }),
       })
-      .then((rows) => (warrantyDue ? rows.filter(warrantyDue.matches).slice(0, LIMIT) : rows))
+      .then((rows) => (warrantyMatches ? rows.filter(warrantyMatches).slice(0, LIMIT) : rows))
       .then((rows) =>
         rows.map((r) => ({
           id: r.id,
@@ -354,9 +366,9 @@ export async function GET(request: NextRequest) {
           select: { id: true, label: true, make: true, model: true, ...VEHICLE_MISSING_SELECT, ...VEHICLE_DUE_SELECT },
           // See the equivalent comment on the contract query above.
           orderBy: { createdAt: "desc" },
-          ...(vehicleDue ? {} : { take: LIMIT }),
+          ...(vehicleMatches ? {} : { take: LIMIT }),
         })
-        .then((rows) => (vehicleDue ? rows.filter(vehicleDue.matches).slice(0, LIMIT) : rows))
+        .then((rows) => (vehicleMatches ? rows.filter(vehicleMatches).slice(0, LIMIT) : rows))
         .then((rows) =>
           rows.map((r) => ({
             id: r.id,
@@ -608,8 +620,9 @@ export async function GET(request: NextRequest) {
           select: { id: true, label: true, brand: true, deletedAt: true, serialNumber: true },
           // See the equivalent comment on the contract query above.
           orderBy: { createdAt: "desc" },
-          take: LIMIT,
+          ...(inventoryMatches ? {} : { take: LIMIT }),
         })
+        .then((rows) => (inventoryMatches ? rows.filter(inventoryMatches).slice(0, LIMIT) : rows))
         .then((rows) =>
           rows.map((r) => ({
             id: r.id,
