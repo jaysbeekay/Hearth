@@ -381,9 +381,16 @@ export function InboxReviewClient({
     updateRow(id, { ...patch, edited: true });
   }
 
+  // Counts each row's scans. Only the newest may fill the row in: an older one
+  // that answers late would overwrite what the member has typed since.
+  const scanCounts = useRef(new Map<string, number>());
+
   async function scan(id: string, type: EntityType, filename: string) {
+    const scanNumber = (scanCounts.current.get(id) ?? 0) + 1;
+    scanCounts.current.set(id, scanNumber);
     updateRow(id, { status: "scanning" });
     const { fields, source, textUnavailable } = await previewFields(id, type, filename);
+    if (scanCounts.current.get(id) !== scanNumber) return;
     const filledCount = Object.keys(fields).length;
     const scanMessage = extractionMessage(source, filledCount, textUnavailable);
     if (type === "CONTRACT") {
