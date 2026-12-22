@@ -54,6 +54,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app, on-device mode: three fixes to match the web app** (#676).
+  Needs attention lists a Contract or Warranty that Needs review and is also
+  Due under both, where it used to hide that it was Due. "Missing key
+  details" finds Items with no serial number in the Inventory list. During
+  New Zealand daylight time (UTC+13) and further east, device reminders no
+  longer go out a day early.
+
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,

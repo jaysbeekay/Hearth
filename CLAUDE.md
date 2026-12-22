@@ -233,9 +233,13 @@ cap:sync`. Two runtime modes, chosen at first launch:
 
 Because this shell duplicates app logic by hand rather than sharing code with `src/`, a
 change to a shared concept (a new field, a new module, a new record type) needs a matching
-update in `ios-shell/www/app.js` to keep the standalone shell in sync — `npm run
-test:mobile-packages` checks native dependency/config sync but not feature parity, so treat
-shell parity as a manual review item on any cross-cutting change. `CHANGELOG.md` entries for
+update in `ios-shell/www/app.js` to keep the standalone shell in sync. For the rules it
+ports, the parity check is the shared case files, `tests/fixtures/*-cases.json` (Due policy,
+Covers, Missing key details, Reminder plan, Snooze end, Due versus Housekeeping): each runs
+against `src` in Vitest and against the shell in `npm run test:standalone`. Change a rule's
+case file with the rule, and add a file (plus its line in `tests/unit/sharedRuleCases.test.ts`)
+when porting another. `npm run test:mobile-packages` checks native dependency/config sync but
+not feature parity, so anything without a case file is still a manual review item. `CHANGELOG.md` entries for
 shell sync changes are how past parity work has been tracked.
 
 **Env config** (`src/lib/env.ts`, `.env.example`): almost every optional feature

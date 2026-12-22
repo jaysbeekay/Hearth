@@ -1446,6 +1446,22 @@ function dueReminderEntries(record, ctx) {
   );
 }
 
+// Which Reminders a record gets, as the web's phone reminders
+// (upcomingReminderDays in src/lib/notifications/deviceReminders.ts): one per
+// threshold whose day is today or ahead, and none while it Needs review. Like
+// those, it has no catch-up for a threshold already passed.
+// tests/fixtures/reminder-plan-cases.json pins both copies.
+function reminderPlan(record, ctx) {
+  const held = record.extractionPending === true;
+  const thresholds = dueThresholds(record.reminderDaysBefore, ctx.defaultReminderDays);
+  const reminders = (held ? [] : dueReminderEntries(record, ctx)).flatMap((entry) =>
+    thresholds
+      .filter((threshold) => threshold <= entry.daysLeft)
+      .map((threshold) => ({ field: entry.field, date: entry.date, threshold, day: dueAddDays(entry.date, -threshold) })),
+  );
+  return { held, thresholds, reminders };
+}
+
 // ─── Local rows as Due records ────────────────────────────────────────────────
 
 // A local row's date for the policy, under the web's input contract: the
@@ -1464,11 +1480,17 @@ function contractDueRecord(row) {
     renewalType: row.renewal_type ?? "MANUAL_RENEWAL",
     status: row.status ?? "ACTIVE",
     reminderDaysBefore: row.reminder_days_before,
+    extractionPending: Number(row.extraction_pending ?? 0) === 1,
   };
 }
 
 function warrantyDueRecord(row) {
-  return { kind: "warranty", warrantyEndDate: rowDueDate(row.warranty_end_date), reminderDaysBefore: row.reminder_days_before };
+  return {
+    kind: "warranty",
+    warrantyEndDate: rowDueDate(row.warranty_end_date),
+    reminderDaysBefore: row.reminder_days_before,
+    extractionPending: Number(row.extraction_pending ?? 0) === 1,
+  };
 }
 
 // A Covered rego/insurance date goes through vehicleOwnDates (#456/#487): null
@@ -1526,9 +1548,14 @@ function dueEntriesFor(type, row, ctx = dueContext()) {
 // and with an end date, supplies the Vehicle's rego or insurance date. With several, the one
 // ending last wins, then the one entered last. The Vehicle's own dates are
 // never changed, so cancelling the Contract brings the manual date back.
+// tests/fixtures/covers-cases.json pins both copies.
 const COVERED_VEHICLE_FIELDS = new Map([
-  ["CAR_INSURANCE", "insurance_expiry"],
-  ["REGISTRATION", "rego_expiry"],
+  ["CAR_INSURANCE", "insuranceExpiry"],
+  ["REGISTRATION", "regoExpiry"],
+]);
+const COVERED_VEHICLE_COLUMNS = new Map([
+  ["insuranceExpiry", "insurance_expiry"],
+  ["regoExpiry", "rego_expiry"],
 ]);
 
 // A stored date or timestamp as milliseconds; missing or unreadable sorts first.
@@ -1537,35 +1564,54 @@ function timeOf(value) {
   return Number.isNaN(time) ? 0 : time;
 }
 
-function vehicleCovers(vehicleId) {
+// Which of a Vehicle's linked Contracts Covers each date, at most one per date.
+function vehicleCovers(contracts) {
   const winners = new Map();
-  for (const contract of cache.contracts) {
+  for (const contract of contracts) {
     const field = COVERED_VEHICLE_FIELDS.get(contract.category);
-    if (contract.vehicle_id !== vehicleId || !field || contract.deleted_at || contract.status === "CANCELLED" || Number(contract.extraction_pending ?? 0) === 1 || !contract.end_date) continue;
+    if (!field || contract.deletedAt || contract.status === "CANCELLED" || contract.extractionPending || !contract.endDate) continue;
     const current = winners.get(field);
     // Same order as the web's compareCovers: later end (full timestamp), then
     // entered later, then id.
     const order = current
-      ? timeOf(contract.end_date) - timeOf(current.end_date) ||
-        timeOf(contract.created_at) - timeOf(current.created_at) ||
+      ? timeOf(contract.endDate) - timeOf(current.endDate) ||
+        timeOf(contract.createdAt) - timeOf(current.createdAt) ||
         String(contract.id).localeCompare(String(current.id))
       : 1;
     if (order > 0) winners.set(field, contract);
   }
-  return winners;
+  return [...winners].map(([field, contract]) => ({ field, contractId: contract.id, fixedTerm: contract.renewalType === "FIXED_TERM" }));
+}
+
+// The Covering Contract rows of a stored Vehicle, by the column they Cover.
+function vehicleCoverRows(vehicleId) {
+  const rows = cache.contracts.filter((row) => row.vehicle_id === vehicleId);
+  const covers = vehicleCovers(
+    rows.map((row) => ({
+      id: row.id,
+      category: row.category,
+      status: row.status,
+      renewalType: row.renewal_type,
+      extractionPending: Number(row.extraction_pending ?? 0) === 1,
+      endDate: row.end_date,
+      createdAt: row.created_at,
+      deletedAt: row.deleted_at,
+    })),
+  );
+  return new Map(covers.map((cover) => [COVERED_VEHICLE_COLUMNS.get(cover.field), rows.find((row) => row.id === cover.contractId)]));
 }
 
 // The Vehicle's own dates with the Covered ones left out: those are the
 // Contract's to remind about, so the Vehicle has no Due entry for them.
 // The date the Vehicle shows for a field: the Covering Contract's end date, else its own.
 function vehicleDerivedDate(row, field) {
-  return vehicleCovers(row.id).get(field)?.end_date ?? row[field];
+  return vehicleCoverRows(row.id).get(field)?.end_date ?? row[field];
 }
 
 // A detail line for a rego or insurance date: where a Covered date comes from,
 // or the hint to add the policy as a Contract when it was typed in by hand.
 function vehicleDateLine(row, field) {
-  const cover = vehicleCovers(row.id).get(field);
+  const cover = vehicleCoverRows(row.id).get(field);
   const date = readableDate(vehicleDerivedDate(row, field));
   if (cover) return `${date} · From ${cover.title}`;
   const thing = field === "rego_expiry" ? "registration" : "policy";
@@ -1583,35 +1629,60 @@ function coverEnded(cover) {
 
 function vehicleOwnDates(row) {
   const own = { ...row };
-  for (const [field, cover] of vehicleCovers(row.id)) own[field] = coverEnded(cover) ? cover.end_date : null;
+  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover) ? cover.end_date : null;
   return own;
 }
 
-// #386 — whether a record needs attention, from the Due policy as on the
-// web's Needs attention: its Due entries (due soon or overdue) first, else
-// the Housekeeping of a record waiting on its new end date. Ended Contracts
-// and Lapsed Warranties leave the queue. Needs review comes first (#412).
-function attentionForRecord(type, row) {
-  if (["contracts", "products"].includes(type) && Number(row.extraction_pending ?? 0) === 1) {
-    // #412 — Needs review is Housekeeping: a neutral badge, as in the web app.
-    return { tone: "neutral", label: "Needs review", meta: "Confirm details before reminders run", daysLeft: null };
-  }
+// Why a record is in Needs attention, split into Due and Housekeeping as on
+// the web (src/lib/needsAttention.ts): the fields of its Due entries, and
+// what needs tidying. Ended Contracts and Lapsed Warranties give neither.
+// tests/fixtures/attention-group-cases.json pins both copies.
+function attentionGroups(record, ctx) {
+  const entries = dueEntries(record, ctx);
+  return {
+    due: entries.filter(isDueEntry).map((entry) => entry.field),
+    housekeeping: [
+      ...(record.extractionPending ? ["needs-review"] : []),
+      ...(entries.some((entry) => entry.state === "needs-new-end-date") ? ["needs-new-end-date"] : []),
+    ],
+  };
+}
+
+// #386 — a record's rows in Needs attention. One that Needs review and is Due
+// has a row for each, as on the web.
+function attentionRowsFor(type, row) {
   // Only a rented Property's current Tenancy has a Due lease end (#388, #355).
-  if (type === "rentalAgreements" && !isCurrentTenancy(row)) return null;
-  const entries = dueEntriesFor(type, row);
-  const due = entries.filter(isDueEntry);
-  if (due.length > 0) {
+  if (type === "rentalAgreements" && !isCurrentTenancy(row)) return [];
+  const ctx = dueContext();
+  const record = dueRecordFor(type, row);
+  if (!record) return [];
+  const groups = attentionGroups(record, ctx);
+  const entries = dueEntries(record, ctx);
+  const rows = [];
+  if (groups.housekeeping.includes("needs-review")) {
+    // #412 — Needs review is Housekeeping: a neutral badge, as in the web app.
+    rows.push({ tone: "neutral", label: "Needs review", meta: "Confirm details before reminders run", daysLeft: null });
+  }
+  if (groups.due.length > 0) {
+    const due = entries.filter((entry) => groups.due.includes(entry.field));
     const overdue = due.some((entry) => entry.state === "overdue");
-    return {
+    rows.push({
       tone: overdue ? "danger" : "warning",
       label: overdue ? "Overdue" : "Due soon",
       meta: due.map((entry) => entry.label).join(" · "),
       daysLeft: due[0].daysLeft,
-    };
+    });
   }
-  const tidy = entries.find((entry) => entry.state === "needs-new-end-date");
-  if (tidy) return { tone: "neutral", label: "Needs new end date", meta: tidy.label, daysLeft: tidy.daysLeft };
-  return null;
+  if (groups.housekeeping.includes("needs-new-end-date")) {
+    const tidy = entries.find((entry) => entry.state === "needs-new-end-date");
+    rows.push({ tone: "neutral", label: "Needs new end date", meta: tidy.label, daysLeft: tidy.daysLeft });
+  }
+  return rows;
+}
+
+// The one badge a record's own card shows: Needs review comes first (#412).
+function attentionForRecord(type, row) {
+  return attentionRowsFor(type, row)[0] ?? null;
 }
 
 // A Tenancy whose lease end can be Due: its Property is rented, not
@@ -1633,8 +1704,7 @@ function buildAttentionItems() {
   ];
   // Due first (overdue, then due soon), then Housekeeping; soonest first in each.
   return rows
-    .map((item) => ({ ...item, attention: attentionForRecord(item.type, item.row) }))
-    .filter((item) => item.attention)
+    .flatMap((item) => attentionRowsFor(item.type, item.row).map((attention) => ({ ...item, attention })))
     .sort((a, b) =>
       ATTENTION_TONE_ORDER[a.attention.tone] - ATTENTION_TONE_ORDER[b.attention.tone] ||
       (a.attention.daysLeft ?? 0) - (b.attention.daysLeft ?? 0) ||
@@ -2680,7 +2750,7 @@ function vehicleReminderTargets(type, row, ctx = dueContext()) {
   const record = vehicleDueRecordFor(row);
   const entries = dueEntries(record, ctx);
   const remindable = dueReminderEntries(record, ctx);
-  const covered = vehicleCovers(row.id);
+  const covered = vehicleCoverRows(row.id);
   const target = (field, dueField, kind) => {
     const entry = entries.find((candidate) => candidate.field === dueField);
     if (entry) return reminderTarget(type, row, kind, entry, row[field], remindable.some((candidate) => candidate.field === entry.field));
@@ -2847,13 +2917,6 @@ function parseReminderDays(value) {
     .sort((a, b) => b - a);
 }
 
-function addDaysIso(value, offset) {
-  const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return null;
-  date.setDate(date.getDate() + offset);
-  return date.toISOString().slice(0, 10);
-}
-
 function reminderNotifications() {
   return reminderTargets()
     .flatMap((target) => reminderNotificationPlans(target))
@@ -2861,11 +2924,11 @@ function reminderNotifications() {
 }
 
 function reminderNotificationPlans(target) {
-  if (!target.health.enabled || !target.dueDate || target.entry?.state === "overdue") return [];
+  if (!target.health.enabled || !target.dueDate) return [];
   const title = target.title ?? recordTitle(target.type, target.row);
-  return target.thresholds
-    .map((threshold) => {
-      const reminderDate = addDaysIso(target.dueDate, -threshold);
+  return reminderPlan(dueRecordFor(target.type, target.row), dueContext())
+    .reminders.filter((reminder) => reminder.field === target.entry.field)
+    .map(({ threshold, day: reminderDate }) => {
       const at = notificationDate(reminderDate);
       if (!at) return null;
       return {
@@ -4241,19 +4304,55 @@ function filteredRecords() {
 // Mirrors the main app's Missing key details rules (src/lib/recordFilters.ts,
 // #395): a Contract with no end date (unless it auto-renews) or a cost with
 // no billing frequency; a Warranty with no end date or neither serial nor
-// barcode; a Vehicle with neither VIN nor plate. Cancelled Contracts are
-// never missing anything. Contract number is not a key detail.
-function missingInfo(type, row) {
-  const blank = (value) => value == null || value === "";
-  // Archived records are never missing anything (#355).
-  if (isArchived(row)) return false;
-  if (type === "contracts") {
-    if (row.status === "CANCELLED") return false;
-    return (blank(row.end_date) && row.renewal_type !== "AUTO_RENEW") || (!blank(row.cost) && blank(row.billing_frequency));
+// barcode; a Vehicle with neither VIN nor plate; an Inventory item with no
+// serial. Cancelled Contracts and Archived records (#355) are never missing
+// anything. Contract number is not a key detail.
+// tests/fixtures/missing-details-cases.json pins both copies.
+function missingParts(record) {
+  if (record.deletedAt != null || record.archivedAt != null) return [];
+  const parts = [];
+  if (record.kind === "contract" && record.status !== "CANCELLED") {
+    if (record.endDate == null && record.renewalType !== "AUTO_RENEW") parts.push("No end date");
+    if (record.cost != null && record.billingFrequency == null) parts.push("No billing frequency");
   }
-  if (type === "products") return blank(row.warranty_end_date) || (blank(row.serial_number) && blank(row.barcode));
-  if (type === "vehicles") return blank(row.vin) && blank(row.license_plate);
-  return false;
+  if (record.kind === "warranty") {
+    if (record.warrantyEndDate == null) parts.push("No warranty end date");
+    if (record.serialNumber == null && record.barcode == null) parts.push("No serial number or barcode");
+  }
+  if (record.kind === "vehicle" && record.vin == null && record.licensePlate == null) parts.push("No VIN or plate");
+  if (record.kind === "inventory" && record.serialNumber == null) parts.push("No serial number");
+  return parts;
+}
+
+const MISSING_DETAILS_KINDS = new Map([
+  ["contracts", "contract"],
+  ["products", "warranty"],
+  ["vehicles", "vehicle"],
+  ["inventoryItems", "inventory"],
+]);
+
+function missingInfo(type, row) {
+  const kind = MISSING_DETAILS_KINDS.get(type);
+  if (!kind) return false;
+  // Blank text is no value, as the web's forms save it.
+  const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
+  return (
+    missingParts({
+      kind,
+      deletedAt: value("deleted_at"),
+      archivedAt: value("archived_at"),
+      status: row.status,
+      endDate: value("end_date"),
+      renewalType: row.renewal_type,
+      cost: value("cost"),
+      billingFrequency: value("billing_frequency"),
+      warrantyEndDate: value("warranty_end_date"),
+      serialNumber: value("serial_number"),
+      barcode: value("barcode"),
+      vin: value("vin"),
+      licensePlate: value("license_plate"),
+    }).length > 0
+  );
 }
 
 function recordSearchText(type, row) {
@@ -4675,7 +4774,7 @@ function renderLinkedInventoryItems(productId) {
 // #456 - the Vehicle's linked Contracts, with shortcuts that open the Contract
 // form linked to it. A shortcut goes once a Covering Contract is in place.
 function renderVehicleContracts(vehicle) {
-  const covered = vehicleCovers(vehicle.id);
+  const covered = vehicleCoverRows(vehicle.id);
   const linked = cache.contracts.filter((contract) => contract.vehicle_id === vehicle.id);
   const shortcut = (label, category) =>
     `<button class="secondary" data-form-type="contracts" data-parent-id="${escapeAttr(vehicle.id)}" data-default-category="${escapeAttr(category)}">${escapeHtml(label)}</button>`;
@@ -5051,7 +5150,7 @@ const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_IN
 // A Covered date shows read-only with its Contract; the manual date still
 // rides along in a hidden field so saving keeps it for when the Contract stops Covering.
 function vehicleDateField(label, name, column, row) {
-  const cover = row ? vehicleCovers(row.id).get(column) : null;
+  const cover = row ? vehicleCoverRows(row.id).get(column) : null;
   if (!cover) return `<label>${escapeHtml(label)}<input name="${name}" type="date" value="${escapeAttr(dateInputValue(row?.[column]))}" /></label>`;
   return `<div><span>${escapeHtml(label)}</span><input name="${name}" type="hidden" value="${escapeAttr(dateInputValue(row[column]))}" /><p class="muted">${escapeHtml(readableDate(cover.end_date))} · From ${escapeHtml(cover.title)}</p></div>`;
 }
