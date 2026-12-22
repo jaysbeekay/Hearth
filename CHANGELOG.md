@@ -54,15 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **Native features work in the phone app on http:// servers again** (#787).
-  Since the Capacitor 8.7.1 update, the app ignored every native call from a
-  server on plain http, so "Notify this phone" greyed out and never answered.
-  The app now accepts them from the server address you connected to. On
-  Android, a server on its own port (such as :3000) never saw the app's
-  native features at all; now it does, and reminders there no longer need the
-  "Alarms & reminders" permission. If the app doesn't respond, Hearth now
-  says so instead of waiting forever.
-
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -81,6 +77,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When APP_URL is set to localhost, which is the Docker Compose default,
   Calendar feed still creates the feed but warns that only a calendar on the
   server itself can open it.
+- **Native features work in the phone app on http:// servers again** (#787).
+  Since the Capacitor 8.7.1 update, the app ignored every native call from a
+  server on plain http, so "Notify this phone" greyed out and never answered.
+  The app now accepts them from the server address you connected to. On
+  Android, a server on its own port (such as :3000) never saw the app's
+  native features at all; now it does, and reminders there no longer need the
+  "Alarms & reminders" permission. If the app doesn't respond, Hearth now
+  says so instead of waiting forever.
 - **Documents no longer show "extracting" for ever when extraction keeps
   failing** (#763). A Contract, warranty or Inbox Document whose text
   extraction failed on all three attempts, for example because its file is
@@ -113,6 +117,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
