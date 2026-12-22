@@ -4,7 +4,7 @@ import { useActionState, useRef } from "react";
 import { generateIcalToken, revokeIcalToken, type IcalActionState } from "@/lib/actions/ical";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
-import { buttonClass, cardClass, inputClass, sectionHeadingClass } from "@/lib/ui";
+import { bannerClass, buttonClass, cardClass, inputClass, sectionHeadingClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -12,7 +12,9 @@ interface Props {
   // hash, so the server can't send it back — the URL exists client-side just
   // once, in the response to the generate action below.
   hasToken: boolean;
-  appUrl: string;
+  // Null while APP_URL isn't set (#760): a URL built from the localhost
+  // fallback only works on the server itself.
+  appUrl: string | null;
   // Rendered inside CalendarSubscribeDialog on /calendar (#368): drops the
   // card chrome and ids the heading for the dialog's aria-labelledby.
   embedded?: boolean;
@@ -35,7 +37,7 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
   );
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const justGenerated = genState?.token
+  const justGenerated = appUrl && genState?.token
     ? `${appUrl}/api/ical?token=${genState.token}`
     : null;
   const active = hasToken && !revokeState?.success;
@@ -82,6 +84,14 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
         </div>
       )}
 
+      {!appUrl && (
+        <p className={bannerClass("neutral", "mb-3 text-sm")}>
+          Set APP_URL to the address other devices use to open Hearth, then restart it to create a
+          calendar feed. Without it, the feed&apos;s URL would point at localhost, which only works
+          on the server itself.
+        </p>
+      )}
+
       {active && !justGenerated && (
         <p className="mb-3 text-sm text-muted">
           A calendar feed is active. Its URL isn&apos;t stored and can&apos;t be shown again —
@@ -91,11 +101,13 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
 
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <form action={genAction}>
-            <SubmitButton variant="secondary" pendingText="Generating…">
-              {active ? "Generate new URL" : "Create calendar feed"}
-            </SubmitButton>
-          </form>
+          {appUrl && (
+            <form action={genAction}>
+              <SubmitButton variant="secondary" pendingText="Generating…">
+                {active ? "Generate new URL" : "Create calendar feed"}
+              </SubmitButton>
+            </form>
+          )}
           {active && (
             <form action={revokeAction}>
               <SubmitButton variant="secondary" destructive pendingText="Revoking…">

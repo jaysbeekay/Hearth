@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { env } from "@/lib/env";
+import { env, isAppUrlConfigured } from "@/lib/env";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { calendarKindLabel, getCalendarEvents } from "@/lib/calendarEvents";
 import { getDueContext } from "@/lib/appSettings";
@@ -99,7 +99,7 @@ export default async function CalendarPage({
             today to the horizon you pick. Anything overdue is in Needs attention on the dashboard.
           </p>
         </div>
-        <CalendarSubscribeButton hasToken={Boolean(user?.icalTokenHash)} appUrl={env.appUrl} />
+        <CalendarSubscribeButton hasToken={Boolean(user?.icalTokenHash)} appUrl={isAppUrlConfigured() ? env.appUrl : null} />
       </div>
 
       <div className="flex flex-wrap gap-2">

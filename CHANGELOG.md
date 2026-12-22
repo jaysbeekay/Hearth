@@ -44,6 +44,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The calendar feed no longer hands out localhost links** (#760). Without
+  APP_URL, the subscribe URL and the links in the feed's events pointed at
+  http://localhost:3000, which only works on the server itself. The feed now
+  leaves record links out, and Calendar feed asks you to set APP_URL before
+  creating a feed. An existing feed can still be revoked.
+
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
   registration failed", or, on localhost, saved a passkey that stopped working
