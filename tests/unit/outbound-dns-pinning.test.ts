@@ -96,4 +96,21 @@ describe("safeFetch connects to the address it checked (#709)", () => {
 
     expect([response.status, body, hits]).toEqual([200, "reached", 1]);
   });
+
+  // #770 review: the cases above all use mocked answers. "localhost" goes
+  // through the system resolver, which may answer ::1 as well as 127.0.0.1.
+  it("connects to localhost through the real resolver", async () => {
+    const { response, body } = await safeFetch(`http://localhost:${port}/hook`);
+
+    expect([response.status, body, hits]).toEqual([200, "reached", 1]);
+  });
+
+  it("refuses localhost through the real resolver when local targets are blocked", async () => {
+    vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "true");
+
+    const error = await safeFetch(`http://localhost:${port}/hook`).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnsafeOutboundUrlError);
+    expect(hits).toBe(0);
+  });
 });

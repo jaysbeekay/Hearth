@@ -15,7 +15,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   between (DNS rebinding) could reach a cloud metadata address, or a local
   one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
   check itself, and the delivery log says "Refused to deliver" with the
-  reason. AI provider calls follow in #769.
+  reason. AI provider calls follow in #769. These requests now connect
+  directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting doesn't apply
+  to them. A name with any metadata address among its answers is refused.
 
 - **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
   provider calls (including Ollama) checked the configured URL but then
