@@ -8,6 +8,7 @@ import { CATEGORY_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { LinkedToField } from "@/components/LinkedToField";
+import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
 import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
@@ -44,7 +45,17 @@ interface ProductFields {
   price: string;
   purchaseDate: string;
   warrantyEndDate: string;
+  model: string;
+  serialNumber: string;
+  vendor: string;
 }
+
+// #788 — read by the scan, so shown and saved with the rest.
+const PRODUCT_DETAIL_FIELDS = [
+  { key: "model", label: "Model" },
+  { key: "serialNumber", label: "Serial number" },
+  { key: "vendor", label: "Vendor / retailer" },
+] as const;
 
 interface InventoryFields {
   label: string;
@@ -97,6 +108,8 @@ interface Row {
   contractPropertyId: string;
   contractVehicleId: string;
   product: ProductFields;
+  /** #788 — a scanned warranty length, offered as an end date. */
+  warrantyMonths?: string;
   productPropertyId: string;
   inventory: InventoryFields;
   contractAutoFilled: Partial<Record<keyof ContractFields, boolean>>;
@@ -275,13 +288,21 @@ export function ImportClient({
             manufacturer: p.fields.manufacturer ?? "",
             price: p.fields.price ?? "",
             purchaseDate: p.fields.purchaseDate ?? "",
-            warrantyEndDate: "",
+            warrantyEndDate: p.fields.warrantyEndDate ?? "",
+            model: p.fields.model ?? "",
+            serialNumber: p.fields.serialNumber ?? "",
+            vendor: p.fields.vendor ?? "",
           },
+          warrantyMonths: p.fields.warrantyMonths,
           productAutoFilled: {
             description: Boolean(p.fields.description),
             manufacturer: Boolean(p.fields.manufacturer),
             price: Boolean(p.fields.price),
             purchaseDate: Boolean(p.fields.purchaseDate),
+            warrantyEndDate: Boolean(p.fields.warrantyEndDate),
+            model: Boolean(p.fields.model),
+            serialNumber: Boolean(p.fields.serialNumber),
+            vendor: Boolean(p.fields.vendor),
           },
           inventory: {
             label: inv.fields.label ?? baseName,
@@ -318,7 +339,7 @@ export function ImportClient({
         contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
         contractPropertyId: "",
         contractVehicleId: "",
-        product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "" },
+        product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
         productPropertyId: "",
         inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
         contractAutoFilled: {},
@@ -360,6 +381,7 @@ export function ImportClient({
       formData.append("price", row.product.price);
       formData.append("purchaseDate", row.product.purchaseDate);
       formData.append("warrantyEndDate", row.product.warrantyEndDate);
+      for (const { key } of PRODUCT_DETAIL_FIELDS) formData.append(key, row.product[key]);
       if (row.productPropertyId) formData.append("propertyId", row.productPropertyId);
       formData.append("extractionUsed", row.extractionUsed ? "1" : "0");
       formData.append("confirmExtraction", confirmedOnSave(row, row.productAutoFilled) ? "1" : "0");
@@ -859,7 +881,7 @@ export function ImportClient({
                             className={fieldClass(row.productAutoFilled.purchaseDate)}
                           />
                         </RowField>
-                        <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`}>
+                        <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate}>
                           <input
                             id={`${row.id}-warrantyEndDate`}
                             type="date"
@@ -868,11 +890,37 @@ export function ImportClient({
                             onChange={(e) => {
                               editRow(row.id, {
                                 product: { ...row.product, warrantyEndDate: e.target.value },
+                                productAutoFilled: { ...row.productAutoFilled, warrantyEndDate: false },
                               });
                             }}
-                            className={fieldClass(false)}
+                            className={fieldClass(row.productAutoFilled.warrantyEndDate)}
+                          />
+                          <WarrantyLengthOffer
+                            purchaseDate={row.product.purchaseDate}
+                            endDate={row.product.warrantyEndDate}
+                            months={row.warrantyMonths}
+                            disabled={row.status === "saving"}
+                            onUse={(day) => {
+                              editRow(row.id, { product: { ...row.product, warrantyEndDate: day } });
+                            }}
                           />
                         </RowField>
+                        {PRODUCT_DETAIL_FIELDS.map(({ key, label }) => (
+                          <RowField key={key} label={label} htmlFor={`${row.id}-${key}`} autoFilled={row.productAutoFilled[key]}>
+                            <input
+                              id={`${row.id}-${key}`}
+                              value={row.product[key]}
+                              disabled={row.status === "saving"}
+                              onChange={(e) => {
+                                editRow(row.id, {
+                                  product: { ...row.product, [key]: e.target.value },
+                                  productAutoFilled: { ...row.productAutoFilled, [key]: false },
+                                });
+                              }}
+                              className={fieldClass(row.productAutoFilled[key])}
+                            />
+                          </RowField>
+                        ))}
                         <LinkedToField
                           key={`${row.id}-productLink-${row.linkVersion}`}
                           defaultValue={{ propertyId: row.productPropertyId }}

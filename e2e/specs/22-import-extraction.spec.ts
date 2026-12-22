@@ -162,6 +162,61 @@ test.describe("bulk document import and extraction", () => {
     expect(scans).toBe(1);
   });
 
+  // #788 — the warranty line used to be read as the brand, and the end date,
+  // model, serial number and vendor were dropped on save.
+  test("a receipt's warranty end date, model, serial number and vendor are shown and saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const receipt = [
+      "Harbour Appliances",
+      "TAX INVOICE",
+      "Invoice date: 14/11/2026",
+      "Model: WAN28281AU",
+      "Serial number: FD0123456789",
+      "Total: $1,149.00",
+      "Manufacturer warranty: 24 months",
+    ];
+    const upload = async (name: string, lines: string[]) => {
+      await page.goto("/import");
+      await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "application/pdf", buffer: textPdfBytes(lines) });
+      await expect(page.getByRole("combobox", { name: `File as ${name}` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    };
+    const endDate = page.getByLabel(/^Warranty end date/);
+    const offer = page.getByRole("button", { name: /24 months from purchase/ });
+
+    await upload(`receipt-dated-${Date.now()}.pdf`, [...receipt, "Warranty expires: 14/11/2028"]);
+    await expect(page.locator('input[id$="-manufacturer"]')).toHaveValue("");
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+
+    // Only a length printed: the end date is offered, not filled in.
+    await upload(`receipt-length-${Date.now()}.pdf`, receipt);
+    await expect(endDate).toHaveValue("");
+    await offer.click();
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+    await expect(page.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: /view/i }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
+  // #788 — the full form used to set the end date to 12 months after purchase.
+  test("Add warranty offers the printed length and never guesses an end date", async ({ page }) => {
+    await page.goto("/products/new");
+    await page.locator("#purchaseDate").fill("2026-11-14");
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Harbour Appliances", "Model: WAN28281AU", "Warranty: 24 months"]),
+    });
+    await page.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
+  });
+
   // #358 — "Apply to selected" sets a field on several files at once, and
   // "Save all" lands on one Quick check screen with every record whose scan
   // was too thin to count as reviewed (#359), confirmed together.

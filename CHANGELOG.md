@@ -54,6 +54,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
+  warranty: 24 months" was read as the brand, and the printed warranty end
+  date was missed. Upload and the Inbox now also show and save the model,
+  serial number and vendor. When only a length is printed, Hearth offers the
+  end date it gives as a button. Add warranty no longer fills in an end date
+  12 months after purchase. The standalone app reads receipts the same way.
+
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

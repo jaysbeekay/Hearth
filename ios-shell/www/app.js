@@ -1997,16 +1997,38 @@ function contractFieldsFromText(text) {
   };
 }
 
+// "Manufacturer warranty: 24 months" and "Brand new" aren't brands (#788).
+// tests/fixtures/invoice-scan-cases.json runs against this and the server.
+const SCAN_MANUFACTURER =
+  /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
+const SCAN_WARRANTY_END =
+  /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
+
+// The date after the label, or alone at the start of the next line.
+function scanWarrantyEndDate(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const label = SCAN_WARRANTY_END.exec(lines[i]);
+    if (!label) continue;
+    const rest = lines[i].slice(label.index + label[0].length);
+    const next = lines[i + 1] ?? "";
+    const iso = scanMatchDate(rest) ?? (/^[\s:]*$/.test(rest) && /^\s*\d/.test(next) ? scanMatchDate(next) : undefined);
+    if (iso) return iso;
+  }
+  return undefined;
+}
+
 // Keys are the warranty form's input names.
 function productFieldsFromText(text) {
   return {
     vendor: scanCompanyLine(text),
-    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, /[:#]?\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/),
+    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, SCAN_MANUFACTURER),
     model: scanLabeledValue(text, /model\s*(no\.?|number)?\s*[:#]/i, /[:#]\s*([A-Za-z0-9-/]{2,40})\s*$/),
     description: scanLabeledValue(text, /(product|item)\s*(name|description)?\s*[:#]/i, /[:#]\s*(.{3,100})\s*$/),
     serialNumber: scanLabeledValue(text, /(serial\s*(no\.?|number)?|s\/n|imei)/i, /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/),
     purchaseDate: scanLabeledDate(text, /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i),
     price: scanCost(text),
+    warrantyEndDate: scanWarrantyEndDate(text),
   };
 }
 // ---------------------------------------------------------------------------
