@@ -56,6 +56,44 @@ test.describe("signed in", () => {
     expect((await boxOf(page, "main h1")).x).toBeGreaterThanOrEqual(59);
     expect((await boxOf(page, 'nav a[href="/dashboard"]:visible')).x).toBeGreaterThanOrEqual(59);
   });
+
+  test("dialogs and sheets clear the notch at the sides", async ({ page }) => {
+    // Narrow enough that the panels would otherwise fill the width.
+    const viewport = { width: 560, height: 390 };
+    await openWithInsets(page, "/dashboard", viewport, { left: 59, right: 59, bottom: 21 });
+    const inside = async (name: string) => {
+      const box = (await page.getByRole("dialog", { name }).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(59);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width - 59);
+    };
+
+    await expect(async () => {
+      await page.locator("header").getByRole("button", { name: "Search" }).click();
+      await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await inside("Search");
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "More navigation options" }).click();
+    await inside("More navigation options");
+  });
+
+  test("the offline banner doesn't cover the phone header", async ({ page, context }) => {
+    await openWithInsets(page, "/dashboard", PHONE, { top: 59, bottom: 34 });
+    const banner = page.getByText("You are offline");
+    await expect(async () => {
+      await context.setOffline(false);
+      await context.setOffline(true);
+      await expect(banner).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await page.evaluate(() => {
+      document.body.style.minHeight = "3000px";
+      window.scrollTo(0, 600);
+    });
+    const header = await boxOf(page, "header");
+    expect((await banner.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+    await context.setOffline(false);
+  });
 });
 
 test("sign-in page clears the status bar when it is taller than the screen", async ({ page }) => {

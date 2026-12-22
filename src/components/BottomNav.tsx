@@ -154,7 +154,7 @@ export function BottomNav({
           setMoreOpen(false);
         }}
         label="More navigation options"
-        backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden"
+        backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 sheet-inset md:hidden"
         panelClassName={sheetClass("max-h-[90dvh] overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]")}
       >
         <>

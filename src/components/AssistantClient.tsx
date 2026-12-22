@@ -85,7 +85,7 @@ export function AssistantClient({
 
       {threadsOpen && (
         <div
-          className="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden"
+          className="fixed inset-0 z-40 flex items-end bg-black/40 sheet-inset md:hidden"
           onClick={() => setThreadsOpen(false)}
         >
           <div

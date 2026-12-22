@@ -88,6 +88,18 @@ body {
   outline-offset: 2px;
 }
 
+/* Padding for a full-screen backdrop, so what it holds stays clear of the
+   status bar, notch and home indicator (#783). */
+@utility overlay-inset {
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+/* The same for a bottom sheet, which pads its own bottom edge. */
+@utility sheet-inset {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
 .sr-only-focusable {
   position: absolute;
   left: -9999px;
