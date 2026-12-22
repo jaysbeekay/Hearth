@@ -52,6 +52,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When APP_URL is set to localhost, which is the Docker Compose default,
   Calendar feed still creates the feed but warns that only a calendar on the
   server itself can open it.
+- **Documents no longer show "extracting" for ever when extraction keeps
+  failing** (#763). A Contract, warranty or Inbox Document whose text
+  extraction failed on all three attempts, for example because its file is
+  missing after a partial restore, stayed pending with nothing queued for
+  it. It is now marked failed, like other Documents.
 - **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
   Vehicles off hid them everywhere except the Reminder scheduler, Reminder
   health and the test Reminder, which kept reminding about their rego,
