@@ -54,6 +54,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Android app: the Back button works on the app's own screens** (#833). On
+  Connect, the purchase screen and throughout standalone mode, Back did
+  nothing. It now does what the on-screen Back does, and leaves the app from
+  the first screen or a main tab.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

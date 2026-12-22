@@ -538,6 +538,11 @@ function navCurrentFor(button, route) {
   return null;
 }
 
+// The standalone screens with an on-screen Back.
+function hasBack(route) {
+  return ["detail", "form"].includes(route) || isSecondaryRoute(route);
+}
+
 function isSecondaryRoute(route) {
   return ["more", "search", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
 }
@@ -2252,7 +2257,7 @@ async function render() {
   };
   viewTitle.textContent = titleMap[route] ?? "Hearth";
   viewKicker.textContent = route === "dashboard" ? "Standalone" : "Private local records";
-  const canGoBack = ["detail", "form", "search", "more", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
+  const canGoBack = hasBack(route);
   backButton.classList.toggle("is-hidden", !canGoBack);
   backButton.toggleAttribute("aria-hidden", !canGoBack);
   backButton.disabled = !canGoBack;
@@ -6899,11 +6904,27 @@ switchModeButton.addEventListener("click", async () => {
 
 backButton.addEventListener("click", goBack);
 
+async function backToModeScreen() {
+  await prefRemove(MODE_KEY);
+  show("mode");
+}
+
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    await prefRemove(MODE_KEY);
-    show("mode");
-  });
+  button.addEventListener("click", backToModeScreen);
+});
+
+// #833: Android's Back button or gesture does what the on-screen Back does,
+// and leaves the app from a screen without one. Without a listener the App
+// plugin ignores Back here, as these screens add no web history. iOS never
+// sends this, and a connected server's pages keep their own history.
+AppLifecycle?.addListener?.("backButton", () => {
+  if (!connectedScreen.hidden || !paywallScreen.hidden) {
+    backToModeScreen().catch(() => undefined);
+  } else if (!standaloneScreen.hidden && hasBack(state.route)) {
+    goBack();
+  } else {
+    AppLifecycle.minimizeApp().catch(() => undefined);
+  }
 });
 
 // #733: the native ServerConfig plugin rejects with exactly "Cancelled" when
