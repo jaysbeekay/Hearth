@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <DeviceReminderSync userId={session.user.id} />
         <OfflineSyncManager />
         <OfflineBanner />
-        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8 md:pb-8">
+        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8 md:pt-[calc(2rem+env(safe-area-inset-top))]">
           {children}
         </main>
       </div>

@@ -78,6 +78,9 @@ body {
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  /* Clear of the notch when a phone is on its side (#783). */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 :focus-visible {
