@@ -2157,8 +2157,8 @@ async function openStandalone() {
 async function unlockFromPaywall(button, { step, busy, locked, failed, unlock }) {
   button.disabled = true;
   showPaywallStatus(busy, true);
+  let unlocked = false;
   try {
-    let unlocked;
     try {
       unlocked = await unlock();
     } catch (error) {
@@ -2181,6 +2181,8 @@ async function unlockFromPaywall(button, { step, busy, locked, failed, unlock })
     showPaywallStatus("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
   } finally {
     button.disabled = false;
+    // Paid for, so there is nothing left to buy even if opening failed.
+    if (unlocked) $("paywall-buy-button").disabled = true;
   }
 }
 
@@ -6904,7 +6906,15 @@ $("choose-connected").addEventListener("click", async () => {
   await openConnected();
 });
 
-$("paywall-retry-button").addEventListener("click", () => openStandalone());
+$("paywall-retry-button").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await openStandalone();
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("paywall-buy-button").addEventListener("click", (event) =>
   unlockFromPaywall(event.currentTarget, {
