@@ -47,16 +47,18 @@ export function useDocumentShare({ documentId, href, filename, mimeType }: Share
   // tap's permission while the file downloads): the next tap shares it at once.
   const ready = useRef<File | null>(null);
 
-  async function shareFile(file: File) {
+  /** Whether it finished: false when the browser needs a second tap. */
+  async function shareFile(file: File): Promise<boolean> {
     try {
       await navigator.share({ files: [file], title: filename });
       ready.current = null;
+      return true;
     } catch (error) {
-      if (isAbort(error)) return;
+      if (isAbort(error)) return true;
       if (isNotAllowed(error)) {
         ready.current = file;
         showToast("Ready to share. Tap Share again.");
-        return;
+        return false;
       }
       throw error;
     }
@@ -114,16 +116,12 @@ export function useDocumentShare({ documentId, href, filename, mimeType }: Share
 
   async function share(): Promise<boolean> {
     if (pending) return false;
-    if (ready.current) {
-      await shareFile(ready.current);
-      return ready.current === null;
-    }
+    if (ready.current) return shareFile(ready.current);
     setPending(true);
     try {
       if (shareSupportsFiles(filename, mimeType)) {
         try {
-          await shareFile(await loadFile());
-          return ready.current === null;
+          return await shareFile(await loadFile());
         } catch (error) {
           if (!canWrite) {
             showToast("Couldn't share this file.", "error");
