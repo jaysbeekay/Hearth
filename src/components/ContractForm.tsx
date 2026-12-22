@@ -25,6 +25,7 @@ import {
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -174,6 +175,19 @@ export function ContractForm({
   const contactPhoneRef = useRef<HTMLInputElement>(null);
   const contactEmailRef = useRef<HTMLInputElement>(null);
 
+  // #789 — same rule as "missing details": an auto-renewing Contract doesn't
+  // need an end date. Before anything changes, the values the
+  // fields start with decide.
+  const renewalTypeRef = useRef<HTMLSelectElement>(null);
+  const [needsEndDate, setNeedsEndDate] = useState<boolean>();
+  function checkEndDate() {
+    setNeedsEndDate(!endDateRef.current?.value && renewalTypeRef.current?.value !== "AUTO_RENEW");
+  }
+  const showEndDateNote =
+    needsEndDate ??
+    (!(effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)) &&
+      (effectiveValues?.renewalType ?? contract?.renewalType) !== "AUTO_RENEW");
+
   function applyExtractedFields(fields: ExtractedFields, source: "byok" | "heuristic" | "llm" | "none") {
     const highlight = isAiExtractionSource(source) ? "ai" : "heuristic";
     applyIfEmpty(titleRef.current, fields.title, highlight);
@@ -192,6 +206,7 @@ export function ContractForm({
       "heuristic",
     );
     checkCostMissingFrequency();
+    checkEndDate();
   }
 
   async function handleFileChange(file: File | null) {
@@ -318,8 +333,11 @@ export function ContractForm({
               id="endDate"
               name="endDate"
               defaultValue={effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)}
+              onChange={checkEndDate}
+              aria-describedby={showEndDateNote ? "endDate-note" : undefined}
               className={inputClass}
             />
+            {showEndDateNote && <EndDateNote id="endDate-note" />}
           </Field>
 
           <Field label="Cost" htmlFor="cost">
@@ -434,6 +452,8 @@ export function ContractForm({
             <SelectWrapper>
               <select
                 key={effectiveValues?.renewalType ?? ""}
+                ref={renewalTypeRef}
+                onChange={checkEndDate}
                 id="renewalType"
                 name="renewalType"
                 defaultValue={effectiveValues?.renewalType ?? contract?.renewalType ?? "MANUAL_RENEWAL"}

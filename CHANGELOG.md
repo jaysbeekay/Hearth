@@ -54,6 +54,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Hearth says when a missing end date means no reminders** (#789). A
+  contract or warranty with a blank end date now shows a short note on every
+  form, Upload and the Inbox included, and the saved record has an "Add end
+  date" button. You can still save without one, and contracts that renew
+  automatically aren't asked.
+
 - **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
   warranty: 24 months" was read as the brand, and the printed warranty end
   date was missed. Upload and the Inbox now also show and save the model,

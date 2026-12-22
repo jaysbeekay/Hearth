@@ -1073,6 +1073,22 @@ test("standalone a disabled button is dimmed and not-allowed (#630)", async ({ p
   expect(look).toEqual({ opacity: "0.5", cursor: "not-allowed" });
 });
 
+test("contract and warranty forms say what a blank end date costs (#789)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const note = view.getByText("Without an end date, Hearth can't remind you.");
+  for (const [tab, field] of [["Contracts", "endDate"], ["Warranties", "warrantyEndDate"]] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(note, tab).toBeVisible();
+    await view.locator(`[name="${field}"]`).fill("2030-01-31");
+    await expect(note, tab).toBeHidden();
+    await view.locator(`[name="${field}"]`).fill("");
+    await expect(note, tab).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+  }
+});
+
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");

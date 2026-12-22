@@ -1,0 +1,30 @@
+import Link from "next/link";
+import { Card } from "@/components/ui/Card";
+import { buttonClass } from "@/lib/ui";
+
+/**
+ * #789 — under an End date field left blank: Reminders count back from that
+ * date. Only a note, since some records really have no known end date. Give
+ * the input the same `id` as its aria-describedby.
+ */
+export function EndDateNote({ id }: { id: string }) {
+  return (
+    <p id={id} className="mt-1 text-xs text-muted">
+      Without an end date, Hearth can&apos;t remind you.
+    </p>
+  );
+}
+
+/** On a saved record with no end date, in place of its Reminders card. */
+export function AddEndDateCard({ editHref, canWrite }: { editHref: string; canWrite: boolean }) {
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm">There&apos;s no end date, so Hearth can&apos;t remind you about this.</p>
+      {canWrite && (
+        <Link href={editHref} className={buttonClass("secondary")}>
+          Add end date
+        </Link>
+      )}
+    </Card>
+  );
+}

@@ -29,6 +29,7 @@ import {
 import { Field } from "@/components/FormField";
 import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
 import { DateInput } from "@/components/DateInput";
@@ -134,10 +135,13 @@ export function ProductForm({
 
   // #788 — a scanned warranty length, and the dates it's offered against.
   const [warrantyMonths, setWarrantyMonths] = useState<string>();
-  const [dates, setDates] = useState({ purchase: "", end: "" });
+  const [dates, setDates] = useState<{ purchase: string; end: string }>();
   function readDates() {
     setDates({ purchase: purchaseDateRef.current?.value ?? "", end: warrantyEndDateRef.current?.value ?? "" });
   }
+
+  // #789 — before anything is typed, the value the field starts with.
+  const endDate = dates?.end ?? effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate);
 
   function applyExtractedFields(fields: ExtractedFields) {
     applyIfEmpty(descriptionRef.current, fields.description);
@@ -311,11 +315,13 @@ export function ProductForm({
             effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate)
             }
             onChange={readDates}
+            aria-describedby={endDate ? undefined : "warrantyEndDate-note"}
             className={inputClass}
           />
+          {!endDate && <EndDateNote id="warrantyEndDate-note" />}
           <WarrantyLengthOffer
-            purchaseDate={dates.purchase}
-            endDate={dates.end}
+            purchaseDate={dates?.purchase ?? ""}
+            endDate={endDate}
             months={warrantyMonths}
             onUse={(day) => {
               if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;

@@ -72,6 +72,14 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(startDateInput).toHaveValue("2026-06-01", { timeout: 30_000 });
   await expect(endDateInput).toHaveValue("2027-06-01", { timeout: 30_000 });
 
+  // #789 — the Inbox says what a blank end date costs, as Upload does.
+  const endDateNote = row.getByText("Without an end date, Hearth can't remind you.");
+  await expect(endDateNote).toHaveCount(0);
+  await endDateInput.fill("");
+  await expect(endDateNote).toBeVisible();
+  await endDateInput.fill("2027-06-01");
+  await expect(endDateNote).toHaveCount(0);
+
   await row.locator('input[id$="-title"]').fill(policyTitle);
   const providerInput = row.locator('input[id$="-provider"]');
   if (!(await providerInput.inputValue())) {

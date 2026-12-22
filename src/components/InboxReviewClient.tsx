@@ -14,6 +14,7 @@ import { CATEGORY_LABELS, humanFileSize } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
@@ -800,6 +801,7 @@ export function InboxReviewClient({
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
                     <input
                       id={`${doc.id}-endDate`}
+                      aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
                       type="date"
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
@@ -811,6 +813,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.contractAutoFilled.endDate, rowIsAi)}
                     />
+                    {!row.contract.endDate && <EndDateNote id={`${doc.id}-endDate-note`} />}
                   </RowField>
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
@@ -896,6 +899,7 @@ export function InboxReviewClient({
                   <RowField label="Warranty end date" htmlFor={`${doc.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate} isAi={rowIsAi}>
                     <input
                       id={`${doc.id}-warrantyEndDate`}
+                      aria-describedby={row.product.warrantyEndDate ? undefined : `${doc.id}-warrantyEndDate-note`}
                       type="date"
                       value={row.product.warrantyEndDate}
                       disabled={row.status === "saving"}
@@ -907,6 +911,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.productAutoFilled.warrantyEndDate, rowIsAi)}
                     />
+                    {!row.product.warrantyEndDate && <EndDateNote id={`${doc.id}-warrantyEndDate-note`} />}
                     <WarrantyLengthOffer
                       purchaseDate={row.product.purchaseDate}
                       endDate={row.product.warrantyEndDate}
