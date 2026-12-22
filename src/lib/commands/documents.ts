@@ -405,11 +405,15 @@ export async function recordExtractedTextCommand(
  * queued for it. One that finished on an earlier run is left as it is.
  */
 export async function giveUpExtractedTextCommand(kind: "CONTRACT" | "PRODUCT", id: string): Promise<void> {
-  const { count } = await KINDS[kind].delegate(prisma).updateMany({
-    where: { id, extractionStatus: "PENDING" },
-    data: { extractionStatus: "FAILED" },
-  });
-  if (count > 0 && kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
+  const pending = { extractionStatus: "PENDING" };
+  const failed = { extractionStatus: "FAILED" };
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({ where: { id, ...pending }, data: failed });
+  // Only the status changes, so the staged Item copy is updated directly: a
+  // full resync copies the file first, and the file may be what's missing
+  // (#767 review).
+  if (count > 0 && kind === "PRODUCT") {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+  }
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
