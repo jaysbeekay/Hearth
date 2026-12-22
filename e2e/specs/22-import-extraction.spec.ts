@@ -203,6 +203,44 @@ test.describe("bulk document import and extraction", () => {
     }
   });
 
+  test("the Inbox shows and saves a receipt's warranty details, and offers the printed length", async ({ page }) => {
+    const filename = `inbox-receipt-${Date.now()}.pdf`;
+    // The answers are the test's own: the Inbox scans every waiting row, and
+    // that would use up the server's scan limit.
+    await page.route("**/api/documents/inbox/*/extract", (route) =>
+      route.fulfill({
+        json: {
+          fields: { description: filename, purchaseDate: "2026-11-14", model: "WAN28281AU", serialNumber: "FD0123456789", vendor: "Harbour Appliances", warrantyMonths: "24" },
+          source: "heuristic",
+        },
+      }),
+    );
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([`Harbour Appliances ${filename}`]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    await row.getByLabel(/File .* as/).selectOption("PRODUCT");
+    await expect(row.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
+    await row.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(`Filed ${filename}`)).toBeVisible();
+
+    await page.goto("/products");
+    await page.getByRole("link", { name: filename }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
   // #788 — the full form used to set the end date to 12 months after purchase.
   test("Add warranty offers the printed length and never guesses an end date", async ({ page }) => {
     await page.goto("/products/new");

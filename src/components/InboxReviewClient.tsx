@@ -18,7 +18,7 @@ import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
-import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
+import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass } from "@/lib/ui";
@@ -482,7 +482,7 @@ export function InboxReviewClient({
         extractionReviewedOnSave({
           edited: row.edited === true,
           source: row.source ?? "none",
-          autoFilledCount: Object.values(row.contractAutoFilled).filter(Boolean).length,
+          autoFilledCount: scannedFieldCount(row.contractAutoFilled),
         })
           ? "1"
           : "0",
@@ -502,7 +502,7 @@ export function InboxReviewClient({
         extractionReviewedOnSave({
           edited: row.edited === true,
           source: row.source ?? "none",
-          autoFilledCount: Object.values(row.productAutoFilled).filter(Boolean).length,
+          autoFilledCount: scannedFieldCount(row.productAutoFilled),
         })
           ? "1"
           : "0",

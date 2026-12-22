@@ -1100,6 +1100,19 @@ test("contract and warranty forms say what a blank end date costs (#789)", async
   }
 });
 
+test("the end date note is left out for a contract that renews by itself (#789)", async ({ page }) => {
+  const noteFor = (renewal: string) =>
+    page.evaluate(
+      (type) =>
+        (window as unknown as { formFields: (kind: string, row: object) => string })
+          .formFields("contracts", { renewal_type: type, end_date: null })
+          .includes("data-no-end-date"),
+      renewal,
+    );
+  expect(await noteFor("MANUAL_RENEWAL")).toBe(true);
+  expect(await noteFor("AUTO_RENEW")).toBe(false);
+});
+
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
