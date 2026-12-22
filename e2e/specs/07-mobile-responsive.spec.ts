@@ -97,10 +97,10 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
     await expectNoHorizontalOverflow(page);
     // The filename gets room to show, not one or two letters.
     expect((await link.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(150);
-    await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${filename}`, exact: true })).toBeInViewport();
     // The older version's row is indented, so it's the narrowest one.
     expect((await olderLink.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(120);
-    await expect(page.getByRole("button", { name: `Delete ${olderFilename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${olderFilename}`, exact: true })).toBeInViewport();
   }
 
   // The same long filename on a phone-width Documents page card.

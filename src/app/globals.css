@@ -117,3 +117,13 @@ body {
     font-size: 16px;
   }
 }
+
+/* #795 — iOS gives a date field a width of its own, wider than its card, and
+   centres the date in it. */
+input[type="date"] {
+  appearance: none;
+  min-width: 0;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}

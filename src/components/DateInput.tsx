@@ -1,53 +1,97 @@
 "use client";
 
-import { useId, useState } from "react";
-import { formatDate } from "@/lib/utils";
+import { useCallback, useId, useImperativeHandle, useRef, useSyncExternalStore } from "react";
+import { AUTO_FILLED_EVENT } from "@/lib/autoFillHighlight";
+import { browserWritesDatesLike, cn, formatDate } from "@/lib/utils";
 import { useDateFormat } from "@/components/DateFormatProvider";
+import { useHasMounted } from "@/lib/useHasMounted";
+
+/**
+ * The date in the household's format, or nothing if the browser writes it in
+ * that order anyway. Only the browser knows, so this renders again once the
+ * page has loaded. It is a component of its own so that the field doesn't:
+ * React would then drop a date someone had already entered.
+ */
+function FormattedDate({ id, value }: { id: string; value: string }) {
+  const dateFormat = useDateFormat();
+  const shown = useHasMounted() && !browserWritesDatesLike(dateFormat);
+  return (
+    <p id={id} className={shown ? "mt-1 text-xs text-muted" : "hidden"}>
+      {shown && formatDate(value, dateFormat)}
+    </p>
+  );
+}
 
 /**
  * A native date field that also shows its value in the household's chosen
- * date format — see DateFormatProvider for why that's needed.
+ * date format when the browser would write it in another order — see
+ * DateFormatProvider for why that's needed.
  *
  * Drop-in for a plain date input: every prop is forwarded, so the
  * name/id/required/className each form already sets keeps working.
  */
 export function DateInput({
-  defaultValue,
-  onChange,
   ref,
+  className,
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue"> & {
+  value?: string;
+  defaultValue?: string;
   // Several forms hold a ref to flag auto-filled values (see
   // lib/autoFillHighlight). React 19 takes ref as an ordinary prop, so it just
   // needs declaring and forwarding.
   ref?: React.Ref<HTMLInputElement>;
 }) {
-  const dateFormat = useDateFormat();
-  const [value, setValue] = useState(typeof defaultValue === "string" ? defaultValue : "");
   const hintId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
 
-  // Only echo a complete, parseable date — half-typed states would flicker
-  // nonsense underneath the field.
-  const parsed = value && !Number.isNaN(new Date(value).getTime()) ? new Date(value) : null;
+  // Read from the field itself, not from change events: a scan writes to it
+  // directly, and React resets it after a save. A controlled field goes by its
+  // prop: rendering on the field's value before the form has taken it in would
+  // make React put the old value back.
+  const initial = props.value ?? props.defaultValue ?? "";
+  const subscribe = useCallback((notify: () => void) => {
+    const input = inputRef.current;
+    const form = input?.form;
+    // A form's reset event comes before its fields change.
+    const afterReset = () => setTimeout(notify);
+    input?.addEventListener("input", notify);
+    input?.addEventListener(AUTO_FILLED_EVENT, notify);
+    form?.addEventListener("reset", afterReset);
+    return () => {
+      input?.removeEventListener("input", notify);
+      input?.removeEventListener(AUTO_FILLED_EVENT, notify);
+      form?.removeEventListener("reset", afterReset);
+    };
+  }, []);
+  const value = useSyncExternalStore(
+    subscribe,
+    () => props.value ?? inputRef.current?.value ?? initial,
+    () => initial,
+  );
 
   return (
     <>
-      <input
-        {...props}
-        ref={ref}
-        type={"date"}
-        defaultValue={defaultValue}
-        aria-describedby={parsed ? hintId : props["aria-describedby"]}
-        onChange={(event) => {
-          setValue(event.target.value);
-          onChange?.(event);
-        }}
-      />
-      {parsed && (
-        <p id={hintId} className="mt-1 text-xs text-muted">
-          {formatDate(parsed, dateFormat)}
-        </p>
-      )}
+      <div className="relative">
+        <input
+          {...props}
+          ref={inputRef}
+          type={"date"}
+          aria-describedby={value ? hintId : props["aria-describedby"]}
+          className={cn(className, value === "" && "pointer-coarse:text-transparent")}
+        />
+        {/* #795 — iOS and Android draw an empty date field blank. */}
+        {value === "" && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-0 hidden h-9 items-center text-base text-muted pointer-coarse:flex"
+          >
+            Choose a date
+          </span>
+        )}
+      </div>
+      {value && <FormattedDate id={hintId} value={value} />}
     </>
   );
 }
