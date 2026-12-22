@@ -21,6 +21,11 @@ const config: CapacitorConfig = {
     // via a localStorage debounce flag (no query params are passed here).
     errorPath: "index.html",
   },
+  // Capacitor can be told, by any page it trusts, to start from other files on
+  // every later launch. Hearth never does that, and a server page mustn't.
+  cordova: {
+    preferences: { DisableDeploy: "true" },
+  },
   plugins: {
     CapacitorSQLite: {
       iosDatabaseLocation: "Library/CapacitorDatabase",

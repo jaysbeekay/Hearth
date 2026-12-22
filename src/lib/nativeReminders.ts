@@ -320,12 +320,15 @@ export function scheduleDeviceReminders(
 export async function turnOffDeviceReminders(): Promise<void> {
   const owner = deviceRemindersUser();
   write(USER_KEY, null);
+  const cancelled = cancelDeviceReminders(() => {
+    if (deviceRemindersUser() === owner) write(USER_KEY, null);
+  });
+  const asked = generation;
   try {
-    await cancelDeviceReminders(() => {
-      if (deviceRemindersUser() === owner) write(USER_KEY, null);
-    });
+    await cancelled;
   } catch (error) {
-    if (owner && deviceRemindersUser() === null) write(USER_KEY, owner);
+    // Unless a newer cancel is on its way: then they won't still be scheduled.
+    if (owner && asked === generation && deviceRemindersUser() === null) write(USER_KEY, owner);
     throw error;
   }
 }

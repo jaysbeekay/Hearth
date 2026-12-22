@@ -96,6 +96,8 @@ public class ServerUrlRulesTest {
         assertFalse(ServerUrlRules.isBundledPage("https://hearth.example.com/settings", local));
         assertFalse(ServerUrlRules.isBundledPage("http://localhost/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage("https://localhost:3000/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost.evil.example/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost@evil.example/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage(null, local));
     }
 
@@ -122,5 +124,14 @@ public class ServerUrlRulesTest {
         assertNull(ServerUrlRules.allowedNavigation("not a url"));
         assertArrayEquals(
                 new String[] {"hearth.example.com"}, ServerUrlRules.allowedNavigation("http://hearth.example.com"));
+        assertArrayEquals(
+                new String[] {"hearth.local"}, ServerUrlRules.allowedNavigation("http://me:secret@hearth.local:3000"));
+    }
+
+    @Test
+    public void anInternationalNameIsAllowedInTheFormTheWebViewUses() {
+        assertArrayEquals(
+                new String[] {"xn--bcher-kva.example", "https://xn--bcher-kva.example"},
+                ServerUrlRules.allowedNavigation("https://b\u00fccher.example"));
     }
 }

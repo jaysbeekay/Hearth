@@ -313,6 +313,15 @@ describe("when the phone app never answers", () => {
       expect(native.deviceRemindersUser()).toBeNull();
     });
 
+    it("stays off for the other member when the page asks again before the answer", async () => {
+      store.set("hearth.deviceReminders.user", "alice");
+      native.claimDeviceReminders("bob");
+      native.claimDeviceReminders("bob");
+      await oneSecondTooLate();
+      expect(cancelledIds()).toEqual([7]);
+      expect(native.deviceRemindersUser()).toBeNull();
+    });
+
     it("leaves Reminders scheduled since then alone", async () => {
       native.cancelDeviceReminders().catch(() => {});
       await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);

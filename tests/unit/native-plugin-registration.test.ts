@@ -69,6 +69,18 @@ describe("native plugin registration", () => {
     expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
   });
 
+  // #787 review — a page the app trusts could otherwise make its own files
+  // the app's start page for good, past the bundled-page checks of #712.
+  it("never starts from a page other than the one in the app", () => {
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/cordova: \{\s+preferences: \{ DisableDeploy: "true" \}/);
+    expect(read(path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor/CAPBridgeViewController.swift"))).toContain(
+      "if !isNewBinary && !descriptor.cordovaDeployDisabled {",
+    );
+    expect(
+      read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java")),
+    ).toContain("if (!isDeployDisabled() && !isNewBinary()) {");
+  });
+
   // #787 — the above leans on parts of Capacitor that aren't documented. If an
   // upgrade fails here, check on a device that an http server's pages can still
   // call native plugins, can't read the app's files, and that the app opens on

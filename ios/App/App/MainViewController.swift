@@ -17,7 +17,8 @@ class MainViewController: CAPBridgeViewController {
         // instanceDescriptor() names a plain-http server as the bridge's
         // serverURL only so that its pages are trusted. Undo what else that
         // does: the app still starts on its own bundled page, and the server's
-        // pages may not read the app's bundled and on-device files.
+        // pages may not fetch the app's files. They can still use the native
+        // plugins, as an https server's pages can.
         if let bridge = bridge as? CapacitorBridge {
             (webView as? BundledStartWebView)?.startURL = bridge.config.localURL
             bridge.webViewAssetHandler.setServerUrl(bridge.config.localURL)
