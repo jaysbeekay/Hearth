@@ -16,7 +16,7 @@ async function bootConnectedShell(
   await page.addInitScript(({ mode, serverUrl }) => {
     // What the native side keeps while the shell page is replaced (see
     // setServerUrl). It travels in window.name, which survives a reload.
-    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[] };
+    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean };
     const kept: NativeState | null = window.name ? JSON.parse(window.name) : null;
     window.name = "";
     const preferences = new Map<string, string>(kept?.preferences ?? []);
@@ -25,6 +25,7 @@ async function bootConnectedShell(
     const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
     let beingReplaced = false;
+    let opened = kept?.opened ?? false;
     if (mode && !kept) preferences.set("hearth.mobile.runtimeMode", mode);
 
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).__hearthStandaloneTest = {
@@ -48,7 +49,12 @@ async function bootConnectedShell(
           },
         },
         ServerConfig: {
-          getServerUrl: async () => ({ url: serverConfig.url }),
+          getServerUrl: async () => {
+            // Like the native plugins, says so once.
+            const answer = { url: serverConfig.url, opened };
+            opened = false;
+            return answer;
+          },
           setServerUrl: async ({ url }: { url: string }) => {
             serverConfig.url = url;
             savedUrls.push(url);
@@ -164,6 +170,32 @@ test("connected shell reports a server that bounced back once, then lets Connect
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect.poll(() => connectedNavigations(page)).toEqual([url]);
   await expect(page.locator("#connected-status")).toContainText(`Connecting to ${url}`);
+  expect(pageErrors).toEqual([]);
+});
+
+test("connected shell reconnects by itself when a page fails after the server had opened (#781)", async ({ page }) => {
+  const url = "https://saved.hearth.example";
+  const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: url });
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+
+  // Hearth opened, then a later page failed and the native side came back here.
+  await page.evaluate((saved) => {
+    window.name = JSON.stringify({
+      preferences: [["hearth.mobile.runtimeMode", "connected"]],
+      url: saved,
+      savedUrls: [],
+      navigations: [],
+      opened: true,
+    });
+  }, url);
+  await page.reload();
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+  await expect(page.locator("#connected-status")).toContainText(`Connecting to ${url}`);
+
+  // This time it never opened, so the app says so instead of trying forever.
+  await page.reload();
+  await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
+  expect(await connectedNavigations(page)).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 

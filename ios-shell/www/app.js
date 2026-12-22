@@ -705,7 +705,8 @@ function navigateToConnectedServer(rawUrl, path = "") {
 function recentFailedAttempt() {
   // #781: session storage lasts as long as this web view. If it holds an
   // attempt, that load failed and the native side came back here, however long
-  // that took. A new launch or a newly saved address starts without one.
+  // that took. A new launch or a newly saved address starts without one, and
+  // openConnected() drops one whose server did open.
   const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
   if (tried) return tried;
   try {
@@ -2167,7 +2168,10 @@ async function openConnected() {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
     return;
   }
-  const { url } = await ServerConfig.getServerUrl();
+  // `opened`: the server's page has loaded since the last time this was asked,
+  // so it was a later page that failed. Connect again, as on a new launch.
+  const { url, opened } = await ServerConfig.getServerUrl();
+  if (opened) forgetAttempt();
   if (url) $("server-url").value = url;
 }
 
