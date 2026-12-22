@@ -43,6 +43,10 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
+  const scans: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/extract")) scans.push(r.url());
+  });
   await page.goto("/documents/inbox");
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", {
     hasText: filename,
@@ -50,6 +54,9 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(row).toBeVisible();
 
   await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
+  // Once each: a second scan's answer would replace what's typed below.
+  expect(scans.length).toBeGreaterThan(0);
+  expect(scans).toEqual([...new Set(scans)]);
 
   // Force Contract regardless of computeInboxIntake's guess, so the field
   // locators below are unambiguous. Only re-select (which re-triggers a
