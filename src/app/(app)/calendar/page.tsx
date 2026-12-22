@@ -5,16 +5,16 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { env, isAppUrlConfigured } from "@/lib/env";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
-import { calendarKindLabel, getCalendarEvents } from "@/lib/calendarEvents";
+import { calendarKindLabel, getCalendarEvents, getNextCalendarEvent, MAX_UPCOMING_DAYS } from "@/lib/calendarEvents";
 import { getDueContext } from "@/lib/appSettings";
-import { addDays, type CalendarDay } from "@/lib/duePolicy";
+import { addDays, daysBetween, type CalendarDay } from "@/lib/duePolicy";
 import { formatDate, ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/utils";
 import { longMonthName, shortMonthName } from "@/lib/dateParts";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { CalendarSubscribeButton } from "@/components/CalendarSubscribeButton";
 import type { CalendarEvent } from "@/lib/calendarEvents";
-import { cardClass, chipClass, emptyStateClass, pillClass } from "@/lib/ui";
+import { cardClass, chipClass, emptyStateClass, inlineLinkClass, pillClass } from "@/lib/ui";
 import { BellOff } from "lucide-react";
 import { PageShell } from "@/components/ui/PageShell";
 import { WelcomeBanner } from "@/components/WelcomeBanner";
@@ -55,9 +55,13 @@ export default async function CalendarPage({
     prisma.user.findUnique({ where: { id: session.user.id }, select: { icalTokenHash: true } }),
   ]);
   const parsedHorizon = Number(horizonParam);
-  const horizon = HORIZONS.includes(parsedHorizon as (typeof HORIZONS)[number])
-    ? parsedHorizon
-    : DEFAULT_HORIZON;
+  const horizon =
+    Number.isInteger(parsedHorizon) && parsedHorizon > 0 && parsedHorizon <= MAX_UPCOMING_DAYS
+      ? parsedHorizon
+      : DEFAULT_HORIZON;
+  // #819 — the link to a next event past the longest range opens a range of
+  // its own, which gets a chip while it's in use.
+  const horizons = HORIZONS.some((h) => h === horizon) ? HORIZONS : [...HORIZONS, horizon].sort((a, b) => a - b);
 
   // #372 — set by the redirect after accepting an invite.
   const memberCount = welcome === "1" ? await prisma.user.count() : 0;
@@ -69,6 +73,11 @@ export default async function CalendarPage({
 
   const due = await getDueContext();
   const events = await getCalendarEvents(enabledModules, due, addDays(due.today, horizon));
+
+  // #819 — an empty range names what comes next and links to the range that shows it.
+  const next = events.length === 0 ? await getNextCalendarEvent(enabledModules, due) : null;
+  const daysToNext = next ? daysBetween(due.today, next.date) : 0;
+  const nextHorizon = HORIZONS.find((h) => h >= daysToNext) ?? daysToNext;
 
   // Group by year-month
   const grouped = new Map<string, CalendarEvent[]>();
@@ -103,7 +112,7 @@ export default async function CalendarPage({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {HORIZONS.map((h) => (
+        {horizons.map((h) => (
           <Link
             key={h}
             href={`/calendar?horizon=${h}`}
@@ -116,9 +125,17 @@ export default async function CalendarPage({
       </div>
 
       {months.length === 0 ? (
-        <p className={emptyStateClass()}>
-          Nothing coming up in the next {horizon} days.
-        </p>
+        <div className={emptyStateClass("space-y-1")}>
+          <p>Nothing coming up in the next {horizon} days.</p>
+          {next && (
+            <p>
+              Next is {next.title} on {formatDate(`${next.date}T00:00:00.000Z`, dateFormat)}.{" "}
+              <Link href={`/calendar?horizon=${nextHorizon}`} className={inlineLinkClass}>
+                Show the next {nextHorizon} days
+              </Link>
+            </p>
+          )}
+        </div>
       ) : (
         months.map(([key, monthEvents]) => (
           <section key={key}>

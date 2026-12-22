@@ -54,6 +54,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Clearer feedback in a few places** (#819).
+  - My account → Notifications says "Email not set up", not "Email on", when
+    the server can't send email.
+  - "Notify this device" says "Turning on…" as soon as you press it, until the
+    confirmation appears.
+  - Upload's back link returns to the page you opened it from, such as
+    Warranties.
+  - When Upcoming has nothing in the range you picked, it names the next event
+    and links to a range that shows it.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same

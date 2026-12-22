@@ -35,6 +35,7 @@ import { TakePhotoButton } from "@/components/TakePhotoButton";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { buttonClass, sectionHeadingClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -195,7 +196,7 @@ export default async function DashboardPage() {
         {canWrite && (
           <div className="flex flex-wrap items-center gap-2">
             <TakePhotoButton />
-            <Link href="/import" className={`${buttonClass("secondary")} gap-2`}>
+            <Link href={uploadHref("/dashboard")} className={`${buttonClass("secondary")} gap-2`}>
               <Upload size={16} />
               {/* Shortened on phones so it fits beside Take photo and Add. */}
               <span>

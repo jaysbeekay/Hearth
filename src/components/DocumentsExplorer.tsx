@@ -15,6 +15,7 @@ import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } 
 import { buttonClass, emptyStateClass, selectClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 // #374 — a Document attached to a record can be shared; an Inbox file
 // (served from its own route) can't.
@@ -102,7 +103,7 @@ export function DocumentsExplorer({
     return (
       <div className={emptyStateClass("flex flex-col items-center gap-3")}>
         <p className="text-sm text-muted">No documents uploaded yet.</p>
-        <Link href="/import" className={buttonClass("primary")}>
+        <Link href={uploadHref("/documents")} className={buttonClass("primary")}>
           <Upload size={16} />
           Upload a document
         </Link>
