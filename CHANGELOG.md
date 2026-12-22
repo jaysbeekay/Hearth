@@ -54,6 +54,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The phone app says up front what costs money** (#791). "Use on this
+  device" now says it's a one-time purchase, and "Connect to my server" that
+  it's free. If the store can't be reached, the app explains it in plain
+  words with a Try again button instead of showing the purchase library's
+  error.
+
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
