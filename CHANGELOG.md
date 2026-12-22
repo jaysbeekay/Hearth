@@ -54,24 +54,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in
   the row.
-
 - **Hearth says when a missing end date means no reminders** (#789). A
   contract or warranty with a blank end date now shows a short note on every
   form, Upload and the Inbox included, and the saved record has an "Add end
   date" button. You can still save without one, and contracts that renew
   automatically aren't asked.
-
-- **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
-  warranty: 24 months" was read as the brand, and the printed warranty end
-  date was missed. Upload and the Inbox now also show and save the model,
-  serial number and vendor. When only a length is printed, Hearth offers the
-  end date it gives as a button. Add warranty no longer fills in an end date
-  12 months after purchase. The standalone app reads receipts the same way.
-
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -103,6 +99,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The standalone phone app had the same gap in its device Reminders and now
   drops them when Vehicles is hidden. Turning Vehicles back on brings the
   Reminders back.
+- **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
+  warranty: 24 months" was read as the brand, and the printed warranty end
+  date was missed. Upload and the Inbox now also show and save the model,
+  serial number and vendor. When only a length is printed, Hearth offers the
+  end date it gives as a button. Add warranty no longer fills in an end date
+  12 months after purchase. The standalone app reads receipts the same way.
 - **Assistant: a re-opened conversation shows its past proposals as expired
   (#610).** A proposal card ("add this contract?") lived only in the page
   that received it, so reloading or switching conversations made it vanish
@@ -122,6 +124,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
