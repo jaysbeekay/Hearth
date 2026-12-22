@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { describe, expect, it } from "vitest";
@@ -20,6 +20,16 @@ describe("item stage backfill target guard", () => {
     expect(() => assertDisposableTargets([path.join(live, "app.db")], env)).toThrow(/Refusing/);
     expect(() => assertDisposableTargets([path.join(live, "uploads")], env)).toThrow(/Refusing/);
     expect(() => assertDisposableTargets([path.join(live, "uploads", "items")], env)).toThrow(/Refusing/);
+  });
+
+  // #847 — a folder the backfill would create has no real path of its own yet.
+  it("refuses a new folder inside the live uploads tree reached through a symlink", () => {
+    const link = path.join(copy, "link-to-live");
+    symlinkSync(live, link);
+    expect(() => assertDisposableTargets([path.join(link, "uploads", "new", "items")], env)).toThrow(/Refusing/);
+    // The other way round: the shell's own path goes through the link.
+    const linked = { UPLOADS_DIR: path.join(link, "not-made-yet") };
+    expect(() => assertDisposableTargets([path.join(live, "not-made-yet")], linked)).toThrow(/Refusing/);
   });
 
   it("recognises a live DATABASE_URL that carries SQLite query parameters", () => {

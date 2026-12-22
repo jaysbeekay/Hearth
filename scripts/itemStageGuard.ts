@@ -23,11 +23,14 @@ const PRIMARY_CONFIRMATION = "yes-i-have-a-fresh-backup";
 const COPY_CONFIRMATION = "yes-this-is-a-scratch-copy";
 const DEFAULT_LIVE = ["./data/app.db", "./data/uploads", "/app/data/app.db", "/app/data/uploads"];
 
+/** The path with symlinks resolved. A part that doesn't exist yet is kept as given (#847). */
 function real(p: string): string {
+  const full = path.resolve(p);
   try {
-    return realpathSync(p);
+    return realpathSync(full);
   } catch {
-    return path.resolve(p);
+    const parent = path.dirname(full);
+    return parent === full ? full : path.join(real(parent), path.basename(full));
   }
 }
 
