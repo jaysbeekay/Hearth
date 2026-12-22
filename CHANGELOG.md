@@ -15,7 +15,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   connection test. An Ollama on your own network works as before, unless
   BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
   calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
-  no longer applies to them. With it, nothing changes.
+  no longer applies to them. If Hearth can only reach the internet through a
+  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
+  changes.
 
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
   outbound check** (#709). The check looked up the destination's name, and
