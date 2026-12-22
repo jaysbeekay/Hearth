@@ -304,4 +304,33 @@ test("a purchase that works but can't open the app doesn't read as a failed paym
   });
   await page.getByRole("button", { name: "Buy standalone unlock" }).click();
   await expect(page.locator("#paywall-status")).toHaveText("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
+  // It's paid for: buying again would only get an "already owned" error.
+  await expect(page.getByRole("button", { name: "Buy standalone unlock" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Restore purchases" })).toBeEnabled();
+});
+
+test("Try again can't be tapped twice while it is checking", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await failStore(page, ["getOfferings"]);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  const retry = page.locator("#paywall-retry-button");
+  await expect(retry).toBeVisible();
+
+  await page.evaluate(() => {
+    const { Plugins } = (window as unknown as { Capacitor: { Plugins: { Purchases: Record<string, unknown> } } }).Capacitor;
+    Plugins.Purchases.getCustomerInfo = () =>
+      new Promise((resolve) => {
+        (window as Window & { __answerStore?: () => void }).__answerStore = () =>
+          resolve({ customerInfo: { entitlements: { active: {} } } });
+      });
+  });
+  await retry.click();
+  await expect(retry).toBeDisabled();
+  await page.evaluate(() => {
+    (window as Window & { __fixStore?: () => void }).__fixStore?.();
+    (window as Window & { __answerStore?: () => void }).__answerStore?.();
+  });
+  await expect(page.locator("#paywall-price")).toContainText("$9.99");
+  await expect(retry).toBeEnabled();
 });

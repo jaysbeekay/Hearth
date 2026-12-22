@@ -128,14 +128,14 @@ on #399 so the release has evidence, not just this document.
 | --- | --- |
 | Fresh install, buy | Unlocks; standalone mode opens |
 | Cancel the purchase sheet | Stays locked, no error loop, can retry |
-| Purchase fails (e.g. card declined in sandbox) | Stays locked with an error message |
+| Purchase fails (e.g. card declined in sandbox) | Stays locked with "The purchase didn't finish. Try again, or tap Restore purchases if you were charged." |
 | Already owned, tap Buy | Store reports already owned; Restore unlocks |
 | Delete and reinstall, Restore purchases | Unlocks |
 | New device, same store account, Restore | Unlocks |
 | Different store account on the same device, Restore | Stays locked |
 | Sandbox purchase, then a production build | Sandbox purchase doesn't carry over |
 | Unlocked, then airplane mode and relaunch | Still opens (SDK-cached entitlement) |
-| No network on first paywall open | "Could not load purchase details", no crash, recovers when online |
+| No network on first paywall open | "Couldn't load the price. Check your internet connection and try again." with a **Try again** button, no crash, recovers when online |
 | Refund issued in the store | Entitlement goes inactive after RevenueCat syncs; the app locks at the next cold launch (the shell checks the entitlement only when it opens standalone mode at launch, not on resume or while a session is open) |
 
 **Dependencies**
