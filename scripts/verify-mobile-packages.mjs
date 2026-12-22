@@ -263,6 +263,11 @@ assertEqual(
   ].join("\n"),
   "Android merged manifest permissions",
 );
+// #840: the plugin's receiver stays private to the app, and also runs after an update.
+const restoreReceiver = mergedManifest.match(/<receiver\s[^>]*LocalNotificationRestoreReceiver"[\s\S]*?<\/receiver>/)?.[0] ?? "";
+for (const marker of ['android:exported="false"', "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.BOOT_COMPLETED"]) {
+  assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
+}
 
 const apkPath = join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
 requireFile(apkPath);
