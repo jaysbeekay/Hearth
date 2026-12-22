@@ -25,6 +25,9 @@ test.describe("on a touch screen", () => {
   test("a date the app fills in never sits under the hint", async ({ page }) => {
     await page.goto("/products/new");
     await expect(field(page).getByText(HINT)).toBeVisible();
+    // The suggestion needs the page's scripts, and the hint shows before them.
+    // The submit button is disabled until the page is ready (#609).
+    await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
     // Choosing a purchase date suggests a warranty end date a year later.
     await page.locator("#purchaseDate").fill("2026-07-29");
     await page.locator("#purchaseDate").blur();
