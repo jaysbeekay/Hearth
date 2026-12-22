@@ -673,6 +673,12 @@ function normalizeUrl(raw) {
 
 function recordAttempt(url) {
   localStorage.setItem(LAST_ATTEMPT_KEY, JSON.stringify({ url, ts: Date.now() }));
+  sessionStorage.setItem(LAST_ATTEMPT_KEY, url);
+}
+
+function forgetAttempt() {
+  localStorage.removeItem(LAST_ATTEMPT_KEY);
+  sessionStorage.removeItem(LAST_ATTEMPT_KEY);
 }
 
 // `path` is a Siri route's server path (#533), from the fixed list in
@@ -697,6 +703,11 @@ function navigateToConnectedServer(rawUrl, path = "") {
 }
 
 function recentFailedAttempt() {
+  // #781: session storage lasts as long as this web view. If it holds an
+  // attempt, that load failed and the native side came back here, however long
+  // that took. A new launch or a newly saved address starts without one.
+  const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
+  if (tried) return tried;
   try {
     const raw = localStorage.getItem(LAST_ATTEMPT_KEY);
     if (!raw) return null;
@@ -2168,7 +2179,7 @@ async function autoConnectIfSaved() {
   $("server-url").value = normalizedUrl;
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
-    localStorage.removeItem(LAST_ATTEMPT_KEY);
+    forgetAttempt();
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
     return;
   }

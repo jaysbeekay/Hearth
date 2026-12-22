@@ -166,3 +166,26 @@ test("connected shell reports a server that bounced back once, then lets Connect
   await expect(page.locator("#connected-status")).toContainText(`Connecting to ${url}`);
   expect(pageErrors).toEqual([]);
 });
+
+test("connected shell doesn't keep retrying a server that takes a long time to fail (#781)", async ({ page }) => {
+  const url = "https://saved.hearth.example";
+  const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: url });
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+
+  // A server that is switched off can take a minute to fail.
+  const aMinutePasses = () =>
+    page.evaluate((saved) => {
+      localStorage.setItem("lastConnectAttempt", JSON.stringify({ url: saved, ts: Date.now() - 60_000 }));
+    }, url);
+  await aMinutePasses();
+  await page.reload();
+  await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
+  expect(await connectedNavigations(page)).toEqual([]);
+
+  // The next launch has a new web view, so it tries again by itself.
+  await aMinutePasses();
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+  expect(pageErrors).toEqual([]);
+});
