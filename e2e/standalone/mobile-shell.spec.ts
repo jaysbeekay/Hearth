@@ -643,7 +643,10 @@ test.beforeEach(async ({ page }) => {
             // "hearth-test-query-error" names text whose queries fail.
             const failing = testFlag("hearth-test-query-error");
             if (failing && statement.includes(failing)) throw new Error("Bridge timed out");
-            return { values: rowsFor(statement, values) };
+            const rows = rowsFor(statement, values) as Record<string, unknown>[];
+            // The iOS plugin puts a row of column names before any results (#782).
+            const ios = (testFlag("hearth-test-platform") ?? "ios") === "ios";
+            return { values: ios && rows.length > 0 ? [{ ios_columns: Object.keys(rows[0]) }, ...rows] : rows };
           },
           // Recorded like run(), one entry per statement, tagged so a test
           // can tell the statements went in together.
@@ -1875,6 +1878,28 @@ test("standalone still merges an older unencrypted JSON backup", async ({ page }
   // Merge keeps what was already on the phone.
   expect(rowsByTable.contracts.map((row) => row.title)).toContain("Broadband Plan");
   expect(sqliteRuns.some((run) => run.statement.startsWith("DELETE FROM"))).toBe(false);
+});
+
+test("standalone drops the iOS plugin's column-name row from every query (#782)", async ({ page }) => {
+  await page.locator('.bottom-nav [data-record-type="contracts"]').click();
+  await expect(page.locator('[data-open-record="contracts"]')).toHaveCount(1);
+  await expect(page.locator('[data-open-record="contracts"]')).toContainText("Broadband Plan");
+
+  const { mock, backup } = await page.evaluate(async () => {
+    const shell = window as unknown as {
+      Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } };
+      readBackupTables: () => Promise<{ tables: Record<string, Record<string, unknown>[]> }>;
+    };
+    return {
+      mock: (await shell.Capacitor.Plugins.CapacitorSQLite.query({ statement: "SELECT * FROM contracts" })).values,
+      backup: (await shell.readBackupTables()).tables,
+    };
+  });
+  // The mock does return the row, as the iOS plugin does.
+  expect(mock[0]).toHaveProperty("ios_columns");
+  const rows = Object.values(backup).flat();
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter((row) => "ios_columns" in row)).toEqual([]);
 });
 
 test("standalone dashboard asks for a backup until one is made", async ({ page }) => {
@@ -3314,7 +3339,7 @@ const deletedDocuments = (runs: Run[]) => runs.filter((run) => run.statement ===
 async function savedDocuments(page: ShellPage) {
   return page.evaluate(async () => {
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } } }).Capacitor.Plugins.CapacitorSQLite;
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values;
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row));
   });
 }
 
@@ -3923,7 +3948,7 @@ test("standalone the purge statements leave a row that is no longer in Trash alo
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: Sqlite } } }).Capacitor.Plugins.CapacitorSQLite;
     await sqlite.run({ statement: "UPDATE documents SET deleted_at = NULL, version = version + 1 WHERE id = ?", values: ["version-2"] });
     await (window as unknown as { purgeDocument: (id: string) => Promise<unknown> }).purgeDocument("version-2");
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.map((row) => [row.id, row.supersedes_id]);
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row)).map((row) => [row.id, row.supersedes_id]);
   });
   // purgeDocument re-reads the row, finds it live and does nothing.
   expect(result).toContainEqual(["version-2", "version-1"]);

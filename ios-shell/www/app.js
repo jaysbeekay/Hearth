@@ -818,7 +818,9 @@ async function run(statement, values = []) {
 
 async function query(statement, values = []) {
   const result = await SQLite.query({ database: DB, statement, values });
-  return (result.values ?? []).filter((row) => Object.keys(row).length > 0);
+  // #782: on iOS the plugin puts a row of column names ({ ios_columns: [...] })
+  // before any results. Its own JS wrapper removes it; this calls the plugin directly.
+  return (result.values ?? []).filter((row) => Object.keys(row).length > 0 && !("ios_columns" in row));
 }
 
 async function loadData() {
