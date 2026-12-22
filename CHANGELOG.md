@@ -62,6 +62,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
+  the Inbox and the Item form now have a Currency field, starting on your
+  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
+  that name no currency use the household's, and the Assistant uses yours.
+  Records already saved aren't changed: if you don't use AUD, check the ones you
+  uploaded, and your Items.
 - **A scan that was refused no longer reads as one that found nothing** (#827).
   Past the scan limit, the Inbox and Upload said they couldn't detect anything
   in the document. They now say it wasn't scanned and when to scan again, and
