@@ -9,15 +9,23 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **AI provider calls, including Ollama, connect only to an address that
+  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
+  (#709). A refused address is now given as the reason in the Ollama
+  connection test. An Ollama on your own network works as before, unless
+  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
+  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
+  no longer applies to them. With it, nothing changes.
+
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
   outbound check** (#709). The check looked up the destination's name, and
   then the request looked it up again, so a name that changed its answer in
   between (DNS rebinding) could reach a cloud metadata address, or a local
   one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
   check itself, and the delivery log says "Refused to deliver" with the
-  reason. AI provider calls follow in #769. These requests now connect
-  directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting doesn't apply
-  to them. A name with any metadata address among its answers is refused.
+  reason. These requests now connect directly, so an HTTP(S)_PROXY or
+  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
+  address among its answers is refused.
 
 - **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
   provider calls (including Ollama) checked the configured URL but then
