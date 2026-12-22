@@ -6952,9 +6952,10 @@ function isNativeCancel(error) {
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
+	    // #781: saving rebuilds the native web view, and the new page connects in
+	    // autoConnectIfSaved(). This page must not record an attempt or navigate
+	    // too: the new one would take that attempt for a failed load.
 	    await ServerConfig.setServerUrl({ url });
-	    recordAttempt(url);
-	    navigateToConnectedServer(url);
 	  } catch (error) {
 	    // #712 review: turning down the native "Switch Hearth server?" prompt
 	    // isn't an error.

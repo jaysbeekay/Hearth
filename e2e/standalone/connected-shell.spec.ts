@@ -14,19 +14,26 @@ async function bootConnectedShell(
   });
 
   await page.addInitScript(({ mode, serverUrl }) => {
-    const preferences = new Map<string, string>();
-    const serverConfig = { url: serverUrl ?? "" };
-    const savedUrls: string[] = [];
-    const navigations: string[] = [];
+    // What the native side keeps while the shell page is replaced (see
+    // setServerUrl). It travels in window.name, which survives a reload.
+    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[] };
+    const kept: NativeState | null = window.name ? JSON.parse(window.name) : null;
+    window.name = "";
+    const preferences = new Map<string, string>(kept?.preferences ?? []);
+    const serverConfig = { url: kept?.url ?? serverUrl ?? "" };
+    const savedUrls: string[] = kept?.savedUrls ?? [];
+    const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
-    if (mode) preferences.set("hearth.mobile.runtimeMode", mode);
+    let beingReplaced = false;
+    if (mode && !kept) preferences.set("hearth.mobile.runtimeMode", mode);
 
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).__hearthStandaloneTest = {
       savedUrls,
       navigations,
       importedCertificates,
       onConnectedNavigate: (url: string) => {
-        navigations.push(url);
+        // A page whose web view is being replaced can't open anything.
+        if (!beingReplaced) navigations.push(url);
       },
     };
     (window as Window & { Capacitor?: unknown }).Capacitor = {
@@ -45,6 +52,14 @@ async function bootConnectedShell(
           setServerUrl: async ({ url }: { url: string }) => {
             serverConfig.url = url;
             savedUrls.push(url);
+            // Both native plugins resolve the call and then rebuild the shell,
+            // so the old page runs on for a moment before the new one loads.
+            beingReplaced = true;
+            setTimeout(() => {
+              const state: NativeState = { preferences: [...preferences], url, savedUrls, navigations };
+              window.name = JSON.stringify(state);
+              location.reload();
+            }, 50);
             return {};
           },
           importClientCertificate: async () => {
@@ -58,6 +73,12 @@ async function bootConnectedShell(
 
   await page.goto(shellUrl);
   return { pageErrors };
+}
+
+function connectedNavigations(page: Page) {
+  return page.evaluate(
+    () => (window as Window & { __hearthStandaloneTest?: { navigations: string[] } }).__hearthStandaloneTest?.navigations,
+  );
 }
 
 test("connected shell rejects unsafe public HTTP server URLs", async ({ page }) => {
@@ -75,12 +96,13 @@ test("connected shell rejects unsafe public HTTP server URLs", async ({ page }) 
   expect(pageErrors).toEqual([]);
 });
 
-test("connected shell saves and opens HTTPS self-hosted server URLs immediately", async ({ page }) => {
+test("connected shell saves and opens HTTPS self-hosted server URLs once, after the native reload (#781)", async ({ page }) => {
   const { pageErrors } = await bootConnectedShell(page);
   await page.getByRole("button", { name: "Connect to my server" }).click();
   await page.locator("#server-url").fill("https://hearth.example.com///");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
 
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.example.com"]);
   await expect(page.locator("#connected-status")).toContainText("Connecting to https://hearth.example.com");
   const state = await page.evaluate(() => {
     return (window as Window & { __hearthStandaloneTest?: { savedUrls: string[]; navigations: string[] } }).__hearthStandaloneTest;
@@ -95,6 +117,7 @@ test("connected shell allows local HTTP development and imports client certifica
   await page.getByRole("button", { name: "Connect to my server" }).click();
   await page.locator("#server-url").fill("http://localhost:3000");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://localhost:3000"]);
   await page.getByRole("button", { name: "Import client certificate" }).click();
 
   await expect(page.locator("#connected-status")).toContainText("Imported certificate: Test certificate");
@@ -125,5 +148,21 @@ test("connected shell autoconnects to a remembered server once", async ({ page }
     return (window as Window & { __hearthStandaloneTest?: { navigations: string[] } }).__hearthStandaloneTest;
   });
   expect(state?.navigations).toEqual(["https://saved.hearth.example"]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("connected shell reports a server that bounced back once, then lets Connect try again (#781)", async ({ page }) => {
+  const url = "https://saved.hearth.example";
+  const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: url });
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+
+  // The native error path loads the shell again when the server can't be reached.
+  await page.reload();
+  await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
+  expect(await connectedNavigations(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
+  await expect(page.locator("#connected-status")).toContainText(`Connecting to ${url}`);
   expect(pageErrors).toEqual([]);
 });
