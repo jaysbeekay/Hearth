@@ -54,6 +54,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
+  launch because the iOS 27 SDK requires the scene life cycle, which the app
+  now uses. If the app can't restart to use a new server address, it now says
+  so instead of doing nothing.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
