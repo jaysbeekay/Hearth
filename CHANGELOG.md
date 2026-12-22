@@ -44,6 +44,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
+  Vehicles off hid them everywhere except the Reminder scheduler, Reminder
+  health and the test Reminder, which kept reminding about their rego,
+  insurance and service dates. These now load Due records through the same
+  module, which applies the module gates, Trash and Archived filters once.
+  The standalone phone app had the same gap in its device Reminders and now
+  drops them when Vehicles is hidden. Turning Vehicles back on brings the
+  Reminders back.
 - **Assistant: a re-opened conversation shows its past proposals as expired
   (#610).** A proposal card ("add this contract?") lived only in the page
   that received it, so reloading or switching conversations made it vanish

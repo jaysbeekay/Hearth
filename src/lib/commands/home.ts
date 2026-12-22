@@ -120,7 +120,7 @@ export async function setPropertyRentedCommand(id: string, isRented: boolean, ac
 // #355 — Archive: the household no longer has the Property (sold, or its
 // lease ended). Not Trash: it stays where it is, viewable, with its
 // Maintenance records, Tenancies and Documents, but its Tenancy's lease end
-// stops being Due and stops getting Reminders (src/lib/tenancies.ts).
+// stops being Due and stops getting Reminders (src/lib/loadDueRecords.ts).
 // Archiving an already Archived one keeps its original date. A Property in
 // Trash is read-only, so it can't be archived or unarchived until restored.
 // Contracts linked to it are untouched: a Contract is its own Due source.
