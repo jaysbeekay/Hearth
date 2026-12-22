@@ -41,7 +41,15 @@ export function requestHost(headers: Headers): string | null {
  */
 export function passkeyUnavailableReason(host: string | null): string | null {
   if (!passkeysEnabled()) return PASSKEYS_NEED_APP_URL;
-  const expected = new URL(env.appUrl).host;
+  // The login page calls this on every render, so a malformed APP_URL (say,
+  // no scheme) turns passkeys off rather than throwing and taking password
+  // sign-in down with it (#759 review).
+  let expected: string;
+  try {
+    expected = new URL(env.appUrl).host;
+  } catch {
+    return "Passkeys are off: APP_URL isn't a valid URL. Set it to the full address you open Hearth on, such as https://hearth.example.com, then restart Hearth.";
+  }
   if (host && host.toLowerCase() !== expected.toLowerCase()) {
     return `Passkeys only work when you open Hearth at ${expected}, the address in APP_URL. Set APP_URL to the address you use, then restart Hearth.`;
   }
@@ -130,7 +138,8 @@ export async function authorizePasskey(
   input: PasskeySignInInput | undefined,
   browserChallenge: string | null,
 ) {
-  if (!passkeysEnabled()) return null;
+  // No host here: this only checks APP_URL is set and parses.
+  if (passkeyUnavailableReason(null)) return null;
   if (
     typeof input?.credentialId !== "string" ||
     typeof input.assertionJSON !== "string" ||
@@ -210,7 +219,8 @@ export async function verifyPasskeyRegistration(
   userId: string,
   response: RegistrationResponseJSON,
 ): Promise<RegistrationResult> {
-  if (!passkeysEnabled()) return { ok: false, status: 503, error: PASSKEYS_NEED_APP_URL };
+  const unavailable = passkeyUnavailableReason(null);
+  if (unavailable) return { ok: false, status: 503, error: unavailable };
   const pending = await prisma.passkeyChallenge.findMany({
     where: { userId, type: "registration", expiresAt: { gt: new Date() } },
     select: { challenge: true },

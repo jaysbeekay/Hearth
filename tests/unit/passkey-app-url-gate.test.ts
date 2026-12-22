@@ -163,6 +163,17 @@ describe("passkeys with APP_URL for another address (#628, #759 review)", () => 
     expect(res.status).toBe(200);
   });
 
+  // #759 review (Codex): the login page calls this on every render, so a
+  // malformed APP_URL must turn passkeys off, not throw and break password
+  // sign-in.
+  it("turns passkeys off, without throwing, when APP_URL isn't a URL", async () => {
+    vi.resetModules();
+    vi.stubEnv("APP_URL", "hearth.example.com");
+    const fresh = await import("@/lib/passkeyAuth");
+    expect(() => fresh.passkeyUnavailableReason("hearth.example.com")).not.toThrow();
+    expect(fresh.passkeyUnavailableReason("hearth.example.com")).toMatch(/APP_URL isn't a valid URL/);
+  });
+
   it("prefers X-Forwarded-Host, as the origin check does", () => {
     const viaProxy = new Headers({ host: "hearth:3000", "x-forwarded-host": "localhost:3000" });
     expect(requestHost(viaProxy)).toBe("localhost:3000");
