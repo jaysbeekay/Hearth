@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { toTranscript } from "@/lib/chat/transcript";
 
 // Plain data-fetchers (not a "use server" action file) — called from the
 // Assistant server component, not invoked directly from the client.
@@ -15,11 +16,11 @@ export async function getChatThreadMessages(userId: string, threadId: string) {
   const thread = await prisma.chatThread.findUnique({ where: { id: threadId } });
   if (!thread || thread.createdById !== userId) return null;
 
-  const messages = await prisma.chatMessage.findMany({
-    where: { threadId, role: { in: ["USER", "ASSISTANT"] } },
+  // Tool results too: a proposal's is how its expired note comes back (#610).
+  const rows = await prisma.chatMessage.findMany({
+    where: { threadId },
     orderBy: { createdAt: "asc" },
+    select: { id: true, role: true, content: true, toolName: true },
   });
-  // Assistant turns that only requested tool calls (no visible text) are
-  // internal plumbing, not part of the transcript shown to the user.
-  return messages.filter((m) => m.role === "USER" || m.content.trim().length > 0);
+  return toTranscript(rows);
 }

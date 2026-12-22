@@ -44,6 +44,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Assistant: a re-opened conversation shows its past proposals as expired
+  (#610).** A proposal card ("add this contract?") lived only in the page
+  that received it, so reloading or switching conversations made it vanish
+  while the reply still said a card was waiting. Each past proposal now comes
+  back as a read-only note under its reply ("Add contract "Broadband": this
+  proposal has expired. Ask again to make the change."). It can't be
+  confirmed any more, so an old card can't save stale details over newer
+  edits.
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
   registration failed", or, on localhost, saved a passkey that stopped working

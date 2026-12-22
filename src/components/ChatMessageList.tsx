@@ -2,8 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { bannerClass } from "@/lib/ui";
 import { scrollBehavior } from "@/lib/reducedMotion";
 import { ProposedActionCard, type ProposedAction } from "@/components/ProposedActionCard";
+
+/** #610 — a proposal from an earlier visit, shown read-only: its card can't be confirmed any more. */
+export interface ExpiredProposal {
+  id: string;
+  summary: string;
+}
 
 export interface DisplayMessage {
   id: string;
@@ -16,6 +23,8 @@ export interface DisplayMessage {
   // A guarded write the assistant proposed during this turn — rendered as a
   // confirm/cancel card; nothing is written until the user confirms it.
   proposedActions?: ProposedAction[];
+  // Proposals this reply offered on an earlier visit (#610).
+  expiredProposals?: ExpiredProposal[];
 }
 
 export function ChatMessageList({
@@ -68,6 +77,15 @@ export function ChatMessageList({
                 <span className="ml-0.5 inline-block w-1.5 animate-pulse motion-reduce:animate-none">▍</span>
               )}
             </div>
+            {message.expiredProposals?.map((proposal) => (
+              <p
+                key={proposal.id}
+                className={bannerClass("neutral", "mt-2 text-sm")}
+                data-testid="expired-proposal"
+              >
+                {proposal.summary}: this proposal has expired. Ask again to make the change.
+              </p>
+            ))}
             {message.proposedActions?.map((action) => (
               <ProposedActionCard
                 key={action.id}
