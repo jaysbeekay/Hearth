@@ -59,6 +59,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   links now say which one is on. Wide tables on Spending and the trade import
   can be scrolled from the keyboard. Every page and every screen of the phone
   app has one main area, and headings no longer skip a level.
+- **No blank records in the iPhone app's standalone mode** (#782). Every list
+  started with an empty card, because the iOS database plugin puts a row of
+  column names before its results and the app took it for a record. The same
+  row broke renewing a contract, restoring or deleting a document from
+  Recently deleted, the saved name and currency, and backups. A backup made
+  on an iPhone before this fix can be restored again.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
