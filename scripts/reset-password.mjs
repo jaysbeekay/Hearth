@@ -47,8 +47,6 @@ function databaseFile() {
   if (!url.startsWith("file:")) fail("DATABASE_URL must be a file: path.");
   const file = path.resolve(root, url.slice("file:".length).split("?")[0]);
   // Opening a missing file would create an empty database there.
-  // The path is the operator's own DATABASE_URL, never a request's.
-  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!existsSync(file)) fail(`No Hearth database at ${file}. Run this where Hearth runs, with the same DATABASE_URL.`);
   return file;
 }
@@ -59,8 +57,6 @@ function databaseFile() {
  */
 function runAsOwnerOf(file) {
   if (process.getuid?.() !== 0) return;
-  // The path is the operator's own DATABASE_URL, never a request's.
-  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const { uid, gid } = statSync(file);
   if (uid === 0) return;
   process.setgroups([gid]);
