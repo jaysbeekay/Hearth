@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
 import { PASSKEY_PASSWORD_REQUIRED, passkeyRegisterOptionsSchema } from "@/lib/validation/auth";
+import { passkeyUnavailableReason, requestHost } from "@/lib/passkeyAuth";
 import {
   parseTransports,
   SUPPORTED_ALGORITHM_IDS,
@@ -18,6 +19,10 @@ export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const unavailable = passkeyUnavailableReason(requestHost(request.headers));
+  if (unavailable) {
+    return NextResponse.json({ error: unavailable }, { status: 503 });
   }
 
   // Each challenge writes a row. Keyed by member, after the session check,

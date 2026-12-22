@@ -3,11 +3,20 @@ import { generateAuthenticationOptions } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { clientAddress, consumeRateLimit, passkeyChallengeLimit } from "@/lib/rateLimit";
-import { PASSKEY_CHALLENGE_COOKIE, passkeyChallengeCookieOptions } from "@/lib/passkeyAuth";
+import {
+  PASSKEY_CHALLENGE_COOKIE,
+  passkeyChallengeCookieOptions,
+  passkeyUnavailableReason,
+  requestHost,
+} from "@/lib/passkeyAuth";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
-export async function POST() {
+export async function POST(request: Request) {
+  const unavailable = passkeyUnavailableReason(requestHost(request.headers));
+  if (unavailable) {
+    return NextResponse.json({ error: unavailable }, { status: 503 });
+  }
   // Each challenge writes a row; unauthenticated issuance is the one that
   // needs a bound, so key it by client address. Without a known address
   // every client shares one, so a higher shared cap applies (#708).

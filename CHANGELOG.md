@@ -36,6 +36,25 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When the app refuses a server address or a certificate, it shows the
   reason, even if the reason contains the word "cancel". Before, any such error read as
   "Server not changed."
+- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
+  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
+  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
+  scan flags it. The `mysql2` override is now `^3.25.0` in both
+  `package.json` and `docker/migrate/package.json`.
+
+### Fixed
+
+- **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
+  APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
+  registration failed", or, on localhost, saved a passkey that stopped working
+  once APP_URL was set. Settings → Passkeys now says to set APP_URL instead of
+  offering Register, and the passkey sign-in and registration endpoints refuse
+  with the same reason. The same goes when APP_URL names another address than
+  the one you opened Hearth at, as with the Docker Compose default
+  (`http://localhost:3000`) opened at a LAN address. Passkeys registered on
+  localhost without APP_URL can't be used to sign in until APP_URL is set to
+  that address (sign in with your password meanwhile); they stay listed in
+  Settings → Passkeys, where you can remove them.
 
 ## [0.22.1] - 2026-12-20
 
