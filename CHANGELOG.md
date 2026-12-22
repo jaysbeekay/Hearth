@@ -54,11 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **The mobile app connects to your server the first time** (#781). After
-  you entered an address, the app always said "Could not reach" on iOS, even
-  with the server up, until you closed and reopened it. Saving the address
-  reloads the app, and the reloaded page mistook the first page's attempt for
-  a failed one.
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -109,6 +109,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
+- **The mobile app connects to your server the first time** (#781). After
+  you entered an address, the app always said "Could not reach" on iOS, even
+  with the server up, until you closed and reopened it. Saving the address
+  reloads the app, and the reloaded page mistook the first page's attempt for
+  a failed one.
 
 ## [0.22.1] - 2026-12-20
 
