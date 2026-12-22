@@ -247,7 +247,22 @@ for (const marker of [
 ]) {
   assertIncludes(mergedManifest, marker, "Android merged manifest");
 }
-assertNotIncludes(mergedManifest, "android.permission.SCHEDULE_EXACT_ALARM", "Android merged manifest");
+// #840: every permission the app asks for. A plugin that adds one shows up
+// here: use it, or drop it in AndroidManifest.xml with tools:node="remove".
+assertEqual(
+  [...mergedManifest.matchAll(/<uses-permission(?:-sdk-23)?\s[^>]*?android:name="([^"]+)"/g)].map((match) => match[1]).sort().join("\n"),
+  [
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.CAMERA",
+    "android.permission.INTERNET",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.WAKE_LOCK",
+    "com.android.vending.BILLING",
+    "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+  ].join("\n"),
+  "Android merged manifest permissions",
+);
 
 const apkPath = join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
 requireFile(apkPath);

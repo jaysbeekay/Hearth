@@ -1309,11 +1309,14 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
   expect(snapshot?.scheduledNotifications.some((notification) => notification.extra?.recordId === "contract-1")).toBe(false);
+  // #787: an exact alarm would send Android people to its settings page.
+  expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 

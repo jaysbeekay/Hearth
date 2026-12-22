@@ -2878,6 +2878,9 @@ function reminderNotificationPlans(target) {
               ? `Cancel by ${readableDate(target.dueDate)} or it renews (${threshold} days to go).`
               : `${target.kind} is due ${readableDate(target.dueDate)} (${threshold} days to go).`,
         schedule: { at },
+        // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
+        // open its settings to ask for one.
+        isExactNotification: false,
         channelId: REMINDER_CHANNEL_ID,
         extra: {
           source: "hearth-standalone",
