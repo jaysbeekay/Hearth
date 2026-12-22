@@ -144,7 +144,7 @@ export function BottomNav({
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          More
+          More{" "}
           <span className="sr-only">navigation options{inboxCount > 0 && `, ${inboxCount} in Inbox`}</span>
         </button>
       </nav>

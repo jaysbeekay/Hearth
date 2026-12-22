@@ -85,7 +85,7 @@ export function AccountMenu({ userName, userEmail }: { userName: string; userEma
         )}
       >
         <Avatar name={userName} email={userEmail} />
-        <span className="truncate">{displayName}</span>
+        <span className="truncate">{displayName}</span>{" "}
         <span className="sr-only">account menu</span>
       </button>
 

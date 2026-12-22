@@ -63,7 +63,7 @@ let db: Client;
 // Buttons that write. Names are matched whole, so a record whose title
 // happens to start with "Delete" (a link, not a button) can't trip this.
 const WRITE_BUTTON =
-  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
+  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel.*|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
 // Links that lead to a write: by name for the actions whose target is the
 // record itself, and by href for every create, edit and import page.
 const WRITE_LINK =

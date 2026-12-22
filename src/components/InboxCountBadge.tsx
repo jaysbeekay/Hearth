@@ -21,7 +21,7 @@ export function InboxCountBadge({ count, className }: { count: number; className
   );
 }
 
-/** The count for screen readers. Text rather than an aria-label, so the name keeps the link's visible label (#837). */
+/** The count for screen readers. Text rather than an aria-label, so the name keeps the link's visible label (#837), with a space so the two never run together. */
 export function InboxCountText({ count }: { count: number }) {
-  return count > 0 ? <span className="sr-only">{count} in Inbox</span> : null;
+  return count > 0 ? <>{" "}<span className="sr-only">{count} in Inbox</span></> : null;
 }

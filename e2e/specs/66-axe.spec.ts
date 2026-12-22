@@ -33,7 +33,10 @@ test.describe("signed in", () => {
 
   test("axe finds nothing on the More and Filters sheets", async ({ page }) => {
     await page.goto("/contracts");
-    await page.getByRole("button", { name: "More navigation options" }).click();
+    const more = page.getByRole("button", { name: "More navigation options" });
+    // The space is in the text itself, not only in how a browser lays it out.
+    await expect(more).toHaveText(/More navigation options/);
+    await more.click();
     await expect(page.getByRole("dialog", { name: "More navigation options" })).toBeVisible();
     expect.soft(await axeViolations(page), "More").toEqual([]);
     await page.keyboard.press("Escape");
