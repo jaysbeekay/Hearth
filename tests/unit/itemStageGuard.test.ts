@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { describe, expect, it } from "vitest";
-import { assertDisposableTargets } from "../../scripts/itemStageGuard";
+import { assertDisposableTargets, touchesLive } from "../../scripts/itemStageGuard";
 
 // #445 review — the backfills must not write to the live install by accident.
 describe("item stage backfill target guard", () => {
@@ -30,6 +30,21 @@ describe("item stage backfill target guard", () => {
     // The other way round: the shell's own path goes through the link.
     const linked = { UPLOADS_DIR: path.join(link, "not-made-yet") };
     expect(() => assertDisposableTargets([path.join(live, "not-made-yet")], linked)).toThrow(/Refusing/);
+  });
+
+  // `link/..` is the parent of what the link points at, not the folder the link is in.
+  it("refuses a path that leaves a symlink through `..` into the live uploads tree", () => {
+    mkdirSync(path.join(live, "uploads", "sub"));
+    const link = path.join(copy, "link-to-sub");
+    symlinkSync(path.join(live, "uploads", "sub"), link);
+    // Not path.join, which would drop the `..` itself.
+    expect(() => assertDisposableTargets([`${link}/../new/items`], env)).toThrow(/Refusing/);
+    expect(touchesLive(`${link}/../new`, [path.join(live, "uploads")])).toBe(true);
+    // The scripts also join names onto the path, which reads `..` the other way.
+    const out = path.join(live, "uploads", "out");
+    symlinkSync(copy, out);
+    expect(() => assertDisposableTargets([`${out}/../new`], env)).toThrow(/Refusing/);
+    expect(() => assertDisposableTargets([`${copy}/a/../b`], env)).not.toThrow();
   });
 
   it("recognises a live DATABASE_URL that carries SQLite query parameters", () => {
