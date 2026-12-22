@@ -11,7 +11,7 @@ import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
-import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
+import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
@@ -198,7 +198,7 @@ function confirmedOnSave(row: Row, autoFilled: Partial<Record<string, boolean>>)
   return extractionReviewedOnSave({
     edited: row.edited === true,
     source: row.source,
-    autoFilledCount: Object.values(autoFilled).filter(Boolean).length,
+    autoFilledCount: scannedFieldCount(autoFilled),
   });
 }
 

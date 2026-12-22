@@ -10,6 +10,7 @@ import {
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
+import { addMonths } from "@/lib/contractTerms";
 import type { ByokUser } from "@/lib/ai/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
 
@@ -123,8 +124,31 @@ export function heuristicExtract(text: string): ExtractedInvoiceFields {
   };
 }
 
+// The warranty end date isn't counted (#788): it says little about how well
+// the rest was read, so a thin read that has one is still sent to the AI.
 export function countFound(fields: ExtractedInvoiceFields): number {
-  return FIELD_KEYS.filter((key) => Boolean(fields[key])).length;
+  return FIELD_KEYS.filter((key) => key !== "warrantyEndDate" && Boolean(fields[key])).length;
+}
+
+function isRealDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
+}
+
+/**
+ * The rules' answer with the AI's over it. The AI's warranty end date is kept
+ * only if it's a real date, and not when it's just the purchase date plus the
+ * printed length: that one is offered, never filled in (ADR 0004).
+ */
+function withAiFields(heuristic: ExtractedInvoiceFields, ai: ExtractedInvoiceFields): ExtractedInvoiceFields {
+  const { warrantyEndDate, ...rest } = ai;
+  const merged = { ...heuristic, ...rest };
+  if (!warrantyEndDate || !isRealDay(warrantyEndDate)) return merged;
+  const { purchaseDate, warrantyMonths } = merged;
+  const workedOut =
+    purchaseDate !== undefined && isRealDay(purchaseDate) && warrantyMonths !== undefined
+      ? addMonths(purchaseDate, Number(warrantyMonths))
+      : null;
+  return warrantyEndDate === workedOut ? merged : { ...merged, warrantyEndDate };
 }
 
 const EXTRACTION_INSTRUCTIONS =
@@ -192,16 +216,16 @@ export async function extractInvoiceFields(
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
-    if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+    if (byok && Object.keys(byok).length > 0) {
+      return { fields: withAiFields(heuristic, byok), source: "byok" };
     }
   }
 
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
-    if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+    if (llm && Object.keys(llm).length > 0) {
+      return { fields: withAiFields(heuristic, llm), source: "llm" };
     }
   }
 
