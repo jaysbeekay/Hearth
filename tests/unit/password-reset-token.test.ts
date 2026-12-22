@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { hashToken } from "@/lib/crypto";
-import { resetPassword, acceptInvitation } from "@/lib/actions/auth";
-import { signIn } from "@/lib/auth";
+import bcrypt from "bcryptjs";
+import { resetPassword, acceptInvitation, changePassword } from "@/lib/actions/auth";
+import { auth, signIn, signOut } from "@/lib/auth";
 
 // #372 — a reset or invitation link signs you in after setting the password
 // (unless two-factor is on), so the link itself has to be strictly one-time:
@@ -45,6 +46,24 @@ function password(value = "a-new-long-password-1") {
 const user = () => db.prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
 describe("password reset links", () => {
+  it("remove the member's passkeys, so one added from a hijacked session stops working (#703)", async () => {
+    const other = await createTestUser();
+    const passkey = (owner: string, credentialId: string) => ({
+      userId: owner,
+      credentialId,
+      publicKey: Buffer.from([1]),
+      counter: 0,
+      transports: "[]",
+    });
+    await db.prisma.passkeyCredential.create({ data: passkey(userId, "mine") });
+    await db.prisma.passkeyCredential.create({ data: passkey(other.id, "theirs") });
+
+    await resetPassword(await link("reset-passkeys", "RESET"), null, password());
+
+    expect(await db.prisma.passkeyCredential.count({ where: { userId } })).toBe(0);
+    expect(await db.prisma.passkeyCredential.count({ where: { userId: other.id } })).toBe(1);
+  });
+
   it("set the password and sign out earlier sessions, without signing the user in", async () => {
     const token = await link("reset-ok", "RESET");
     const before = await user();
@@ -99,5 +118,31 @@ describe("password reset links", () => {
     const invite = await link("invite-once", "INVITE");
     expect((await acceptInvitation(invite, null, password()))?.success).toBeTruthy();
     expect(await acceptInvitation(invite, null, password())).toEqual({ error: "This invitation link is invalid or has expired." });
+  });
+});
+
+describe("changing the password while signed in", () => {
+  async function change() {
+    await db.prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash("old-long-password-1", 4) } });
+    vi.mocked(auth).mockResolvedValue({ user: { id: userId, role: "MEMBER" } } as never);
+    vi.mocked(signOut).mockReset();
+    const fd = new FormData();
+    fd.set("currentPassword", "old-long-password-1");
+    fd.set("newPassword", "new-long-password-2");
+    return changePassword(null, fd);
+  }
+
+  it("keeps the member's passkeys and says so on the login page (#703)", async () => {
+    await db.prisma.passkeyCredential.create({
+      data: { userId, credentialId: "mine", publicKey: Buffer.from([1]), counter: 0, transports: "[]" },
+    });
+    expect(await change()).toEqual({ success: "Password updated." });
+    expect(await db.prisma.passkeyCredential.count({ where: { userId } })).toBe(1);
+    expect(signOut).toHaveBeenCalledWith({ redirectTo: "/login?passwordChanged=1&passkeysKept=1" });
+  });
+
+  it("doesn't mention passkeys to a member who has none", async () => {
+    await change();
+    expect(signOut).toHaveBeenCalledWith({ redirectTo: "/login?passwordChanged=1" });
   });
 });

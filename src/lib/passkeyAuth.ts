@@ -5,7 +5,7 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
-import { env } from "@/lib/env";
+import { env, isAppUrlConfigured } from "@/lib/env";
 import {
   SUPPORTED_ALGORITHM_IDS,
   toStoredPasskey,
@@ -18,8 +18,56 @@ import {
 // auth.ts and the route handlers so the challenge and credential checks can
 // be unit tested against a real database.
 
+// #628: the Relying Party ID is APP_URL's hostname. Without APP_URL,
+// env.appUrl falls back to http://localhost:3000, and a passkey registered
+// for "localhost" stops working once APP_URL is set, so passkeys stay off
+// until it is.
+export const passkeysEnabled = () => isAppUrlConfigured();
+export const PASSKEYS_NEED_APP_URL =
+  "Passkeys need APP_URL. Set it to the address you open Hearth on, then restart Hearth.";
+
+/** The host the browser sent the request to, read as originCheck.ts reads it. */
+export function requestHost(headers: Headers): string | null {
+  return headers.get("x-forwarded-host") ?? headers.get("host");
+}
+
+/**
+ * Why passkeys can't work for a request sent to `host`, or null when they
+ * can. Besides an unset APP_URL, that's an APP_URL for another address: the
+ * Docker Compose default is http://localhost:3000, and a browser on
+ * https://hearth.lan refuses a "localhost" Relying Party ID (#759 review).
+ * Only the host is compared, like originCheck.ts, so TLS ending at a reverse
+ * proxy doesn't count as a mismatch.
+ */
+export function passkeyUnavailableReason(host: string | null): string | null {
+  if (!passkeysEnabled()) return PASSKEYS_NEED_APP_URL;
+  // The login page calls this on every render, so a malformed APP_URL (say,
+  // no scheme) turns passkeys off rather than throwing and taking password
+  // sign-in down with it (#759 review).
+  let expected: string;
+  try {
+    expected = new URL(env.appUrl).host;
+  } catch {
+    return "Passkeys are off: APP_URL isn't a valid URL. Set it to the full address you open Hearth on, such as https://hearth.example.com, then restart Hearth.";
+  }
+  if (host && host.toLowerCase() !== expected.toLowerCase()) {
+    return `Passkeys only work when you open Hearth at ${expected}, the address in APP_URL. Set APP_URL to the address you use, then restart Hearth.`;
+  }
+  return null;
+}
+
 function relyingParty() {
   return { origin: env.appUrl, rpId: new URL(env.appUrl).hostname };
+}
+
+/**
+ * Deletes challenges past their expiry (#708). A challenge row is only
+ * removed when it's used, and anyone can ask for one without signing in, so
+ * without this the table only grows.
+ */
+export async function purgeExpiredPasskeyChallenges(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.passkeyChallenge.deleteMany({ where: { expiresAt: { lte: now } } });
+  return count;
 }
 
 /**
@@ -90,6 +138,8 @@ export async function authorizePasskey(
   input: PasskeySignInInput | undefined,
   browserChallenge: string | null,
 ) {
+  // No host here: this only checks APP_URL is set and parses.
+  if (passkeyUnavailableReason(null)) return null;
   if (
     typeof input?.credentialId !== "string" ||
     typeof input.assertionJSON !== "string" ||
@@ -169,6 +219,8 @@ export async function verifyPasskeyRegistration(
   userId: string,
   response: RegistrationResponseJSON,
 ): Promise<RegistrationResult> {
+  const unavailable = passkeyUnavailableReason(null);
+  if (unavailable) return { ok: false, status: 503, error: unavailable };
   const pending = await prisma.passkeyChallenge.findMany({
     where: { userId, type: "registration", expiresAt: { gt: new Date() } },
     select: { challenge: true },

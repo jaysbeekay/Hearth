@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { isSmtpConfigured } from "@/lib/appSettings";
-import { isAppUrlConfigured, isGithubOAuthConfigured } from "@/lib/env";
+import { isGithubOAuthConfigured } from "@/lib/env";
+import { passkeyUnavailableReason, requestHost } from "@/lib/passkeyAuth";
 import { LoginForm } from "@/components/LoginForm";
 import { SignedOutCacheCleanup } from "@/components/SignedOutCacheCleanup";
 import { safeCallbackPath } from "@/lib/callbackUrl";
@@ -18,9 +19,9 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ passwordChanged?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ passwordChanged?: string; passkeysKept?: string; callbackUrl?: string }>;
 }) {
-  const { passwordChanged, callbackUrl } = await searchParams;
+  const { passwordChanged, passkeysKept, callbackUrl } = await searchParams;
   const requestHeaders = await headers();
   // #341 — where to send the user once they're signed in: the page they were
   // bounced from by src/proxy.ts, reduced to a same-origin path.
@@ -41,10 +42,12 @@ export default async function LoginPage({
   // #344 — only offer passkey sign-in when it can actually work: passkeys
   // need APP_URL (the WebAuthn relying-party ID) and at least one registered
   // credential. Otherwise the button opens a browser prompt that can only
-  // fail with a confusing error.
+  // fail with a confusing error. An APP_URL for another address counts as
+  // missing (#628).
+  const passkeysUsable = passkeyUnavailableReason(requestHost(requestHeaders)) === null;
   const [smtpConfigured, passkeyCount] = await Promise.all([
     isSmtpConfigured(),
-    isAppUrlConfigured() ? prisma.passkeyCredential.count() : Promise.resolve(0),
+    passkeysUsable ? prisma.passkeyCredential.count() : Promise.resolve(0),
   ]);
 
   return (
@@ -58,6 +61,7 @@ export default async function LoginPage({
           <Banner tone="plain" role="status">
             Password updated. Changing it signs out every device, so sign in again with your
             new password.
+            {passkeysKept && " Your passkeys still work. You can review them under Settings, Passkeys."}
           </Banner>
         )}
         <SignedOutCacheCleanup />

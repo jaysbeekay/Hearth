@@ -96,6 +96,11 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
+// #712: a document type read back from storage or a restored backup is only
+// trusted when it is one uploads allow; anything else opens as a download.
+function safeDocumentMimeType(value) {
+  return ALLOWED_MIME_TYPES.has(value) ? value : "application/octet-stream";
+}
 const HEIC_BRANDS = ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis"];
 const CONTAINER_EQUIVALENTS = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
@@ -3633,6 +3638,7 @@ async function buildRestoreStatements(tables, mode) {
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
       const fields = new Map(Object.entries(row));
+      if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({
         statement: `INSERT OR REPLACE INTO ${table.table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -6775,7 +6781,7 @@ async function openStoredDocument(doc) {
   if (!doc) return;
   if (!Filesystem) throw new Error("Native file storage bridge unavailable.");
   const result = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: `${FILE_ROOT}/${doc.storage_key}` });
-  const blob = base64ToBlob(String(result.data ?? ""), doc.mime_type);
+  const blob = base64ToBlob(String(result.data ?? ""), safeDocumentMimeType(doc.mime_type));
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank");
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -6899,6 +6905,12 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
   });
 });
 
+// #733: the native ServerConfig plugin rejects with exactly "Cancelled" when
+// the person turns down one of its dialogs.
+function isNativeCancel(error) {
+  return String(error?.message ?? "") === "Cancelled";
+}
+
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
 	  try {
@@ -6908,6 +6920,14 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 	    recordAttempt(url);
 	    navigateToConnectedServer(url);
 	  } catch (error) {
+	    // #712 review: turning down the native "Switch Hearth server?" prompt
+	    // isn't an error.
+	    // #733: both platforms reject a cancel with exactly "Cancelled"; any
+	    // other message is a real error, even one that contains the word.
+	    if (isNativeCancel(error)) {
+	      showStatus(connectedStatus, "Server not changed.", true);
+	      return;
+	    }
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
@@ -6918,7 +6938,7 @@ $("import-cert-btn").addEventListener("click", async () => {
     const result = await ServerConfig.importClientCertificate();
     showStatus(connectedStatus, result?.label ? `Imported certificate: ${result.label}` : "Certificate imported.", true);
   } catch (error) {
-    if (error?.message && !/cancel/i.test(error.message)) showStatus(connectedStatus, error.message);
+    if (error?.message && !isNativeCancel(error)) showStatus(connectedStatus, error.message);
   }
 });
 

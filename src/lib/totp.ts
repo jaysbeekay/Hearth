@@ -19,11 +19,27 @@ export function buildTotpUri(secretBase32: string, email: string): string {
 }
 
 export function verifyTotpCode(secretBase32: string, code: string): boolean {
+  return matchTotpStep(secretBase32, code) !== null;
+}
+
+/**
+ * The 30-second time step the code belongs to, or null if it doesn't match
+ * (one step either side of now is accepted). Codes from `afterStep` or
+ * earlier are refused, so a code that has been used can't be used again
+ * (#708).
+ */
+export function matchTotpStep(
+  secretBase32: string,
+  code: string,
+  afterStep: number | null = null,
+): number | null {
   const totp = new OTPAuth.TOTP({
     issuer: ISSUER,
     secret: OTPAuth.Secret.fromBase32(secretBase32),
   });
-  return totp.validate({ token: code.trim(), window: 1 }) !== null;
+  const timestamp = Date.now();
+  const delta = totp.validate({ token: code.trim(), timestamp, window: 1, afterCounter: afterStep });
+  return delta === null ? null : totp.counter({ timestamp }) + delta;
 }
 
 function generateRecoveryCode(): string {

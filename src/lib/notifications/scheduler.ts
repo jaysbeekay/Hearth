@@ -11,6 +11,7 @@ import { plannedReminderRecords, type ReminderContent } from "@/lib/notification
 import { dayToDate, type ReminderChannel, type ReminderPlan } from "@/lib/notifications/reminderSchedule";
 import { purgeExpiredTrash } from "@/lib/trash";
 import { purgeExpiredSyncReceipts } from "@/lib/syncReceipts";
+import { purgeExpiredPasskeyChallenges } from "@/lib/passkeyAuth";
 import { reconcileDocumentStore } from "@/lib/documentStore";
 import "@/lib/storage"; // registers each domain's reconcile target as a module side effect
 import type { NotificationOwnerType } from "@/generated/prisma/enums";
@@ -37,6 +38,10 @@ export async function runExpirationCheck(now: Date = new Date()) {
   // #374 — expired and revoked share links, a day after they stop working.
   await purgeStaleShareLinks(now).catch((error) => {
     console.error("[share] link purge failed:", error);
+  });
+  // #708 — passkey challenges nobody used. Anyone can request one.
+  await purgeExpiredPasskeyChallenges(now).catch((error) => {
+    console.error("[passkey] challenge purge failed:", error);
   });
 
   const { defaultDays } = await getReminderConfig();

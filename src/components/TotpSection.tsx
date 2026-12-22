@@ -17,6 +17,7 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
   const [qrDataUri, setQrDataUri] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   // A new object per failure, passed to FormMessage as its `attempt`, so a
   // second identical error (a mistyped code twice) still comes into view (#406).
@@ -51,8 +52,9 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
       const res = await fetch("/api/totp/verify-setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secret, code }),
+        body: JSON.stringify({ secret, code, password }),
       });
+      setPassword("");
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Invalid code.");
@@ -68,6 +70,7 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
     setQrDataUri(null);
     setSecret(null);
     setCode("");
+    setPassword("");
     setError(null);
   }
 
@@ -164,10 +167,26 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
             className={inputClass}
           />
         </div>
+        <div className="space-y-1">
+          <label htmlFor="totp-setup-password" className="text-sm font-medium">
+            Current password
+          </label>
+          <input
+            id="totp-setup-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !pending && code.trim() && password) verifyCode();
+            }}
+            className={inputClass}
+          />
+        </div>
         <div className="flex gap-2">
           <button
             type="button"
-            disabled={pending || code.trim().length === 0}
+            disabled={pending || code.trim().length === 0 || password.length === 0}
             onClick={verifyCode}
             className={buttonClass("primary")}
           >

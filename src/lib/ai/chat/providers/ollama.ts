@@ -9,6 +9,7 @@ import {
 import { readNdjsonStream } from "@/lib/ai/chat/streamParsing";
 import { forwardAbort } from "@/lib/ai/chat/abort";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
+import { failureMessage } from "@/lib/net/outbound";
 
 // Ollama's /api/chat mirrors OpenAI's chat shape closely, with two
 // differences: tool-call `arguments` are a plain object (not a JSON
@@ -73,7 +74,9 @@ export const callOllamaChat: ChatProviderCall = async ({ model, system, messages
 
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      const message = (body as { error?: string } | null)?.error ?? res.statusText;
+      // A redirect isn't followed (#709); say so, so a moved Ollama URL is
+      // recognisable without running the connection test.
+      const message = (body as { error?: string } | null)?.error ?? failureMessage(res.status);
       return { ok: false, errorKind: "unknown", message };
     }
     if (!res.body) {
