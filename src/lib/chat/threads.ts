@@ -16,9 +16,13 @@ export async function getChatThreadMessages(userId: string, threadId: string) {
   const thread = await prisma.chatThread.findUnique({ where: { id: threadId } });
   if (!thread || thread.createdById !== userId) return null;
 
-  // Tool results too: a proposal's is how its expired note comes back (#610).
+  // And proposals' tool results, which come back as read-only notes (#610).
+  // Other tool results (record lists, which can be large) aren't read.
   const rows = await prisma.chatMessage.findMany({
-    where: { threadId },
+    where: {
+      threadId,
+      OR: [{ role: { in: ["USER", "ASSISTANT"] } }, { role: "TOOL", toolName: { startsWith: "propose_" } }],
+    },
     orderBy: { createdAt: "asc" },
     select: { id: true, role: true, content: true, toolName: true },
   });

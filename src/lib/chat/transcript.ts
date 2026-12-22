@@ -1,4 +1,5 @@
 import type { DisplayMessage, ExpiredProposal } from "@/components/ChatMessageList";
+import { STOPPED_REPLY_NOTE } from "@/lib/chat/streamEvents";
 
 /** The stored columns a re-opened conversation is rebuilt from. */
 export interface TranscriptRow {
@@ -30,9 +31,9 @@ function proposalSummary(content: string): string | null {
  * #610 — the messages a re-opened conversation shows. A proposal card lived
  * only in the page that received it, and whether it was confirmed or
  * cancelled isn't stored, so each past proposal comes back as a read-only
- * expired note under the reply that followed it, never as a card that could
- * still write. A proposal with no reply after it (a stopped turn) is left
- * out, as it was when the turn stopped. Assistant rows that only requested
+ * note under the reply that followed it, never as a card that could still
+ * write. A proposal followed by no reply, or by a stopped one, is left out:
+ * a stopped turn never showed its card. Assistant rows that only requested
  * tools (no text) are internal plumbing and aren't shown.
  */
 export function toTranscript(rows: TranscriptRow[]): DisplayMessage[] {
@@ -46,7 +47,8 @@ export function toTranscript(rows: TranscriptRow[]): DisplayMessage[] {
     }
     if (row.role === "ASSISTANT" && !row.content.trim()) continue;
     const message: DisplayMessage = { id: row.id, role: row.role, content: row.content };
-    if (row.role === "ASSISTANT" && pending.length > 0) message.expiredProposals = pending;
+    const stopped = row.content.endsWith(STOPPED_REPLY_NOTE);
+    if (row.role === "ASSISTANT" && !stopped && pending.length > 0) message.expiredProposals = pending;
     // Attached to this reply, or (a new question) left behind by a stopped turn.
     pending = [];
     shown.push(message);

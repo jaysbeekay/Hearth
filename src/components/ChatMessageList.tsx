@@ -83,7 +83,7 @@ export function ChatMessageList({
                 className={bannerClass("neutral", "mt-2 text-sm")}
                 data-testid="expired-proposal"
               >
-                {proposal.summary}: this proposal has expired. Ask again to make the change.
+                {proposal.summary}: this proposal can&apos;t be confirmed here any more. If you confirmed it before, it&apos;s already saved; if not, ask again.
               </p>
             ))}
             {message.proposedActions?.map((action) => (

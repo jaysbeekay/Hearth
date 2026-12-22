@@ -5,6 +5,7 @@
 // reply it belonged to, never as a card that could still write.
 import { describe, expect, it } from "vitest";
 import { toTranscript, type TranscriptRow } from "@/lib/chat/transcript";
+import { markReplyStopped } from "@/lib/chat/streamEvents";
 
 let n = 0;
 function row(partial: Pick<TranscriptRow, "role" | "content"> & Partial<TranscriptRow>): TranscriptRow {
@@ -60,6 +61,21 @@ describe("toTranscript (#610)", () => {
       row({ role: "ASSISTANT", content: "Nothing to confirm." }),
     ]);
     expect(transcript).toEqual([{ id: expect.any(String), role: "ASSISTANT", content: "Nothing to confirm." }]);
+  });
+
+  it("drops a proposal whose reply was stopped, as its card was never shown", () => {
+    const transcript = toTranscript([
+      row({ role: "USER", content: "Add it" }),
+      row({
+        role: "TOOL",
+        toolName: "propose_create_contract",
+        content: proposal({ entity: "contract", operation: "create", data: { title: "Gym" } }),
+      }),
+      row({ role: "ASSISTANT", content: markReplyStopped("I can add") }),
+      row({ role: "USER", content: "Never mind" }),
+      row({ role: "ASSISTANT", content: "OK." }),
+    ]);
+    expect(transcript.every((m) => m.expiredProposals === undefined)).toBe(true);
   });
 
   it("drops a proposal with no reply after it, as a stopped turn shows none", () => {
