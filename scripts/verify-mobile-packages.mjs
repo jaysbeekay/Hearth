@@ -93,7 +93,7 @@ for (const marker of [
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
-  "standalone_schema_version', '8'",
+  "standalone_schema_version', '${STANDALONE_SCHEMA_VERSION}'",
   "CREATE TABLE IF NOT EXISTS rental_agreements",
   "CREATE TABLE IF NOT EXISTS rental_statements",
   "function toggleImportantDocument",
@@ -116,7 +116,7 @@ for (const marker of [
   "function recomputeHoldingFromTrades",
   "Trade history",
   "Import CSV trades",
-  "Rental agreements",
+  "Tenancies",
   "Rental statements",
   "Modules on this phone",
   "Using Hearth on mobile",
@@ -135,7 +135,7 @@ for (const marker of [
 
 const html = text(join(root, "ios-shell/www/index.html"));
 for (const marker of [
-  'data-nav="dashboard">Dashboard',
+  'data-nav="dashboard" aria-current="page">Dashboard',
   'data-nav="records" data-record-type="contracts">Contracts',
   'data-nav="records" data-record-type="products">Warranties',
   'data-nav="documents">Documents',
