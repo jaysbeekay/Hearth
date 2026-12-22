@@ -60,7 +60,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the server, prints a reset link that works once, for 30 minutes. It leaves
   two-factor authentication on unless you add `--disable-2fa`. The sign-in
   page now points admins to the steps in the README, "Locked out of your own
-  Hearth?".
+  Hearth?". If you use the command and then go back to an older version,
+  Household settings → Security won't load there until you update again.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

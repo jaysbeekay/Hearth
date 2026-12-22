@@ -452,8 +452,11 @@ account, while Hearth is running.
 - Using the link signs out every device and removes the account's passkeys.
 - Two-factor authentication stays on. If you've lost your authenticator and
   recovery codes too, add `--disable-2fa` to turn it off straight away.
-- Each use is recorded in Household settings → Security. Anyone who can run
-  the command already has full control of the server and its data.
+- Each use is recorded in Household settings → Security. Versions of Hearth
+  before this command can't read that entry, so if you go back to one after
+  using it, that page won't load until you update again.
+- Anyone who can run the command already has full control of the server and
+  its data.
 
 ## Why not serverless (Vercel, Netlify, Workers)?
 
