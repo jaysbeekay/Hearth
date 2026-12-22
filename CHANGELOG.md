@@ -65,6 +65,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   down to one letter. Every list (contracts, warranties, items, properties,
   vehicles, trips, wealth) now fits as many columns as the space beside the
   panel allows, keeping each card at least 18rem wide.
+- **A member's role is readable on a phone** (#859). In Settings, Members, the
+  role menu, Save and Remove now sit under the member's name when there isn't
+  room beside it. The menu used to be squeezed until it looked empty.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
