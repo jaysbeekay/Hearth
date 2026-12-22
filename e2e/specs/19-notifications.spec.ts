@@ -142,7 +142,7 @@ test("a tenancy's lease end delivers a tenancy.expiring webhook and shows on the
     await page.locator("main button[type=submit]").click();
     await expect(page.locator("body")).toContainText("Use a comma-separated list of non-negative numbers");
     // The Default preset (blank) means the household default.
-    await page.getByText(/^Default · /).click();
+    await page.getByText(/^Default \(/).click();
     await page.locator("main button[type=submit]").click();
     await page.waitForURL(/\/rental$/);
 

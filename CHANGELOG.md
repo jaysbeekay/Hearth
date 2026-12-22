@@ -194,6 +194,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Plainer wording** (#820). "Rego" is now "Registration" everywhere, and a
+  vehicle's dates read "Registration expires" and "Insurance expires". The
+  contract number is called "Policy number" for car, home, strata, health and
+  life insurance. A vehicle's "Label" is now its "Name". Also reworded: the
+  strata insurance category, the default reminder choice, two-factor on a
+  server without an encryption key ("Needs server setup") and who can see a
+  record. Search no longer shows a "№" sign.
+  **If you use the vehicle CSV export in a spreadsheet or script:** the
+  columns "Rego expiry" and "Rego expiry (own date)" are now "Registration
+  expiry" and "Registration expiry (own date)". Their order and contents are
+  the same. Calendar feed entries now say "registration expires" instead of
+  "rego expires".
 - **Short release notes.** A GitHub Release now shows the short note from
   `docs/releases/vX.Y.Z.md`, with a link to the full CHANGELOG section,
   instead of the whole section and a list of every PR. Without a note,

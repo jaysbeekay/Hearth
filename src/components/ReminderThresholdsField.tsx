@@ -88,7 +88,7 @@ export function ReminderThresholdsField({
   const [preset, setPreset] = useState<Preset>(initialPreset);
   const [custom, setCustom] = useState(() => (initialPreset === "custom" ? (defaultValue ?? "") : ""));
   const value = preset === "custom" ? custom : (PRESET_VALUES.get(preset) ?? "");
-  const defaultLabel = `Default · ${parseThresholds(householdDefault).sort((a, b) => b - a).join("/")}`;
+  const defaultLabel = `Default (${describeThresholds(parseThresholds(householdDefault))} before)`;
 
   const options: { preset: Preset; label: string }[] = [
     { preset: "default", label: defaultLabel },

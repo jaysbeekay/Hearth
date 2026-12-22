@@ -60,10 +60,10 @@ export function calendarKindLabel(kind: CalendarKind): string {
   }
 }
 
-// The date's name only: the badge beside it says what's happening ("Rego
-// due 8 Nov"), from the Due policy.
+// The date's name only: the badge beside it says what's happening
+// ("Registration due 8 Nov"), from the Due policy.
 const VEHICLE_TITLES = new Map<string, string>([
-  ["regoExpiry", "Rego"],
+  ["regoExpiry", "Registration"],
   ["insuranceExpiry", "Insurance"],
   ["nextServiceDue", "Service"],
 ]);

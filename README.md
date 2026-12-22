@@ -119,7 +119,7 @@ security notes.
 - Track cars with make, model, year, licence plate, VIN, and registration/insurance expiry dates
 - Log service history, repairs, registration, roadworthy checks, and modifications against each vehicle
 - Attach receipts/invoices to any record
-- Configurable reminders before rego or insurance lapses — same threshold/channel system as contracts
+- Configurable reminders before registration or insurance lapses — same threshold/channel system as contracts
 - AI extraction pre-fills service record details when you upload a receipt or invoice
 
 **Passkeys**
@@ -556,7 +556,7 @@ its tool disappears on the next connection.
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
 | `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with rego/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration/insurance expiry, optionally only ones needing attention. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |

@@ -1287,6 +1287,20 @@ test("standalone shell exposes 0.16 document parity actions", async ({ page }) =
   expect(runs.some((run) => run.statement.includes("INSERT INTO documents") && run.values.includes("document-1"))).toBe(true);
 });
 
+// #820 — as on the web, the label follows the Category, live.
+test("standalone a contract's number is called Policy number for insurance", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const form = page.locator('form[data-save-type="contracts"]');
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
+  await form.locator('select[name="category"]').selectOption("CAR_INSURANCE");
+  await expect(form.getByLabel("Policy number")).toHaveValue("BB-123");
+  await expect(form.getByLabel("Contract number")).toHaveCount(0);
+  await form.locator('select[name="category"]').selectOption("LOAN");
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
+});
+
 test("standalone detail screens expose copyable baseline identifiers", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
@@ -2717,7 +2731,7 @@ test("standalone Add insurance opens the contract form linked to the vehicle, an
     page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Insurance" }),
   ).toHaveCount(0);
   await expect(
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Rego" }),
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Registration" }),
   ).toHaveCount(1);
 });
 
@@ -2786,21 +2800,21 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await expect(card("Active policy")).toHaveCount(1);
   await expect(card("Active policy")).toContainText("Contract ends");
   await expect(card("Active policy")).toHaveClass(/warning-card/);
-  await expect(vehicleEvent("Active Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Active Ute", "Insurance expires")).toHaveCount(0);
   // Rego has no Covering Contract, so the Vehicle's own date stays.
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toHaveCount(1);
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toContainText("In 6d");
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toHaveCount(1);
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toContainText("In 6d");
 
   // Cancelled, under review or unlinked: no Cover, so the Vehicle's own date is listed.
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveCount(1);
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveClass(/warning-card/);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveCount(1);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveClass(/warning-card/);
   }
   await expect(card("Cancelled policy")).toHaveCount(0);
   await expect(card("Review policy")).not.toHaveClass(/warning-card|danger-card/);
 
   // Ended fixed-term cover: the lapse is Overdue, so it is in Needs attention, not Upcoming.
-  await expect(vehicleEvent("Ended Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Ended Ute", "Insurance expires")).toHaveCount(0);
   await expect(card("Ended policy")).toHaveCount(0);
 
   // An in-progress Trip segment sits alongside, neutral.
@@ -2818,7 +2832,7 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   await expect(card("Active Ute").filter({ hasText: "Insurance" })).toHaveCount(0);
-  await expect(card("Active Ute").filter({ hasText: "Rego" })).toHaveCount(1);
+  await expect(card("Active Ute").filter({ hasText: "Registration" })).toHaveCount(1);
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
     await expect(card(label).filter({ hasText: "Insurance" })).toHaveCount(1);
   }
@@ -3135,7 +3149,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
 
 test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Restore brings it back (#355)", async ({ page }) => {
   const reminderCards = () =>
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Rego|Insurance|Service/ });
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Registration|Insurance|Service/ });
   const open = async (nav: string) => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();

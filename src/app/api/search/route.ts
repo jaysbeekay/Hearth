@@ -206,7 +206,7 @@ export async function GET(request: NextRequest) {
           subtitle: filters.missingDetails
             ? missingSubtitle(contractMissingParts(r))
             : !isContractAlias && textOk && matchedViaFields(q, [r.contractNumber]) && !matchedViaFields(q, [r.title, r.provider])
-              ? [r.provider, `№ ${r.contractNumber}`].filter(Boolean).join(" · ")
+              ? [r.provider, r.contractNumber].filter(Boolean).join(" · ")
               : r.provider,
           href: `/contracts/${r.id}`,
           group: "Contracts",
