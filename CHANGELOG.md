@@ -231,7 +231,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a message unread brings it in once the list is fixed. If the list has an
   entry that isn't an address or `@domain`, no mail is checked (it stays
   unread) and the settings page says why. Use a mailbox kept for Hearth, not
-  a personal inbox. Empty keeps the old behaviour of accepting any sender.
+  a personal inbox. From addresses can be forged, so the list keeps out
+  strangers, not a determined attacker. An empty field falls back to
+  `EMAIL_INGEST_ALLOWED_SENDERS`; if both are empty, any sender is accepted,
+  as before.
 - **Property map popups show the property's label as text** (#711), not as
   HTML.
 - **SFTP backups can check the server's host key** (#710). Settings,

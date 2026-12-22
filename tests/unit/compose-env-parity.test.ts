@@ -34,6 +34,16 @@ function appEnvironmentKeys(file: string): string[] {
   return keys;
 }
 
+/** The lines of the `app` service, up to the next service or top-level key. */
+function appServiceLines(file: string): string[] {
+  const lines = read(file).split(/\r?\n/);
+  const app = lines.indexOf("  app:");
+  if (app === -1) throw new Error(`${file}: no app service`);
+  const rest = lines.slice(app + 1);
+  const end = rest.findIndex((line) => /^ {0,2}[^\s#]/.test(line));
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
 /** README's inline copy of docker-compose.yml. */
 function readmeComposeBlock(): string {
   const readme = read("README.md");
@@ -60,6 +70,20 @@ describe("compose files pass the app the same environment", () => {
   it("trusts X-Forwarded-For only in the HTTPS deployment, whose nginx overwrites it (#708)", () => {
     expect(read("docker-compose.https.yml")).toContain("TRUST_PROXY: ${TRUST_PROXY:-true}");
     expect(read("docker-compose.yml")).toContain("TRUST_PROXY: ${TRUST_PROXY:-}");
+  });
+
+  // What makes trusting the header safe (#744): nginx replaces whatever the
+  // client sent, and clients can't reach the app without going through nginx.
+  it("has nginx overwrite X-Forwarded-For with the client's address", () => {
+    const values = [...read("nginx/nginx.conf").matchAll(/^\s*proxy_set_header\s+X-Forwarded-For\s+(.+);/gim)].map((m) => m[1]);
+    expect(values).toEqual(["$remote_addr"]);
+  });
+
+  it("doesn't publish the app's port in the HTTPS deployment", () => {
+    const publishes = (file: string) => appServiceLines(file).some((line) => /^ {4}(ports|network_mode):/.test(line));
+    expect(publishes("docker-compose.https.yml")).toBe(false);
+    // The plain file does publish it, so this shows the check can see a mapping.
+    expect(publishes("docker-compose.yml")).toBe(true);
   });
 
   it("has the same variables in both files", () => {

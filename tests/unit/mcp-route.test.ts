@@ -145,7 +145,10 @@ describe("/api/mcp", () => {
       expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
     }
     expect((await POST(request("token-a"))).status).toBe(200);
-    for (let i = AUTH_LIMIT; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) await POST(request("wrong"));
+    // A new address each time, so only a cap shared by all of them can refuse (#744).
+    for (let i = AUTH_LIMIT; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) {
+      expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
+    }
     const refused = await POST(request("token-a"));
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBeTruthy();
