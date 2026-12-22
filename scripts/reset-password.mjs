@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const LINK_MINUTES = 30;
-const USAGE = "Usage: node scripts/reset-password.mjs <email> [--disable-2fa]";
+const USAGE = "Usage: node scripts/reset-password.mjs you@example.com [--disable-2fa]";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function fail(message) {
@@ -47,6 +47,8 @@ function databaseFile() {
   if (!url.startsWith("file:")) fail("DATABASE_URL must be a file: path.");
   const file = path.resolve(root, url.slice("file:".length).split("?")[0]);
   // Opening a missing file would create an empty database there.
+  // The path is the operator's own DATABASE_URL, never a request's.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!existsSync(file)) fail(`No Hearth database at ${file}. Run this where Hearth runs, with the same DATABASE_URL.`);
   return file;
 }
@@ -57,6 +59,8 @@ function databaseFile() {
  */
 function runAsOwnerOf(file) {
   if (process.getuid?.() !== 0) return;
+  // The path is the operator's own DATABASE_URL, never a request's.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const { uid, gid } = statSync(file);
   if (uid === 0) return;
   process.setgroups([gid]);
@@ -122,7 +126,10 @@ function createLink(db, user, disable2fa) {
     }
     db.exec("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    // SQLite may have rolled back already (a full disk); keep the real error.
+    try {
+      db.exec("ROLLBACK");
+    } catch {}
     throw error;
   }
   return `/reset-password/${token}`;
@@ -151,8 +158,9 @@ runAsOwnerOf(file);
 // Loaded here so Node 22's "SQLite is experimental" warning can be left out.
 process.removeAllListeners("warning");
 const { DatabaseSync } = await import("node:sqlite");
-const db = new DatabaseSync(file);
+let db;
 try {
+  db = new DatabaseSync(file);
   db.exec("PRAGMA busy_timeout = 10000");
   if (!email) {
     listAdmins(db);
@@ -177,7 +185,8 @@ try {
   }
 } catch (error) {
   console.error(`Couldn't finish: ${error.message}`);
+  if (!db) console.error(`Run this as the user Hearth runs as, so it can open ${file}.`);
   process.exitCode = 1;
 } finally {
-  db.close();
+  db?.close();
 }

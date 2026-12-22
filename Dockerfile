@@ -112,7 +112,9 @@ COPY --chown=node:node --from=builder /app/public ./public
 COPY --chown=node:node --from=builder /app/.next/standalone ./
 COPY --chown=node:node --from=builder /app/.next/static ./.next/static
 # Account recovery for a locked-out household (#810); needs only Node itself.
-COPY --chown=node:node --from=builder /app/scripts/reset-password.mjs ./scripts/reset-password.mjs
+# Root-owned, unlike the rest: `docker exec` starts it as root, so the server's
+# own user mustn't be able to change it.
+COPY --from=builder /app/scripts/reset-password.mjs ./scripts/reset-password.mjs
 COPY --chown=node:node --chmod=755 docker-entrypoint.sh ./docker-entrypoint.sh
 RUN install -d -o node -g node /app/data
 

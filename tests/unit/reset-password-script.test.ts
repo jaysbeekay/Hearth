@@ -2,10 +2,11 @@
 // database itself, so these run the real script against a migrated database
 // and finish the reset through the app.
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import bcrypt from "bcryptjs";
+import { createClient } from "@libsql/client";
 import { describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 
@@ -30,7 +31,11 @@ async function script(args: string[], env: Record<string, string> = {}) {
   }
 }
 
-const tokenIn = (output: string) => /\/reset-password\/([\w-]+)/.exec(output)?.[1] ?? "";
+function tokenIn(output: string): string {
+  const token = /\/reset-password\/([\w-]+)/.exec(output)?.[1];
+  if (!token) throw new Error(`No reset link in: ${output}`);
+  return token;
+}
 
 function newPassword(password: string) {
   const form = new FormData();
@@ -82,7 +87,8 @@ describe("reset-password script (#810)", () => {
   it("refuses an expired link", async () => {
     const user = await createTestUser();
     const token = tokenIn((await script([user.email])).stdout);
-    await db.prisma.passwordResetToken.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    const expired = await db.prisma.passwordResetToken.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect(expired.count).toBe(1);
     expect(await useToken(token, "a new password")).toHaveProperty("error");
   });
 
@@ -131,6 +137,29 @@ describe("reset-password script (#810)", () => {
     expect(unknown.stderr).toContain("No account uses nobody@example.test");
     expect(await db.prisma.passwordResetToken.count()).toBe(0);
     expect(await db.prisma.securityEventLog.count()).toBe(0);
+  });
+
+  it("waits for the running server to finish a write", async () => {
+    const { email } = await createTestUser();
+    const server = createClient({ url: db.databaseUrl });
+    const write = await server.transaction("write");
+    const running = script([email]);
+    try {
+      const early = await Promise.race([running, new Promise((resolve) => setTimeout(resolve, 1000, "waiting"))]);
+      expect(early).toBe("waiting");
+    } finally {
+      await write.rollback();
+      server.close();
+    }
+    expect((await running).code).toBe(0);
+  });
+
+  it("explains a database it can't open", async () => {
+    const folder = path.join(db.uploadsDir, "..", "folder.db");
+    mkdirSync(folder);
+    const result = await script([], { DATABASE_URL: `file:${folder}` });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^Couldn't finish: .*\nRun this as the user Hearth runs as/);
   });
 
   it("refuses bad arguments and never creates a database", async () => {
