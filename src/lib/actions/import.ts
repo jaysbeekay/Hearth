@@ -7,13 +7,16 @@ import { contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { formToContractInput, formToProductInput } from "@/lib/formMappers";
-import { saveInboxDocument, readInboxDocument, deleteInboxDocument } from "@/lib/storage";
+import { readInboxDocument } from "@/lib/storage";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import { isModuleEnabled } from "@/lib/modules/enablement";
-import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { describeUploadRejection } from "@/lib/uploadValidation";
-import { computeInboxIntake } from "@/lib/documents/inboxIntake";
 import { addDocumentCommand, discardFiledDocument, supersedeDocumentCommand } from "@/lib/commands/documents";
+import {
+  addInboxDocumentCommand,
+  deleteInboxDocumentCommand,
+  keepInboxDocumentSeparateCommand,
+} from "@/lib/commands/inboxDocuments";
 import { documentCommandError } from "@/lib/documents/commandErrors";
 import { createContractCommand } from "@/lib/commands/contracts";
 import { createProductCommand } from "@/lib/commands/products";
@@ -164,27 +167,7 @@ export async function saveToInbox(formData: FormData): Promise<ImportResult> {
   const rejection = await describeUploadRejection(file);
   if (rejection) return { error: rejection };
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const { storedName, size, sha256, mimeType } = await saveInboxDocument(file);
-  const extractedText = await extractSearchableText(buffer, file.type);
-  const { status, guessedType } = await computeInboxIntake({ extractedText, sha256 });
-
-  const doc = await prisma.inboxDocument.create({
-    data: {
-      filename: file.name.slice(0, 255),
-      storedName,
-      mimeType,
-      size,
-      extractedText,
-      uploadedById: user.id,
-      sha256,
-      status,
-      guessedType,
-    },
-  });
-
-  revalidatePath("/documents/inbox");
-  revalidatePath("/documents");
+  const doc = await addInboxDocumentCommand({ file, uploadedById: user.id });
   return { success: "Saved to inbox.", id: doc.id, href: "/documents/inbox" };
 }
 
@@ -210,12 +193,7 @@ export async function classifyInboxDocument(
         ? await importProduct(fields)
         : await importInventoryItem(fields);
 
-  if (!result.error) {
-    await deleteInboxDocument(doc.storedName);
-    await prisma.inboxDocument.delete({ where: { id: inboxId } });
-    revalidatePath("/documents/inbox");
-    revalidatePath("/documents");
-  }
+  if (!result.error) await deleteInboxDocumentCommand(inboxId);
 
   return result;
 }
@@ -223,14 +201,11 @@ export async function classifyInboxDocument(
 export async function discardInboxDocument(inboxId: string): Promise<ImportResult> {
   await requireUser();
 
-  const doc = await prisma.inboxDocument.findUnique({ where: { id: inboxId } });
-  if (!doc) return { error: "Document not found." };
-
-  await deleteInboxDocument(doc.storedName);
-  await prisma.inboxDocument.delete({ where: { id: inboxId } });
-
-  revalidatePath("/documents/inbox");
-  revalidatePath("/documents");
+  try {
+    await deleteInboxDocumentCommand(inboxId);
+  } catch (error) {
+    return documentCommandError(error);
+  }
   return { success: "Discarded." };
 }
 
@@ -240,15 +215,11 @@ export async function discardInboxDocument(inboxId: string): Promise<ImportResul
 export async function keepInboxDocumentSeparate(inboxId: string): Promise<ImportResult> {
   await requireUser();
 
-  const doc = await prisma.inboxDocument.findUnique({ where: { id: inboxId } });
-  if (!doc) return { error: "Document not found." };
-
-  await prisma.inboxDocument.update({
-    where: { id: inboxId },
-    data: { status: doc.guessedType ? "NEEDS_REVIEW" : "NEEDS_CLASSIFICATION" },
-  });
-
-  revalidatePath("/documents/inbox");
+  try {
+    await keepInboxDocumentSeparateCommand(inboxId);
+  } catch (error) {
+    return documentCommandError(error);
+  }
   return { success: "Kept as a separate document." };
 }
 
@@ -294,7 +265,7 @@ export async function attachInboxDocumentAsVersion(
   // Leaving the Inbox is the second half of filing. If it fails, take the
   // new version back out so the file isn't left filed twice.
   try {
-    await prisma.inboxDocument.delete({ where: { id: inboxId } });
+    await deleteInboxDocumentCommand(inboxId);
   } catch (error) {
     try {
       await discardFiledDocument(targetKind, filed.id);
@@ -307,9 +278,6 @@ export async function attachInboxDocumentAsVersion(
     }
     throw error;
   }
-  await deleteInboxDocument(doc.storedName);
 
-  revalidatePath("/documents/inbox");
-  revalidatePath("/documents");
   return { success: "Attached as a new version." };
 }
