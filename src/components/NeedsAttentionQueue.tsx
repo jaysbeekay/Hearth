@@ -94,9 +94,9 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
 
             {canWrite && (
               <div className="flex shrink-0 items-center gap-2">
-                {item.canMarkCancelled && (
+                {item.cancelContractId && (
                   <ConfirmForm
-                    action={setContractStatus.bind(null, item.id, "CANCELLED")}
+                    action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
                     confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
                     actionLabel="Mark as cancelled"
                     ariaLabel={`Mark ${item.title} as cancelled`}
