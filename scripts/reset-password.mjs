@@ -47,6 +47,7 @@ function databaseFile() {
   if (!url.startsWith("file:")) fail("DATABASE_URL must be a file: path.");
   const file = path.resolve(root, url.slice("file:".length).split("?")[0]);
   // Opening a missing file would create an empty database there.
+  // eslint-disable-next-line -- Codacy's non-literal fs rule: this is the operator's own DATABASE_URL, never a request's
   if (!existsSync(file)) fail(`No Hearth database at ${file}. Run this where Hearth runs, with the same DATABASE_URL.`);
   return file;
 }
@@ -57,6 +58,7 @@ function databaseFile() {
  */
 function runAsOwnerOf(file) {
   if (process.getuid?.() !== 0) return;
+  // eslint-disable-next-line -- Codacy's non-literal fs rule: the same path, from databaseFile
   const { uid, gid } = statSync(file);
   if (uid === 0) return;
   process.setgroups([gid]);

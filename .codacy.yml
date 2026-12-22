@@ -26,7 +26,3 @@ exclude_paths:
   - "scripts/backfill-items.ts"
   - "scripts/backfill-item-documents.ts"
   - "scripts/verify-item-stage.ts"
-  # Account recovery (#810), run by hand on the server. Its flagged fs calls
-  # are on the operator's own DATABASE_URL, never a request's; its behaviour
-  # is pinned by tests/unit/reset-password-script.test.ts and docker-smoke.sh.
-  - "scripts/reset-password.mjs"
