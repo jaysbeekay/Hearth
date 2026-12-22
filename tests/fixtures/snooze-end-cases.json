@@ -1,6 +1,6 @@
 {
-  "$comment": "Run by tests/unit/sharedRuleCases.test.ts against src. Expected: the day a Snooze that is still running ends, or null. The standalone app has no Snooze, so there is no shell copy to run; the standalone suite fails if a function named in `notInShell` appears there, and then this file should name it in `shell` instead.",
-  "notInShell": "activeSnoozeUntil",
+  "$comment": "Run by tests/unit/sharedRuleCases.test.ts against src. Expected: the day a Snooze that is still running ends, or null. The standalone app has no Snooze, so there is no shell copy to run; the standalone suite fails if any function there has `notInShell` in its name (in any case), and then this file should name it in `shell` instead.",
+  "notInShell": "snooz",
   "defaults": {"now": "2026-10-24T02:00:00.000Z", "timezone": "UTC", "defaultReminderDays": "30,14,7,1"},
   "cases": [
     {"name": "running", "input": {"kind": "contract", "endDate": "2026-12-03", "noticePeriodDays": null, "renewalType": "MANUAL_RENEWAL", "status": "ACTIVE", "reminderDaysBefore": null, "snoozedUntil": "2026-10-31", "snoozedFor": "contract:2026-12-03:"}, "expected": "2026-10-31"},

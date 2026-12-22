@@ -2786,12 +2786,22 @@ type RuleCases = {
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Runs against both copies in tests/unit/invoice-scan-cases.test.ts instead (#788).
 const RUN_ELSEWHERE = ["invoice-scan-cases.json"];
+// The names of the shell's functions, methods and arrow functions, nested ones
+// included. Each has to start its line, so comments and copy don't count.
+function shellFunctionNames(): string[] {
+  const source = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8");
+  const declared = /^[ \t]*(?:async[ \t]+)?function[ \t]*\*?[ \t]*([\w$]+)/gm;
+  const assigned = /^[ \t]*(?:(?:const|let|var)[ \t]+)?(?:[\w$]+\.)*([\w$]+)[ \t]*[=:][ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[\w$]+[ \t]*=>)/gm;
+  const methods = /^[ \t]*(?:async[ \t]+)?([\w$]+)[ \t]*\([^()]*\)[ \t]*\{/gm;
+  return [declared, assigned, methods].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
+}
 for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);
     if (fixture.notInShell) {
-      expect(await page.evaluate((name) => name in window, fixture.notInShell), "now in the shell: name it in `shell`").toBe(false);
+      const word = fixture.notInShell.toLowerCase();
+      expect(shellFunctionNames().filter((name) => name.toLowerCase().includes(word)), "now in the shell: name it in `shell`").toEqual([]);
       return;
     }
     const results = await page.evaluate((input) => {
