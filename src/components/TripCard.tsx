@@ -20,14 +20,21 @@ export function TripCard({
         <p className="truncate font-medium">{trip.title}</p>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-sm text-muted">
+      {/* #774: wraps between values, never inside one, with a gap between them. */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted">
         <span>
-          {trip.startDate || trip.endDate
-            ? `${formatDate(trip.startDate, dateFormat)} – ${formatDate(trip.endDate, dateFormat)}`
-            : "No dates set"}
+          {trip.startDate || trip.endDate ? (
+            <>
+              <span className="whitespace-nowrap">{formatDate(trip.startDate, dateFormat)}</span>
+              {" – "}
+              <span className="whitespace-nowrap">{formatDate(trip.endDate, dateFormat)}</span>
+            </>
+          ) : (
+            "No dates set"
+          )}
         </span>
         {trip._count != null && (
-          <span>
+          <span className="whitespace-nowrap">
             {trip._count.segments} {trip._count.segments === 1 ? "segment" : "segments"}
           </span>
         )}

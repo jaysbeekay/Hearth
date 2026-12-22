@@ -63,6 +63,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **List cards stay readable with the Assistant panel open** (#772). The
+  card grids chose their columns from the window width, so with the panel
+  open a 1280px window fitted three cards into about 600px and cut titles
+  down to one letter. Every list (contracts, warranties, items, properties,
+  vehicles, trips, wealth) now fits as many columns as the space beside the
+  panel allows, keeping each card at least 18rem wide.
+- **Trip, warranty and property cards keep their footer values apart** (#774).
+  On narrower cards a trip's date range ran into its segment count, and a
+  warranty's end date into its price, or they wrapped mid-value. The two now
+  keep a gap and, when there isn't room, sit on separate lines.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now

@@ -26,11 +26,16 @@ import { extractTripSegmentFields } from "@/lib/documents/tripFieldExtraction";
 import { extractVehicleItemFields } from "@/lib/documents/vehicleItemFieldExtraction";
 
 vi.mock("@/lib/appSettings", () => ({
-  getOllamaConfig: async () => ({ baseUrl: "http://ollama.test", model: "test-model" }),
+  // An IP literal, which assertSafeOutboundUrl never looks up (#778).
+  getOllamaConfig: async () => ({ baseUrl: "http://127.0.0.1:11434", model: "test-model" }),
   isOllamaConfigured: async () => true,
   getAppSettingRaw: async () => null,
 }));
 vi.mock("@/lib/ai/providers/ollama", () => ({ callOllama: vi.fn() }));
+// #778: a real lookup can wait on the CI runner's resolver long enough to
+// time a test out, so any lookup here fails the test instead.
+const dnsLookup = vi.hoisted(() => vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]));
+vi.mock("node:dns/promises", () => ({ default: { lookup: dnsLookup }, lookup: dnsLookup }));
 
 // Text a hostile document might carry. Nothing in it matches a field
 // heuristic well enough, so every extractor escalates to the model.
@@ -102,12 +107,18 @@ function expectOnlyReviewableFields(fields: object, keys: string[]) {
 let ollamaPrompts: string[];
 
 beforeEach(() => {
+  // The test Ollama is on 127.0.0.1, which a hardened shell's
+  // BLOCK_PRIVATE_NETWORK_TARGETS=true would refuse before fetch runs.
+  vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "false");
   ollamaPrompts = [];
   vi.mocked(callOllama).mockReset();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  expect(dnsLookup, "a unit test looked up a hostname").not.toHaveBeenCalled();
+  dnsLookup.mockClear();
 });
 
 function stubOllama(answer: Record<string, unknown>) {

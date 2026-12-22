@@ -40,14 +40,19 @@ export function ProductCard({
         <ExpiryBadge entry={entry} empty="No warranty end date" />
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-sm text-muted">
+      {/* #774: wraps between values, never inside one, with a gap between them. */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted">
         <span>
-          {product.warrantyEndDate
-            ? `Warranty ends ${formatDate(product.warrantyEndDate, dateFormat)}`
-            : "No warranty end date"}
+          {product.warrantyEndDate ? (
+            <>
+              Warranty ends <span className="whitespace-nowrap">{formatDate(product.warrantyEndDate, dateFormat)}</span>
+            </>
+          ) : (
+            "No warranty end date"
+          )}
         </span>
         {product.price != null && (
-          <span>{formatCurrency(product.price, product.currency, undefined, region)}</span>
+          <span className="whitespace-nowrap">{formatCurrency(product.price, product.currency, undefined, region)}</span>
         )}
       </div>
 
