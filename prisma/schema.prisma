@@ -1114,6 +1114,7 @@ model HomeItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("home_items")
 }
 
@@ -1211,6 +1212,7 @@ model VehicleItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("vehicle_items")
 }
 
