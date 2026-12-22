@@ -14,6 +14,10 @@ _Avoid_: Account, family, team
 Something the household owns, such as a fridge, a laptop or a bike.
 _Avoid_: Product, purchase, possession, inventory item
 
+**Brand**:
+The name an Item is sold under, such as Bosch.
+_Avoid_: Manufacturer, make (for Items)
+
 **Warranty**:
 The coverage an Item has against faults, with an end date, either included with the purchase or bought once as an extension. A Warranty always belongs to an Item. Cover billed on a recurring basis is a Contract that Covers the Item instead.
 _Avoid_: Product, guarantee
@@ -130,8 +134,13 @@ _Avoid_: Review queue, batch review
 A message sent ahead of a Due entry's date, by email, push or webhook. Reminders stop once the date has passed; anything Overdue stays in Needs attention instead. If several Reminder thresholds are crossed at once, one catch-up Reminder goes out, not one per threshold.
 _Avoid_: Alert, notification (as the domain term)
 
+**Phone reminder**:
+A Reminder the phone app schedules on one member's own phone, instead of Hearth sending it. It reaches only that member, so it doesn't mean the household has Reminders set up.
+_Avoid_: Device reminder, local notification, push
+
 **Reminder threshold**:
 How many days before a Due entry's date a Reminder goes out. Each record can set its own list, otherwise the household default applies. Moving the date resets which thresholds count as sent.
+In everyday wording it is "remind me 30, 14, 7 and 1 days before".
 _Avoid_: Reminder days, alert offset
 
 **Needs attention**:
