@@ -96,8 +96,9 @@ jobs:
             echo "::error::Expected one copy of docker/scout-action on the runner, found ${#dirs[@]}."
             exit 1
           fi
-          # The release the pinned action would download itself.
-          version=$(sed -nE 's/^[[:space:]]*const version = "(v[0-9.]+)";.*/\1/p' "${dirs[0]}index.js")
+          # The release the pinned action would download itself. Like the
+          # action, this trusts the release tag; the file has no pinned hash.
+          version=$(sed -nE 's/^[[:space:]]*const version = "(v[0-9][0-9A-Za-z.+-]*)";.*/\1/p' "${dirs[0]}index.js")
           if [ -z "$version" ]; then
             echo "::error::Couldn't read the release version from docker/scout-action."
             exit 1
@@ -106,8 +107,9 @@ jobs:
             if gh release download "$version" --repo docker/scout-action --pattern "$ASSET" --dir "${dirs[0]}dist" --clobber; then
               exit 0
             fi
-            echo "Download attempt $attempt failed."
-            sleep $((attempt * 10))
+            echo "Download attempt $attempt failed. API allowance left for the job's token:"
+            gh api rate_limit --jq '.resources.core' || true
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
           done
           echo "::error::Couldn't download Docker Scout $version, so the image was not scanned."
           exit 1
