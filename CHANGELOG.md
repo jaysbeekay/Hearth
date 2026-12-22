@@ -123,6 +123,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **The "saved" message no longer covers Save changes in Settings** (#860).
+  It now appears above the bar, so you can save again straight away.
 - **An SFTP host key fingerprint setting with no fingerprints in it no longer
   turns host key checks off (#739).** A value of commas or spaces alone (for
   example `BACKUP_SFTP_HOST_KEY_FINGERPRINT=","`) was read as unset, so
