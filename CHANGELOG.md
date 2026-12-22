@@ -54,6 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
@@ -112,6 +117,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
