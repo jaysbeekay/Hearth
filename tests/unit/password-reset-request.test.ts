@@ -27,6 +27,8 @@ const GENERIC = { success: "If that email exists, we've sent a password reset li
 let email: string;
 
 beforeEach(async () => {
+  // A reset link needs APP_URL (#773); the test that unsets it restores it.
+  process.env.APP_URL = "https://hearth.example.com";
   vi.mocked(sendPasswordResetEmail).mockReset();
   await db.prisma.securityEventLog.deleteMany();
   await setAppSetting("smtp.host", "smtp.example.com");
@@ -92,16 +94,23 @@ describe("requestPasswordReset", () => {
     expect(event.detail).toBe("SMTP is not configured; nothing sent");
   });
 
-  it("says when the link points at localhost because APP_URL is unset", async () => {
+  // #775 review: a stock Compose install no longer defaults APP_URL, and a
+  // reset link built without it points at http://localhost:3000, which opens
+  // nothing on the user's own device. Like the no-SMTP case, nothing is sent.
+  it("sends nothing and makes no token when APP_URL is unset, and says so", async () => {
     const saved = { APP_URL: process.env.APP_URL, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL };
-    delete process.env.APP_URL;
+    process.env.APP_URL = "";
     delete process.env.RENDER_EXTERNAL_URL;
     try {
-      await requestPasswordReset(null, form(email));
-      expect((await events())[0].detail).toMatch(/APP_URL is not set/);
+      expect(await requestPasswordReset(null, form(email))).toEqual(GENERIC);
+      expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+      expect(await db.prisma.passwordResetToken.count()).toBe(0);
+      expect((await events())[0].detail).toBe("APP_URL is not set; nothing sent");
+
       process.env.APP_URL = "https://hearth.example.com";
       await db.prisma.securityEventLog.deleteMany();
       await requestPasswordReset(null, form(email));
+      expect(sendPasswordResetEmail).toHaveBeenCalledTimes(1);
       expect((await events())[0].detail).toBe("Reset email handed to the SMTP server");
     } finally {
       for (const [key, value] of Object.entries(saved)) {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { isSmtpConfigured } from "@/lib/appSettings";
+import { isAppUrlConfigured } from "@/lib/env";
 import { ForgotPasswordForm } from "@/components/ForgotPasswordForm";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
@@ -10,7 +11,9 @@ export const metadata: Metadata = { title: "Reset password" };
 export const dynamic = "force-dynamic";
 
 export default async function ForgotPasswordPage() {
-  const smtpConfigured = await isSmtpConfigured();
+  // A reset link needs APP_URL as well as SMTP (#773): without it the link
+  // would point at localhost, so the action sends nothing.
+  const smtpConfigured = (await isSmtpConfigured()) && isAppUrlConfigured();
 
   return (
     <div className="flex flex-1 items-center justify-center px-4 py-8">

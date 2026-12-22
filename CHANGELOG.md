@@ -56,11 +56,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **Docker Compose no longer defaults APP_URL to localhost** (#773). The
   default made a stock install count APP_URL as set, so reminder emails,
-  pushes and password resets carried http://localhost:3000 links that open
-  nothing on another device. Both Compose files and `.env.example` now leave
-  it empty, so those links are left out and Settings asks you to set it, as
-  when it was never set. If you use Hearth only on the server itself and rely
-  on passkeys, set `APP_URL=http://localhost:3000` in `.env`.
+  pushes and password resets carried localhost links that open nothing on
+  another device. Both Compose files and `.env.example` now leave it empty.
+  Until it's set, reminders leave their links out, password-reset emails and
+  invitations aren't sent, and Settings asks you to set it. If you use Hearth
+  only on the server itself and rely on passkeys, set APP_URL in `.env` to the
+  address you open: `http://localhost:3000`, or `https://localhost` with
+  `docker-compose.https.yml`.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
