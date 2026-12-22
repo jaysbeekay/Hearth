@@ -54,6 +54,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **List cards stay readable with the Assistant panel open** (#772). The
+  card grids chose their columns from the window width, so with the panel
+  open a 1280px window fitted three cards into about 600px and cut titles
+  down to one letter. Every list (contracts, warranties, items, properties,
+  vehicles, trips, wealth) now fits as many columns as the space beside the
+  panel allows, keeping each card at least 18rem wide.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now

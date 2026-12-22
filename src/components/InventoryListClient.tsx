@@ -10,7 +10,7 @@ import { cachePageData } from "@/lib/offlineCache";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { usePendingCreates } from "@/lib/usePendingCreates";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
-import { emptyStateClass } from "@/lib/ui";
+import { emptyStateClass, cardGridClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 type InventoryItemWithCount = InventoryItemModel & { _count: { documents: number } };
@@ -45,7 +45,7 @@ export function InventoryListClient({ items, dateFormat, region, canWrite = true
       />
 
       {pendingOps.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {pendingOps.map((op) => (
             <PendingRecordCard
               key={op.id}
@@ -66,7 +66,7 @@ export function InventoryListClient({ items, dateFormat, region, canWrite = true
           </p>
         )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {items.map((item) => (
             <InventoryCard key={item.id} item={item} dateFormat={dateFormat} region={region} />
           ))}

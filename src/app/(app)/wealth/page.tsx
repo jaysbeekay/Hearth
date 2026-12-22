@@ -15,7 +15,7 @@ import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Wealth" };
@@ -102,7 +102,7 @@ export default async function WealthPage() {
               </Link>
             )}
           </div>
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className={cardGridClass}>
             {topHoldings.map((h) => {
               const portfolio = data.portfolios.find((p) =>
                 p.holdings.some((ph) => ph.holdingId === h.holdingId),
