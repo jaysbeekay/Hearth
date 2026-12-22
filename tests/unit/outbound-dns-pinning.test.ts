@@ -8,11 +8,14 @@ import { createTestUser, setupTestDb } from "../helpers/testDb";
 // the check and a metadata address to the connection got through. The
 // connection now goes to an address the guard checked at connect time.
 
-const answers = vi.hoisted(() => ({ byName: new Map<string, string[]>() }));
+const answers = vi.hoisted(() => ({ byName: new Map<string, string[]>(), unresolvable: new Set<string>() }));
 
 vi.mock("node:dns/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:dns/promises")>();
   const lookup = vi.fn(async (hostname: string, options?: unknown) => {
+    if (answers.unresolvable.has(hostname)) {
+      throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
+    }
     const queue = answers.byName.get(hostname);
     if (!queue) return actual.lookup(hostname, options as never);
     // Each lookup takes the next answer; the last one repeats.
@@ -24,7 +27,7 @@ vi.mock("node:dns/promises", async (importOriginal) => {
 });
 
 const db = setupTestDb();
-const { safeFetch, UnsafeOutboundUrlError } = await import("@/lib/net/outbound");
+const { assertSafeOutboundUrl, safeFetch, UnsafeOutboundUrlError } = await import("@/lib/net/outbound");
 const { sendTestWebhook } = await import("@/lib/notifications/webhook");
 
 let server: http.Server;
@@ -48,7 +51,15 @@ afterAll(() => {
 beforeEach(() => {
   hits = 0;
   answers.byName.clear();
+  answers.unresolvable.clear();
   vi.unstubAllEnvs();
+});
+
+// Not resolving isn't a policy failure: the check has no address to judge,
+// and the connection itself then fails or is checked at connect time (#779).
+it("lets a name that doesn't resolve through the check", async () => {
+  answers.unresolvable.add("gone.test");
+  await expect(assertSafeOutboundUrl("http://gone.test/hook")).resolves.toBeInstanceOf(URL);
 });
 
 describe("safeFetch connects to the address it checked (#709)", () => {
