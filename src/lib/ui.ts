@@ -341,6 +341,14 @@ export function pageShellClass(width: PageWidth, className?: string) {
   return mergeClasses(cn("w-full space-y-6", PAGE_WIDTH.get(width)), className);
 }
 
+/**
+ * The grid of record cards on a list page (#772). Columns follow the room the
+ * grid actually has, not the window: with the Assistant panel open, a 1280px
+ * window used to fit three cards into about 600px. Cards stay at least 18rem
+ * wide (the whole row on a phone), so a 5xl page shows at most three.
+ */
+export const cardGridClass = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3";
+
 // ── Navigation ──────────────────────────────────────────────────────────
 
 // The current nav entry is marked by a bar as well as the accent colour:

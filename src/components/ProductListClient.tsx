@@ -25,7 +25,7 @@ import type { DueContext } from "@/lib/duePolicy";
 import { cachePageData } from "@/lib/offlineCache";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { usePendingCreates } from "@/lib/usePendingCreates";
-import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
 import { cn } from "@/lib/utils";
@@ -192,7 +192,7 @@ export function ProductListClient({
       )}
 
       {pendingOps.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {pendingOps.map((op) => (
             <PendingRecordCard
               key={op.id}
@@ -230,7 +230,7 @@ export function ProductListClient({
           </div>
         )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {products.map((product) => (
             <ProductCard
               key={product.id}
@@ -268,7 +268,7 @@ export function ProductListClient({
               No items yet.
             </p>
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <div className={cardGridClass}>
               {inventoryItems.map((item) => (
                 <InventoryCard key={item.id} item={item} dateFormat={dateFormat} region={region} />
               ))}

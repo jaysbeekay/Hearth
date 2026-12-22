@@ -16,7 +16,7 @@ import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, emptyStateClass, sectionHeadingClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Portfolio" };
@@ -135,7 +135,7 @@ export default async function PortfolioPage({
             No holdings yet. Add a holding manually or import a CSV of your trade history.
           </p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className={cardGridClass}>
             {portfolioValue.holdings.map((h) => (
               <HoldingCard key={h.holdingId} holding={h} portfolioId={id} region={region} />
             ))}
