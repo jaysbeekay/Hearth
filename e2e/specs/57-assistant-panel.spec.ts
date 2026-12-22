@@ -114,6 +114,25 @@ test("assistant side panel opens beside any page, chats, and remembers open/clos
 
 // #617 — under reduced motion the chat jumps to the newest message instead of
 // scrolling smoothly. Records the behaviour every scrollTo asks for.
+test("the Assistant's message box is 16px on a touch screen, so iOS doesn't zoom (#790)", async ({ page, browser }) => {
+  const mock = await startMockOllama();
+  try {
+    await configureMockAssistant(page, mock.url);
+    const phone = await browser.newContext({
+      storageState: ADMIN_AUTH_FILE,
+      viewport: { width: 375, height: 812 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touch = await phone.newPage();
+    await touch.goto("/assistant");
+    await expect(touch.locator("main textarea")).toHaveCSS("font-size", "16px");
+    await phone.close();
+  } finally {
+    await mock.close();
+  }
+});
+
 test("the chat scrolls instantly under reduced motion", async ({ page }) => {
   const mock = await startMockOllama();
   try {
