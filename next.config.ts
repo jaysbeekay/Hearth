@@ -52,6 +52,10 @@ const nextConfig: NextConfig = {
     "/*": ["./node_modules/@libsql/linux-*-musl/**/*"],
   },
   experimental: {
+    // Turbopack writes its dev cache to disk once the server has been idle for
+    // a moment, and requests wait until the write is done. The e2e suite turns
+    // it off so a test's own pause can't stall its next request (#826).
+    turbopackFileSystemCacheForDev: process.env.DISABLE_TURBOPACK_DEV_CACHE !== "true",
     // Document/photo uploads go through Server Actions and are validated
     // against MAX_UPLOAD_BYTES (15MB) in application code. Next's own
     // default body limits (1MB for Server Actions, 10MB for the proxy in
