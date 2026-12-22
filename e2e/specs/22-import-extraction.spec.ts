@@ -203,6 +203,76 @@ test.describe("bulk document import and extraction", () => {
     }
   });
 
+  // #827 — a refused or failed scan used to read as one that found nothing.
+  test("the Inbox says a scan was refused or failed, and scanning again keeps what was typed", async ({ page }) => {
+    const filename = `inbox-refused-${Date.now()}.pdf`;
+    let answer: "refused" | "failed" | "scanned" = "refused";
+    await page.route("**/api/documents/inbox/*/extract", (route) => {
+      if (answer === "refused") return route.fulfill({ status: 429, headers: { "Retry-After": "240" }, json: { error: "Too many" } });
+      if (answer === "failed") return route.fulfill({ status: 500, json: { error: "No" } });
+      return route.fulfill({ json: { fields: { title: "Power plan", provider: "Scanned Energy", cost: "45" }, source: "heuristic" } });
+    });
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([filename]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    await row.getByLabel(/File .* as/).selectOption("CONTRACT");
+    await expect(row.getByText(/too many documents were scanned just now\. Scan again in about 4 minutes/)).toBeVisible();
+    await expect(row.getByText(/Couldn't confidently detect/)).toHaveCount(0);
+    await row.locator('input[id$="-provider"]').fill("Typed Energy");
+
+    answer = "failed";
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+
+    answer = "scanned";
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(row.locator('input[id$="-title"]')).toHaveValue("Power plan");
+    await expect(row.locator('input[id$="-cost"]')).toHaveValue("45");
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+    await expect(row.getByRole("button", { name: "Scan again" })).toHaveCount(0);
+  });
+
+  test("Upload says a scan was refused, and scanning again keeps the type and what was typed", async ({ page }) => {
+    let refuse = true;
+    await page.route("**/api/import/extract", (route) =>
+      refuse
+        ? route.fulfill({ status: 429, headers: { "Retry-After": "240" }, json: { error: "Too many" } })
+        : route.fulfill({
+            json: {
+              guessedType: "CONTRACT",
+              textUnavailable: false,
+              results: { PRODUCT: { fields: { description: "Dishwasher", manufacturer: "Bosch", price: "1299" }, source: "heuristic" } },
+            },
+          }),
+    );
+    await page.goto("/import");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "refused.pdf",
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["refused"]),
+    });
+    await expect(page.getByText(/too many documents were scanned just now\. Scan again in about 4 minutes/)).toBeVisible();
+    const type = page.locator('select[id$="-type"]');
+    await type.selectOption("PRODUCT");
+    await page.locator('input[id$="-manufacturer"]').fill("Typed Brand");
+
+    refuse = false;
+    await page.getByRole("button", { name: "Scan again" }).click();
+    await expect(page.locator('input[id$="-description"]')).toHaveValue("Dishwasher");
+    await expect(page.locator('input[id$="-price"]')).toHaveValue("1299");
+    await expect(page.locator('input[id$="-manufacturer"]')).toHaveValue("Typed Brand");
+    await expect(type).toHaveValue("PRODUCT");
+    await expect(page.getByRole("button", { name: "Scan again" })).toHaveCount(0);
+  });
+
   test("the Inbox shows and saves a receipt's warranty details, and offers the printed length", async ({ page }) => {
     const filename = `inbox-receipt-${Date.now()}.pdf`;
     // The answers are the test's own: the Inbox scans every waiting row, and

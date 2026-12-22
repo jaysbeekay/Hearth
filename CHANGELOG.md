@@ -62,6 +62,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **A scan that was refused no longer reads as one that found nothing** (#827).
+  Past the scan limit, the Inbox and Upload said they couldn't detect anything
+  in the document. They now say it wasn't scanned and when to scan again, and
+  have a "Scan again" button that keeps what you typed.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in

@@ -18,6 +18,7 @@ import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
@@ -175,6 +176,8 @@ interface RowState {
   type: EntityType;
   error?: string;
   scanMessage?: string;
+  /** #827 — the last scan was refused or failed, so it can be run again. */
+  scanFailed?: boolean;
   source?: ExtractionSource;
   // #359 — the person changed a field or link on this row before saving.
   edited?: boolean;
@@ -302,13 +305,101 @@ function RowField({
   );
 }
 
-async function previewFields(docId: string, type: EntityType, filename: string) {
+type ScanAnswer = Awaited<ReturnType<typeof previewFields>>;
+
+/** What a scan's answer changes on its row. */
+function scannedRow(row: RowState, type: EntityType, filename: string, answer: ScanAnswer): Partial<RowState> {
+  const fields: Partial<Record<string, string>> = answer.fields;
+  const { source, textUnavailable, failure } = answer;
+  const untouched = emptyRowState();
+  const baseName = filename.replace(/\.[^.]+$/, "");
+  // After a failed scan the fields may hold what the person typed meanwhile
+  // (#827). Otherwise the scan replaces them, as when the type changes.
+  const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A) =>
+    row.scanFailed ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
+  const base = {
+    status: "ready" as const,
+    source,
+    scanFailed: failure !== undefined,
+    scanMessage: failure ?? extractionMessage(source, Object.keys(fields).length, textUnavailable),
+  };
+  if (type === "CONTRACT") {
+    const { values, autoFilled } = keep(
+      row.contract,
+      { ...untouched.contract, title: baseName },
+      {
+        title: fields.title ?? baseName,
+        provider: fields.provider ?? "",
+        category: "OTHER",
+        cost: fields.cost ?? "",
+        startDate: fields.startDate ?? "",
+        endDate: fields.endDate ?? "",
+      },
+      {
+        title: Boolean(fields.title),
+        provider: Boolean(fields.provider),
+        cost: Boolean(fields.cost),
+        startDate: Boolean(fields.startDate),
+        endDate: Boolean(fields.endDate),
+      },
+    );
+    return { ...base, contract: values, contractAutoFilled: autoFilled };
+  }
+  if (type === "PRODUCT") {
+    const { values, autoFilled } = keep(
+      row.product,
+      { ...untouched.product, description: baseName },
+      {
+        description: fields.description ?? baseName,
+        manufacturer: fields.manufacturer ?? "",
+        price: fields.price ?? "",
+        purchaseDate: fields.purchaseDate ?? "",
+        warrantyEndDate: fields.warrantyEndDate ?? "",
+        model: fields.model ?? "",
+        serialNumber: fields.serialNumber ?? "",
+        vendor: fields.vendor ?? "",
+      },
+      {
+        description: Boolean(fields.description),
+        manufacturer: Boolean(fields.manufacturer),
+        price: Boolean(fields.price),
+        purchaseDate: Boolean(fields.purchaseDate),
+        warrantyEndDate: Boolean(fields.warrantyEndDate),
+        model: Boolean(fields.model),
+        serialNumber: Boolean(fields.serialNumber),
+        vendor: Boolean(fields.vendor),
+      },
+    );
+    return { ...base, product: values, warrantyMonths: fields.warrantyMonths, productAutoFilled: autoFilled };
+  }
+  const { values, autoFilled } = keep(
+    row.inventory,
+    { ...untouched.inventory, label: baseName },
+    {
+      label: fields.label ?? baseName,
+      category: fields.category ?? "OTHER",
+      brand: fields.brand ?? "",
+      purchasePrice: fields.purchasePrice ?? "",
+    },
+    {
+      label: Boolean(fields.label),
+      category: Boolean(fields.category),
+      brand: Boolean(fields.brand),
+      purchasePrice: Boolean(fields.purchasePrice),
+    },
+  );
+  return { ...base, inventory: values, inventoryAutoFilled: autoFilled };
+}
+
+async function previewFields(docId: string, type: EntityType) {
   const res = await fetch(`/api/documents/inbox/${docId}/extract`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target: type }),
-  });
-  if (!res.ok) return { fields: {} as Partial<Record<string, string>>, source: "none" as ExtractionSource };
+  }).catch(() => undefined);
+  if (!res?.ok) {
+    return { fields: {}, source: "none" as ExtractionSource, failure: scanFailureMessage(res) };
+  }
   const data = (await res.json()) as {
     fields: Partial<Record<string, string>>;
     source?: ExtractionSource;
@@ -318,7 +409,6 @@ async function previewFields(docId: string, type: EntityType, filename: string) 
     fields: data.fields,
     source: data.source ?? "none",
     textUnavailable: data.textUnavailable === true,
-    fallbackName: filename.replace(/\.[^.]+$/, ""),
   };
 }
 
@@ -389,77 +479,9 @@ export function InboxReviewClient({
     const scanNumber = (scanCounts.current.get(id) ?? 0) + 1;
     scanCounts.current.set(id, scanNumber);
     updateRow(id, { status: "scanning" });
-    const { fields, source, textUnavailable } = await previewFields(id, type, filename);
+    const answer = await previewFields(id, type);
     if (scanCounts.current.get(id) !== scanNumber) return;
-    const filledCount = Object.keys(fields).length;
-    const scanMessage = extractionMessage(source, filledCount, textUnavailable);
-    if (type === "CONTRACT") {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        contract: {
-          title: fields.title ?? filename.replace(/\.[^.]+$/, ""),
-          provider: fields.provider ?? "",
-          category: "OTHER",
-          cost: fields.cost ?? "",
-          startDate: fields.startDate ?? "",
-          endDate: fields.endDate ?? "",
-        },
-        contractAutoFilled: {
-          title: Boolean(fields.title),
-          provider: Boolean(fields.provider),
-          cost: Boolean(fields.cost),
-          startDate: Boolean(fields.startDate),
-          endDate: Boolean(fields.endDate),
-        },
-      });
-    } else if (type === "PRODUCT") {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        product: {
-          description: fields.description ?? filename.replace(/\.[^.]+$/, ""),
-          manufacturer: fields.manufacturer ?? "",
-          price: fields.price ?? "",
-          purchaseDate: fields.purchaseDate ?? "",
-          warrantyEndDate: fields.warrantyEndDate ?? "",
-          model: fields.model ?? "",
-          serialNumber: fields.serialNumber ?? "",
-          vendor: fields.vendor ?? "",
-        },
-        warrantyMonths: fields.warrantyMonths,
-        productAutoFilled: {
-          description: Boolean(fields.description),
-          manufacturer: Boolean(fields.manufacturer),
-          price: Boolean(fields.price),
-          purchaseDate: Boolean(fields.purchaseDate),
-          warrantyEndDate: Boolean(fields.warrantyEndDate),
-          model: Boolean(fields.model),
-          serialNumber: Boolean(fields.serialNumber),
-          vendor: Boolean(fields.vendor),
-        },
-      });
-    } else {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        inventory: {
-          label: fields.label ?? filename.replace(/\.[^.]+$/, ""),
-          category: fields.category ?? "OTHER",
-          brand: fields.brand ?? "",
-          purchasePrice: fields.purchasePrice ?? "",
-        },
-        inventoryAutoFilled: {
-          label: Boolean(fields.label),
-          category: Boolean(fields.category),
-          brand: Boolean(fields.brand),
-          purchasePrice: Boolean(fields.purchasePrice),
-        },
-      });
-    }
+    setRows((prev) => ({ ...prev, [id]: { ...prev[id], ...scannedRow(prev[id], type, filename, answer) } }));
   }
 
   async function classify(doc: InboxDocSummary) {
@@ -720,6 +742,16 @@ export function InboxReviewClient({
               <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                 {row.scanMessage}
               </p>
+            )}
+
+            {!isDuplicatePending && row.scanFailed && (row.status === "ready" || row.status === "error") && (
+              <button
+                type="button"
+                onClick={() => scan(doc.id, row.type, doc.filename)}
+                className={buttonClass("secondary", {}, "mb-2")}
+              >
+                Scan again
+              </button>
             )}
 
             {!isDuplicatePending && row.status !== "scanning" && missingRequired.length > 0 && (
