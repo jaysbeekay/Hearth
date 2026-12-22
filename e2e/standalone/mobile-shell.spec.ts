@@ -2775,7 +2775,7 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 
 // #386, #676 — the shell's hand-ported rules run the same case files as the
 // web's (tests/unit), so a rule changed on one side only fails one of the two
-// suites. Every tests/fixtures/*-cases.json runs here: its `shell` names the
+// suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
 // function, called with (input, { today, defaultReminderDays }).
 type RuleCases = {
   shell?: string;
@@ -2784,7 +2784,9 @@ type RuleCases = {
   cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json"))) {
+// Runs against both copies in tests/unit/invoice-scan-cases.test.ts instead (#788).
+const RUN_ELSEWHERE = ["invoice-scan-cases.json"];
+for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);
