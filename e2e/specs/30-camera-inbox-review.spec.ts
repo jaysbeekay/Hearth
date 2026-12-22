@@ -214,31 +214,32 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
-  // The first scan of each row answers last. The test server runs React in
+  await page.goto("/documents/inbox");
+  const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+  const href = await row.locator('a[href^="/api/documents/inbox/"]').first().getAttribute("href");
+
+  // This document's first scan answers last. The test server runs React in
   // development mode, which starts every row's opening scan twice.
-  const started = new Map<string, number>();
+  let started = 0;
   let release = () => {};
   const edited = new Promise<void>((resolve) => { release = resolve; });
   let lateAnswers = 0;
-  await page.route("**/api/documents/inbox/*/extract", async (route) => {
-    const url = route.request().url();
-    const nth = (started.get(url) ?? 0) + 1;
-    started.set(url, nth);
+  await page.route(`**${href}/extract`, async (route) => {
+    const isFirst = ++started === 1;
     const response = await route.fetch();
-    if (nth === 1) await edited;
+    if (isFirst) await edited;
     await route.fulfill({ response });
-    if (nth === 1) lateAnswers += 1;
+    if (isFirst) lateAnswers += 1;
   });
+  await page.reload();
 
-  await page.goto("/documents/inbox");
-  const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
   const endDate = row.locator('input[id$="-endDate"]');
   await expect(endDate).toHaveValue("2027-06-01", { timeout: 20_000 });
   await endDate.fill("");
   await row.locator('input[id$="-title"]').fill("My own title");
 
   release();
-  await expect.poll(() => lateAnswers).toBe(started.size);
+  await expect.poll(() => lateAnswers).toBe(1);
   await page.waitForTimeout(500); // for the late answers to be handled
   await expect(row.locator('input[id$="-title"]')).toHaveValue("My own title");
   await expect(endDate).toHaveValue("");
