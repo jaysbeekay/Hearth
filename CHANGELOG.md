@@ -54,6 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The mobile app connects to your server the first time** (#781). After
+  you entered an address, the app always said "Could not reach" on iOS, even
+  with the server up, until you closed and reopened it. Saving the address
+  reloads the app, and the reloaded page mistook the first page's attempt for
+  a failed one.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
