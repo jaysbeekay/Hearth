@@ -107,12 +107,16 @@ function expectOnlyReviewableFields(fields: object, keys: string[]) {
 let ollamaPrompts: string[];
 
 beforeEach(() => {
+  // The test Ollama is on 127.0.0.1, which a hardened shell's
+  // BLOCK_PRIVATE_NETWORK_TARGETS=true would refuse before fetch runs.
+  vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "false");
   ollamaPrompts = [];
   vi.mocked(callOllama).mockReset();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   expect(dnsLookup, "a unit test looked up a hostname").not.toHaveBeenCalled();
   dnsLookup.mockClear();
 });
