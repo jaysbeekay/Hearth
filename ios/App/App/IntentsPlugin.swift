@@ -50,7 +50,7 @@ public class IntentsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "consumePendingRoute", returnType: CAPPluginReturnPromise)
     ]
 
-    /// The live bridge's instance. MainViewController.reloadForUpdatedServerUrl()
+    /// The live bridge's instance. MainViewController.reloadForUpdatedServerUrl(in:)
     /// replaces the bridge, and the new instance takes over in load().
     static weak var current: IntentsPlugin?
 
