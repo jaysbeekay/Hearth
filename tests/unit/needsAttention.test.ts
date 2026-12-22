@@ -99,8 +99,8 @@ describe("attention item actions", () => {
     for (const item of items) {
       expect(item.action?.label ?? "").not.toMatch(/upload/i);
     }
-    expect(items.find((i) => i.id === "a")?.noDocument).toBe(true);
-    expect(items.find((i) => i.id === "b")?.noDocument).toBe(false);
+    expect(items.find((i) => i.id === "a-endDate")?.noDocument).toBe(true);
+    expect(items.find((i) => i.id === "b-endDate")?.noDocument).toBe(false);
   });
 
   it("gives an expiring warranty no action button", () => {
@@ -120,9 +120,9 @@ describe("Due rows follow the Due policy (#384)", () => {
       ],
       ctx,
     );
-    expect(items.map((i) => i.id)).toEqual(["manual"]);
+    expect(items.map((i) => i.id)).toEqual(["manual-endDate"]);
     expect(items[0].entry?.state).toBe("overdue");
-    expect(items[0].canMarkCancelled).toBe(true);
+    expect(items[0].cancelContractId).toBe("manual");
   });
 
   it("an auto-renewing Contract past its end date is Housekeeping, not Due", () => {
@@ -130,7 +130,7 @@ describe("Due rows follow the Due policy (#384)", () => {
     expect(item.group).toBe("housekeeping");
     expect(item.entry?.state).toBe("needs-new-end-date");
     expect(item.action).toEqual({ label: "Set the new end date", href: "/contracts/auto/renew" });
-    expect(item.canMarkCancelled).toBeUndefined();
+    expect(item.cancelContractId).toBeUndefined();
   });
 
   it("an end date opens the Renew form, a notice deadline the detail page (#353)", () => {
@@ -147,7 +147,7 @@ describe("Due rows follow the Due policy (#384)", () => {
     expect(item.group).toBe("due");
     expect(item.entry).toMatchObject({ state: "due-soon" });
     expect(item.action).toBeUndefined();
-    expect(item.canMarkCancelled).toBe(false);
+    expect(item.cancelContractId).toBeUndefined();
   });
 
   it("an auto-renewing Contract's end date is never Due", () => {
@@ -159,7 +159,7 @@ describe("Due rows follow the Due policy (#384)", () => {
       [contract("wide", 50, { reminderDaysBefore: "60" }), contract("narrow", 10, { reminderDaysBefore: "7" })],
       ctx,
     );
-    expect(items.map((i) => i.id)).toEqual(["wide"]);
+    expect(items.map((i) => i.id)).toEqual(["wide-endDate"]);
   });
 
   it("a date of today is due soon, not overdue", () => {
@@ -234,9 +234,9 @@ describe("Due rows follow the Due policy (#384)", () => {
       return [...buildContractAttentionItems([linked], ctx), ...buildTenancyAttentionItems([lease], ctx)].map((i) => i.id);
     };
     // Ending on the lease end, the Contract Covers it: one row, the Contract's.
-    expect(rows(10)).toEqual(["lease"]);
+    expect(rows(10)).toEqual(["lease-endDate"]);
     // Ending on another day inside the window, it doesn't: two obligations, two rows.
-    expect(rows(20)).toEqual(["lease", "lease-a"]);
+    expect(rows(20)).toEqual(["lease-endDate", "lease-a"]);
   });
 });
 
