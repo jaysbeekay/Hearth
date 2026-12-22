@@ -54,10 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **Android app: the Back button works on the app's own screens** (#833). On
-  Connect, the purchase screen and throughout standalone mode, Back did
-  nothing. It now does what the on-screen Back does, and leaves the app from
-  the first screen or a main tab.
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -81,6 +82,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   extraction failed on all three attempts, for example because its file is
   missing after a partial restore, stayed pending with nothing queued for
   it. It is now marked failed, like other Documents.
+- **Android app: the Back button works on the app's own screens** (#833). On
+  Connect, the purchase screen and throughout standalone mode, Back did
+  nothing. It now does what the on-screen Back does, and leaves the app from
+  the first screen or a main tab.
 - **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
   Vehicles off hid them everywhere except the Reminder scheduler, Reminder
   health and the test Reminder, which kept reminding about their rego,
@@ -108,6 +113,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
