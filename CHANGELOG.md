@@ -52,6 +52,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   scan flags it. The `mysql2` override is now `^3.25.0` in both
   `package.json` and `docker/migrate/package.json`.
 
+### Changed
+
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
+
 ### Fixed
 
 - **The phone app says up front what costs money** (#791). "Use on this

@@ -661,14 +661,27 @@ function allowsCleartext(hostname) {
   return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) throw new Error("Address must start with http:// or https://");
+  const typed = raw.trim().replace(/\/+$/, "");
+  const trimmed = /^[a-z][a-z0-9+.-]*:(\/\/|$)/i.test(typed) ? typed : `https://${typed}`;
+  if (!/^https?:\/\/\S+$/i.test(trimmed) || !URL.canParse(trimmed)) {
+    throw new Error("That isn't a server address. Try one like hearth.example.com.");
+  }
   const parsed = new URL(trimmed);
   if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
-    throw new Error(`Plain HTTP is not allowed for ${parsed.hostname}. Use https:// or a trusted local hostname.`);
+    throw new Error(
+      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+    );
   }
   return trimmed;
+}
+
+/** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
+function httpAlternative(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  return url.replace(/^https:/i, "http:");
 }
 
 function recordAttempt(url) {
@@ -2218,7 +2231,13 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     localStorage.removeItem(LAST_ATTEMPT_KEY);
-    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
+    const http = httpAlternative(normalizedUrl);
+    showStatus(
+      connectedStatus,
+      `Could not reach ${normalizedUrl}. Check the address and try again.` +
+        (http ? " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network." : ""),
+    );
+    $("try-http-btn").hidden = !http;
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
@@ -6949,6 +6968,7 @@ function isNativeCancel(error) {
 
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
+	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
@@ -6968,6 +6988,16 @@ function isNativeCancel(error) {
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
+
+$("try-http-btn").addEventListener("click", () => {
+  const http = httpAlternative(normalizeUrl($("server-url").value));
+  if (http) $("server-url").value = http;
+  $("connect-form").requestSubmit();
+});
+// The offer is for the address that failed, not for one typed since.
+$("server-url").addEventListener("input", () => {
+  $("try-http-btn").hidden = true;
+});
 
 $("import-cert-btn").addEventListener("click", async () => {
   if (!ServerConfig) return;
