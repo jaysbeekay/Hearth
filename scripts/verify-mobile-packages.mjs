@@ -191,20 +191,34 @@ for (const marker of [
   'static final String PREFS_NAME = "ServerConfig"',
   'static final String SERVER_URL_KEY = "server_url"',
   "public void setServerUrl",
-  ".edit().putString(SERVER_URL_KEY, url.trim()).apply()",
-  "getActivity().runOnUiThread(() -> getActivity().recreate())",
+  "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
+  "getActivity().recreate()",
+  // #712: native address check, bundled-page gate, and a native yes to switch servers.
+  "ServerUrlRules.validServerUrl(raw)",
+  "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
+  "ServerUrlRules.changesServer(",
   "public void importClientCertificate",
+  // #732: a native yes before a certificate import, as for a server switch.
+  ".setTitle(\"Import a client certificate?\")",
 ]) {
   assertIncludes(androidServerConfigPlugin, marker, "Android ServerConfig plugin");
 }
+
+// #732: nothing in the app clears the saved server, so neither plugin offers
+// it to pages.
+assertNotIncludes(androidServerConfigPlugin, "clearServerUrl", "Android ServerConfig plugin");
 
 const androidMtlsClient = text(join(root, "android/app/src/main/java/com/hearthapp/app/MtlsWebViewClient.java"));
 for (const marker of [
   "extends BridgeWebViewClient",
   "onReceivedClientCertRequest",
   "ClientCertManager.loadCredential(context)",
+  // #712: the certificate only goes to the saved server.
+  "ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)",
   "request.proceed(cred.privateKey, cred.chain)",
   "request.cancel()",
+  // #728 review: another host's request is ignored, which WebView doesn't remember.
+  "request.ignore()",
 ]) {
   assertIncludes(androidMtlsClient, marker, "Android mTLS WebView client");
 }
@@ -285,13 +299,23 @@ for (const marker of [
   "public let jsName = \"ServerConfig\"",
   "static let serverUrlDefaultsKey = \"server_url\"",
   "@objc func setServerUrl",
-  "UserDefaults.standard.set(url, forKey: Self.serverUrlDefaultsKey)",
+  "UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)",
+  // #712: native address check, bundled-page gate, a native yes to switch
+  // servers, and the certificate only for the saved server.
+  "Self.validServerUrl(raw)",
+  "private func onBundledPage(",
+  "title: \"Switch Hearth server?\"",
+  // #732: a native yes before a certificate import, as for a server switch.
+  "title: \"Import a client certificate?\"",
+  "ServerConfigPlugin.normalisedOrigin(",
+  "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
   "MainViewController.reloadForUpdatedServerUrl()",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",
 ]) {
   assertIncludes(iosServerConfigPlugin, marker, "iOS ServerConfig plugin");
 }
+assertNotIncludes(iosServerConfigPlugin, "clearServerUrl", "iOS ServerConfig plugin");
 
 const privacyManifest = text(join(root, "ios/App/App/PrivacyInfo.xcprivacy"));
 assertIncludes(privacyManifest, "NSPrivacyAccessedAPITypes", "iOS privacy manifest");

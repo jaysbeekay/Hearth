@@ -125,6 +125,7 @@ security notes.
 **Passkeys**
 - Register Face ID, Touch ID, or a security key as an alternative to your password from **My account → Passkeys**
 - Passkeys are per-user and opt-in — passwords continue to work normally
+- Adding a passkey asks for your current password; resetting a forgotten password removes your passkeys, so add them again afterwards
 - Signing in with a passkey appears as a second button on the login page
 - Requires `APP_URL` to be set to the correct hostname (used as the WebAuthn Relying Party ID)
 
@@ -320,6 +321,9 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       APP_URL: ${APP_URL:-http://localhost:3000}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
+      # Set to true only behind a reverse proxy that sets X-Forwarded-For.
+      # Port 3000 here is reached directly, so leave it unset. See .env.example.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       REMINDER_DEFAULT_DAYS: ${REMINDER_DEFAULT_DAYS:-30,14,7,1}
       REMINDER_CRON_SCHEDULE: ${REMINDER_CRON_SCHEDULE:-0 8 * * *}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -335,23 +339,33 @@ services:
       # "hearth-a1b2c3d4e5"), not something like "family-reminders". Set
       # NTFY_TOKEN if your topic is access-controlled.
       NTFY_URL: ${NTFY_URL:-https://ntfy.sh}
-      NTFY_TOPIC: ${NTFY_TOPIC:-hearth-changeme-a1b2c3}
+      # No default: a shared, guessable topic name on the public ntfy.sh
+      # instance is world-readable, so anyone who guesses it receives this
+      # household's reminders. Push stays off until you set one.
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
       NTFY_TOKEN: ${NTFY_TOKEN:-}
       # Web Push needs no setup; optionally the contact push services see
       # ("mailto:..." or "https://..."). See .env.example.
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       CRON_SECRET: ${CRON_SECRET:-}
+      DISABLE_INTERNAL_SCHEDULER: ${DISABLE_INTERNAL_SCHEDULER:-}
       MCP_TOKEN: ${MCP_TOKEN:-}
       MCP_TOKENS: ${MCP_TOKENS:-}
       MCP_IMPORT_LABELS: ${MCP_IMPORT_LABELS:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      # Optional: route AI provider calls through a local agent-firewall proxy
+      # (e.g. the commented-out "pipelock" service below) — see .env.example.
+      AI_EGRESS_PROXY_URL: ${AI_EGRESS_PROXY_URL:-}
+      AI_EGRESS_PROXY_CA_CERT: ${AI_EGRESS_PROXY_CA_CERT:-}
       BARCODE_LOOKUP_ENABLED: ${BARCODE_LOOKUP_ENABLED:-}
       BARCODE_LOOKUP_API_KEY: ${BARCODE_LOOKUP_API_KEY:-}
       MAP_TILE_URL: ${MAP_TILE_URL:-}
       MAP_TILE_ATTRIBUTION: ${MAP_TILE_ATTRIBUTION:-}
       MAP_TILE_SUBDOMAINS: ${MAP_TILE_SUBDOMAINS:-}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # Optional gate on first-run setup — see .env.example.
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       BACKUP_CRON_SCHEDULE: ${BACKUP_CRON_SCHEDULE:-0 3 * * *}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
@@ -366,11 +380,15 @@ services:
       BACKUP_SFTP_PASSWORD: ${BACKUP_SFTP_PASSWORD:-}
       BACKUP_SFTP_PRIVATE_KEY: ${BACKUP_SFTP_PRIVATE_KEY:-}
       BACKUP_SFTP_REMOTE_PATH: ${BACKUP_SFTP_REMOTE_PATH:-/backups}
+      BACKUP_SFTP_HOST_KEY_FINGERPRINT: ${BACKUP_SFTP_HOST_KEY_FINGERPRINT:-}
       # Local backups land inside ./data, which is already mounted below —
       # no separate volume needed for this destination to be persisted.
       BACKUP_LOCAL_PATH: ${BACKUP_LOCAL_PATH:-}
     volumes:
       - ./data:/app/data
+      # With the pipelock service below and TLS interception on, also mount
+      # its CA certificate and set AI_EGRESS_PROXY_CA_CERT: /app/pipelock-ca.pem
+      # - ./pipelock/ca.pem:/app/pipelock-ca.pem:ro
     restart: unless-stopped
 
   # Optional: self-host ntfy instead of relying on the public ntfy.sh
@@ -384,6 +402,18 @@ services:
   #     - "8080:80"
   #   volumes:
   #     - ./data/ntfy:/var/cache/ntfy
+  #   restart: unless-stopped
+
+  # Optional: run Pipelock (https://github.com/pipelab-org/pipelock), an
+  # open-source agent firewall, in front of Hearth's outbound AI provider
+  # traffic. Hearth uses it as a forward proxy. Set up ./pipelock first (see
+  # README "Routing AI traffic through an agent firewall"), uncomment this
+  # service and set AI_EGRESS_PROXY_URL: http://pipelock:8888 above.
+  # pipelock:
+  #   image: ghcr.io/luckypipewrench/pipelock:3.7.1@sha256:20402f0df5d2fb3ef50dadd8f70f758b49d878c3d90b2797eaadcb0f2f0c2ebd
+  #   command: run --config /config/pipelock.yaml --listen 0.0.0.0:8888
+  #   volumes:
+  #     - ./pipelock:/config:ro
   #   restart: unless-stopped
 ```
 
@@ -481,6 +511,7 @@ proxy:
 ```bash
 APP_URL=https://hearth.example.com
 AUTH_TRUST_HOST=true   # required so NextAuth trusts the proxied Host header
+TRUST_PROXY=true       # sign-in limits key on the address your proxy puts in X-Forwarded-For
 ```
 
 ## Querying contracts from an LLM (MCP)
@@ -548,18 +579,17 @@ its tool disappears on the next connection.
   token check, so a locked-out address is refused even with a valid token
   until the window passes — put clients that share an address (behind the
   same NAT) on a trusted network.
-- **The throttle trusts `X-Forwarded-For`.** It keys on the header's first
-  entry, so it is only as good as the proxy in front of Hearth. The HTTPS
-  compose file's nginx overwrites the header with the real client address.
-  If you use your own reverse proxy, make it overwrite (not append to)
-  `X-Forwarded-For`, or a client can send its own value and rotate past the
-  throttle. With the plain compose file, port 3000 is reached directly: a
-  client can set the header itself, and honest clients that don't all
-  share one bucket, so ten wrong tokens from anywhere lock out every MCP
-  client for 15 minutes. Use the HTTPS compose file or your own proxy before
-  exposing the endpoint beyond your LAN. The counters live in the one
-  Hearth process, so they don't add up across replicas; the token, not the
-  throttle, is the security boundary.
+- **The throttle trusts `X-Forwarded-For` only with `TRUST_PROXY=true`.**
+  Then it keys on the header's last entry, the one your proxy added, so a
+  value the client sent before it is ignored. The HTTPS compose file's nginx
+  overwrites the header and sets `TRUST_PROXY=true`. Without it (the plain
+  compose file, where port 3000 is reached directly) the header is ignored
+  and every client shares one address, so a higher shared cap applies: 100
+  wrong tokens from anywhere in 15 minutes lock out every MCP client until
+  the window passes. Use the HTTPS compose file or your own
+  proxy, with `TRUST_PROXY=true`, before exposing the endpoint beyond your
+  LAN. The counters live in the one Hearth process, so they don't add up
+  across replicas; the token, not the throttle, is the security boundary.
 - **The import scope adds a review queue, not write access.** A proposal
   can't change or delete anything, but an agent steered by injected text
   could fill the queue with junk or plausible-looking records — read each
@@ -1056,8 +1086,10 @@ for the full list with defaults. Notable ones:
 | `NTFY_TOPIC` | Set to enable push reminders via ntfy. |
 | `VAPID_SUBJECT` | Optional. The contact (`mailto:…` or `https://…`) Web Push services see on every push. Defaults to `APP_URL` when that's https, otherwise the first admin's email address. |
 | `REMINDER_CRON_SCHEDULE` | When the built-in scheduler checks for expiring contracts (cron syntax, default daily at 08:00). |
-| `CRON_SECRET` | Optional. If set, enables `POST /api/cron` (with header `x-cron-secret`) so an external scheduler can trigger the check instead of/alongside the built-in one. |
+| `CRON_SECRET` | Optional. If set, enables `POST /api/cron` (with header `x-cron-secret`) so an external scheduler can run every scheduled job that's due, instead of or alongside the built-in scheduler. See "Running scheduled jobs from an external scheduler" below. |
+| `DISABLE_INTERNAL_SCHEDULER` | Optional. Set to `true` to turn off the built-in scheduler when `/api/cron` is called from outside. The job runner keeps running. Without a caller, no scheduled job is queued. |
 | `AUTH_TRUST_HOST` | Set to `true` when running behind a reverse proxy (e.g. nginx) — see "Locking down access with nginx + mTLS" above. |
+| `TRUST_PROXY` | Set to `true` only when a reverse proxy in front of Hearth sets `X-Forwarded-For` (the HTTPS compose file does). Sign-in, password reset, passkey sign-in and MCP limits then key on the last address in that header, which must be the real client's: if a CDN or another proxy sits in front of yours, make your proxy replace the header with the client address (nginx `realip`), or every client looks like the CDN. Unset, the header is ignored, because a client reaching Hearth directly can write its own; sign-in is then limited per account (50 wrong passwords per 15 minutes; past that the account's sign-in pauses for everyone), password resets per email, and passkey and MCP limits are shared by every client with higher caps. Re-entering the password for a sensitive change has its own per-member limit either way. |
 | `MCP_TOKEN` | Optional. If set, enables `GET/POST /api/mcp`, a read-only MCP server for querying contracts from an LLM agent — see "Querying contracts from an LLM (MCP)" above. |
 | `MCP_TOKENS` | Optional. Comma-separated `label:token` pairs, one per MCP client, so each can be revoked on its own and is named in the access log. Enables the endpoint like `MCP_TOKEN`; both can be set. |
 | `MCP_IMPORT_LABELS` | Optional. Comma-separated token labels (`default` for `MCP_TOKEN`) allowed to propose records for import over MCP. Proposals wait in Documents → Imports for approval. Unset keeps every token read-only. |
@@ -1073,10 +1105,10 @@ for the full list with defaults. Notable ones:
 | `SETUP_TOKEN` | Optional. Generate with `openssl rand -hex 16`. If set, the first-run setup screen also asks for this value, so a server that's reachable before you've created your account can't be claimed by someone else — see "Security notes" below. Ignored once setup is complete. |
 | `BACKUP_CRON_SCHEDULE` / `BACKUP_RETENTION_COUNT` | Optional. Schedule (cron syntax, default daily at 03:00) and how many backups to keep per destination (default 7). |
 | `BACKUP_S3_*` | Optional. Pre-populates the S3-compatible backup fields (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, plus `BACKUP_S3_ENDPOINT`/`BACKUP_S3_REGION`/`BACKUP_S3_FORCE_PATH_STYLE` for non-AWS providers) — still requires picking "S3-compatible storage" in the backup destination dropdown under Household settings → Backups to activate it. See "Database backups" above. |
-| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`) — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
+| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `BACKUP_LOCAL_PATH` | Optional. Pre-populates the local-filesystem backup path — still requires picking "Local filesystem" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional. Set both to show a "Sign in with GitHub" button on the login page. Sign-up stays invite-only — GitHub sign-in only works for an email that already has an admin-invited Hearth account. |
-| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. |
+| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) skips mail from anyone else. |
 
 If neither email nor ntfy is configured, the scheduler runs but sends nothing
 (no errors).
@@ -1131,6 +1163,46 @@ sent log first (`DELETE FROM notification_logs WHERE channel = 'PUSH';`),
 since older builds don't know that channel and fail reading those rows.
 Leave the `push_subscriptions` table and its `_prisma_migrations` row in
 place: older builds ignore both, and dropping either breaks upgrading again.
+
+### Running scheduled jobs from an external scheduler
+
+Out of the box, Hearth's own scheduler checks every minute which scheduled
+jobs are owed (the reminder check, backups, email ingestion and price
+refreshes) and queues them. If you'd rather drive them from a systemd timer,
+host cron, a NAS task scheduler or an uptime pinger, set `CRON_SECRET` and
+call the endpoint:
+
+```bash
+curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://hearth.example.com/api/cron
+```
+
+One call queues every job that is due, using the same schedules as the
+built-in scheduler (`REMINDER_CRON_SCHEDULE`, `BACKUP_CRON_SCHEDULE`,
+`EMAIL_INGEST_CRON_SCHEDULE`, and Settings), then runs them. Backups and email
+ingestion are only queued when they're set up; a price refresh is queued when
+the Wealth module is on and the last one was at least 15 minutes ago. The
+reminder check runs on every call, and sends only what hasn't been sent. Call
+it as often as the shortest schedule you want kept, every 5 to 15 minutes
+being typical: a call before a job is due leaves it alone, and one after a
+missed time catches it up. Calls that overlap, or overlap with the built-in
+scheduler, run each job once.
+
+The response lists the job types that call queued:
+`{"triggered":"REMINDER_CHECK","status":"DONE","enqueued":["REMINDER_CHECK","BACKUP_RUN"]}`.
+A call only starts new jobs for about 30 seconds; anything not started by then
+stays queued for the next call or for Hearth's job runner. A job already
+running isn't cut short, so a call that starts a slow job (a large backup) stays
+open for as long as that job takes, up to its 4.5 minute limit. Give your
+scheduler's HTTP timeout at least that long: the job still finishes if the
+client gives up, and the next call won't run it twice. A wrong secret gets
+a 401, and the endpoint 404s while `CRON_SECRET` is unset.
+
+To use only the external trigger, set `DISABLE_INTERNAL_SCHEDULER=true`. That
+turns off the built-in scheduler and nothing else: Hearth's job runner
+still works through queued jobs every 20 seconds, so a job queued by a call
+that ran out of time (or the low-priority document text catch-up) is still
+run. Don't set it without also calling `/api/cron`, or no scheduled job is
+queued: no reminders, no backups.
 
 ## Security notes
 
@@ -1223,6 +1295,24 @@ To set up a new phone in standalone mode:
 The backup file restores on either iPhone or Android. Store-listing copy is drafted in
 [`docs/mobile/store-listing.md`](docs/mobile/store-listing.md).
 
+## Mobile app: Siri and Shortcuts (iOS)
+
+The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the
+Shortcuts app and work from Siri as soon as the app is installed:
+
+| Say | Connected mode opens | Standalone mode opens |
+|---|---|---|
+| "Add a contract in Hearth" | `/contracts/new` | the add-contract form |
+| "Add a product in Hearth" | `/products/new` | the add-warranty form |
+| "What's due in Hearth" / "Show what's due in Hearth" | `/dashboard` | the dashboard |
+
+English only. A shortcut only opens a screen: it never reads, says or saves
+household data. If the app isn't ready for it (still on the mode picker,
+standalone not purchased, the server can't be reached, or a form with unsaved
+input is open), it just opens the app. They need no SiriKit entitlement, so
+they also work in builds signed with a free Apple Personal Team. The code is
+in `ios/App/App/HearthIntents.swift` and `IntentsPlugin.swift`.
+
 ## Releasing
 
 Releases follow [Semantic Versioning](https://semver.org/), starting at
@@ -1234,7 +1324,10 @@ To cut a release:
 1. Move the relevant entries from `## [Unreleased]` in `CHANGELOG.md` into a
    new `## [x.y.z] - YYYY-MM-DD` section (bump major for breaking changes,
    minor for features, patch for fixes), and bump `"version"` in
-   `package.json` to match. Merge this to `main`.
+   `package.json` to match. In the same PR, add a short release note at
+   `docs/releases/vx.y.z.md`: a few plain bullets for what's new, the main
+   fixes and anything a self-hoster must do when upgrading. Merge this to
+   `main`.
 2. Cut the tag, either:
    - locally: `git tag vx.y.z && git push origin vx.y.z`, or
    - from GitHub Actions: run `release.yml` manually (Actions → Create
@@ -1242,9 +1335,10 @@ To cut a release:
      `x.y.z`. This creates the tag for you, which is useful when a local
      push to the tag isn't possible (e.g. restricted environments).
 
-Cutting the tag creates `release.yml`'s GitHub Release, named `vx.y.z` with
-the body pulled from the matching `CHANGELOG.md` section so each release
-captures the functionality that shipped in it.
+Cutting the tag creates `release.yml`'s GitHub Release, named `vx.y.z`. Its
+body is the short note from `docs/releases/vx.y.z.md`, followed by a link to
+the full `CHANGELOG.md` section. If there is no note, the workflow warns and
+falls back to the whole CHANGELOG section plus GitHub's generated PR list.
 
 `docker-publish.yml` builds and pushes the image to Docker Hub as
 [`jaysbeekay/hearth`](https://hub.docker.com/r/jaysbeekay/hearth), tagged

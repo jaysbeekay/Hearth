@@ -1,83 +1,18 @@
 import { cache } from "react";
-import NextAuth, { CredentialsSignin, type Session } from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
-import bcrypt from "bcryptjs";
-import { verifyAuthenticationResponse } from "@simplewebauthn/server";
-import type {
-  AuthenticationResponseJSON,
-  AuthenticatorTransportFuture,
-} from "@simplewebauthn/types";
 import { prisma } from "@/lib/prisma";
 import { env, isGithubOAuthConfigured } from "@/lib/env";
 import { authConfig } from "@/lib/auth.config";
 import type { Role } from "@/generated/prisma/enums";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { verifyTotpCode, consumeRecoveryCode } from "@/lib/totp";
-
-export class TotpRequiredSignin extends CredentialsSignin {
-  code = "totp_required";
-}
-
-export class InvalidTotpSignin extends CredentialsSignin {
-  code = "invalid_totp";
-}
+import { credentialsProviderOptions } from "@/lib/credentialsAuth";
+import { authorizePasskey, challengeFromCookieHeader } from "@/lib/passkeyAuth";
 
 const nextAuth = NextAuth({
   ...authConfig,
   providers: [
-    Credentials({
-      credentials: {
-        email: { label: "Email" },
-        password: { label: "Password", type: "password" },
-        totpCode: { label: "Two-factor code" },
-      },
-      authorize: async (credentials) => {
-        const email = credentials?.email;
-        const password = credentials?.password;
-        const totpCode = credentials?.totpCode;
-        if (typeof email !== "string" || typeof password !== "string") {
-          return null;
-        }
-
-        const user = await prisma.user.findUnique({
-          where: { email: email.toLowerCase().trim() },
-        });
-        if (!user) return null;
-
-        const valid = await bcrypt.compare(password, user.passwordHash);
-        if (!valid) return null;
-
-        if (user.totpEnabled) {
-          const code = typeof totpCode === "string" ? totpCode.trim() : "";
-          if (!code) throw new TotpRequiredSignin();
-
-          const secret = user.totpSecret ? decryptSecret(user.totpSecret) : null;
-          let verified = secret ? verifyTotpCode(secret, code) : false;
-
-          if (!verified && user.totpRecoveryCodes) {
-            const hashesJson = decryptSecret(user.totpRecoveryCodes);
-            const remaining = await consumeRecoveryCode(code, hashesJson);
-            if (remaining !== null) {
-              verified = true;
-              await prisma.user.update({
-                where: { id: user.id },
-                data: { totpRecoveryCodes: encryptSecret(remaining) },
-              });
-            }
-          }
-
-          if (!verified) throw new InvalidTotpSignin();
-        }
-
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-        };
-      },
-    }),
+    Credentials(credentialsProviderOptions),
 
     Credentials({
       id: "passkey",
@@ -86,83 +21,8 @@ const nextAuth = NextAuth({
         assertionJSON: {},
         challenge: {},
       },
-      authorize: async (credentials) => {
-        if (
-          typeof credentials?.credentialId !== "string" ||
-          typeof credentials?.assertionJSON !== "string" ||
-          typeof credentials?.challenge !== "string"
-        ) {
-          return null;
-        }
-
-        const storedChallenge = await prisma.passkeyChallenge.findUnique({
-          where: { challenge: credentials.challenge },
-        });
-        if (
-          !storedChallenge ||
-          storedChallenge.type !== "authentication" ||
-          storedChallenge.expiresAt < new Date()
-        ) {
-          return null;
-        }
-
-        const passkeyCredential = await prisma.passkeyCredential.findUnique({
-          where: { credentialId: credentials.credentialId },
-          include: { user: true },
-        });
-        if (!passkeyCredential) return null;
-
-        let assertion: AuthenticationResponseJSON;
-        try {
-          assertion = JSON.parse(credentials.assertionJSON);
-        } catch {
-          return null;
-        }
-
-        const rpId = new URL(env.appUrl).hostname;
-
-        let verification;
-        try {
-          verification = await verifyAuthenticationResponse({
-            response: assertion,
-            expectedChallenge: storedChallenge.challenge,
-            expectedOrigin: env.appUrl,
-            expectedRPID: rpId,
-            authenticator: {
-              credentialID: Buffer.from(passkeyCredential.credentialId, "base64url"),
-              credentialPublicKey: new Uint8Array(passkeyCredential.publicKey),
-              counter: passkeyCredential.counter,
-              transports: passkeyCredential.transports
-                ? (JSON.parse(
-                    passkeyCredential.transports,
-                  ) as AuthenticatorTransportFuture[])
-                : undefined,
-            },
-          });
-        } catch {
-          return null;
-        }
-
-        if (!verification.verified) return null;
-
-        await Promise.all([
-          prisma.passkeyCredential.update({
-            where: { id: passkeyCredential.id },
-            data: {
-              counter: verification.authenticationInfo.newCounter,
-              lastUsedAt: new Date(),
-            },
-          }),
-          prisma.passkeyChallenge.delete({ where: { id: storedChallenge.id } }),
-        ]);
-
-        return {
-          id: passkeyCredential.user.id,
-          name: passkeyCredential.user.name,
-          email: passkeyCredential.user.email,
-          role: passkeyCredential.user.role,
-        };
-      },
+      authorize: (credentials, request) =>
+        authorizePasskey(credentials, challengeFromCookieHeader(request?.headers?.get("cookie"))),
     }),
 
     ...(isGithubOAuthConfigured()

@@ -25,6 +25,8 @@ const BackupFormat = window.HearthBackupFormat;
 // android/.../HearthScanPlugin.java — ML Kit). Nothing leaves the phone.
 // Absent outside the native apps, so every caller treats it as optional.
 const HearthScan = Plugins.HearthScan;
+const Intents = Plugins.Intents;
+const AppLifecycle = Plugins.App;
 
 // RevenueCat public SDK keys — safe to embed client-side (same class of key
 // as a Stripe publishable key), but these are placeholders until a
@@ -107,6 +109,11 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
+// #712: a document type read back from storage or a restored backup is only
+// trusted when it is one uploads allow; anything else opens as a download.
+function safeDocumentMimeType(value) {
+  return ALLOWED_MIME_TYPES.has(value) ? value : "application/octet-stream";
+}
 const HEIC_BRANDS = ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis"];
 const CONTAINER_EQUIVALENTS = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
@@ -504,6 +511,9 @@ const state = {
   detail: null,
   detailBack: null,
   form: null,
+  // True once the open add/edit form has input the user hasn't saved. A Siri
+  // route never replaces such a form (#533).
+  formDirty: false,
   backTo: null,
 };
 
@@ -645,6 +655,7 @@ function show(screen) {
   connectedScreen.hidden = screen !== "connected";
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
+  $("mode-status").hidden = true;
 }
 
 async function prefGet(key) {
@@ -681,9 +692,16 @@ function recordAttempt(url) {
   localStorage.setItem(LAST_ATTEMPT_KEY, JSON.stringify({ url, ts: Date.now() }));
 }
 
-function navigateToConnectedServer(rawUrl) {
+// `path` is a Siri route's server path (#533), from the fixed list in
+// IntentsPlugin.swift; anything else is ignored.
+function navigateToConnectedServer(rawUrl, path = "") {
   const url = normalizeUrl(rawUrl);
   const destination = new URL(url);
+  if (INTENT_SERVER_PATHS.has(path)) {
+    destination.pathname = destination.pathname.replace(/\/+$/, "") + path;
+    destination.search = "";
+    destination.hash = "";
+  }
   if (destination.protocol !== "https:" && destination.protocol !== "http:") {
     throw new Error("Address must start with http:// or https://");
   }
@@ -2196,8 +2214,55 @@ async function autoConnectIfSaved() {
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
   recordAttempt(normalizedUrl);
-  navigateToConnectedServer(normalizedUrl);
+  const intent = await takePendingIntentRoute();
+  navigateToConnectedServer(normalizedUrl, intent?.path ?? "");
 }
+
+// Siri and Shortcuts (#533). The native side holds one route in memory; it
+// is taken at most once. Standalone opens it with openForm/routeTo; when the
+// app isn't ready for it (mode picker, paywall, a form with unsaved input)
+// the route is dropped and the app just opens. Connected mode is handled in
+// autoConnectIfSaved() on launch and natively once the server page is up.
+const INTENT_STANDALONE_ACTIONS = {
+  addContract: () => openForm("contracts"),
+  addProduct: () => openForm("products"),
+  whatsDue: () => routeTo("dashboard"),
+};
+const INTENT_SERVER_PATHS = new Set(["/contracts/new", "/products/new", "/dashboard"]);
+let intentLaunchHandled = false;
+
+async function takePendingIntentRoute() {
+  if (!Intents?.consumePendingRoute) return null;
+  try {
+    const result = await Intents.consumePendingRoute();
+    return result?.route ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handlePendingIntentRoute() {
+  if (!intentLaunchHandled) return;
+  const intent = await takePendingIntentRoute();
+  // On the connect screen autoConnectIfSaved() has already had its chance
+  // (or the server is unreachable), so the route is dropped.
+  if (!intent || !connectedScreen.hidden) return;
+  if (!modeScreen.hidden) {
+    showStatus($("mode-status"), "Open Hearth first to finish setup.");
+    return;
+  }
+  if (standaloneScreen.hidden) return;
+  if (state.route === "form" && state.formDirty) return;
+  const action = Object.hasOwn(INTENT_STANDALONE_ACTIONS, intent.route) ? INTENT_STANDALONE_ACTIONS[intent.route] : null;
+  if (action) action();
+}
+
+function onIntentWake() {
+  handlePendingIntentRoute().catch(() => undefined);
+}
+
+Intents?.addListener?.("pendingRoute", onIntentWake);
+AppLifecycle?.addListener?.("resume", onIntentWake);
 
 async function render() {
   // The backup password is only ever on the Settings screen.
@@ -3647,6 +3712,7 @@ async function buildRestoreStatements(tables, mode) {
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
       const fields = new Map(Object.entries(row));
+      if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({
         statement: `INSERT OR REPLACE INTO ${table.table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -6848,7 +6914,7 @@ async function openStoredDocument(doc) {
   if (!doc) return;
   if (!Filesystem) throw new Error("Native file storage bridge unavailable.");
   const result = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: `${FILE_ROOT}/${doc.storage_key}` });
-  const blob = base64ToBlob(String(result.data ?? ""), doc.mime_type);
+  const blob = base64ToBlob(String(result.data ?? ""), safeDocumentMimeType(doc.mime_type));
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank");
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -6902,6 +6968,7 @@ function openForm(type, id = "", parentId = "", defaultCategory = "") {
     return;
   }
   state.form = { type, id: id || null, parentId: parentId || null, defaultCategory: defaultCategory || null };
+  state.formDirty = false;
   state.detailBack = null;
   state.backTo = state.route === "detail" ? "detail" : state.route;
   state.route = "form";
@@ -6971,6 +7038,12 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
   });
 });
 
+// #733: the native ServerConfig plugin rejects with exactly "Cancelled" when
+// the person turns down one of its dialogs.
+function isNativeCancel(error) {
+  return String(error?.message ?? "") === "Cancelled";
+}
+
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
 	  try {
@@ -6980,6 +7053,14 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 	    recordAttempt(url);
 	    navigateToConnectedServer(url);
 	  } catch (error) {
+	    // #712 review: turning down the native "Switch Hearth server?" prompt
+	    // isn't an error.
+	    // #733: both platforms reject a cancel with exactly "Cancelled"; any
+	    // other message is a real error, even one that contains the word.
+	    if (isNativeCancel(error)) {
+	      showStatus(connectedStatus, "Server not changed.", true);
+	      return;
+	    }
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
@@ -6990,7 +7071,7 @@ $("import-cert-btn").addEventListener("click", async () => {
     const result = await ServerConfig.importClientCertificate();
     showStatus(connectedStatus, result?.label ? `Imported certificate: ${result.label}` : "Certificate imported.", true);
   } catch (error) {
-    if (error?.message && !/cancel/i.test(error.message)) showStatus(connectedStatus, error.message);
+    if (error?.message && !isNativeCancel(error)) showStatus(connectedStatus, error.message);
   }
 });
 
@@ -7239,7 +7320,13 @@ mobileView.addEventListener("click", async (event) => {
   }
 });
 
+function markFormDirty(event) {
+  if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
+}
+mobileView.addEventListener("change", markFormDirty);
+
 mobileView.addEventListener("input", (event) => {
+  markFormDirty(event);
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");
@@ -7375,12 +7462,13 @@ mobileView.addEventListener("submit", async (event) => {
   const mode = await prefGet(MODE_KEY);
   if (mode === "standalone") {
     await openStandalone().catch((error) => showStatus(standaloneStatus, error.message || "Could not open standalone mode."));
-    return;
-  }
-  if (mode === "connected") {
+  } else if (mode === "connected") {
     await openConnected();
     await autoConnectIfSaved().catch((error) => showStatus(connectedStatus, error.message || "Stored server address is not usable."));
-    return;
+  } else {
+    show("mode");
   }
-  show("mode");
+  // A Siri route that launched the app is opened once the first screen is up.
+  intentLaunchHandled = true;
+  await handlePendingIntentRoute();
 })();

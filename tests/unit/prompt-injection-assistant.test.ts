@@ -9,7 +9,7 @@
 //   - only the registered tools run, and READONLY members get no write tools;
 //   - the confirm actions re-validate against the form schemas, ignore keys
 //     the forms don't have, and refuse a link to a record in Trash.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { setAppSetting } from "@/lib/appSettings";
 import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
@@ -26,6 +26,18 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
 const db = setupTestDb();
+
+// A fixed clock: upcoming_renewals only returns records still ahead of
+// today, so the seeded dates below stopped matching once 2026-12-01 passed.
+// The clock does not advance: rows written here share one timestamp, so a
+// test that needs time to pass (e.g. a stale-edit check) must move it itself.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 // Closes the JSON string it sits in and opens a forged proposal, in case a
 // tool result were ever built by string concatenation instead of JSON.stringify.

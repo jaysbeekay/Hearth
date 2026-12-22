@@ -44,13 +44,14 @@ export interface AttentionItem {
   /** #357 — shown as a small badge, never as the row's main action. */
   noDocument?: boolean;
   /**
-   * Whether this item can also be marked cancelled directly from the queue —
-   * true only for overdue contracts. Kept as a flag rather than a bound
+   * The Contract this row can also mark cancelled directly from the queue,
+   * set only on overdue Contract rows. Kept as an id rather than a bound
    * action here: this module stays data-only, and the rendering component
-   * binds `setContractStatus` itself using `id`, the same server action the
-   * contract detail page's own "Mark as cancelled" button uses.
+   * binds `setContractStatus` itself, the same server action the contract
+   * detail page's own "Mark as cancelled" button uses. Not `id`, which is
+   * the row's (#651).
    */
-  canMarkCancelled?: boolean;
+  cancelContractId?: string;
   /** Short status pill shown instead of/alongside the expiry badge — e.g. "Not configured", "Needs review", "Reminder failed" (#200/#201). */
   badge?: string;
   /**
@@ -98,7 +99,8 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
       }
       if (!isDue(entry)) continue;
       items.push({
-        id: contract.id,
+        // #651: one row per Due entry, so the entry is part of its key.
+        id: `${contract.id}-${entry.field}`,
         kind: "contract",
         group: "due",
         title: contract.title,
@@ -106,7 +108,7 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
         entry,
         href: `/contracts/${contract.id}`,
         // An end date opens the Renew form (#353), and an Expired Contract
-        // also offers Cancel beside it (canMarkCancelled). A notice deadline
+        // also offers Cancel beside it (cancelContractId). A notice deadline
         // is a choice between letting it renew and cancelling, so it opens
         // the detail page, whose banner has both. A fixed-term Contract is
         // meant to end, so there's nothing to renew: like an expiring
@@ -118,7 +120,7 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
               ? { label: "Renew", href: renewHref }
               : { label: "Renew or cancel", href: `/contracts/${contract.id}` },
         noDocument: contract._count.documents === 0,
-        canMarkCancelled: entry.state === "overdue",
+        cancelContractId: entry.state === "overdue" ? contract.id : undefined,
         snooze: { kind: "contract", recordId: contract.id },
       });
     }

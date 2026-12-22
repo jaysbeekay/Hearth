@@ -1,20 +1,28 @@
 import { NextResponse } from "next/server";
 import { generateAuthenticationOptions } from "@simplewebauthn/server";
-import type { AuthenticatorTransportFuture } from "@simplewebauthn/types";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
-import { clientAddress, consumeRateLimit } from "@/lib/rateLimit";
+import { clientAddress, consumeRateLimit, passkeyChallengeLimit } from "@/lib/rateLimit";
+import {
+  PASSKEY_CHALLENGE_COOKIE,
+  passkeyChallengeCookieOptions,
+  passkeyUnavailableReason,
+  requestHost,
+} from "@/lib/passkeyAuth";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
-export async function POST() {
+export async function POST(request: Request) {
+  const unavailable = passkeyUnavailableReason(requestHost(request.headers));
+  if (unavailable) {
+    return NextResponse.json({ error: unavailable }, { status: 503 });
+  }
   // Each challenge writes a row; unauthenticated issuance is the one that
-  // needs a bound, so key it by client address.
+  // needs a bound, so key it by client address. Without a known address
+  // every client shares one, so a higher shared cap applies (#708).
   const { headers } = await import("next/headers");
-  const challengeThrottle = consumeRateLimit(
-    "passkeyChallenge",
-    clientAddress(await headers()),
-  );
+  const address = clientAddress(await headers());
+  const challengeThrottle = consumeRateLimit(passkeyChallengeLimit(address), address);
   if (!challengeThrottle.allowed) {
     return NextResponse.json(
       { error: "Too many attempts. Try again shortly." },
@@ -39,5 +47,8 @@ export async function POST() {
     },
   });
 
-  return NextResponse.json(options);
+  // Binds this challenge to this browser (see PASSKEY_CHALLENGE_COOKIE).
+  const response = NextResponse.json(options);
+  response.cookies.set(PASSKEY_CHALLENGE_COOKIE, options.challenge, passkeyChallengeCookieOptions());
+  return response;
 }

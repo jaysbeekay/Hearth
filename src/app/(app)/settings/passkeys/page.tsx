@@ -8,7 +8,9 @@ import { BackLink } from "@/components/BackLink";
 import { SETTINGS_ROUTES, settingsBackLink } from "@/lib/routeLabels";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { sectionHeadingClass } from "@/lib/ui";
+import { bannerClass, sectionHeadingClass } from "@/lib/ui";
+import { headers } from "next/headers";
+import { passkeyUnavailableReason, requestHost } from "@/lib/passkeyAuth";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.passkeys.label };
 
@@ -19,6 +21,7 @@ export default async function PasskeysPage() {
   // is deleted, which the proxy won't have caught for an in-flight request.
   if (!session?.user) redirect("/login");
 
+  const unavailable = passkeyUnavailableReason(requestHost(await headers()));
   const passkeys = await prisma.passkeyCredential.findMany({
     where: { userId: session.user.id },
     orderBy: { createdAt: "asc" },
@@ -36,7 +39,7 @@ export default async function PasskeysPage() {
         </p>
       </div>
 
-      <Card as="section">
+      <Card as="section" data-focus-list>
         <h2 className={sectionHeadingClass("mb-3")}>Your passkeys</h2>
         {passkeys.length === 0 ? (
           <p className="text-sm text-muted">No passkeys registered yet.</p>
@@ -57,10 +60,19 @@ export default async function PasskeysPage() {
 
       <Card as="section">
         <h2 className={sectionHeadingClass("mb-3")}>Register a new passkey</h2>
-        <p className="mb-4 text-sm text-muted">
-          Give it an optional nickname so you can identify it later (e.g. &quot;iPhone 16 Face ID&quot;).
-        </p>
-        <PasskeyRegisterButton />
+        {/* #628: no APP_URL, or one for another address, gives no usable Relying Party ID. */}
+        {unavailable === null ? (
+          <>
+            <p className="mb-4 text-sm text-muted">
+              Give it an optional nickname so you can identify it later (e.g. &quot;iPhone 16 Face ID&quot;).
+            </p>
+            <PasskeyRegisterButton />
+          </>
+        ) : (
+          <p className={bannerClass("warning")} data-testid="passkeys-need-app-url">
+            {unavailable}
+          </p>
+        )}
       </Card>
     </PageShell>
   );
