@@ -3,7 +3,7 @@ import ical from "ical-generator";
 import { prisma } from "@/lib/prisma";
 import { COVERING_CONTRACTS, vehicleCovers } from "@/lib/covers";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
-import { env } from "@/lib/env";
+import { env, isAppUrlConfigured } from "@/lib/env";
 import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
 import { dayStart } from "@/lib/listDue";
 import { currentTenancy, LIVE_TENANCY_AGREEMENTS } from "@/lib/dueRecords";
@@ -28,7 +28,10 @@ export async function GET(request: NextRequest) {
   // missing most of the household's renewals.
 
   const enabledModules = await getEnabledModuleKeys();
-  const appUrl = env.appUrl ?? "http://localhost:3000";
+  // #760: without APP_URL the fallback is localhost, which a calendar app on
+  // another device can't open, so events leave the link out, as reminders do.
+  const appUrl = isAppUrlConfigured() ? env.appUrl : null;
+  const link = (path: string) => (appUrl ? `${appUrl}${path}` : null);
 
   const calendar = ical({ name: "Hearth", timezone: "UTC" });
 
@@ -52,7 +55,7 @@ export async function GET(request: NextRequest) {
         allDay: true,
         summary: `${c.title} (last day to give notice)`,
         description: c.provider,
-        url: `${appUrl}/contracts/${c.id}`,
+        url: link(`/contracts/${c.id}`),
       });
     }
     // Only a manual-renewal Contract expires: a fixed-term one ends and an
@@ -65,7 +68,7 @@ export async function GET(request: NextRequest) {
       allDay: true,
       summary: `${c.title} (${verb})`,
       description: c.provider,
-      url: `${appUrl}/contracts/${c.id}`,
+      url: link(`/contracts/${c.id}`),
     });
   }
 
@@ -83,7 +86,7 @@ export async function GET(request: NextRequest) {
       allDay: true,
       summary: `${p.description} warranty ends`,
       description: p.manufacturer ?? undefined,
-      url: `${appUrl}/products/${p.id}`,
+      url: link(`/products/${p.id}`),
     });
   }
 
@@ -115,7 +118,7 @@ export async function GET(request: NextRequest) {
           end: new Date(v.regoExpiry.getTime() + 86_400_000),
           allDay: true,
           summary: `${v.label} rego expires`,
-          url: `${appUrl}/vehicles/${v.id}`,
+          url: link(`/vehicles/${v.id}`),
         });
       }
       if (v.insuranceExpiry) {
@@ -125,7 +128,7 @@ export async function GET(request: NextRequest) {
           end: new Date(v.insuranceExpiry.getTime() + 86_400_000),
           allDay: true,
           summary: `${v.label} insurance expires`,
-          url: `${appUrl}/vehicles/${v.id}`,
+          url: link(`/vehicles/${v.id}`),
         });
       }
       if (v.nextServiceDue) {
@@ -135,7 +138,7 @@ export async function GET(request: NextRequest) {
           end: new Date(v.nextServiceDue.getTime() + 86_400_000),
           allDay: true,
           summary: `${v.label} service due`,
-          url: `${appUrl}/vehicles/${v.id}`,
+          url: link(`/vehicles/${v.id}`),
         });
       }
     }
@@ -155,7 +158,7 @@ export async function GET(request: NextRequest) {
         start: s.startDate,
         end,
         summary: `${s.title} (${s.trip.title})`,
-        url: `${appUrl}/travel/${s.trip.id}`,
+        url: link(`/travel/${s.trip.id}`),
       });
     }
   }
@@ -174,7 +177,7 @@ export async function GET(request: NextRequest) {
         end: new Date(item.date.getTime() + 86_400_000),
         allDay: true,
         summary: `${item.title} (${item.property.label})`,
-        url: `${appUrl}/home/${item.property.id}`,
+        url: link(`/home/${item.property.id}`),
       });
     }
 
@@ -196,7 +199,7 @@ export async function GET(request: NextRequest) {
         allDay: true,
         summary: `${property.label} lease ends`,
         description: tenancy.tenantName ?? undefined,
-        url: `${appUrl}/home/${property.id}/rental`,
+        url: link(`/home/${property.id}/rental`),
       });
     }
   }

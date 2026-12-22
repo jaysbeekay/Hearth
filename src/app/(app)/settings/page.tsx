@@ -4,8 +4,7 @@ import { redirect } from "next/navigation";
 import { BellRing, CalendarDays, HardDriveDownload, KeyRound, Lock, ShieldCheck, SlidersHorizontal, UserRound } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isEncryptionConfigured } from "@/lib/env";
-import { env } from "@/lib/env";
+import { env, isAppUrlConfigured, isEncryptionConfigured } from "@/lib/env";
 import { isSmtpConfigured, isNtfyConfigured, getHouseholdTimeZone, getHouseholdCurrency } from "@/lib/appSettings";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
@@ -45,7 +44,8 @@ export default async function SettingsPage() {
     prisma.passkeyCredential.count({ where: { userId: session.user.id } }),
   ]);
   if (!user) redirect("/login");
-  const appUrl = env.appUrl ?? "http://localhost:3000";
+  // #760: no feed URL from the localhost fallback.
+  const appUrl = isAppUrlConfigured() ? env.appUrl : null;
 
   const pushOn = pushDevices.length;
   const prefsSummary = [
