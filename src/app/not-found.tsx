@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { buttonClass } from "@/lib/ui";
+import { buttonClass, centeredPageClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
-    <div className="flex flex-1 items-center justify-center px-4 py-8">
+    <div className={centeredPageClass}>
       <PageShell width="auth" className="text-center">
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-medium">Page not found</h1>

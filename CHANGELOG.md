@@ -60,6 +60,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
