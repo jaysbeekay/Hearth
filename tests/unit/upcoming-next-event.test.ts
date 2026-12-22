@@ -64,13 +64,18 @@ describe("an empty Upcoming", () => {
     expect(html).toContain("Show the next 60 days");
   });
 
-  it("opens a range of its own for an event past the longest one", async () => {
-    await addContract("Far policy", "2027-07-20");
-    const html = await render("90");
-    expect(html).toContain("Show the next 200 days");
-    const wide = await render("200");
+  // Days are counted from 1 Jan 2027 in Sydney.
+  it.each([
+    ["180 days off, the edge of a step", "2027-06-30", 180],
+    ["200 days off", "2027-07-20", 365],
+    ["about 11 years off, past the 10-year step", "2038-01-01", 36_500],
+  ])("links an event %s to the first step that reaches it", async (_when, endDate, step) => {
+    await addContract("Far policy", endDate);
+    expect(await render("90")).toContain(`href="/calendar?horizon=${step}"`);
+    const wide = await render(String(step));
     expect(wide).toContain("Far policy");
-    expect(wide).toContain("200 days</a>");
+    // The range in use has its own chip.
+    expect(wide).toContain(`${step} days</a>`);
   });
 
   it("says only that nothing is coming up when nothing is dated", async () => {
@@ -79,7 +84,9 @@ describe("an empty Upcoming", () => {
     expect(html).not.toContain("Next is");
   });
 
-  it.each(["0", "-5", "1.5", "abc", "999999999"])("treats horizon=%s as the default range", async (horizon) => {
-    expect(await render(horizon)).toContain("Nothing coming up in the next 30 days.");
+  it.each(["0", "-5", "1.5", "abc", "200", "12345", "999999999"])("treats horizon=%s as the default range", async (horizon) => {
+    const html = await render(horizon);
+    expect(html).toContain("Nothing coming up in the next 30 days.");
+    expect(html).not.toContain(`>${horizon} days</a>`);
   });
 });

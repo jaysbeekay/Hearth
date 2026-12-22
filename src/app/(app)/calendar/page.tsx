@@ -26,6 +26,8 @@ export const metadata: Metadata = { title: "Upcoming" };
 // no history: anything Overdue is in Needs attention instead.
 const HORIZONS = [30, 60, 90] as const;
 const DEFAULT_HORIZON = 30;
+// #819 — with the longer ranges that only an empty range's link to the next event opens.
+const ALL_HORIZONS = [...HORIZONS, 180, 365, 730, 1825, 3650, MAX_UPCOMING_DAYS] as const;
 
 // Month names are English whatever the Region, from the shared month table
 // rather than the runtime's locale data (#422). Keys are "YYYY-MM".
@@ -55,13 +57,9 @@ export default async function CalendarPage({
     prisma.user.findUnique({ where: { id: session.user.id }, select: { icalTokenHash: true } }),
   ]);
   const parsedHorizon = Number(horizonParam);
-  const horizon =
-    Number.isInteger(parsedHorizon) && parsedHorizon > 0 && parsedHorizon <= MAX_UPCOMING_DAYS
-      ? parsedHorizon
-      : DEFAULT_HORIZON;
-  // #819 — the link to a next event past the longest range opens a range of
-  // its own, which gets a chip while it's in use.
-  const horizons = HORIZONS.some((h) => h === horizon) ? HORIZONS : [...HORIZONS, horizon].sort((a, b) => a - b);
+  const horizon = ALL_HORIZONS.find((h) => h === parsedHorizon) ?? DEFAULT_HORIZON;
+  // #819 — a longer range gets a chip only while it's in use.
+  const horizons = ALL_HORIZONS.filter((h) => h === horizon || HORIZONS.some((usual) => usual === h));
 
   // #372 — set by the redirect after accepting an invite.
   const memberCount = welcome === "1" ? await prisma.user.count() : 0;
@@ -77,7 +75,7 @@ export default async function CalendarPage({
   // #819 — an empty range names what comes next and links to the range that shows it.
   const next = events.length === 0 ? await getNextCalendarEvent(enabledModules, due) : null;
   const daysToNext = next ? daysBetween(due.today, next.date) : 0;
-  const nextHorizon = HORIZONS.find((h) => h >= daysToNext) ?? daysToNext;
+  const nextHorizon = ALL_HORIZONS.find((h) => h >= daysToNext) ?? MAX_UPCOMING_DAYS;
 
   // Group by year-month
   const grouped = new Map<string, CalendarEvent[]>();
