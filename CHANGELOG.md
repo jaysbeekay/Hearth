@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **A server's pages can use only the phone features Hearth needs.** In the
+  phone app, pages from your server can now use notifications and the network
+  status, and nothing else built into the app. The app's own pages work as
+  before.
+
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
   outbound check** (#709). The check looked up the destination's name, and
   then the request looked it up again, so a name that changed its answer in

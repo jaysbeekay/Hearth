@@ -17,9 +17,9 @@ class MainViewController: CAPBridgeViewController {
         // instanceDescriptor() names a plain-http server as the bridge's
         // serverURL only so that its pages are trusted. Undo what else that
         // does: the app still starts on its own bundled page, and the server's
-        // pages may not fetch the app's files. They can still use the native
-        // plugins, as an https server's pages can.
+        // pages may not fetch the app's files.
         if let bridge = bridge as? CapacitorBridge {
+            PageMessageHandler.install(on: bridge)
             (webView as? BundledStartWebView)?.startURL = bridge.config.localURL
             bridge.webViewAssetHandler.setServerUrl(bridge.config.localURL)
         }
@@ -62,6 +62,64 @@ class MainViewController: CAPBridgeViewController {
     static func reloadForUpdatedServerUrl() {
         guard let window = (UIApplication.shared.delegate as? AppDelegate)?.window else { return }
         window.rootViewController = MainViewController()
+    }
+}
+
+// Stands in front of Capacitor's own message handler, which lets every page it
+// trusts call every plugin. A Hearth server's pages get only the plugins they
+// use; the rest reach data kept on the phone. The origin comes with each
+// message, so a page can't get past the check by navigating while its call is
+// waiting. The Android copy is PageMessageHandler.java.
+final class PageMessageHandler: NSObject, WKScriptMessageHandler {
+    // What the web app uses (src/lib/nativeReminders.ts and useOnlineStatus.ts),
+    // and Capacitor's own console logging.
+    static let serverPagePlugins: Set<String> = ["LocalNotifications", "Network", "Console"]
+    private static let handlerName = "bridge"
+
+    private weak var bridge: CapacitorBridge?
+
+    private init(bridge: CapacitorBridge) {
+        self.bridge = bridge
+    }
+
+    static func install(on bridge: CapacitorBridge) {
+        let controller = bridge.webViewDelegationHandler.contentController
+        controller.removeScriptMessageHandler(forName: handlerName)
+        controller.add(PageMessageHandler(bridge: bridge), name: handlerName)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let bridge else { return }
+        let body = message.body as? [String: Any] ?? [:]
+        let type = body["type"] as? String ?? ""
+        let plugin = body["pluginId"] as? String ?? ""
+        if type == "js.error" || isBundled(message.frameInfo.securityOrigin, bridge.config.localURL)
+            || (type == "message" && Self.serverPagePlugins.contains(plugin)) {
+            bridge.webViewDelegationHandler.userContentController(controller, didReceive: message)
+            return
+        }
+        CAPLog.print("Refused a server page's call to \(plugin)")
+        // Capacitor takes no calls from an embedded frame, so it gets no answer.
+        if message.frameInfo.isMainFrame { refuse(body, in: message.webView) }
+    }
+
+    private func isBundled(_ origin: WKSecurityOrigin, _ local: URL) -> Bool {
+        origin.protocol.lowercased() == local.scheme?.lowercased()
+            && origin.host.lowercased() == local.host?.lowercased()
+            && origin.port == (local.port ?? 0)
+    }
+
+    private func refuse(_ body: [String: Any], in webView: WKWebView?) {
+        let result: [String: Any] = [
+            "callbackId": body["callbackId"] as? String ?? "",
+            "pluginId": body["pluginId"] as? String ?? "",
+            "methodName": body["methodName"] as? String ?? "",
+            "success": false,
+            "error": ["message": "Not available to a server's pages."]
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: result),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript("window.Capacitor.fromNative(\(json))")
     }
 }
 
