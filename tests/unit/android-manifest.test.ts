@@ -48,6 +48,6 @@ describe("Android permissions (#840)", () => {
   });
 
   it("re-arms reminders after an app update, when Android drops exact alarms", () => {
-    expect(manifest).toMatch(/LocalNotificationRestoreReceiver">\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MY_PACKAGE_REPLACED" \/>/);
+    expect(manifest).toMatch(/LocalNotificationRestoreReceiver"\s+android:exported="false">\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MY_PACKAGE_REPLACED" \/>/);
   });
 });

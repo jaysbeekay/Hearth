@@ -46,7 +46,9 @@
              reminders after a restart. Also run it after an app update:
              Android drops exact alarms once an update no longer asks for
              SCHEDULE_EXACT_ALARM (#840). -->
-        <receiver android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver">
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
