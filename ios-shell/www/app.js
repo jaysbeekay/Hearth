@@ -2004,6 +2004,11 @@ const SCAN_MANUFACTURER =
 const SCAN_WARRANTY_END =
   /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
 
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't an end date.
+const SCAN_LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
+
 // The date after the label, or alone at the start of the next line.
 function scanWarrantyEndDate(text) {
   const lines = text.split(/\r?\n/);
@@ -2012,7 +2017,8 @@ function scanWarrantyEndDate(text) {
     if (!label) continue;
     const rest = lines[i].slice(label.index + label[0].length);
     const next = lines[i + 1] ?? "";
-    const iso = scanMatchDate(rest) ?? (/^[\s:]*$/.test(rest) && /^\s*\d/.test(next) ? scanMatchDate(next) : undefined);
+    const date = SCAN_LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
+    const iso = date ? scanMatchDate(date[1]) : undefined;
     if (iso) return iso;
   }
   return undefined;
