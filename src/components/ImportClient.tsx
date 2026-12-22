@@ -1069,7 +1069,7 @@ export function ImportClient({
                     <button
                       type="button"
                       onClick={() => saveRow(row)}
-                      disabled={row.status === "saving"}
+                      disabled={row.status === "saving" || savingAll}
                       className={`mt-3 ${buttonClass("secondary")}`}
                     >
                       {row.status === "saving" ? "Saving…" : "Save"}

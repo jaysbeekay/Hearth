@@ -230,7 +230,15 @@ test.describe("bulk document import and extraction", () => {
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
     await row.getByRole("button", { name: /24 months from purchase/ }).click();
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/documents/inbox", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
     await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
     await expect(page.getByText(`Filed ${filename}`)).toBeVisible();
 
     await page.goto("/products");
@@ -492,12 +500,21 @@ test.describe("bulk document import and extraction", () => {
     }
     let posts = 0;
     let release = () => {};
+    let releaseFirst = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
+    const heldFirst = new Promise<void>((resolve) => (releaseFirst = resolve));
     await page.route("**/import", async (route) => {
-      if (route.request().method() === "POST" && ++posts === 2) await held;
+      if (route.request().method() === "POST") {
+        posts += 1;
+        if (posts === 1) await heldFirst;
+        if (posts === 2) await held;
+      }
       await route.continue();
     });
     await page.getByRole("button", { name: "Save all (2)" }).click();
+    // The row still waiting its turn can't be saved a second time by hand.
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    releaseFirst();
     await expect(page.getByText("1 file queued · 1 saved")).toBeVisible({ timeout: 30_000 });
     // Save all's own button, and the second row's.
     await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(2);
