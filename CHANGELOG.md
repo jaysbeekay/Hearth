@@ -59,7 +59,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   column names before its results and the app took it for a record. The same
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
-  on an iPhone before this fix can't be restored, so make a new one.
+  on an iPhone before this fix can be restored again.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

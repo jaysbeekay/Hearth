@@ -1880,6 +1880,32 @@ test("standalone still merges an older unencrypted JSON backup", async ({ page }
   expect(sqliteRuns.some((run) => run.statement.startsWith("DELETE FROM"))).toBe(false);
 });
 
+for (const mode of ["merge", "replace"] as const) {
+  test(`standalone restores a backup an iPhone made with the column-name row in it, by ${mode} (#782)`, async ({ page }) => {
+    await openBackupSettings(page);
+    const contract = {
+      id: "contract-from-iphone",
+      title: "From An iPhone",
+      category: "OTHER",
+      status: "ACTIVE",
+      currency: "AUD",
+      created_at: "2099-01-01T00:00:00.000Z",
+      updated_at: "2099-01-01T00:00:00.000Z",
+      version: 1,
+    };
+    const backup = {
+      kind: "hearth-standalone-backup",
+      version: 1,
+      schemaVersion: 7,
+      tables: { contracts: [{ ios_columns: Object.keys(contract) }, contract] },
+    };
+    await restoreFile(page, JSON.stringify(backup), { mode, name: "hearth-backup.json" });
+    await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+    const { rowsByTable } = await backupHarness(page);
+    expect(rowsByTable.contracts.map((row) => row.title)).toContain("From An iPhone");
+  });
+}
+
 test("standalone drops the iOS plugin's column-name row from every query (#782)", async ({ page }) => {
   await page.locator('.bottom-nav [data-record-type="contracts"]').click();
   await expect(page.locator('[data-open-record="contracts"]')).toHaveCount(1);
