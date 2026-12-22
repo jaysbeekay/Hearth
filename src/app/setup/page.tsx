@@ -17,7 +17,7 @@ export default async function SetupPage() {
   }
 
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Set up Hearth</h1>
@@ -29,6 +29,6 @@ export default async function SetupPage() {
           <SetupForm setupTokenRequired={isSetupTokenRequired()} />
         </Card>
       </PageShell>
-    </div>
+    </main>
   );
 }

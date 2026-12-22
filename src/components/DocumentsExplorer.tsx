@@ -142,6 +142,7 @@ export function DocumentsExplorer({
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as SortKey)}
+            aria-label="Sort documents"
             className={selectClass}
           >
             {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
@@ -170,7 +171,9 @@ export function DocumentsExplorer({
                   <th className="px-4 py-2 font-medium">Belongs to</th>
                   <th className="px-4 py-2 font-medium">Uploaded</th>
                   <th className="px-4 py-2 text-right font-medium">Size</th>
-                  <th className="px-4 py-2" />
+                  <th className="px-4 py-2">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>

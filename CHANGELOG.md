@@ -54,6 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Screen readers can name every control** (#837). The sort menu on Documents,
+  and the phone app's file pickers, had no name. Upcoming's 30, 60 and 90 day
+  links now say which one is on. Wide tables on Spending and the trade import
+  can be scrolled from the keyboard. Every page and every screen of the phone
+  app has one main area, and headings no longer skip a level.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
