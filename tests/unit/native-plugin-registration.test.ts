@@ -69,6 +69,21 @@ describe("native plugin registration", () => {
     expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
   });
 
+  // #787 — the above leans on parts of Capacitor that aren't documented. If an
+  // upgrade fails here, check on a device that an http server's pages can still
+  // call native plugins, can't read the app's files, and that the app opens on
+  // its own page, before changing this test.
+  it("still finds the Capacitor internals the http server fix relies on", () => {
+    const ios = path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor");
+    expect(read(path.join(ios, "WebViewDelegationHandler.swift"))).toContain(
+      "let isAppOrigin = !appURLs(scheme: origin.protocol, host: origin.host, port: origin.port).isEmpty",
+    );
+    expect(read(path.join(ios, "WebViewAssetHandler.swift"))).toContain("open func setServerUrl(_ serverUrl: URL?)");
+    expect(read(path.join(ios, "CAPBridgeViewController.swift"))).toContain("let url = bridge.config.appStartServerURL");
+    const bridge = read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java"));
+    expect(bridge).toMatch(/if \(!allowNavigation\.startsWith\("http"\)\) \{\s+allowedOriginRules\.add\("https:\/\/" \+ allowNavigation\);\s+\} else \{\s+allowedOriginRules\.add\(allowNavigation\);/);
+  });
+
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {
