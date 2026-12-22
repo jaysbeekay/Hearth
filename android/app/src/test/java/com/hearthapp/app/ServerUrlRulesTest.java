@@ -91,10 +91,11 @@ public class ServerUrlRulesTest {
 
     @Test
     public void onlyBundledPagesCount() {
-        String local = "capacitor://localhost";
-        assertTrue(ServerUrlRules.isBundledPage("capacitor://localhost/index.html", local));
+        String local = "https://localhost";
+        assertTrue(ServerUrlRules.isBundledPage("https://localhost/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage("https://hearth.example.com/settings", local));
-        assertFalse(ServerUrlRules.isBundledPage("https://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("http://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost:3000/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage(null, local));
     }
 

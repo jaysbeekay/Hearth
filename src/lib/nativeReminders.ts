@@ -109,6 +109,9 @@ export function notificationsFor(reminders: DeviceReminder[], now: Date): LocalN
       title: r.title,
       body: r.body,
       schedule: { at, allowWhileIdle: true },
+      // The day matters, not the minute. An exact alarm needs a permission
+      // Android asks for by opening its settings, on every sync until allowed.
+      isExactNotification: false,
       channelId: CHANNEL_ID,
       extra: { source: SOURCE, url: r.url },
     }));

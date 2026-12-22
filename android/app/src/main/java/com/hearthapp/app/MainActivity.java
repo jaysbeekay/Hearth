@@ -24,7 +24,7 @@ public class MainActivity extends BridgeActivity {
         String[] allowed = ServerUrlRules.allowedNavigation(serverUrl);
         if (allowed != null) {
             config = new CapConfig.Builder(this)
-                    .setAndroidScheme("capacitor")
+                    .setAndroidScheme("https")
                     .setErrorPath("index.html")
                     .setAllowNavigation(allowed)
                     .create();

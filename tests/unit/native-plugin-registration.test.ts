@@ -48,6 +48,15 @@ describe("native plugin registration", () => {
     }
   });
 
+  // #787 — Android's WebView refuses a custom scheme with a host as an allowed
+  // origin, and Capacitor then leaves server pages without their plugin list.
+  // The scheme is set twice: in the config, and again for a saved server.
+  it("serves the Android app from a scheme the WebView accepts as an origin", () => {
+    const activity = read(path.join(androidDir, "MainActivity.java"));
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/androidScheme: "https"/);
+    expect(activity).toContain('.setAndroidScheme("https")');
+  });
+
   // #787 — an http server's pages are trusted through Capacitor's serverURL,
   // which would also open the app on the server and let its pages read the
   // app's files. The three lines only make sense together, and no CI job runs

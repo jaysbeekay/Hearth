@@ -10,7 +10,11 @@ const config: CapacitorConfig = {
   webDir: "ios-shell/www",
   server: {
     iosScheme: "capacitor",
-    androidScheme: "capacitor",
+    // #787: https, not "capacitor". Android's WebView refuses a custom scheme
+    // with a host as an allowed origin. Capacitor then falls back to a bridge
+    // that any page can call, and that never tells the server's pages which
+    // plugins the app has. MainActivity repeats this for a saved server.
+    androidScheme: "https",
     // On a load failure (e.g. unreachable self-hosted server), Capacitor's
     // WebViewDelegationHandler reloads the WebView to this local file instead
     // of showing a blank WKWebView error page. app.js detects the bounce-back

@@ -58,8 +58,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Since the Capacitor 8.7.1 update, the app ignored every native call from a
   server on plain http, so "Notify this phone" greyed out and never answered.
   The app now accepts them from the exact server address you connected to. On
-  Android this also covers https servers on a port other than 443. If the app
-  doesn't respond, Hearth now says so instead of waiting forever.
+  Android, server pages never saw the app's native features at all, on http or
+  https; now they do, and reminders there no longer need the "Alarms &
+  reminders" permission. If the app doesn't respond, Hearth now says so
+  instead of waiting forever.
 
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
