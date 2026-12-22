@@ -968,7 +968,9 @@ export function ImportClient({
                             id={`${row.id}-currency`}
                             value={row.currency}
                             disabled={row.status === "saving"}
-                            onChange={(e) => editRow(row.id, { currency: e.target.value })}
+                            onChange={(e) => {
+                              editRow(row.id, { currency: e.target.value });
+                            }}
                             className={fieldClass(false)}
                           >
                             {currencyOptions(row.currency).map((code) => (
@@ -1125,7 +1127,9 @@ export function ImportClient({
                             id={`${row.id}-currency`}
                             value={row.currency}
                             disabled={row.status === "saving"}
-                            onChange={(e) => editRow(row.id, { currency: e.target.value })}
+                            onChange={(e) => {
+                              editRow(row.id, { currency: e.target.value });
+                            }}
                             className={fieldClass(false)}
                           >
                             {currencyOptions(row.currency).map((code) => (

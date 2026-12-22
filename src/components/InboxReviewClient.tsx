@@ -178,7 +178,7 @@ interface RowState {
   error?: string;
   scanMessage?: string;
   /** #827 — the types whose last scan was refused or failed, so it can be run again. */
-  failedScans: Partial<Record<EntityType, boolean>>;
+  failedScans: EntityType[];
   source?: ExtractionSource;
   // #359 — the person changed a field or link on this row before saving.
   edited?: boolean;
@@ -204,7 +204,7 @@ function emptyRowState(currency: string, initialType: EntityType = "CONTRACT"): 
   return {
     status: "scanning",
     type: initialType,
-    failedScans: {},
+    failedScans: [],
     currency,
     contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
     contractPropertyId: "",
@@ -321,11 +321,11 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
   // After a failed scan for this type, its fields hold only what the person
   // typed since (#827). Otherwise the scan replaces them, as when the type changes.
   const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A) =>
-    row.failedScans[type] ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
+    row.failedScans.includes(type) ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
   const base = {
     status: "ready" as const,
     source,
-    failedScans: { ...row.failedScans, [type]: failure !== undefined },
+    failedScans: [...row.failedScans.filter((t) => t !== type), ...(failure === undefined ? [] : [type])],
     scanMessage: failure ?? extractionMessage(source, Object.keys(fields).length, textUnavailable),
   };
   if (type === "CONTRACT") {
@@ -759,7 +759,7 @@ export function InboxReviewClient({
               </p>
             )}
 
-            {!isDuplicatePending && row.failedScans[row.type] && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && row.failedScans.includes(row.type) && (row.status === "ready" || row.status === "error") && (
               <button
                 type="button"
                 onClick={() => void scan(doc.id, row.type, doc.filename)}
@@ -958,7 +958,9 @@ export function InboxReviewClient({
                       id={`${doc.id}-currency`}
                       value={row.currency}
                       disabled={row.status === "saving"}
-                      onChange={(e) => editRow(doc.id, { currency: e.target.value })}
+                      onChange={(e) => {
+                        editRow(doc.id, { currency: e.target.value });
+                      }}
                       className={fieldClass(false)}
                     >
                       {currencyOptions(row.currency).map((code) => (
@@ -1114,7 +1116,9 @@ export function InboxReviewClient({
                       id={`${doc.id}-currency`}
                       value={row.currency}
                       disabled={row.status === "saving"}
-                      onChange={(e) => editRow(doc.id, { currency: e.target.value })}
+                      onChange={(e) => {
+                        editRow(doc.id, { currency: e.target.value });
+                      }}
                       className={fieldClass(false)}
                     >
                       {currencyOptions(row.currency).map((code) => (
