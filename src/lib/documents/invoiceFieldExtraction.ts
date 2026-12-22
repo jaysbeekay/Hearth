@@ -55,7 +55,7 @@ function findProductDescription(text: string): string | undefined {
 const MANUFACTURER_PATTERN =
   /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
 
-function findManufacturer(text: string): string | undefined {
+export function findManufacturer(text: string): string | undefined {
   return findLabeledValue(text, /(manufacturer|brand|made by)/i, MANUFACTURER_PATTERN);
 }
 
@@ -91,7 +91,7 @@ function findWarrantyMonths(text: string): string | undefined {
   return lengths.size === 1 ? String([...lengths][0]) : undefined;
 }
 
-function findModel(text: string): string | undefined {
+export function findModel(text: string): string | undefined {
   return findLabeledValue(
     text,
     /model\s*(no\.?|number)?\s*[:#]/i,
@@ -99,7 +99,7 @@ function findModel(text: string): string | undefined {
   );
 }
 
-function findSerialNumber(text: string): string | undefined {
+export function findSerialNumber(text: string): string | undefined {
   return findLabeledValue(
     text,
     /(serial\s*(no\.?|number)?|s\/n|imei)/i,

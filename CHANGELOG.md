@@ -60,6 +60,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   serial number and vendor. When only a length is printed, Hearth offers the
   end date it gives as a button. Add warranty no longer fills in an end date
   12 months after purchase. The standalone app reads receipts the same way.
+- **Scanning a receipt as an Item no longer takes the shop's name as the brand**
+  (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
+  warranty, and the model and serial number are read too.
 
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
