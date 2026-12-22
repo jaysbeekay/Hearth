@@ -383,10 +383,14 @@ export const inlineLinkClass = "text-accent underline underline-offset-2";
 // ── Touch ───────────────────────────────────────────────────────────────
 
 /**
- * A text link or toggle that stands on its own, not inside a sentence: 44px
- * tall on a touch screen, unchanged with a mouse (#838).
+ * For a text link or toggle that stands on its own, not inside a sentence: an
+ * invisible hit area of at least 44x44px on a touch screen (#838), centred on
+ * the text, so nothing moves. It needs 12px of free room above and below, and
+ * an element that clips its overflow (`truncate`) cuts it off: use
+ * `pointer-coarse:-my-3 pointer-coarse:py-3` there.
  */
-export const tapRowClass = "pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
+export const tapAreaClass =
+  "pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:inset-[min(0px,calc(50%-22px))] pointer-coarse:before:content-['']";
 
-/** The label beside a checkbox, which is pressed as part of it: 44px tall on a touch screen (#838). */
-export const checkboxLabelClass = "text-sm pointer-coarse:py-3";
+/** The label beside a checkbox, which is pressed as part of it. */
+export const checkboxLabelClass = `text-sm ${tapAreaClass}`;

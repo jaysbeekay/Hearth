@@ -4,7 +4,7 @@ import { useActionState, useRef } from "react";
 import { generateIcalToken, revokeIcalToken, type IcalActionState } from "@/lib/actions/ical";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
-import { bannerClass, buttonClass, cardClass, inputClass, sectionHeadingClass, tapRowClass } from "@/lib/ui";
+import { bannerClass, buttonClass, cardClass, inputClass, sectionHeadingClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -85,7 +85,7 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
               Copy
             </button>
           </div>
-          <a href={webcalUrl(justGenerated)} className={cn("inline-block text-sm text-accent hover:underline", tapRowClass)}>
+          <a href={webcalUrl(justGenerated)} className="inline-block text-sm text-accent hover:underline pointer-coarse:-my-1 pointer-coarse:py-3">
             Open in your calendar app
           </a>
           <p className="text-xs text-muted">

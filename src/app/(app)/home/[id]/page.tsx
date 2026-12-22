@@ -51,7 +51,7 @@ import { getReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
@@ -460,7 +460,7 @@ export default async function PropertyDetailPage({
             {property.isRented ? (
               <Link
                 href={`/home/${property.id}/rental`}
-                className={cn("text-sm font-medium text-accent hover:underline", tapRowClass)}
+                className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
               >
                 View tenancy →
               </Link>

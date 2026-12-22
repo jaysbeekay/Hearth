@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Timestamp } from "@/components/Timestamp";
-import { buttonClass, emptyStateClass, inlineLinkClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, tapAreaClass } from "@/lib/ui";
 
 // Documents → Imports (#529): records an MCP agent proposed, waiting for a
 // household member. Every field is shown in full, so a reviewer sees exactly
@@ -121,7 +121,7 @@ export function McpImportReviewClient({
 
       {canWrite && (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="mr-auto flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+          <label className={`mr-auto flex items-center gap-2 text-sm ${tapAreaClass}`}>
             <input
               type="checkbox"
               checked={allSelected}
@@ -159,7 +159,7 @@ export function McpImportReviewClient({
           <Card as="li" key={proposal.id} id={`import-${proposal.id}`} className="scroll-mt-4 space-y-3">
             <div className="flex flex-wrap items-start gap-3">
               {canWrite && (
-                <label className="mt-1 flex pointer-coarse:-mx-3.5 pointer-coarse:-my-2.5 pointer-coarse:size-11 pointer-coarse:items-center pointer-coarse:justify-center">
+                <label className="mt-1 flex pointer-coarse:-mx-4 pointer-coarse:-mb-4 pointer-coarse:-mt-3 pointer-coarse:size-11 pointer-coarse:items-center pointer-coarse:justify-center">
                   <input
                     type="checkbox"
                     aria-label={`Select ${proposal.summary}`}

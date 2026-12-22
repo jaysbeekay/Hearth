@@ -12,7 +12,7 @@ import {
   reminderSummary,
   type ReminderTone,
 } from "@/lib/notifications/reminderSummary";
-import { sectionHeadingClass, tapRowClass } from "@/lib/ui";
+import { sectionHeadingClass, tapAreaClass } from "@/lib/ui";
 
 /** One dated thing a card reports on: a record's single date, or one of a Vehicle's three. */
 export interface ReminderHealthEntry {
@@ -146,7 +146,7 @@ export function ReminderHealthCard({
         </ul>
       </div>
       <details className="group mt-2">
-        <summary className={cn("inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted hover:text-foreground [&::-webkit-details-marker]:hidden", tapRowClass)}>
+        <summary className={cn("inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted hover:text-foreground [&::-webkit-details-marker]:hidden", tapAreaClass)}>
           Details
           <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden />
         </summary>

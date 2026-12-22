@@ -43,7 +43,9 @@ export async function seedEveryPage(): Promise<string[]> {
     const older = await insert("documents", { contractId: contract, ...file(), filename: "Every page, last year.pdf" });
     await insert("documents", { contractId: contract, ...file(), supersedesId: older, category: "POLICY" });
     await insert("contracts", { ...owned, title: "Every page deleted contract", category: "OTHER", provider: "Every page", deletedAt: now });
-    const review = await insert("contracts", { ...owned, title: "Every page contract to review", category: "OTHER", provider: "Every page", extractionPending: 1 });
+    // Expired, so its Dashboard row has every button.
+    await insert("contracts", { ...owned, title: "Every page expired contract", category: "OTHER", provider: "Every page", endDate: inDays(-5) });
+    const review = await insert("contracts", { ...owned, title: `Every page contract to review ${randomUUID()}`, category: "OTHER", provider: "Every page", extractionPending: 1 });
     await insert("extraction_review_fields", {
       ownerType: "CONTRACT", ownerId: review, contractId: review, fieldName: "provider", value: "Every page", source: "heuristic", confidence: 0.8, updatedAt: now,
     });
@@ -60,6 +62,15 @@ export async function seedEveryPage(): Promise<string[]> {
     await insert("mcp_import_proposals", {
       kind: "PRODUCT", tokenLabel: "every-page", summary: "Every page kettle", data: JSON.stringify({ description: "Every page kettle" }),
     });
+
+    // An Assistant and document extraction that are set up, and a past conversation.
+    for (const [key, value] of [["assistant.enabled", "true"], ["chat.provider", "OLLAMA"], ["ai.provider", "OLLAMA"]]) {
+      await db.execute({
+        sql: `INSERT INTO app_settings ("key", "value", "updatedAt") VALUES (?, ?, ?) ON CONFLICT ("key") DO UPDATE SET "value" = excluded."value", "encrypted" = 0`,
+        args: [key, value, now],
+      });
+    }
+    await insert("chat_threads", { createdById, title: "Every page conversation", updatedAt: now });
 
     const { tripAId: trip } = JSON.parse(fs.readFileSync(FIXTURES_FILE, "utf8")) as Fixtures;
     const segments = await db.execute({ sql: "SELECT id FROM trip_segments WHERE tripId = ?", args: [trip] });

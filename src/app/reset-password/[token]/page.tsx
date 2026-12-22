@@ -5,7 +5,7 @@ import { hashToken } from "@/lib/crypto";
 import { ResetPasswordForm } from "@/components/ResetPasswordForm";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { inlineLinkClass, centeredPageClass, tapRowClass } from "@/lib/ui";
+import { inlineLinkClass, centeredPageClass, tapAreaClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Reset password" };
 export const dynamic = "force-dynamic";
@@ -44,7 +44,7 @@ export default async function ResetPasswordPage({
           </Card>
         ) : (
           <p className="text-center text-sm text-muted">
-            <Link href="/forgot-password" className={`${inlineLinkClass} ${tapRowClass}`}>
+            <Link href="/forgot-password" className={`${inlineLinkClass} ${tapAreaClass}`}>
               Request a new reset link
             </Link>
           </p>

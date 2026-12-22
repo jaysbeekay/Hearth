@@ -33,7 +33,7 @@ import { contractRules, productRules, vehicleRules } from "@/lib/recordFilters";
 import { NeedsAttentionQueue } from "@/components/NeedsAttentionQueue";
 import { TakePhotoButton } from "@/components/TakePhotoButton";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
-import { buttonClass, sectionHeadingClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, sectionHeadingClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -219,15 +219,15 @@ export default async function DashboardPage() {
         />
       ) : (
         <p className="text-sm text-muted">
-          <Link href="/contracts?status=ACTIVE" className={`text-foreground hover:underline ${tapRowClass}`}>
+          <Link href="/contracts?status=ACTIVE" className="text-foreground hover:underline">
             {active.length} active {active.length === 1 ? "contract" : "contracts"}
           </Link>
           {" · "}
-          <Link href="/products" className={`text-foreground hover:underline ${tapRowClass}`}>
+          <Link href="/products" className="text-foreground hover:underline">
             {products.length} {products.length === 1 ? "warranty" : "warranties"}
           </Link>
           {" · "}
-          <Link href="/spend" className={`text-foreground hover:underline ${tapRowClass}`}>
+          <Link href="/spend" className="text-foreground hover:underline">
             about {formatCurrency(monthlySpendTotal, preferredCurrency, undefined, region)} a month
           </Link>
           {unconvertedCurrencies.length > 0 && (

@@ -23,6 +23,15 @@ export async function tapAreaProblems(page: Page, controls?: string): Promise<st
       const { left, top, right, bottom } = el.getBoundingClientRect();
       return { left, top, right, bottom };
     };
+    // An element that hides its overflow, `truncate` included, cuts off what reaches past it.
+    const clipped = (area: Box, el: Element | null): Box => {
+      if (!el || el === document.body) return area;
+      const edge = boxOf(el);
+      const cut = ["hidden", "clip"].includes(getComputedStyle(el).overflowY);
+      return clipped(!cut ? area : {
+        left: Math.max(area.left, edge.left), top: Math.max(area.top, edge.top), right: Math.min(area.right, edge.right), bottom: Math.min(area.bottom, edge.bottom),
+      }, el.parentElement);
+    };
     const tapArea = (el: HTMLElement): Box => {
       let area = boxOf(el);
       const style = getComputedStyle(el);
@@ -38,7 +47,8 @@ export async function tapAreaProblems(page: Page, controls?: string): Promise<st
       if (web && el.matches("[type=checkbox], [type=radio], [type=file]")) {
         for (const label of (el as HTMLInputElement).labels ?? []) area = union(area, tapArea(label));
       }
-      return area;
+      // A hidden file input or radio is only its label, which was measured above.
+      return web && !el.matches(".sr-only") ? clipped(area, el) : area;
     };
     const inSentence = (el: HTMLElement) =>
       web && el.matches("a, button") && getComputedStyle(el).display === "inline" &&

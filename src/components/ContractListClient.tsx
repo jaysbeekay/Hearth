@@ -29,7 +29,7 @@ import {
 import { cachePageData } from "@/lib/offlineCache";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { usePendingCreates } from "@/lib/usePendingCreates";
-import { buttonClass, chipClass, emptyStateClass, selectClass, inputClass, cardGridClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, selectClass, inputClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
 
@@ -282,7 +282,7 @@ export function ContractListClient({
           <button
             type="button"
             onClick={() => { navigate("/contracts"); }}
-            className={cn("text-xs text-muted underline hover:text-foreground", tapRowClass)}
+            className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
           </button>

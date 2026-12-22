@@ -40,7 +40,7 @@ import { getHouseholdMemberCount } from "@/lib/household";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
@@ -410,7 +410,7 @@ export default async function ContractDetailPage({
           </dl>
           <Link
             href={`/home/${contract.rentalAgreement.propertyId}/rental`}
-            className={cn("mt-3 inline-block text-sm font-medium text-accent hover:underline", tapRowClass)}
+            className={cn("mt-3 inline-block text-sm font-medium text-accent hover:underline", tapAreaClass)}
           >
             View tenancy →
           </Link>

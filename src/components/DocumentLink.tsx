@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import { downloadForOffline, getOfflineDocument } from "@/lib/offlineDocuments";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { showToast } from "@/components/Toast";
-import { offlineClass } from "@/lib/ui";
+import { offlineClass, tapAreaClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 
 // Wraps a document download <a> so it also works offline once explicitly
@@ -72,7 +72,7 @@ export function DocumentLink({
       <a
         href={href}
         onClick={handleClick}
-        className={cn(className, "pointer-coarse:min-h-11", !online && !cached && offlineClass)}
+        className={cn(className, tapAreaClass, !online && !cached && offlineClass)}
         aria-disabled={!online && !cached}
       >
         {children}
@@ -83,7 +83,7 @@ export function DocumentLink({
         disabled={downloading || cached}
         aria-label={cached ? `${filename} is available offline` : `Download ${filename} for offline use`}
         title={cached ? "Available offline" : "Download for offline use"}
-        className={`shrink-0 rounded-lg p-1.5 pointer-coarse:p-3.5 ${cached ? "text-success" : "text-muted hover:text-foreground"}`}
+        className={`shrink-0 rounded-lg p-1.5 pointer-coarse:ml-2 ${tapAreaClass} ${cached ? "text-success" : "text-muted hover:text-foreground"}`}
       >
         <Download size={16} />
       </button>

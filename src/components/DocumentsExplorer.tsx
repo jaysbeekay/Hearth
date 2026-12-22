@@ -12,7 +12,7 @@ import { documentFileHref } from "@/lib/documents/kinds";
 
 import { humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
-import { buttonClass, emptyStateClass, selectClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, selectClass, tapAreaClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 
@@ -194,7 +194,7 @@ export function DocumentsExplorer({
                     <td className="max-w-xs px-4 py-2">
                       <div className="flex items-center gap-2">
                         <Pill className="shrink-0">{doc.type}</Pill>
-                        <Link href={doc.parentHref} className="truncate text-accent hover:underline pointer-coarse:py-3">
+                        <Link href={doc.parentHref} className="truncate text-accent hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
                           {doc.parentTitle}
                         </Link>
                       </div>
@@ -271,13 +271,13 @@ export function DocumentsExplorer({
                     )}
                   </div>
                 </div>
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs pointer-coarse:items-center">
+                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                   <dt className="text-muted">Document type</dt>
                   <dd>{documentTypeLabel(doc.category)}</dd>
                   <dt className="text-muted">Belongs to</dt>
-                  <dd className="min-w-0 truncate">
+                  <dd className="min-w-0 truncate pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
                     {doc.type} ·{" "}
-                    <Link href={doc.parentHref} className={`text-accent hover:underline ${tapRowClass}`}>
+                    <Link href={doc.parentHref} className={`text-accent hover:underline ${tapAreaClass}`}>
                       {doc.parentTitle}
                     </Link>
                   </dd>

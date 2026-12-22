@@ -7,6 +7,9 @@ import { tapAreaProblems } from "../tapAreas";
 // 44x44px that doesn't reach over its neighbours.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+// The Dashboard's summary line reads as a sentence, so its links are exempt (WCAG 2.5.8).
+const SUMMARY_LINE = /^a "(\d+ active contracts?|\d+ warrant(y|ies)|about .+ a month)" (is|reaches) /;
+
 test.describe("signed in", () => {
   test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -19,7 +22,8 @@ test.describe("signed in", () => {
       await page.evaluate(() => {
         for (const details of document.querySelectorAll("details")) details.open = true;
       });
-      expect.soft(await tapAreaProblems(page), path).toEqual([]);
+      const problems = await tapAreaProblems(page);
+      expect.soft(path === "/dashboard" ? problems.filter((p) => !SUMMARY_LINE.test(p)) : problems, path).toEqual([]);
     }
   });
 
@@ -33,7 +37,7 @@ test.describe("signed in", () => {
       await page.goto(path);
       await page.getByRole("button", { name, exact: name === "Filters" }).first().click();
       await expect(page.getByRole("dialog", { name })).toBeVisible();
-      expect.soft(await tapAreaProblems(page), name).toEqual([]);
+      expect.soft((await tapAreaProblems(page)).filter((p) => !SUMMARY_LINE.test(p)), name).toEqual([]);
     }
   });
 });
@@ -52,6 +56,21 @@ test.describe("with a mouse", () => {
     expect(await height("label[for=isTaxDeductible]")).toBeLessThanOrEqual(20);
     await page.goto("/documents");
     expect(await height("main a[href='/documents/inbox']")).toBeLessThanOrEqual(30);
+
+    await seedEveryPage();
+    await page.goto("/documents/inbox");
+    expect(await height("main a[href^='/api/documents/']")).toBeLessThanOrEqual(20);
+    expect(await height("main select")).toBe(36);
+    await page.goto("/documents/imports");
+    expect(await height("label:has(> input[aria-label^=Select])")).toBeLessThanOrEqual(16);
+
+    await page.goto("/import");
+    await page.locator("input[type=file]").first().setInputFiles(
+      ["one.pdf", "two.pdf"].map((name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") })),
+    );
+    await page.getByLabel("Select one.pdf").waitFor();
+    expect(await height("label:has(> input[aria-label^=Select])")).toBeLessThanOrEqual(16);
+    expect(await height("main select")).toBe(36);
   });
 });
 

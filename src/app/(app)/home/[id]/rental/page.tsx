@@ -27,7 +27,7 @@ import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { recordMetadata } from "@/lib/recordTitles";
 
@@ -271,7 +271,7 @@ export default async function RentalOverviewPage({
                           <div>
                             <Link
                               href={`/contracts/${ag.contract.id}`}
-                              className={cn("text-sm font-medium text-accent hover:underline", tapRowClass)}
+                              className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
                             >
                               {ag.contract.title}
                             </Link>

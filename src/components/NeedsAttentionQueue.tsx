@@ -9,7 +9,7 @@ import { DismissibleRow } from "@/components/DismissibleRow";
 import { SnoozeButton } from "@/components/SnoozeButton";
 import type { AttentionItem } from "@/lib/needsAttention";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, emptyStateClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, tapAreaClass } from "@/lib/ui";
 
 // Same key NotificationNudgeBanner used, so a household that already
 // dismissed that banner doesn't see the equivalent queue row reappear.
@@ -62,7 +62,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
       {items.map((item) => {
         const row = (
           <Card as="li" data-focus-row className="flex flex-wrap items-center gap-3 md:flex-nowrap">
-            <Link href={item.href} className="min-w-0 flex-1 hover:underline pointer-coarse:-my-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:flex-col pointer-coarse:justify-center">
+            <Link href={item.href} className={`min-w-0 flex-1 hover:underline ${tapAreaClass}`}>
               <p className="truncate text-sm font-medium">{item.title}</p>
               {item.subtitle && (
                 <p className="truncate text-xs text-muted">{item.subtitle}</p>

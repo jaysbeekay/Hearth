@@ -15,7 +15,7 @@ import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass, cardGridClass, tapRowClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Wealth" };
@@ -95,7 +95,7 @@ export default async function WealthPage() {
             {canWrite && data.portfolios.length === 1 && (
               <Link
                 href={`/wealth/portfolios/${data.portfolios[0].portfolioId}/holdings/new`}
-                className={cn("flex items-center gap-1 text-sm text-accent hover:underline", tapRowClass)}
+                className={cn("flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
               >
                 <Plus size={16} />
                 Add holding

@@ -19,7 +19,7 @@ import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight
 import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
   | "NEEDS_CLASSIFICATION"
@@ -82,7 +82,7 @@ function ReadOnlyInboxList({ docs }: { docs: InboxDocSummary[] }) {
       {docs.map((doc) => (
         <Card key={doc.id} as="li" className="space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline pointer-coarse:min-h-11">
+            <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
               <FileText size={16} className="shrink-0 text-muted" />
               <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
             </a>
@@ -598,7 +598,7 @@ export function InboxReviewClient({
                 Stack them below sm and let the metadata wrap instead. */}
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-                <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline pointer-coarse:min-h-11">
+                <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
                   <FileText size={16} className="shrink-0 text-muted" />
                   <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                 </a>

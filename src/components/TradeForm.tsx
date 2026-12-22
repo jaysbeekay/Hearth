@@ -14,6 +14,7 @@ import { FileDropZone } from "@/components/FileDropZone";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { moneyInputValue } from "@/lib/utils";
+import { tapAreaClass } from "@/lib/ui";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -173,7 +174,7 @@ export function TradeForm({
                   <button
                     type="button"
                     onClick={applyMarketPrice}
-                    className="text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    className={`text-accent hover:underline ${tapAreaClass}`}
                   >
                     Use
                   </button>

@@ -219,7 +219,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         onClick={dismissByUser}
         data-toast-dismiss=""
         aria-label="Dismiss"
-        className="-mr-1 shrink-0 rounded-lg p-1 text-muted hover:text-foreground pointer-coarse:-my-2 pointer-coarse:-mr-2 pointer-coarse:p-3.5"
+        className="-mr-1 shrink-0 rounded-lg p-1 text-muted hover:text-foreground pointer-coarse:-my-2.5 pointer-coarse:-mr-2 pointer-coarse:p-3.5"
       >
         <X size={16} />
       </button>

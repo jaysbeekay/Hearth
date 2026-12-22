@@ -8,7 +8,7 @@ import { buttonClass } from "@/lib/ui";
 // routes read as one workflow (upload → inbox → filed) instead of a page
 // with a disconnected "Needs review" pill bolted on (#171).
 function tabClass(active: boolean) {
-  return `border-b-2 px-1 pb-2 text-sm font-medium pointer-coarse:pt-3.5 ${
+  return `border-b-2 px-1 pb-2 text-sm font-medium pointer-coarse:-mt-3.5 pointer-coarse:pt-3.5 ${
     active ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"
   }`;
 }
