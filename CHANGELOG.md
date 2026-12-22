@@ -54,10 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
-  launch because the iOS 27 SDK requires the scene life cycle, which the app
-  now uses. If the app can't restart to use a new server address, it now says
-  so instead of doing nothing.
+- **The iPhone app's header no longer sits under the clock** (#783). The logo
+  and Search were drawn behind the status bar, so Search couldn't be tapped.
+  Pages now keep clear of the status bar, the notch and the home indicator,
+  on iPads and in landscape too. The offline message now sits below the
+  header instead of over it.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
@@ -97,6 +98,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   there any more: if you confirmed it before it's already saved, and if not,
   ask again. An old card can't save stale details over newer edits. A
   proposal from a reply you stopped doesn't come back.
+- **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
+  launch because the iOS 27 SDK requires the scene life cycle, which the app
+  now uses. If the app can't restart to use a new server address, it now says
+  so instead of doing nothing.
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
   registration failed", or, on localhost, saved a passkey that stopped working
@@ -108,6 +113,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
+  a field's text is smaller than 16px, and leaves it zoomed. Fields are now
+  16px on touch screens; with a mouse they look the same as before.
 
 ## [0.22.1] - 2026-12-20
 
