@@ -341,6 +341,10 @@ export function pageShellClass(width: PageWidth, className?: string) {
   return mergeClasses(cn("w-full space-y-6", PAGE_WIDTH.get(width)), className);
 }
 
+/** A page outside the app layout (sign-in, setup, errors): centred, clear of the status bar and home indicator (#783). */
+export const centeredPageClass =
+  "flex flex-1 items-center justify-center px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))]";
+
 /**
  * The grid of record cards on a list page (#772). Columns follow the room the
  * grid actually has, not the window: with the Assistant panel open, a 1280px

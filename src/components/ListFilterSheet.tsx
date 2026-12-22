@@ -52,7 +52,7 @@ export function ListFilterSheet({
         open={open}
         onClose={() => { setOpen(false); }}
         labelledBy={titleId}
-        backdropClassName="fixed inset-0 z-50 flex items-end bg-black/40 md:hidden"
+        backdropClassName="fixed inset-0 z-50 flex items-end bg-black/40 sheet-inset md:hidden"
         panelClassName={sheetClass(
           "max-h-[90dvh] space-y-4 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]",
         )}
