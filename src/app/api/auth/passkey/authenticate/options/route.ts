@@ -5,16 +5,17 @@ import { env } from "@/lib/env";
 import { clientAddress, consumeRateLimit, passkeyChallengeLimit } from "@/lib/rateLimit";
 import {
   PASSKEY_CHALLENGE_COOKIE,
-  PASSKEYS_NEED_APP_URL,
   passkeyChallengeCookieOptions,
-  passkeysEnabled,
+  passkeyUnavailableReason,
+  requestHost,
 } from "@/lib/passkeyAuth";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
-export async function POST() {
-  if (!passkeysEnabled()) {
-    return NextResponse.json({ error: PASSKEYS_NEED_APP_URL }, { status: 503 });
+export async function POST(request: Request) {
+  const unavailable = passkeyUnavailableReason(requestHost(request.headers));
+  if (unavailable) {
+    return NextResponse.json({ error: unavailable }, { status: 503 });
   }
   // Each challenge writes a row; unauthenticated issuance is the one that
   // needs a bound, so key it by client address. Without a known address

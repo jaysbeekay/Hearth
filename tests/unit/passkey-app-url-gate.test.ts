@@ -28,9 +28,8 @@ vi.mock("next/headers", () => ({
 const { POST: registerOptions } = await import("@/app/api/auth/passkey/register/options/route");
 const { POST: registerVerify } = await import("@/app/api/auth/passkey/register/verify/route");
 const { POST: authenticateOptions } = await import("@/app/api/auth/passkey/authenticate/options/route");
-const { authorizePasskey, verifyPasskeyRegistration, PASSKEYS_NEED_APP_URL } = await import(
-  "@/lib/passkeyAuth"
-);
+const { authorizePasskey, verifyPasskeyRegistration, passkeyUnavailableReason, requestHost, PASSKEYS_NEED_APP_URL } =
+  await import("@/lib/passkeyAuth");
 
 const db = setupTestDb();
 const PASSWORD = "the-members-password-1";
@@ -52,10 +51,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const post = (path: string, body: unknown) =>
+const post = (path: string, body: unknown, host?: string) =>
   new Request(`${ORIGIN}${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(host ? { host } : {}) },
     body: JSON.stringify(body),
   });
 
@@ -82,7 +81,7 @@ describe("passkeys with APP_URL unset (#628)", () => {
   });
 
   it("authenticate/options refuses and issues no challenge or cookie", async () => {
-    const res = await authenticateOptions();
+    const res = await authenticateOptions(post("/api/auth/passkey/authenticate/options", {}));
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe(PASSKEYS_NEED_APP_URL);
     expect(res.headers.get("set-cookie")).toBeNull();
@@ -119,7 +118,55 @@ describe("passkeys with APP_URL unset (#628)", () => {
 
   it("counts RENDER_EXTERNAL_URL as set, as the rest of the app does", async () => {
     vi.stubEnv("RENDER_EXTERNAL_URL", ORIGIN);
-    const res = await authenticateOptions();
+    const res = await authenticateOptions(post("/api/auth/passkey/authenticate/options", {}));
     expect(res.status).toBe(200);
+  });
+});
+
+// #759 review: docker-compose.yml passes APP_URL=${APP_URL:-http://localhost:3000},
+// so a Compose install that never set it does have APP_URL, for localhost.
+// Opened at any other address, passkeys still can't work.
+describe("passkeys with APP_URL for another address (#628, #759 review)", () => {
+  beforeEach(() => {
+    vi.stubEnv("APP_URL", ORIGIN);
+  });
+  const LAN = "192.168.1.10:3000";
+
+  it("register/options refuses from another host and issues no challenge", async () => {
+    const res = await registerOptions(
+      post("/api/auth/passkey/register/options", { password: PASSWORD }, LAN),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/only work when you open Hearth at localhost:3000/);
+    expect(await db.prisma.passkeyChallenge.count()).toBe(0);
+  });
+
+  it("authenticate/options refuses from another host", async () => {
+    const res = await authenticateOptions(post("/api/auth/passkey/authenticate/options", {}, LAN));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await db.prisma.passkeyChallenge.count()).toBe(0);
+  });
+
+  it("register/verify refuses from another host and stores nothing", async () => {
+    const challenge = await seedChallenge("registration", userId);
+    const response = registrationResponse(makeAuthenticator(), challenge);
+    const res = await registerVerify(post("/api/auth/passkey/register/verify", { response }, LAN));
+    expect(res.status).toBe(503);
+    expect(await db.prisma.passkeyCredential.count()).toBe(0);
+  });
+
+  it("works at APP_URL's own host, whatever its case", async () => {
+    const res = await registerOptions(
+      post("/api/auth/passkey/register/options", { password: PASSWORD }, "LocalHost:3000"),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("prefers X-Forwarded-Host, as the origin check does", () => {
+    const viaProxy = new Headers({ host: "hearth:3000", "x-forwarded-host": "localhost:3000" });
+    expect(requestHost(viaProxy)).toBe("localhost:3000");
+    expect(passkeyUnavailableReason(requestHost(viaProxy))).toBeNull();
+    expect(passkeyUnavailableReason(requestHost(new Headers({ host: "hearth:3000" })))).not.toBeNull();
   });
 });

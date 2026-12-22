@@ -9,7 +9,8 @@ import { SETTINGS_ROUTES, settingsBackLink } from "@/lib/routeLabels";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { bannerClass, sectionHeadingClass } from "@/lib/ui";
-import { PASSKEYS_NEED_APP_URL, passkeysEnabled } from "@/lib/passkeyAuth";
+import { headers } from "next/headers";
+import { passkeyUnavailableReason, requestHost } from "@/lib/passkeyAuth";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.passkeys.label };
 
@@ -20,6 +21,7 @@ export default async function PasskeysPage() {
   // is deleted, which the proxy won't have caught for an in-flight request.
   if (!session?.user) redirect("/login");
 
+  const unavailable = passkeyUnavailableReason(requestHost(await headers()));
   const passkeys = await prisma.passkeyCredential.findMany({
     where: { userId: session.user.id },
     orderBy: { createdAt: "asc" },
@@ -58,8 +60,8 @@ export default async function PasskeysPage() {
 
       <Card as="section">
         <h2 className={sectionHeadingClass("mb-3")}>Register a new passkey</h2>
-        {/* #628: without APP_URL there's no Relying Party ID to register against. */}
-        {passkeysEnabled() ? (
+        {/* #628: no APP_URL, or one for another address, gives no usable Relying Party ID. */}
+        {unavailable === null ? (
           <>
             <p className="mb-4 text-sm text-muted">
               Give it an optional nickname so you can identify it later (e.g. &quot;iPhone 16 Face ID&quot;).
@@ -68,7 +70,7 @@ export default async function PasskeysPage() {
           </>
         ) : (
           <p className={bannerClass("warning")} data-testid="passkeys-need-app-url">
-            {PASSKEYS_NEED_APP_URL}
+            {unavailable}
           </p>
         )}
       </Card>
