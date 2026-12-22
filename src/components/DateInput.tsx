@@ -3,6 +3,7 @@
 import { useCallback, useId, useImperativeHandle, useRef, useSyncExternalStore } from "react";
 import { AUTO_FILLED_EVENT } from "@/lib/autoFillHighlight";
 import { browserWritesDatesLike, cn, formatDate } from "@/lib/utils";
+import { addDescribedBy } from "@/lib/describedBy";
 import { useDateFormat } from "@/components/DateFormatProvider";
 import { useHasMounted } from "@/lib/useHasMounted";
 
@@ -73,13 +74,15 @@ export function DateInput({
 
   return (
     <>
-      <div className="relative">
+      <div className="group relative" data-empty={value === "" || undefined}>
+        {/* Nothing here changes with the value: markAutoFilled adds its own
+            classes and description to the field, and React would write over them. */}
         <input
           {...props}
           ref={inputRef}
           type={"date"}
-          aria-describedby={value ? hintId : props["aria-describedby"]}
-          className={cn(className, value === "" && "pointer-coarse:text-transparent")}
+          aria-describedby={addDescribedBy(props["aria-describedby"], hintId)}
+          className={cn(className, "pointer-coarse:group-data-empty:text-transparent")}
         />
         {/* #795 — iOS and Android draw an empty date field blank. */}
         {value === "" && (

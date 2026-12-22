@@ -23,16 +23,31 @@ test.describe("on a touch screen", () => {
   });
 
   test("a date the app fills in never sits under the hint", async ({ page }) => {
+    const purchased = page.locator("#purchaseDate");
+    const hint = page.locator("div", { has: purchased }).last().getByText(HINT);
+    await page.route("**/api/products/extract", (route) =>
+      route.fulfill({ json: { fields: { purchaseDate: "2026-07-29" }, source: "heuristic" } }),
+    );
     await page.goto("/products/new");
-    await expect(field(page).getByText(HINT)).toBeVisible();
-    // The suggestion needs the page's scripts, and the hint shows before them.
+    await expect(hint).toBeVisible();
+    // The scan needs the page's scripts, and the hint shows before them.
     // The submit button is disabled until the page is ready (#609).
     await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
-    // Choosing a purchase date suggests a warranty end date a year later.
-    await page.locator("#purchaseDate").fill("2026-07-29");
-    await page.locator("#purchaseDate").blur();
-    await expect(endDate(page)).toHaveValue("2027-07-29");
-    await expect(field(page).getByText(HINT)).toHaveCount(0);
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4"),
+    });
+    await expect(purchased).toHaveValue("2026-07-29");
+    await expect(hint).toHaveCount(0);
+
+    // It still says it was filled in, to the eye and to a screen reader,
+    // until the person changes it.
+    await expect(purchased).toHaveClass(/ring-accent\/50/);
+    await expect(purchased).toHaveAccessibleDescription(/Auto-filled from document/);
+    await purchased.fill("2026-07-30");
+    await expect(purchased).not.toHaveClass(/ring-accent\/50/);
+    await expect(purchased).not.toHaveAccessibleDescription(/Auto-filled/);
   });
 });
 
