@@ -818,7 +818,9 @@ async function run(statement, values = []) {
 
 async function query(statement, values = []) {
   const result = await SQLite.query({ database: DB, statement, values });
-  return (result.values ?? []).filter((row) => Object.keys(row).length > 0);
+  // #782: on iOS the plugin puts a row of column names ({ ios_columns: [...] })
+  // before any results. Its own JS wrapper removes it; this calls the plugin directly.
+  return (result.values ?? []).filter((row) => Object.keys(row).length > 0 && !("ios_columns" in row));
 }
 
 async function loadData() {
@@ -3658,7 +3660,9 @@ async function buildRestoreStatements(tables, mode) {
   for (const table of BACKUP_TABLES) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
-    const rows = tables[table.key] ?? [];
+    // Backups made on an iPhone before #782 have the plugin's row of column
+    // names at the start of each table (see query()).
+    const rows = (tables[table.key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
     if (mode === "replace") set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
     // Merge: a row with a version is replaced only by a backup row that is
     // newer: a higher version, or the same version with a later updated_at.
