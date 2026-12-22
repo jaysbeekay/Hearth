@@ -54,6 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The Inbox keeps what you typed when two scans overlap** (#789). If a
+  document was scanned twice at once, such as after changing its type, the
+  slower scan could overwrite your edits. Only the newest scan now fills in
+  the row.
+
 - **Hearth says when a missing end date means no reminders** (#789). A
   contract or warranty with a blank end date now shows a short note on every
   form, Upload and the Inbox included, and the saved record has an "Add end
