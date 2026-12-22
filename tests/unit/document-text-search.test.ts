@@ -473,6 +473,19 @@ describe("Contract and Product Document extraction (#679)", () => {
     expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "model 55X90L"]);
   });
 
+  it("reads the file the Document row names, not a stale name in the job", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("cooling-off period") });
+    const job = await db.prisma.backgroundJob.findFirstOrThrow({ where: { type: "OCR_DOCUMENT" } });
+    const payload = { ...JSON.parse(job.payload), storedName: "not-the-file.pdf" };
+    await db.prisma.backgroundJob.update({ where: { id: job.id }, data: { payload: JSON.stringify(payload) } });
+
+    await drainJobs();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "cooling-off period"]);
+  });
+
   it.each([
     ["CONTRACT", contract, (id: string) => db.prisma.document.update({ where: { id }, data: { deletedAt: new Date() } })],
     ["PRODUCT", product, (id: string) => db.prisma.productDocument.update({ where: { id }, data: { deletedAt: new Date() } })],

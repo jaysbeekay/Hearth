@@ -277,8 +277,8 @@ async function processOcr(payload: ExtractionJobPayload) {
     const { recordExtractedTextCommand } = await import("@/lib/commands/documents");
     const kind = payload.kind === "contract" ? "CONTRACT" : "PRODUCT";
     const read = kind === "CONTRACT" ? readDocument : readProductDocument;
-    await recordExtractedTextCommand(kind, payload.id, async () =>
-      extractSearchableText(await read(payload.ownerId!, payload.storedName), payload.mimeType),
+    await recordExtractedTextCommand(kind, payload.id, async (doc) =>
+      extractSearchableText(await read(doc.ownerId, doc.storedName), doc.mimeType),
     );
     return;
   }

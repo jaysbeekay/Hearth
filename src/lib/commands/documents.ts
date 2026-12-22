@@ -376,8 +376,9 @@ export interface DocumentScope {
  * it found here, as every Document write is recorded (ADR 0003). A Document
  * purged since its job was queued is skipped before its file is read:
  * nothing to extract and no error to retry, as the search-text kinds do.
- * `extract` reads the file and extracts its text; it's passed in so this
- * module doesn't load the extraction tools.
+ * `extract` reads the Document's file (by the row's own owner and stored
+ * name) and extracts its text; it's passed in so this module doesn't load
+ * the extraction tools.
  */
 export async function recordExtractedTextCommand(
   kind: "CONTRACT" | "PRODUCT",
@@ -387,10 +388,12 @@ export async function recordExtractedTextCommand(
   const doc = await findDocument(kind, id);
   if (!doc) return;
   const text = await extract(doc);
-  await KINDS[kind].delegate(prisma).updateMany({
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({
     where: { id },
     data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
   });
+  // Purged while its text was being extracted: nothing left to mirror.
+  if (count === 0) return;
   // Not caught (#445 review): a failed mirror fails the job, so it is
   // retried rather than leaving the staged copy with stale text.
   if (kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
