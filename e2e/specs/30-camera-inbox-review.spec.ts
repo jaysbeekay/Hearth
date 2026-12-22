@@ -1,8 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE } from "../env";
+import { MEMBER_AUTH_FILE } from "../env";
 import { textPdfBytes } from "../textPdf";
 
-test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 } });
+// The member, not the admin: scans are limited per person, and in a full run
+// the upload specs before this one use up the admin's allowance.
+test.use({ storageState: MEMBER_AUTH_FILE, viewport: { width: 375, height: 812 } });
 
 // #327 — camera capture saves straight to the Inbox (not routed through a
 // generic untyped queue), and Inbox classification supports the same
