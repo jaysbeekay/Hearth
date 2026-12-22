@@ -10,6 +10,7 @@ import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTab
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Inbox" };
@@ -91,6 +92,7 @@ export default async function InboxPage({
   }
 
   const importsCount = await pendingImportCount();
+  const { preferredCurrency } = await getUserPreferences();
 
   return (
     <PageShell width="list">
@@ -113,6 +115,7 @@ export default async function InboxPage({
       />
 
       <InboxReviewClient
+        defaultCurrency={preferredCurrency}
         docs={docs.map((d) => ({
           id: d.id,
           filename: d.filename,

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import { inventoryItemSchema } from "@/lib/validation/inventory";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { formToContractInput, formToProductInput } from "@/lib/formMappers";
 import { saveInboxDocument, readInboxDocument, deleteInboxDocument } from "@/lib/storage";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
@@ -31,6 +32,7 @@ function formToInventoryItemInput(formData: FormData) {
     category: formData.get("category") || "OTHER",
     brand: formData.get("brand"),
     purchasePrice: formData.get("purchasePrice"),
+    currency: formData.get("currency"),
   };
 }
 
@@ -49,12 +51,19 @@ async function requireUser() {
 }
 
 
+// #817 — the mappers and schemas fall back to AUD, which is right for nobody
+// else: a save that names no currency gets the member's own.
+async function fillCurrency(formData: FormData) {
+  if (!formData.get("currency")) formData.set("currency", (await getUserPreferences()).preferredCurrency);
+}
+
 // Bulk-import variants of createContract/createProduct: same validation and
 // document-attach logic, but return a result instead of redirect()-ing, so
 // the import review queue can save many rows without navigating away.
 
 export async function importContract(formData: FormData): Promise<ImportResult> {
   const user = await requireUser();
+  await fillCurrency(formData);
 
   const parsed = contractSchema.safeParse(formToContractInput(formData));
   if (!parsed.success) return { ...issueState(parsed.error) };
@@ -88,6 +97,7 @@ export async function importContract(formData: FormData): Promise<ImportResult> 
 
 export async function importProduct(formData: FormData): Promise<ImportResult> {
   const user = await requireUser();
+  await fillCurrency(formData);
 
   const parsed = productSchema.safeParse(formToProductInput(formData));
   if (!parsed.success) return { ...issueState(parsed.error) };
@@ -123,6 +133,7 @@ export async function importProduct(formData: FormData): Promise<ImportResult> {
 export async function importInventoryItem(formData: FormData): Promise<ImportResult> {
   const user = await requireUser();
   if (!(await isModuleEnabled("INVENTORY"))) return { error: "Inventory module is disabled." };
+  await fillCurrency(formData);
 
   const parsed = inventoryItemSchema.safeParse(formToInventoryItemInput(formData));
   if (!parsed.success) return { ...issueState(parsed.error) };

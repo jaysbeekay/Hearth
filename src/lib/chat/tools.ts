@@ -337,6 +337,11 @@ function datesOutOfOrder(start: Date | null | undefined, end: Date | null | unde
   return Boolean(start && end && end < start);
 }
 
+// #817 — with no currency named, the member's own rather than the schemas' AUD.
+async function withCurrency(input: Record<string, unknown>, userId?: string) {
+  return { ...input, currency: input.currency ?? (await defaultSpendCurrency(userId)) };
+}
+
 const proposeCreateContractTool = defineTool({
   name: "propose_create_contract",
   description:
@@ -349,8 +354,8 @@ const proposeCreateContractTool = defineTool({
     required: ["title", "category", "provider", "renewalType"],
   },
   schema: z.record(z.string(), z.unknown()),
-  run: async (input) => {
-    const parsed = contractSchema.safeParse(input);
+  run: async (input, ctx) => {
+    const parsed = contractSchema.safeParse(await withCurrency(input, ctx.userId));
     if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
     const links = await linkDisplay(parsed.data);
     if ("error" in links) return links;
@@ -434,8 +439,8 @@ const proposeCreateProductTool = defineTool({
     required: ["description"],
   },
   schema: z.record(z.string(), z.unknown()),
-  run: async (input) => {
-    const parsed = productSchema.safeParse(input);
+  run: async (input, ctx) => {
+    const parsed = productSchema.safeParse(await withCurrency(input, ctx.userId));
     if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
     const links = await linkDisplay(parsed.data);
     if ("error" in links) return links;
