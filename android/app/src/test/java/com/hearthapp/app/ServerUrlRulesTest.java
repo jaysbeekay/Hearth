@@ -1,5 +1,6 @@
 package com.hearthapp.app;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -90,10 +91,47 @@ public class ServerUrlRulesTest {
 
     @Test
     public void onlyBundledPagesCount() {
-        String local = "capacitor://localhost";
-        assertTrue(ServerUrlRules.isBundledPage("capacitor://localhost/index.html", local));
+        String local = "https://localhost";
+        assertTrue(ServerUrlRules.isBundledPage("https://localhost/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage("https://hearth.example.com/settings", local));
-        assertFalse(ServerUrlRules.isBundledPage("https://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("http://localhost/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost:3000/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost.evil.example/index.html", local));
+        assertFalse(ServerUrlRules.isBundledPage("https://localhost@evil.example/index.html", local));
         assertFalse(ServerUrlRules.isBundledPage(null, local));
+    }
+
+    @Test
+    public void nativeCallsAreAllowedFromTheExactServerOrigin() {
+        // #787: a bare host means https on port 443 to Capacitor, so the full
+        // origin has to be there too.
+        assertArrayEquals(
+                new String[] {"hearth.local", "http://hearth.local:3000"},
+                ServerUrlRules.allowedNavigation("http://hearth.local:3000"));
+        assertArrayEquals(
+                new String[] {"hearth.example.com", "https://hearth.example.com:8443"},
+                ServerUrlRules.allowedNavigation("https://hearth.example.com:8443/base?x=1"));
+        assertArrayEquals(
+                new String[] {"hearth.example.com", "https://hearth.example.com"},
+                ServerUrlRules.allowedNavigation("https://hearth.example.com"));
+        assertArrayEquals(
+                new String[] {"[::1]", "http://[::1]:3000"}, ServerUrlRules.allowedNavigation("http://[::1]:3000"));
+    }
+
+    @Test
+    public void anAddressHearthWouldRefuseGetsNoNativeAccessOverHttp() {
+        assertNull(ServerUrlRules.allowedNavigation(null));
+        assertNull(ServerUrlRules.allowedNavigation("not a url"));
+        assertArrayEquals(
+                new String[] {"hearth.example.com"}, ServerUrlRules.allowedNavigation("http://hearth.example.com"));
+        assertArrayEquals(
+                new String[] {"hearth.local"}, ServerUrlRules.allowedNavigation("http://me:secret@hearth.local:3000"));
+    }
+
+    @Test
+    public void anInternationalNameIsAllowedInTheFormTheWebViewUses() {
+        assertArrayEquals(
+                new String[] {"xn--bcher-kva.example", "https://xn--bcher-kva.example"},
+                ServerUrlRules.allowedNavigation("https://b\u00fccher.example"));
     }
 }

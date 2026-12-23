@@ -24,6 +24,14 @@
     { "name": "different lengths offer none", "text": "2 year warranty\n10 year motor warranty", "expected": { "warrantyMonths": null } },
     { "name": "the same length twice", "text": "2 year warranty\nWarranty: 24 months", "expected": { "warrantyMonths": "24" } },
     { "name": "a length with no warranty wording", "text": "Interest free for 24 months", "expected": { "warrantyMonths": null } },
-    { "name": "a nonsense length", "text": "Warranty: 0 months", "expected": { "warrantyMonths": null } }
+    { "name": "a nonsense length", "text": "Warranty: 0 months", "expected": { "warrantyMonths": null } },
+    { "name": "a length counted from a date is not the end date", "text": "Warranty expires 24 months from 14/11/2026", "expected": { "warrantyEndDate": null, "warrantyMonths": "24" } },
+    { "name": "a length in words counted from a date is not the end date", "text": "Warranty ends two years after 14/11/2026", "expected": { "warrantyEndDate": null } },
+    { "name": "a length counted from a date on the next line", "text": "Warranty expires:\n24 months from 14/11/2026", "expected": { "warrantyEndDate": null } },
+    { "name": "an end date with its weekday", "text": "Warranty expires: Tue, 14 Nov 2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "an end date after a format hint", "text": "Warranty expiry date (DD/MM/YYYY): 14/11/2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "a year and a half", "text": "Warranty: 1.5 years", "expected": { "warrantyMonths": "18" } },
+    { "name": "a fraction that isn't read offers none", "text": "Warranty: 1 1/2 years", "expected": { "warrantyMonths": null } },
+    { "name": "an unclear length beside a clear one offers none", "text": "1-2 year warranty\nMotor warranty: 10 years", "expected": { "warrantyMonths": null } }
   ]
 }
