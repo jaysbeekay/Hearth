@@ -2,19 +2,17 @@ import { test, expect, type Browser } from "@playwright/test";
 import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
 import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import { turnWebhooksOff } from "../webhooks";
 
 // #800 — one member's push reaches only that member, so it doesn't tell
 // anyone else that Reminders are set up.
 
-// Earlier specs leave webhooks behind, and one counts for everyone. They're
-// off while this file runs.
 const db = createClient({ url: DATABASE_URL });
 const DEVICE = "e2e-800-device";
-let webhookIds: string[] = [];
+let restoreWebhooks = async () => {};
 test.beforeAll(async () => {
   await db.execute("PRAGMA busy_timeout = 5000");
-  webhookIds = (await db.execute("SELECT id FROM webhook_endpoints WHERE enabled = 1")).rows.map((row) => String(row.id));
-  await db.execute("UPDATE webhook_endpoints SET enabled = 0");
+  restoreWebhooks = await turnWebhooksOff(db);
   await db.execute({
     sql: `INSERT INTO push_subscriptions (id, userId, endpoint, p256dh, auth)
           SELECT ?, id, 'https://push.invalid/e2e-800', 'k', 'a' FROM users WHERE email = ?`,
@@ -23,7 +21,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   await db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [DEVICE] });
-  for (const id of webhookIds) await db.execute({ sql: "UPDATE webhook_endpoints SET enabled = 1 WHERE id = ?", args: [id] });
+  await restoreWebhooks();
   db.close();
 });
 
