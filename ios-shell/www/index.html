@@ -7,8 +7,8 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="shell">
-    <section id="mode-screen" class="panel">
+  <div class="shell">
+    <section id="mode-screen" class="panel" role="main">
       <img src="icon.svg" class="logo" alt="" />
       <h1>Hearth</h1>
       <p class="hint">Choose how this app should keep your household records.</p>
@@ -25,7 +25,7 @@
       <p id="mode-status" class="status" hidden></p>
     </section>
 
-    <section id="paywall-screen" class="panel" hidden>
+    <section id="paywall-screen" class="panel" role="main" hidden>
       <img src="icon.svg" class="logo" alt="" />
       <h1>Unlock standalone mode</h1>
       <p class="hint">
@@ -42,7 +42,7 @@
       <p id="paywall-status" class="status" role="status" hidden></p>
     </section>
 
-    <section id="connected-screen" class="panel" hidden>
+    <section id="connected-screen" class="panel" role="main" hidden>
       <img src="icon.svg" class="logo" alt="" />
       <h1>Connect</h1>
       <p class="hint">Enter the address of your self-hosted Hearth server.</p>
@@ -75,7 +75,7 @@
       <p id="lock-status" class="status" role="status" hidden></p>
     </section>
 
-    <section id="standalone-screen" class="mobile-app" hidden>
+    <div id="standalone-screen" class="mobile-app" hidden>
       <header class="mobile-header">
         <button id="back-button" class="icon-button is-hidden" aria-label="Back" aria-hidden="true" disabled>‹</button>
         <div>
@@ -95,8 +95,8 @@
         <button class="nav-item" data-nav="documents">Documents</button>
         <button class="nav-item" data-nav="more">More</button>
       </nav>
-    </section>
-  </main>
+    </div>
+  </div>
 
   <script src="backup-format.js"></script>
   <script src="app.js"></script>

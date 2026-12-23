@@ -101,10 +101,11 @@ side and changes nothing in Hearth.
 ## Known gaps
 
 - There is no eval against a real provider in CI, because it needs a key.
-- `assertSafeOutboundUrl` resolves the host, then the request resolves it
-  again, so DNS rebinding between the two isn't caught (see
-  `src/lib/net/outbound.ts`). With Pipelock in front, its own SSRF and
-  rebinding checks apply to the connection it actually makes.
+- Without a proxy, the connection itself goes only to an address the outbound
+  policy allows (`pinnedFetch` in `src/lib/net/outbound.ts`, #769). With
+  `AI_EGRESS_PROXY_URL` set, Hearth checks the host's addresses but the proxy
+  looks the name up again and makes the connection, so DNS rebinding there is
+  the proxy's to catch. Pipelock applies its own SSRF and rebinding checks.
 
 ## Adding a new AI feature
 
