@@ -206,6 +206,11 @@ test.describe("bulk document import and extraction", () => {
   // #827 — a refused or failed scan used to read as one that found nothing.
   test("the Inbox says a scan was refused or failed, and scanning again keeps what was typed", async ({ page }) => {
     const filename = `inbox-refused-${Date.now()}.pdf`;
+    const property = `Inbox link ${Date.now()}`;
+    await page.goto("/home/new");
+    await page.locator("#label").fill(property);
+    await page.locator("main button[type=submit]").click();
+    await page.waitForURL(/\/home\/(?!new$)[^/]+$/);
     let answer: "refused" | "failed" | "scanned" = "refused";
     await page.route("**/api/documents/inbox/*/extract", (route) => {
       if (answer === "refused") return route.fulfill({ status: 429, headers: { "Retry-After": "240" }, json: { error: "Too many" } });
@@ -226,11 +231,25 @@ test.describe("bulk document import and extraction", () => {
     await expect(row.getByText(/too many documents were scanned just now\. Scan again in about 4 minutes/)).toBeVisible();
     await expect(row.getByText(/Couldn't confidently detect/)).toHaveCount(0);
     await row.locator('input[id$="-provider"]').fill("Typed Energy");
+    const link = row.locator('select[id$="-contractLink"]');
+    await link.selectOption({ label: property });
 
     answer = "failed";
     await row.getByRole("button", { name: "Scan again" }).click();
     await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
     await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+    await expect(link.locator("option:checked")).toHaveText(property);
+
+    // A warranty's link is a field of its own, and stays too.
+    const type = row.getByLabel(/File .* as/);
+    await type.selectOption("PRODUCT");
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    const warrantyLink = row.locator('select[id$="-productLink"]');
+    await warrantyLink.selectOption({ label: property });
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(warrantyLink.locator("option:checked")).toHaveText(property);
+    await type.selectOption("CONTRACT");
+    await expect(link.locator("option:checked")).toHaveText(property);
 
     answer = "scanned";
     await row.getByRole("button", { name: "Scan again" }).click();
