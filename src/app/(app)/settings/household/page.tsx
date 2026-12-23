@@ -101,7 +101,7 @@ export default async function HouseholdSettingsPage() {
 
   // What the scheduler will actually send on, as the Reminders health card
   // reports it: a disabled webhook or SMTP nobody gets reminders from is left out.
-  const channels = [active.email && "Email", active.ntfy && "ntfy", active.webhook && "Webhook"].filter(Boolean);
+  const channels = [active.email && "Email", active.ntfy && "ntfy app", active.webhook && "Webhook"].filter(Boolean);
   // Looked up through a Map rather than by a variable object key.
   const aiLabel = new Map<string, string>(Object.entries(AI_PROVIDER_LABELS)).get(aiProvider);
 

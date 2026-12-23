@@ -9,6 +9,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
 - **Delete your own account** (#836). My account has a new "Delete my
   account" row, for every member including read-only ones. It asks for your
   password, deletes your sign-in details, passkeys, settings and Assistant
@@ -16,15 +22,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   ask for a two-factor code. The household's records stay. The only admin has
   to make someone else an admin first, and someone who signs in with GitHub
   and has no password has to set one first.
-- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
-  "What's due in Hearth" now says what's overdue and due in the next 30 days
-  without opening the app, once the phone is unlocked. In connected mode it
-  says to ask "Show what's due in Hearth", which opens the dashboard as
-  before. The app keeps the answers in a small file that iOS encrypts while
-  the phone is locked and that is left out of backups.
 
 ### Changed
 
+- **The phone app asks for your currency the first time you use it without a
+  server** (#818), instead of assuming Australian dollars. It suggests the
+  one for the phone's region. The currency in Settings is now a list, with
+  the web app's currencies. Phones already in use keep their currency, and
+  restoring a backup on a new phone brings the backup's.
 - **The upload screen is clearer, above all on a phone** (#792). Touch screens
   show a "Choose a photo or PDF" button instead of "Drag a file here". "File
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
@@ -44,6 +49,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   server doesn't answer over https, the app offers `http://` and says it isn't
   encrypted; it never switches by itself. Other addresses still need https, and
   the message now says why.
+- **The phone app's standalone mode has icons on its bottom tabs** (#814).
+  Dashboard, Contracts, Warranties, Documents and More each show the same
+  icon as the web version's bottom bar, above the label.
+  If Android's font size setting makes the labels too big to fit, they are cut
+  short with "…" and every tab stays on the screen.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -131,17 +141,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     Warranties.
   - When Upcoming has nothing in the range you picked, it names the next event
     and links to a range that shows it.
+- **Removing a member who has added records works again** (#907). It failed
+  with an error once the member had added anything. Their records stay, and
+  say "Added by a former member". Two admins
+  changing each other's role at the same moment can no longer leave the
+  household without an admin.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
-- **Removing a member who has added records works again** (#907). It failed
-  with an error once the member had added anything. Their records stay, and
-  say "Added by a former member". Two admins
-  changing each other's role at the same moment can no longer leave the
-  household without an admin.
+- **Date fields stay inside their card in the iPhone app's standalone mode**
+  (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
@@ -153,11 +165,27 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **Hearth says why a contract gets no reminders** (#806). A contract that
+  renews by itself is reminded about before its notice deadline, so without a
+  notice period it got no reminders and nothing said so. The form now has a
+  note beside the notice period, which also asks for the end date when that is
+  missing, and the record page gives the reason with an
+  "Add notice period" link. It also says when a notice deadline or a date has
+  passed. The phone app's standalone mode shows the same, and its contract form
+  now has the renewal type and notice period.
 - **Hearth says when a missing end date means no reminders** (#789). A
   contract or warranty with a blank end date now shows a short note on every
   form, Upload and the Inbox included, and the saved record has an "Add end
-  date" button. You can still save without one, and contracts that renew
-  automatically aren't asked.
+  date" button. You can still save without one. The saved page of a
+  contract that renews automatically doesn't ask.
+- **"Reminders can't be delivered yet" now links to Turn on reminders** (#809),
+  and so does a test reminder that fails. If only a webhook is set up, the
+  test says it can't check that. Everyone gets the link, because
+  anyone can turn on notifications for their own device. ntfy is now called
+  "the ntfy app".
+- **Dashboard buttons stay inside their card on a small phone** (#897). On a
+  320px wide screen a row with several buttons, such as Cancel, Snooze and
+  Renew, ran past the card's edge. The buttons now wrap onto a second line.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
@@ -166,6 +194,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   page now points admins to the steps in the README, "Locked out of your own
   Hearth?". If you use the command and then go back to an older version,
   Household settings → Security won't load there until you update again.
+- **A scan that was refused no longer reads as one that found nothing** (#827).
+  Past the scan limit, the Inbox and Upload said they couldn't detect anything
+  in the document. They now say it wasn't scanned and when to scan again, and
+  have a "Scan again" button that keeps what you typed.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

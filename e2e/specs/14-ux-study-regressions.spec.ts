@@ -32,14 +32,16 @@ test("reminder health card reports no delivery channel configured, and the test 
   // #360 — one line; the full read-out opens on click.
   await expect(page.getByText(/^Next reminder .* · thresholds 30\/14\/7\/1$/)).toBeVisible();
   // With no channel set up, the card says so once, on its own line.
-  await expect(page.getByText("Reminders can't be delivered yet — an admin needs to set up email or push.")).toBeVisible();
+  const warning = page.getByText("Reminders can't be delivered yet.");
+  await expect(warning).toBeVisible();
+  await expect(warning.getByRole("link", { name: "Turn on reminders" })).toHaveAttribute("href", "/reminders");
   await page.getByText("Details", { exact: true }).click();
   await expect(page.getByText("Enabled").locator("..").getByText("Yes")).toBeVisible();
   await expect(page.getByText("None configured")).toBeVisible();
 
   await page.getByRole("button", { name: "Send test reminder" }).click();
   await expect(
-    page.getByText("No delivery channel is configured yet — turn on push on this device, or set up email or ntfy in Settings.").first(),
+    page.getByText("There's nowhere to send a test yet. Turn on notifications on this device, or set up email.").first(),
   ).toBeVisible();
 });
 
