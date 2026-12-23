@@ -92,6 +92,7 @@ describe("form sections", () => {
       getAttribute: () => null,
       removeAttribute: () => undefined,
       addEventListener: () => undefined,
+      dispatchEvent: () => true,
     };
     vi.stubGlobal("document", { createElement: fakeNode });
     try {
