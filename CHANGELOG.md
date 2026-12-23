@@ -118,6 +118,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.
+- **Date fields stay inside their card in the iPhone app's standalone mode**
+  (#901). iOS drew them wider than the other fields, past the edge of the form.
 
 ## [0.22.1] - 2026-12-20
 
