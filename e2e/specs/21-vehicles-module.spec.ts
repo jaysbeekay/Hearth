@@ -210,7 +210,7 @@ test.describe.serial("Vehicles module", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
 
-      await expect(page.getByText("Insurance expiry")).toBeVisible();
+      await expect(page.getByText("Insurance expires")).toBeVisible();
       await expect(page.getByText(BOTH_HINT)).toBeVisible();
       await expect(insuranceReminderLine(page)).toBeVisible();
     });
@@ -289,7 +289,7 @@ test.describe.serial("Vehicles module", () => {
       await page.waitForURL(/\/contracts\/(?!new)[^/?]+(\?.*)?$/);
 
       await page.goto(`/vehicles/${vehicleId}`);
-      await expect(page.getByText("Rego expiry")).toBeVisible();
+      await expect(page.getByText("Registration expires")).toBeVisible();
       await expect(page.getByRole("link", { name: "From Covers E2E Rego" })).toBeVisible();
     });
   });
