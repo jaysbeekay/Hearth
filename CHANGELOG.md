@@ -140,6 +140,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **Date fields stay inside their card in the iPhone app's standalone mode**
+  (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
@@ -169,6 +171,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   test says it can't check that. Everyone gets the link, because
   anyone can turn on notifications for their own device. ntfy is now called
   "the ntfy app".
+- **Dashboard buttons stay inside their card on a small phone** (#897). On a
+  320px wide screen a row with several buttons, such as Cancel, Snooze and
+  Renew, ran past the card's edge. The buttons now wrap onto a second line.
 - **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
   the Inbox and the Item form now have a Currency field, starting on your
   preferred currency. Editing an Item no longer resets it to AUD. MCP imports
