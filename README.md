@@ -863,7 +863,9 @@ Set `AI_EGRESS_PROXY_URL` to an HTTP forward proxy, e.g.
 firewall, and every provider call (Anthropic, Gemini, OpenAI, OpenRouter and
 Ollama, for extraction and the Assistant) goes out through it. Nothing else
 Hearth sends uses it. Leave it unset to call providers directly; this is off
-by default.
+by default. Direct calls ignore `HTTP_PROXY`, `HTTPS_PROXY` and
+`NODE_USE_ENV_PROXY`, so if Hearth can only reach the internet through a proxy,
+set that proxy here.
 
 How much the proxy sees depends on TLS interception:
 
