@@ -666,14 +666,41 @@ function allowsCleartext(hostname) {
   return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// iOS 16 has no URL.canParse.
+function parseUrl(text) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
+// #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) throw new Error("Address must start with http:// or https://");
-  const parsed = new URL(trimmed);
+  const typed = raw.trim().replace(/\/+$/, "");
+  const trimmed = /^(https?:|[a-z][a-z0-9+.-]*:(\/\/|$))/i.test(typed) ? typed : `https://${typed}`;
+  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) ? parseUrl(trimmed) : null;
+  if (!parsed || parsed.username || parsed.password) {
+    throw new Error("That isn't a server address. Try one like hearth.example.com.");
+  }
   if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
-    throw new Error(`Plain HTTP is not allowed for ${parsed.hostname}. Use https:// or a trusted local hostname.`);
+    throw new Error(
+      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+    );
   }
   return trimmed;
+}
+
+/** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
+function isIpAddress(hostname) {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.startsWith("[");
+}
+
+/** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
+function httpAlternative(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  return url.replace(/^https:/i, "http:");
 }
 
 function recordAttempt(url) {
@@ -695,9 +722,6 @@ function navigateToConnectedServer(rawUrl, path = "") {
     destination.pathname = destination.pathname.replace(/\/+$/, "") + path;
     destination.search = "";
     destination.hash = "";
-  }
-  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
-    throw new Error("Address must start with http:// or https://");
   }
   const testHook = window.__hearthStandaloneTest?.onConnectedNavigate;
   if (typeof testHook === "function") {
@@ -1297,7 +1321,7 @@ const DUE_VERBS = {
   renews: "Renews",
   expires: "Expires",
   ends: "Ends",
-  regoDue: "Rego due",
+  regoDue: "Registration due",
   insuranceDue: "Insurance due",
   serviceDue: "Service due",
   leaseEnds: "Lease ends",
@@ -1311,7 +1335,7 @@ function dueLabelText(label) {
     case "expiredAgo":
       return `Expired ${ago(label.days)}`;
     case "regoExpiredAgo":
-      return `Rego expired ${ago(label.days)}`;
+      return `Registration expired ${ago(label.days)}`;
     case "insuranceExpiredAgo":
       return `Insurance expired ${ago(label.days)}`;
     case "serviceOverdue":
@@ -2347,7 +2371,15 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     forgetAttempt();
-    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
+    const http = httpAlternative(normalizedUrl);
+    let help = "";
+    if (http) {
+      help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
+    } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
+      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+    }
+    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
+    $("try-http-btn").hidden = !http;
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
@@ -2515,7 +2547,7 @@ function renderDashboard() {
         <button class="subtle-button" data-nav="records">View records</button>
       </div>
       <div class="list">
-        ${attention.length === 0 ? empty("Nothing due", "Contracts, warranties, rego and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+        ${attention.length === 0 ? empty("Nothing due", "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
       </div>
     </section>
 
@@ -2641,7 +2673,7 @@ function renderCalendar() {
     <section class="hero-card">
       <p class="kicker">Upcoming</p>
       <h2>${all.length} date${all.length === 1 ? "" : "s"} on the radar</h2>
-      <p>Renewals, warranties, rego, insurance, trips and bookings from local records.</p>
+      <p>Renewals, warranties, registration, insurance, trips and bookings from local records.</p>
     </section>
     <section class="list">
       ${events.length === 0 ? empty("No upcoming dates", "Add end dates, warranty dates, trip dates or vehicle expiry dates to see them here.") : events.map(renderCalendarEvent).join("")}
@@ -2655,8 +2687,8 @@ const UPCOMING_LABELS = {
   noticeDeadline: "Notice deadline",
   endDate: "Contract ends",
   warrantyEndDate: "Warranty ends",
-  regoExpiry: "Rego expiry",
-  insuranceExpiry: "Insurance expiry",
+  regoExpiry: "Registration expires",
+  insuranceExpiry: "Insurance expires",
   nextServiceDue: "Service due",
   leaseEnd: "Lease end",
 };
@@ -2866,7 +2898,7 @@ function vehicleReminderTargets(type, row, ctx = dueContext()) {
     return reminderTarget(type, row, kind, null, row[field]);
   };
   return [
-    target("rego_expiry", "regoExpiry", "Rego"),
+    target("rego_expiry", "regoExpiry", "Registration"),
     target("insurance_expiry", "insuranceExpiry", "Insurance"),
     target("next_service_due", "nextServiceDue", "Service"),
   ].filter(Boolean);
@@ -2981,7 +3013,7 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable) {
 }
 
 function reminderFieldForKind(kind) {
-  if (kind === "Rego") return "regoExpiry";
+  if (kind === "Registration") return "regoExpiry";
   if (kind === "Insurance") return "insuranceExpiry";
   if (kind === "Service") return "nextServiceDue";
   if (kind === "Lease") return "leaseEnd";
@@ -3231,7 +3263,7 @@ function renderAssistant() {
       <p>This standalone assistant does local lookup only. Streaming AI chat and proposed actions remain connected-mode features.</p>
     </section>
     <section class="search-row">
-      <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “rego”, “portfolio”, or a provider…" />
+      <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “registration”, “portfolio”, or a provider…" />
       <button class="secondary" data-clear-assistant>Clear</button>
     </section>
     <section id="assistant-results" class="list">
@@ -3242,7 +3274,7 @@ function renderAssistant() {
 
 function renderAssistantHints() {
   const hints = [
-    ["What is due soon?", "Use Upcoming or search for warranty, rego, insurance, or contract dates."],
+    ["What is due soon?", "Use Upcoming or search for warranty, registration, insurance, or contract dates."],
     ["What documents need review?", `${cache.inboxDocuments.length} inbox document${cache.inboxDocuments.length === 1 ? "" : "s"} currently need review.`],
     ["What is my portfolio value?", `${money(cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0), defaultCurrency()) ?? `${defaultCurrency()} 0`} from local holdings and trade history.`],
   ];
@@ -4512,7 +4544,7 @@ function recordMeta(type, row) {
     return [row.manufacturer, row.model, row.warranty_end_date ? `Warranty ${readableDate(row.warranty_end_date)}` : null, money(row.price, row.currency)].filter(Boolean).join(" · ");
   }
   if (type === "vehicles") {
-    return [[row.make, row.model].filter(Boolean).join(" "), row.license_plate, vehicleDerivedDate(row, "rego_expiry") ? `Rego ${readableDate(vehicleDerivedDate(row, "rego_expiry"))}` : null].filter(Boolean).join(" · ");
+    return [[row.make, row.model].filter(Boolean).join(" "), row.license_plate, vehicleDerivedDate(row, "rego_expiry") ? `Registration ${readableDate(vehicleDerivedDate(row, "rego_expiry"))}` : null].filter(Boolean).join(" · ");
   }
   if (type === "vehicleItems") {
     return [row.type, row.provider, readableDate(row.date), money(row.cost, row.currency)].filter(Boolean).join(" · ");
@@ -4678,7 +4710,7 @@ function renderDetailRows(type, row) {
     contracts: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
       ["Provider", row.provider],
-      ["Contract number", row.contract_number],
+      [contractNumberLabel(row.category), row.contract_number],
       ["Category", row.category],
       ["Status", row.status],
       ["Start", readableDate(row.start_date)],
@@ -4710,8 +4742,8 @@ function renderDetailRows(type, row) {
       ["Colour", row.colour],
       ["Plate", row.license_plate],
       ["VIN", row.vin],
-      ["Rego expiry", vehicleDateLine(row, "rego_expiry")],
-      ["Insurance", vehicleDateLine(row, "insurance_expiry")],
+      ["Registration expires", vehicleDateLine(row, "rego_expiry")],
+      ["Insurance expires", vehicleDateLine(row, "insurance_expiry")],
       ["Next service due", readableDate(row.next_service_due)],
       ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
       ["Notes", row.notes],
@@ -4835,7 +4867,7 @@ function renderDetailRow(label, value) {
 }
 
 function isCopyableDetail(label) {
-  return ["Contract number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
+  return ["Contract number", "Policy number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
 }
 
 function renderRecordReminderHealth(type, row) {
@@ -5278,6 +5310,13 @@ function renderForm() {
 // and REGISTRATION Cover a linked Vehicle's insurance and rego dates (#456).
 const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "WARRANTY", "OTHER"];
 
+// As on the web (contractNumberLabel in src/lib/utils.ts, #820).
+const POLICY_CATEGORIES = ["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"];
+
+function contractNumberLabel(category) {
+  return POLICY_CATEGORIES.includes(category) ? "Policy number" : "Contract number";
+}
+
 // A Covered date shows read-only with its Contract; the manual date still
 // rides along in a hidden field so saving keeps it for when the Contract stops Covering.
 function vehicleDateField(label, name, column, row) {
@@ -5298,7 +5337,7 @@ function formFields(type, row) {
       <div class="field-grid">
         <label>Title<input name="title" value="${escapeAttr(row?.title)}" required /></label>
         <label>Provider<input name="provider" value="${escapeAttr(row?.provider)}" required /></label>
-        <label>Contract number<input name="contractNumber" value="${escapeAttr(row?.contract_number)}" /></label>
+        <label><span data-contract-number-label>${contractNumberLabel(row?.category ?? state.form?.defaultCategory)}</span><input name="contractNumber" value="${escapeAttr(row?.contract_number)}" /></label>
         <label>Category<select name="category">${options(categoryChoices(row?.category), row?.category ?? state.form?.defaultCategory ?? "OTHER")}</select></label>
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
@@ -5338,15 +5377,15 @@ function formFields(type, row) {
   if (type === "vehicles") {
     return `
       <div class="field-grid">
-        <label>Label<input name="label" value="${escapeAttr(row?.label)}" required /></label>
+        <label>Name<input name="label" value="${escapeAttr(row?.label)}" required /></label>
         <label>Make<input name="make" value="${escapeAttr(row?.make)}" /></label>
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Year<input name="year" type="number" min="1900" max="2100" value="${escapeAttr(row?.year ?? "")}" /></label>
         <label>Colour<input name="colour" value="${escapeAttr(row?.colour)}" /></label>
         <label>Plate<input name="licensePlate" value="${escapeAttr(row?.license_plate)}" /></label>
         <label>VIN<input name="vin" value="${escapeAttr(row?.vin)}" /></label>
-        ${vehicleDateField("Rego expiry", "regoExpiry", "rego_expiry", row)}
-        ${vehicleDateField("Insurance expiry", "insuranceExpiry", "insurance_expiry", row)}
+        ${vehicleDateField("Registration expires", "regoExpiry", "rego_expiry", row)}
+        ${vehicleDateField("Insurance expires", "insuranceExpiry", "insurance_expiry", row)}
         <label>Next service due<input name="nextServiceDue" type="date" value="${escapeAttr(dateInputValue(row?.next_service_due))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
@@ -7157,6 +7196,7 @@ function isNativeCancel(error) {
 
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
+	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
@@ -7176,6 +7216,16 @@ function isNativeCancel(error) {
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
+
+$("try-http-btn").addEventListener("click", () => {
+  const http = httpAlternative(normalizeUrl($("server-url").value));
+  if (http) $("server-url").value = http;
+  $("connect-form").requestSubmit();
+});
+// The offer is for the address that failed, not for one typed since.
+$("server-url").addEventListener("input", () => {
+  $("try-http-btn").hidden = true;
+});
 
 $("import-cert-btn").addEventListener("click", async () => {
   if (!ServerConfig) return;
@@ -7430,7 +7480,12 @@ mobileView.addEventListener("click", async (event) => {
 function markFormDirty(event) {
   if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
 }
-mobileView.addEventListener("change", markFormDirty);
+mobileView.addEventListener("change", (event) => {
+  markFormDirty(event);
+  // #820 — a Contract's number is its Policy number for insurance.
+  const numberLabel = event.target.name === "category" && event.target.closest("form")?.querySelector("[data-contract-number-label]");
+  if (numberLabel) numberLabel.textContent = contractNumberLabel(event.target.value);
+});
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);

@@ -9,20 +9,25 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
-- **Tidier date fields, document rows and setup** (#795). On a phone, date
-  fields stay inside their card and say "Choose a date" while empty. The date
-  is repeated underneath only when your browser writes dates in a different
-  order from your household's format. Share and Delete on a document's row are
-  now in its "⋮" menu, with labels. Setup has a "Show password" tick box.
 - **The upload screen is clearer, above all on a phone** (#792). Touch screens
   show a "Choose a photo or PDF" button instead of "Drag a file here". "File
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
   file no longer says to review it: the list counts "1 saved". "Manufacturer"
   is now "Brand" on every screen, in the standalone app too.
+- **Tidier date fields, document rows and setup** (#795). On a phone, date
+  fields stay inside their card and say "Choose a date" while empty. The date
+  is repeated underneath only when your browser writes dates in a different
+  order from your household's format. Share and Delete on a document's row are
+  now in its "⋮" menu, with labels. Setup has a "Show password" tick box.
 - **On a phone, Back is in the top bar** (#816). Records, forms and other
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -30,6 +35,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **A server's pages can use only the phone features Hearth needs.** In the
+  phone app, pages from your server can now use notifications and the network
+  status, and nothing else built into the app. The app's own pages work as
+  before.
 - **Android app: the client certificate is protected by the phone's own
   keystore** (#757). The app kept an imported client certificate (mTLS) in
   its private storage under a password that was the same in every install. It
@@ -94,6 +103,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scanning a receipt as an Item no longer takes the shop's name as the brand**
+  (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
+  warranty, and the model and serial number are read too.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.
@@ -148,10 +160,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **Close buttons are back in their corner** (#886). The X on the dashboard's
+  getting-started card and on the welcome banner sat on a row of its own above
+  the text.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **Bottom bar labels no longer run together on a small phone** (#887). At
+  320px wide, "Warranties" and "Upcoming" touched and "Dashboard" met the
+  screen edge. If Android's font size setting makes them too big to fit,
+  they are cut short with "…" and every tab stays on the screen.
 - **Phone app, on-device mode: three fixes to match the web app** (#676).
   Needs attention lists a Contract or Warranty that Needs review and is also
   Due under both, where it used to hide that it was Due. "Missing key
@@ -161,6 +180,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **iOS app: the privacy manifest declares UserDefaults** (#835). The app
   keeps the saved server address there. App Store Connect can refuse an
   upload that doesn't declare it.
+- **Plainer wording** (#820). "Rego" is now "Registration" everywhere, and a
+  vehicle's dates read "Registration expires" and "Insurance expires". The
+  contract number is called "Policy number" for car, home, strata, health and
+  life insurance. A vehicle's "Label" is now its "Name". Also reworded: the
+  strata insurance category, the default reminder choice, two-factor on a
+  server without an encryption key ("Needs server setup") and who can see a
+  record. Search no longer shows a "№" sign.
+  **If you use the vehicle CSV export in a spreadsheet or script:** the
+  columns "Rego expiry" and "Rego expiry (own date)" are now "Registration
+  expiry" and "Registration expiry (own date)". Their order and contents are
+  the same. Calendar feed entries now say "registration expires" instead of
+  "rego expires".
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now

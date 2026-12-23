@@ -26,7 +26,7 @@ export function WelcomeBanner({
 
   const article = /^[AEIOU]/i.test(roleLabel) ? "an" : "a";
   return (
-    <section role="status" className={bannerClass("neutral", "relative pr-10")}>
+    <section role="status" className={bannerClass("neutral", "relative pr-12")}>
       <button
         type="button"
         aria-label="Dismiss welcome"

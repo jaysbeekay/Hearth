@@ -22,6 +22,7 @@ import { guessContractCategory } from "@/lib/contractCategoryGuess";
 import {
   BILLING_LABELS,
   CATEGORY_LABELS,
+  contractNumberLabel,
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
@@ -157,6 +158,12 @@ export function ContractForm({
   const costRef = useRef<HTMLInputElement>(null);
   const billingFrequencyRef = useRef<HTMLSelectElement>(null);
   const categoryRef = useRef<HTMLSelectElement>(null);
+  // #820 — the number's label follows the Category, live; until one is
+  // chosen, the value the field starts with decides.
+  const [chosenCategory, setChosenCategory] = useState<string>();
+  const numberLabel = contractNumberLabel(
+    chosenCategory ?? effectiveValues?.category ?? contract?.category ?? defaultCategory,
+  );
   // #361 — a cost entered with no frequency chosen defaults to Monthly, the
   // common case; once the person picks a frequency themselves it's theirs.
   const frequencyChosen = useRef(!!contract?.billingFrequency);
@@ -205,6 +212,7 @@ export function ContractForm({
       guessContractCategory(providerRef.current?.value, titleRef.current?.value),
       "heuristic",
     );
+    setChosenCategory(categoryRef.current?.value);
     checkCostMissingFrequency();
     checkEndDate();
   }
@@ -301,6 +309,9 @@ export function ContractForm({
                 required
                 defaultValue={effectiveValues?.category ?? contract?.category ?? defaultCategory ?? ""}
                 ref={categoryRef}
+                onChange={(e) => {
+                  setChosenCategory(e.target.value);
+                }}
                 className={selectClass}
               >
                 <option value="" disabled>
@@ -428,7 +439,7 @@ export function ContractForm({
         ])}
       >
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Contract number" htmlFor="contractNumber">
+          <Field label={numberLabel} htmlFor="contractNumber">
             <input
               ref={contractNumberRef}
               id="contractNumber"
