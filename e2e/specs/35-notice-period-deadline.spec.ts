@@ -60,6 +60,44 @@ test("a fixed-term contract ignores its notice period", async ({ page }) => {
 
 // #806 — with no notice period an auto-renewing contract gets no Reminders:
 // the form says so as you choose, and the record says why.
+// #893 — the notice deadline counts back from the end date, so an
+// auto-renewing Contract needs both.
+test("an auto-renewing contract is asked for whichever of its end date and notice period is missing", async ({ page }) => {
+  const intro = "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date.";
+  const both = page.getByText(`${intro} Add an end date and a notice period to get reminders.`);
+  const noticeOnly = page.getByText(`${intro} Add a notice period to get reminders.`);
+  const endOnly = page.getByText("Without an end date, Hearth can't remind you.");
+  await page.goto("/contracts/new");
+  await openFormSections(page);
+  await expect(endOnly).toBeVisible();
+  await page.selectOption("#renewalType", "AUTO_RENEW");
+  await expect(both).toBeVisible();
+  await expect(endOnly).toHaveCount(0);
+  await expect(page.locator("#noticePeriodDays")).toHaveAccessibleDescription(/Add an end date and a notice period/);
+  await page.locator("#noticePeriodDays").fill("30");
+  await expect(both).toHaveCount(0);
+  await expect(endOnly).toBeVisible();
+  await page.locator("#endDate").fill(isoInDays(41));
+  await expect(endOnly).toHaveCount(0);
+  await page.locator("#noticePeriodDays").fill("0");
+  await expect(noticeOnly).toBeVisible();
+  await page.locator("#endDate").fill("");
+  await expect(both).toBeVisible();
+  await expect(noticeOnly).toHaveCount(0);
+
+  // The same on a saved one, before anything is changed.
+  await page.locator("#title").fill(`Undated Auto Contract ${Date.now()}`);
+  await page.locator("#category").selectOption("OTHER");
+  await page.locator("#provider").fill("Quiet Provider");
+  await page.locator("#noticePeriodDays").fill("30");
+  await page.locator("main button[type=submit]").click();
+  await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
+  await page.goto(`${page.url()}/edit`);
+  await openFormSections(page);
+  await expect(endOnly).toBeVisible();
+  await expect(both).toHaveCount(0);
+});
+
 test("an auto-renewing contract with no notice period says why it gets no reminders", async ({ page }) => {
   const note = page.getByText(
     "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.",

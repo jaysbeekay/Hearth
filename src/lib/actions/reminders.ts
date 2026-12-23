@@ -5,6 +5,7 @@ import { isSmtpConfigured, isNtfyConfigured } from "@/lib/appSettings";
 import { sendReminderEmail, sendTestEmail } from "@/lib/notifications/email";
 import { sendNtfyReminder, sendTestNtfy } from "@/lib/notifications/ntfy";
 import { sendTestPush } from "@/lib/notifications/push";
+import { getEnabledWebhookEndpoints } from "@/lib/notifications/webhook";
 import { prisma } from "@/lib/prisma";
 import { loadDueRecord } from "@/lib/loadDueRecords";
 import { env, isAppUrlConfigured } from "@/lib/env";
@@ -128,8 +129,12 @@ export async function sendTestReminder(target?: TestReminderTarget): Promise<Act
   ]);
   const pushEnabled = pushDevices > 0;
   if (!emailEnabled && !ntfyEnabled && !pushEnabled) {
+    // A webhook gets the real Reminders, but its test is its own (Settings → Webhooks).
+    const webhookOnly = (await getEnabledWebhookEndpoints()).length > 0;
     return {
-      error: "There's nowhere to send a test yet. Turn on notifications on this device, or set up email.",
+      error: webhookOnly
+        ? "Reminders go to your webhook, and this test can't check that. To try one here, turn on notifications on this device, or set up email."
+        : "There's nowhere to send a test yet. Turn on notifications on this device, or set up email.",
       link: TURN_ON_REMINDERS,
     };
   }
