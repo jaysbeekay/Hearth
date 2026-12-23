@@ -139,24 +139,6 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     static let importConfirmationMessage =
         "Only continue if you chose Import certificate on Hearth's setup screen."
 
-    // #712: runs `action` on the main queue only when the page calling the
-    // plugin is one of the app's bundled pages. In connected mode the remote
-    // server's pages can reach this plugin too, and must not be able to
-    // repoint the app or swap its certificate.
-    private func onBundledPage(_ call: CAPPluginCall, _ action: @escaping () -> Void) {
-        DispatchQueue.main.async { [weak self] in
-            guard let bridge = self?.bridge,
-                  let page = bridge.webView?.url,
-                  page.scheme?.lowercased() == bridge.config.localURL.scheme?.lowercased(),
-                  page.host?.lowercased() == bridge.config.localURL.host?.lowercased(),
-                  page.port == bridge.config.localURL.port else {
-                call.reject("Only Hearth's own setup screen can change this.")
-                return
-            }
-            action()
-        }
-    }
-
     // #712: follows normalizeUrl/allowsCleartext in ios-shell/www/app.js and
     // ServerUrlRules.java: https, or http to a local hostname, with a host.
     // Stricter than app.js on user info, which a server address never needs.
@@ -280,6 +262,26 @@ extension ServerConfigPlugin: WKScriptMessageHandler {
         let saved = Self.normalisedOrigin(UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey))
         if let saved, Self.normalisedOrigin(message.frameInfo.request.url?.absoluteString) == saved {
             serverOpened = true
+        }
+    }
+}
+
+extension CAPPlugin {
+    // #712: runs `action` on the main queue only when the page calling the
+    // plugin is one of the app's bundled pages. In connected mode the remote
+    // server's pages can reach this plugin too, and must not be able to
+    // repoint the app, swap its certificate or choose what Siri says (#542).
+    func onBundledPage(_ call: CAPPluginCall, _ action: @escaping () -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let bridge = self?.bridge,
+                  let page = bridge.webView?.url,
+                  page.scheme?.lowercased() == bridge.config.localURL.scheme?.lowercased(),
+                  page.host?.lowercased() == bridge.config.localURL.host?.lowercased(),
+                  page.port == bridge.config.localURL.port else {
+                call.reject("Only Hearth's own setup screen can change this.")
+                return
+            }
+            action()
         }
     }
 }

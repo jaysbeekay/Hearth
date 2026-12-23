@@ -1141,6 +1141,17 @@ test("standalone a disabled button is dimmed and not-allowed (#630)", async ({ p
   expect(look).toEqual({ opacity: "0.5", cursor: "not-allowed" });
 });
 
+test("the warranty form and page say Brand, as the server does (#792)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(view.getByLabel("Brand")).toBeVisible();
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: /Laptop/ }).first().click();
+  await expect(view.getByText("Brand", { exact: true })).toBeVisible();
+  await expect(view.getByText("Manufacturer")).toHaveCount(0);
+});
+
 test("contract and warranty forms say what a blank end date costs (#789)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");

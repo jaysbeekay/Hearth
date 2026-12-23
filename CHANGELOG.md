@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
+
 ### Changed
 
 - **The phone app asks for your currency the first time you use it without a
@@ -14,6 +23,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   one for the phone's region. The currency in Settings is now a list, with
   the web app's currencies. Phones already in use keep their currency, and
   restoring a backup on a new phone brings the backup's.
+- **The upload screen is clearer, above all on a phone** (#792). Touch screens
+  show a "Choose a photo or PDF" button instead of "Drag a file here". "File
+  as" waits until the scan has finished, Save stays as "Saving…", and a saved
+  file no longer says to review it: the list counts "1 saved". "Manufacturer"
+  is now "Brand" on every screen, in the standalone app too.
 - **Tidier date fields, document rows and setup** (#795). On a phone, date
   fields stay inside their card and say "Choose a date" while empty. The date
   is repeated underneath only when your browser writes dates in a different
