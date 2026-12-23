@@ -734,12 +734,8 @@ function navigateToConnectedServer(rawUrl, path = "") {
 function recentFailedAttempt() {
   // #781: session storage lasts as long as this web view. If it holds an
   // attempt, that load failed and the native side came back here, however long
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
   // that took. A new launch or a newly saved address starts without one, and
   // openConnected() drops one whose server did open.
-=======
-  // that took. A new launch or a newly saved address starts without one.
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
   const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
   if (tried) return tried;
   try {
@@ -2298,9 +2294,6 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     forgetAttempt();
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
-    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
-=======
     const http = httpAlternative(normalizedUrl);
     let help = "";
     if (http) {
@@ -2310,7 +2303,6 @@ async function autoConnectIfSaved() {
     }
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);

@@ -16,11 +16,7 @@ async function bootConnectedShell(
   await page.addInitScript(({ mode, serverUrl }) => {
     // What the native side keeps while the shell page is replaced (see
     // setServerUrl). It travels in window.name, which survives a reload.
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
     type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean };
-=======
-    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[] };
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
     const kept: NativeState | null = window.name ? JSON.parse(window.name) : null;
     window.name = "";
     const preferences = new Map<string, string>(kept?.preferences ?? []);
@@ -29,10 +25,7 @@ async function bootConnectedShell(
     const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
     let beingReplaced = false;
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
     let opened = kept?.opened ?? false;
-=======
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
     if (mode && !kept) preferences.set("hearth.mobile.runtimeMode", mode);
 
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).__hearthStandaloneTest = {
@@ -282,11 +275,8 @@ test("connected shell reports a server that bounced back once, then lets Connect
   // The native error path loads the shell again when the server can't be reached.
   await page.reload();
   await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
-=======
   // #794: http is never offered for a public address.
   await expect(page.getByRole("button", { name: "Use http:// instead" })).toBeHidden();
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
   expect(await connectedNavigations(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -295,7 +285,6 @@ test("connected shell reports a server that bounced back once, then lets Connect
   expect(pageErrors).toEqual([]);
 });
 
-<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
 test("connected shell reconnects by itself when a page fails after the server had opened (#781)", async ({ page }) => {
   const url = "https://saved.hearth.example";
   const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: url });
@@ -322,8 +311,6 @@ test("connected shell reconnects by itself when a page fails after the server ha
   expect(pageErrors).toEqual([]);
 });
 
-=======
->>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
 test("connected shell doesn't keep retrying a server that takes a long time to fail (#781)", async ({ page }) => {
   const url = "https://saved.hearth.example";
   const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: url });
