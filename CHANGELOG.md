@@ -180,6 +180,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The standalone phone app had the same gap in its device Reminders and now
   drops them when Vehicles is hidden. Turning Vehicles back on brings the
   Reminders back.
+- **A member's role is readable on a phone** (#859). In Settings, Members, the
+  role menu, Save and Remove now sit under the member's name when there isn't
+  room beside it. The menu used to be squeezed until it looked empty.
 - **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
   warranty: 24 months" was read as the brand, and the printed warranty end
   date was missed. Upload and the Inbox now also show and save the model,
