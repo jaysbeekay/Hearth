@@ -16,9 +16,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   ask for a two-factor code. The household's records stay. The only admin has
   to make someone else an admin first, and someone who signs in with GitHub
   and has no password has to set one first.
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
 
 ### Changed
 
+- **The upload screen is clearer, above all on a phone** (#792). Touch screens
+  show a "Choose a photo or PDF" button instead of "Drag a file here". "File
+  as" waits until the scan has finished, Save stays as "Saving…", and a saved
+  file no longer says to review it: the list counts "1 saved". "Manufacturer"
+  is now "Brand" on every screen, in the standalone app too.
 - **Tidier date fields, document rows and setup** (#795). On a phone, date
   fields stay inside their card and say "Choose a date" while empty. The date
   is repeated underneath only when your browser writes dates in a different
@@ -28,6 +39,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -115,24 +131,33 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     Warranties.
   - When Upcoming has nothing in the range you picked, it names the next event
     and links to a range that shows it.
-- **Removing a member who has added records works again** (#907). It failed
-  with an error once the member had added anything. Their records stay, and
-  say "Added by a former member". Two admins
-  changing each other's role at the same moment can no longer leave the
-  household without an admin.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **Removing a member who has added records works again** (#907). It failed
+  with an error once the member had added anything. Their records stay, and
+  say "Added by a former member". Two admins
+  changing each other's role at the same moment can no longer leave the
+  household without an admin.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
+- **The Inbox keeps what you typed when two scans overlap** (#789). If a
+  document was scanned twice at once, such as after changing its type, the
+  slower scan could overwrite your edits. Only the newest scan now fills in
+  the row.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **Hearth says when a missing end date means no reminders** (#789). A
+  contract or warranty with a blank end date now shows a short note on every
+  form, Upload and the Inbox included, and the saved record has an "Add end
+  date" button. You can still save without one, and contracts that renew
+  automatically aren't asked.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

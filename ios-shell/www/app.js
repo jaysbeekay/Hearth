@@ -666,14 +666,41 @@ function allowsCleartext(hostname) {
   return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// iOS 16 has no URL.canParse.
+function parseUrl(text) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
+// #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) throw new Error("Address must start with http:// or https://");
-  const parsed = new URL(trimmed);
+  const typed = raw.trim().replace(/\/+$/, "");
+  const trimmed = /^(https?:|[a-z][a-z0-9+.-]*:(\/\/|$))/i.test(typed) ? typed : `https://${typed}`;
+  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) ? parseUrl(trimmed) : null;
+  if (!parsed || parsed.username || parsed.password) {
+    throw new Error("That isn't a server address. Try one like hearth.example.com.");
+  }
   if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
-    throw new Error(`Plain HTTP is not allowed for ${parsed.hostname}. Use https:// or a trusted local hostname.`);
+    throw new Error(
+      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+    );
   }
   return trimmed;
+}
+
+/** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
+function isIpAddress(hostname) {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.startsWith("[");
+}
+
+/** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
+function httpAlternative(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  return url.replace(/^https:/i, "http:");
 }
 
 function recordAttempt(url) {
@@ -695,9 +722,6 @@ function navigateToConnectedServer(rawUrl, path = "") {
     destination.pathname = destination.pathname.replace(/\/+$/, "") + path;
     destination.search = "";
     destination.hash = "";
-  }
-  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
-    throw new Error("Address must start with http:// or https://");
   }
   const testHook = window.__hearthStandaloneTest?.onConnectedNavigate;
   if (typeof testHook === "function") {
@@ -1514,8 +1538,8 @@ function warrantyDueRecord(row) {
 
 // A Covered rego/insurance date goes through vehicleOwnDates (#456/#487): null
 // while the Contract Covers it, or the fixed-term Contract's end once ended.
-function vehicleDueRecordFor(row) {
-  const own = vehicleOwnDates(row);
+function vehicleDueRecordFor(row, today = localTermToday()) {
+  const own = vehicleOwnDates(row, today);
   return {
     kind: "vehicle",
     regoExpiry: rowDueDate(own.rego_expiry),
@@ -1640,15 +1664,15 @@ function vehicleDateLine(row, field) {
 // #487 review — a fixed-term Covering Contract just ends (never Due), so once
 // its end date has passed the Vehicle is uncovered and its date is Overdue
 // from that day, as in the web's Due policy (fixedTermCoverEnds).
-function coverEnded(cover) {
+function coverEnded(cover, today) {
   if (!cover || cover.renewal_type !== "FIXED_TERM") return false;
-  const days = daysUntil(cover.end_date);
-  return days != null && days < 0;
+  const end = rowDueDate(cover.end_date);
+  return end != null && end < today;
 }
 
-function vehicleOwnDates(row) {
+function vehicleOwnDates(row, today) {
   const own = { ...row };
-  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover) ? cover.end_date : null;
+  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover, today) ? cover.end_date : null;
   return own;
 }
 
@@ -1885,6 +1909,12 @@ async function scanIntoForm(form) {
   );
 }
 
+// #789: shown while a Contract's or Warranty's end date is blank.
+function updateEndDateNote(form) {
+  const note = form?.querySelector("[data-no-end-date]");
+  if (note) note.hidden = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+}
+
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
 // review so reminders wait until a person has checked the guesses.
 function prefillFromScan(form, text) {
@@ -1900,6 +1930,7 @@ function prefillFromScan(form, text) {
     control.value = value;
     if (control.value === value) filled += 1;
   }
+  updateEndDateNote(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -2266,6 +2297,10 @@ async function openStandalone() {
     await enterStandaloneApp();
     return;
   }
+  // A check that failed doesn't mean it isn't bought, so Siri keeps its answers.
+  if (!checkFailed) {
+    await writeDueSummary({}, "Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
+  }
   await showPaywall({ checkFailed });
 }
 
@@ -2319,6 +2354,8 @@ async function enterStandaloneApp() {
 
 async function openConnected() {
   show("connected");
+  // #543 covers answering from the server.
+  await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
   if (!ServerConfig) {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
@@ -2340,7 +2377,15 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     forgetAttempt();
-    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
+    const http = httpAlternative(normalizedUrl);
+    let help = "";
+    if (http) {
+      help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
+    } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
+      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+    }
+    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
+    $("try-http-btn").hidden = !http;
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
@@ -2395,6 +2440,74 @@ function onIntentWake() {
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
 
+// What Siri answers to "What's due in Hearth" (#542). The Due rules stay
+// here: this writes one ready-made answer per day for the next month, and
+// DueSummary.swift only looks up the phone's date, so an answer asked for
+// after midnight is still right. `otherwise` is what it says on any other
+// day. Only the iPhone app's plugin has these methods.
+const DUE_SUMMARY_VERSION = 1;
+const DUE_SUMMARY_DAYS = 30;
+const DUE_SUMMARY_ITEMS = 5;
+// Whether `cache` holds the records as they are now.
+let dueSummaryReady = false;
+// What the saved summary was worked out from, so moving between screens
+// doesn't work it out again.
+let dueSummaryInput = null;
+
+function dueSummaryText(day, writtenOn) {
+  const due = reminderTargets({ ...dueContext(), today: day })
+    .filter((target) => target.health.enabled && target.entry && target.entry.daysLeft <= DUE_SUMMARY_DAYS)
+    .sort((a, b) => a.entry.daysLeft - b.entry.daysLeft);
+  const overdue = due.filter((target) => target.entry.state === "overdue").length;
+  const counts = [
+    overdue > 0 ? `${overdue} overdue` : "",
+    due.length > overdue ? `${due.length - overdue} due in the next ${DUE_SUMMARY_DAYS} days` : "",
+  ].filter(Boolean);
+  const parts = [due.length === 0 ? `Nothing is due in the next ${DUE_SUMMARY_DAYS} days.` : `${counts.join(" and ")}.`];
+  for (const target of due.slice(0, DUE_SUMMARY_ITEMS)) {
+    const label = target.entry.label.charAt(0).toLowerCase() + target.entry.label.slice(1);
+    parts.push(`${target.title ?? recordTitle(target.type, target.row)}, ${target.kind === "Warranty" ? "warranty " : ""}${label}.`);
+  }
+  if (due.length > DUE_SUMMARY_ITEMS) parts.push(`And ${due.length - DUE_SUMMARY_ITEMS} more.`);
+  const age = dueDaysBetween(writtenOn, day);
+  if (age > 0) parts.push(`Last updated ${age === 1 ? "yesterday" : dueDateText(writtenOn, day)}.`);
+  return parts.join(" ");
+}
+
+async function writeDueSummary(answers, otherwise) {
+  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
+  // The native side deletes the old summary when it can't save the new one,
+  // so Siri then asks to open Hearth rather than giving an old answer.
+  await Intents?.setDueSummary?.({ summary })?.catch((error) => {
+    dueSummaryInput = null;
+    console.warn("Siri summary not saved:", error?.message);
+  });
+}
+
+function refreshDueSummary() {
+  if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
+  const today = localTermToday();
+  const { contracts, products, vehicles, properties, rentalAgreements } = cache;
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  if (input === dueSummaryInput) return;
+  dueSummaryInput = input;
+  const answers = {};
+  for (let offset = 0; offset <= DUE_SUMMARY_DAYS; offset += 1) {
+    const day = dueAddDays(today, offset);
+    answers[day] = dueSummaryText(day, today);
+  }
+  // With no "today" to compare to, dueDateText always gives the year.
+  void writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+}
+
+async function clearDueSummary() {
+  dueSummaryReady = false;
+  dueSummaryInput = null;
+  await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
+}
+
+AppLifecycle?.addListener?.("resume", refreshDueSummary);
+
 async function render() {
   // The backup password is only ever on the Settings screen.
   if (state.route !== "settings" && !state.backupExportRunning) clearPendingBackupPassword();
@@ -2403,6 +2516,8 @@ async function render() {
     state.recordType = "contracts";
     state.recordFilter = "all";
   }
+  dueSummaryReady = true;
+  refreshDueSummary();
   const route = state.route;
   const titleMap = {
     dashboard: "Dashboard",
@@ -2795,8 +2910,7 @@ function renderReminderCard(target) {
 // it's ahead, then its end date unless it auto-renews; nothing reminds once
 // its date has passed; a Cancelled Contract has none. A Covered date (#456,
 // #457) is the Covering Contract's to remind about.
-function reminderTargets() {
-  const ctx = dueContext();
+function reminderTargets(ctx = dueContext()) {
   return [
     ...cache.contracts.flatMap((row) => recordReminderTargets("contracts", row, "Contract", ctx)),
     ...cache.products.flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
@@ -2848,7 +2962,7 @@ function currentTenancyFor(propertyId) {
 // Once a fixed-term Covering Contract has ended, the Vehicle reminds from
 // its end date again (vehicleOwnDates, #487).
 function vehicleReminderTargets(type, row, ctx = dueContext()) {
-  const record = vehicleDueRecordFor(row);
+  const record = vehicleDueRecordFor(row, ctx.today);
   const entries = dueEntries(record, ctx);
   const remindable = dueReminderEntries(record, ctx);
   const covered = vehicleCoverRows(row.id);
@@ -4021,7 +4135,7 @@ async function clearUnreadableRestoreJournal() {
 // overwritten by it (#226 review). Nothing inside may call run()/runSet()
 // (they wait on the same gate): the commit is a direct executeSet.
 async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = false }) {
-  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode }));
+  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode })).finally(clearDueSummary);
   // From here on the records and files are already restored and committed.
   // Nothing below may throw as if the restore had failed, or the user would
   // be told the phone was left as it was and might restore again.
@@ -4684,7 +4798,7 @@ function renderDetailRows(type, row) {
     ],
     products: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
-      ["Manufacturer", row.manufacturer],
+      ["Brand", row.manufacturer],
       ["Model", row.model],
       ["Vendor", row.vendor],
       ["Serial", row.serial_number],
@@ -5303,6 +5417,7 @@ function formFields(type, row) {
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
+        ${row?.renewal_type === "AUTO_RENEW" ? "" : `<p class="muted" data-no-end-date ${row?.end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>`}
         <label>Cost<input name="cost" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -5318,13 +5433,14 @@ function formFields(type, row) {
     return `
       <div class="field-grid">
         <label>Description<input name="description" value="${escapeAttr(row?.description)}" required /></label>
-        <label>Manufacturer<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
+        <label>Brand<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Vendor<input name="vendor" value="${escapeAttr(row?.vendor)}" /></label>
         <label>Serial number<input name="serialNumber" value="${escapeAttr(row?.serial_number)}" /></label>
         <label>Barcode<input name="barcode" value="${escapeAttr(row?.barcode)}" /></label>
         <label>Purchase date<input name="purchaseDate" type="date" value="${escapeAttr(dateInputValue(row?.purchase_date))}" /></label>
         <label>Warranty end<input name="warrantyEndDate" type="date" value="${escapeAttr(dateInputValue(row?.warranty_end_date))}" /></label>
+        <p class="muted" data-no-end-date ${row?.warranty_end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
         <label>Price<input name="price" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.price, row?.currency))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review — hold reminders until confirmed</label>
@@ -7120,6 +7236,7 @@ switchModeButton.addEventListener("click", async () => {
   await prefRemove(MODE_KEY);
   state.route = "dashboard";
   show("mode");
+  await clearDueSummary();
 });
 
 backButton.addEventListener("click", goBack);
@@ -7127,6 +7244,7 @@ backButton.addEventListener("click", goBack);
 async function backToModeScreen() {
   await prefRemove(MODE_KEY);
   show("mode");
+  await clearDueSummary();
 }
 
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
@@ -7155,6 +7273,7 @@ function isNativeCancel(error) {
 
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
+	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
@@ -7174,6 +7293,16 @@ function isNativeCancel(error) {
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
+
+$("try-http-btn").addEventListener("click", () => {
+  const http = httpAlternative(normalizeUrl($("server-url").value));
+  if (http) $("server-url").value = http;
+  $("connect-form").requestSubmit();
+});
+// The offer is for the address that failed, not for one typed since.
+$("server-url").addEventListener("input", () => {
+  $("try-http-btn").hidden = true;
+});
 
 $("import-cert-btn").addEventListener("click", async () => {
   if (!ServerConfig) return;
@@ -7402,6 +7531,7 @@ mobileView.addEventListener("click", async (event) => {
   if (button.dataset.switchRuntimeMode !== undefined) {
     await prefRemove(MODE_KEY);
     show("mode");
+    await clearDueSummary();
     return;
   }
   if (button.dataset.enableLocalReminders !== undefined) {
@@ -7437,6 +7567,7 @@ mobileView.addEventListener("change", (event) => {
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
+  updateEndDateNote(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");
