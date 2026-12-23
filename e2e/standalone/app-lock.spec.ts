@@ -131,6 +131,8 @@ async function boot(page: Page, options: Boot = {}) {
             execute: async () => ({}),
             run: async () => ({}),
             query: async ({ statement }: { statement: string }) => {
+              // Not a new install, so the app doesn't ask for a currency first (#818).
+              if (statement.startsWith("SELECT id FROM local_profile")) return { values: [{ id: "local" }] };
               if (lock.holdQueries) await new Promise<void>((resolve) => {
                 const earlier = lock.releaseQueries;
                 lock.releaseQueries = () => { earlier?.(); resolve(); };

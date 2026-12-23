@@ -15,6 +15,25 @@ export function EndDateNote({ id }: { id: string }) {
   );
 }
 
+/** #806 — whether an auto-renewing Contract lacks the notice period its Reminders need. */
+export function lacksNoticePeriod(renewalType: string | null | undefined, days: string | number | null | undefined): boolean {
+  return renewalType === "AUTO_RENEW" && !(Number(days) > 0);
+}
+
+/**
+ * #806 — under the Notice period field, while `lacksNoticePeriod`. The notice
+ * deadline counts back from the end date, so with that missing too it asks for
+ * both, in place of the EndDateNote. Only a note: it never blocks saving.
+ */
+export function NoticePeriodNote({ id, needsEndDate }: { id: string; needsEndDate: boolean }) {
+  return (
+    <p id={id} className="mt-1 text-xs text-muted">
+      This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add{" "}
+      {needsEndDate ? "an end date and a notice period" : "a notice period"} to get reminders.
+    </p>
+  );
+}
+
 /** On a saved record with no end date, in place of its Reminders card. */
 export function AddEndDateCard({ editHref, canWrite }: { editHref: string; canWrite: boolean }) {
   return (

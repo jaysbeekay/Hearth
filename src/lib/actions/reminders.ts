@@ -5,10 +5,12 @@ import { isSmtpConfigured, isNtfyConfigured } from "@/lib/appSettings";
 import { sendReminderEmail, sendTestEmail } from "@/lib/notifications/email";
 import { sendNtfyReminder, sendTestNtfy } from "@/lib/notifications/ntfy";
 import { sendTestPush } from "@/lib/notifications/push";
+import { getEnabledWebhookEndpoints } from "@/lib/notifications/webhook";
 import { prisma } from "@/lib/prisma";
 import { loadDueRecord } from "@/lib/loadDueRecords";
 import { env, isAppUrlConfigured } from "@/lib/env";
 import type { ReminderInput, TestPreview, VehicleReminderField } from "@/lib/notifications/reminderContent";
+import { TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import {
   dayToDate,
@@ -93,7 +95,12 @@ async function reminderForTarget(
   }
 }
 
-export type ActionState = { error?: string; success?: string } | null;
+export type ActionState = {
+  error?: string;
+  success?: string;
+  /** #809 — where to fix what `error` says. */
+  link?: { href: string; label: string };
+} | null;
 
 async function requireUser() {
   const session = await auth();
@@ -122,7 +129,14 @@ export async function sendTestReminder(target?: TestReminderTarget): Promise<Act
   ]);
   const pushEnabled = pushDevices > 0;
   if (!emailEnabled && !ntfyEnabled && !pushEnabled) {
-    return { error: "No delivery channel is configured yet — turn on push on this device, or set up email or ntfy in Settings." };
+    // A webhook gets the real Reminders, but its test is its own (Settings → Webhooks).
+    const webhookOnly = (await getEnabledWebhookEndpoints()).length > 0;
+    return {
+      error: webhookOnly
+        ? "Reminders go to your webhook, and this test can't check that. To try one here, turn on notifications on this device, or set up email."
+        : "There's nowhere to send a test yet. Turn on notifications on this device, or set up email.",
+      link: TURN_ON_REMINDERS,
+    };
   }
 
   const sent: string[] = [];
@@ -152,7 +166,7 @@ export async function sendTestReminder(target?: TestReminderTarget): Promise<Act
     try {
       if (reminder) await sendNtfyReminder({ ...reminder, dateFormat });
       else await sendTestNtfy();
-      sent.push("ntfy");
+      sent.push("the ntfy app");
     } catch (error) {
       failed.push(error instanceof Error ? error.message : "ntfy failed");
     }
@@ -168,7 +182,7 @@ export async function sendTestReminder(target?: TestReminderTarget): Promise<Act
 
   if (sent.length > 0 && failed.length === 0) return { success: `Test reminder sent via ${sent.join(" and ")}.` };
   if (sent.length > 0) return { success: `Sent via ${sent.join(" and ")} — but failed: ${failed.join("; ")}` };
-  return { error: failed.join("; ") || "Failed to send test reminder." };
+  return { error: failed.join("; ") || "Failed to send test reminder.", link: TURN_ON_REMINDERS };
 }
 
 /**
@@ -189,7 +203,7 @@ export async function sendChannelTest(channel: "EMAIL" | "NTFY"): Promise<Action
       return { error: error instanceof Error ? error.message : "Couldn't send the test email." };
     }
   }
-  if (!(await isNtfyConfigured())) return { error: "ntfy isn't set up for the household." };
+  if (!(await isNtfyConfigured())) return { error: "The ntfy app isn't set up for the household." };
   try {
     await sendTestNtfy();
     return { success: "Test notification sent to the household's ntfy topic." };

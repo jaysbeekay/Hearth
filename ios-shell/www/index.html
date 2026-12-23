@@ -67,6 +67,19 @@
       <button id="try-http-btn" class="secondary" hidden>Use http:// instead</button>
     </section>
 
+    <section id="currency-screen" class="panel" role="main" hidden>
+      <img src="icon.svg" class="logo" alt="" />
+      <h1>Your currency</h1>
+      <p class="hint">New records on this phone use it. You can change it later in Settings.</p>
+      <form id="currency-form">
+        <label for="first-currency">Currency</label>
+        <select id="first-currency" required></select>
+        <button type="submit">Continue</button>
+      </form>
+      <button data-reset-mode class="link-button">Back</button>
+      <p id="currency-status" class="status" hidden></p>
+    </section>
+
     <section id="lock-screen" class="panel" role="main" hidden>
       <img src="icon.svg" class="logo" alt="" />
       <h1>Hearth is locked</h1>
@@ -90,12 +103,28 @@
       <p id="standalone-status" class="status floating-status" role="status" aria-live="polite" hidden></p>
       <main id="mobile-view" class="mobile-view" tabindex="-1"></main>
 
+      <!-- The web bottom bar's icons (lucide), copied from src/components/nav-items.ts. -->
       <nav class="bottom-nav" aria-label="Standalone navigation">
-        <button class="nav-item" data-nav="dashboard" aria-current="page">Dashboard</button>
-        <button class="nav-item" data-nav="records" data-record-type="contracts">Contracts</button>
-        <button class="nav-item" data-nav="records" data-record-type="products">Warranties</button>
-        <button class="nav-item" data-nav="documents">Documents</button>
-        <button class="nav-item" data-nav="more">More</button>
+        <button class="nav-item" data-nav="dashboard" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-nav="records" data-record-type="contracts">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></svg>
+          <span>Contracts</span>
+        </button>
+        <button class="nav-item" data-nav="records" data-record-type="products">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
+          <span>Warranties</span>
+        </button>
+        <button class="nav-item" data-nav="documents">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" /><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z" /><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1" /></svg>
+          <span>Documents</span>
+        </button>
+        <button class="nav-item" data-nav="more">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg>
+          <span>More</span>
+        </button>
       </nav>
     </div>
   </div>
