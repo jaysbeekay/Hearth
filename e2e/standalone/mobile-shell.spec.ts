@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { axeViolations } from "../axe";
 import { colourLook, filledPrimaryButtons } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
 
@@ -1020,6 +1021,62 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
   await check("Add warranty");
 });
 
+test("axe finds nothing on the standalone screens (#837)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const title = page.locator("#view-title");
+  const check = async (screen: string) => {
+    expect.soft(await axeViolations(page), screen).toEqual([]);
+  };
+  await expect.soft(page.getByRole("main")).toHaveCount(1);
+  await check("Dashboard");
+
+  for (const [tab, record, form] of [
+    ["Contracts", /Broadband Plan/, "contracts"],
+    ["Warranties", /Laptop/, "products"],
+  ] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await check(tab);
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(title).toHaveText("Add record");
+    await check(`${tab}, add`);
+    await nav.getByRole("button", { name: tab }).click();
+    await page.getByRole("button", { name: record }).click();
+    await check(`${tab}, detail`);
+    await view.locator(`button[data-form-type="${form}"][data-id]`).first().click();
+    await check(`${tab}, edit`);
+  }
+
+  await nav.getByRole("button", { name: "Documents" }).click();
+  await check("Documents");
+  await view.getByRole("button", { name: "Recently deleted documents" }).click();
+  await expect(title).toHaveText("Recently deleted documents");
+  await check("Recently deleted documents");
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await check("More");
+  for (const screen of ["Search", "Calendar", "Spend", "Reminders", "Import", "Assistant", "Settings", "Help"]) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${screen.toLowerCase()}"]`).click();
+    await check(screen);
+  }
+
+  for (const [recordType, record] of [
+    ["vehicles", /Family Car/],
+    ["properties", /Home.*1 Hearth Street/],
+    ["inventoryItems", /Camera/],
+    ["trips", /Japan Holiday/],
+    ["portfolios", /Family Portfolio/],
+  ] as const) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-record-type="${recordType}"]`).click();
+    await check(recordType);
+    await page.getByRole("button", { name: record }).first().click();
+    await check(`${recordType}, detail`);
+  }
+});
+
 test("standalone Contract detail that needs review has one filled primary button, Confirm details (#630)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
@@ -1275,6 +1332,69 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
+test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+  const box = page.locator("#assistant-query");
+  const results = page.locator("#assistant-results");
+  // Read from the page, so a reworded suggestion is checked too.
+  const placeholder = (await box.getAttribute("placeholder")) ?? "";
+  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
+  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
+  expect(suggested.length).toBeGreaterThanOrEqual(7);
+
+  const finds: [RegExp, RegExp][] = [
+    [/^warranty$/, /Laptop/],
+    [/^(rego|registration)$/, /Family Car/],
+    [/^insurance$/, /Family Car/],
+    [/^contract$/, /Broadband Plan/],
+    [/^portfolio$/, /Family Portfolio/],
+  ];
+  // Both words for a registration work, whichever one is suggested.
+  for (const word of new Set([...suggested, "rego", "registration"])) {
+    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
+    expect(record, `no expected record for "${word}"`).toBeDefined();
+    await box.fill(word);
+    await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+
+  // Other kinds, and Search, which shares the lookup.
+  await page.locator("#back-button").click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  for (const [word, record] of [["vehicles", /Family Car/], ["Trip", /Japan Holiday/], ["tenancy", /Alex Tenant/], ["trades", /BUY VAS/]] as const) {
+    await page.locator("#global-search").fill(word);
+    await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+});
+
+test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const laptop = rows.products[0] as Record<string, unknown>;
+    // More Warranties than the 60 results Search shows.
+    for (let i = 0; i < 70; i += 1) rows.products.push({ ...laptop, id: `bulk-${i}`, description: `Gadget ${i}` });
+    (rows.trips[0] as Record<string, unknown>).notes = "Bring the warranty card";
+    Object.assign(rows.vehicles[0] as Record<string, unknown>, { rego_expiry: null, insurance_expiry: null });
+    rows.vehicles.unshift({ id: "vehicle-sold", label: "Sold Van", archived_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-02-01T00:00:00.000Z" });
+  });
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  const cards = page.locator("#search-results .record-card");
+  await page.locator("#global-search").fill("warranty");
+  await expect(cards.first()).toContainText("Japan Holiday");
+  await expect(cards).toHaveCount(60);
+  // Two letters are too few to mean a kind of record.
+  await page.locator("#global-search").fill("wa");
+  await expect(cards.filter({ hasText: "Gadget" })).toHaveCount(0);
+  // A Vehicle with neither date isn't found by them.
+  await page.locator("#global-search").fill("rego");
+  await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
+  // Archived ones come after the household's current ones.
+  await page.locator("#global-search").fill("vehicle");
+  await expect(page.locator('#search-results [data-open-record="vehicles"] h3')).toHaveText(["Family Car", "Sold Van"]);
+});
+
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: /Properties/ }).click();
@@ -1325,6 +1445,20 @@ test("standalone shell exposes 0.16 document parity actions", async ({ page }) =
   });
   expect(runs.some((run) => run.statement.includes("UPDATE documents SET is_head = 0") && run.values.includes("document-1"))).toBe(true);
   expect(runs.some((run) => run.statement.includes("INSERT INTO documents") && run.values.includes("document-1"))).toBe(true);
+});
+
+// #820 — as on the web, the label follows the Category, live.
+test("standalone a contract's number is called Policy number for insurance", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const form = page.locator('form[data-save-type="contracts"]');
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
+  await form.locator('select[name="category"]').selectOption("CAR_INSURANCE");
+  await expect(form.getByLabel("Policy number")).toHaveValue("BB-123");
+  await expect(form.getByLabel("Contract number")).toHaveCount(0);
+  await form.locator('select[name="category"]').selectOption("LOAN");
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
 });
 
 test("standalone detail screens expose copyable baseline identifiers", async ({ page }) => {
@@ -2805,7 +2939,7 @@ test("standalone Add insurance opens the contract form linked to the vehicle, an
     page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Insurance" }),
   ).toHaveCount(0);
   await expect(
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Rego" }),
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Registration" }),
   ).toHaveCount(1);
 });
 
@@ -2874,21 +3008,21 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await expect(card("Active policy")).toHaveCount(1);
   await expect(card("Active policy")).toContainText("Contract ends");
   await expect(card("Active policy")).toHaveClass(/warning-card/);
-  await expect(vehicleEvent("Active Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Active Ute", "Insurance expires")).toHaveCount(0);
   // Rego has no Covering Contract, so the Vehicle's own date stays.
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toHaveCount(1);
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toContainText("In 6d");
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toHaveCount(1);
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toContainText("In 6d");
 
   // Cancelled, under review or unlinked: no Cover, so the Vehicle's own date is listed.
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveCount(1);
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveClass(/warning-card/);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveCount(1);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveClass(/warning-card/);
   }
   await expect(card("Cancelled policy")).toHaveCount(0);
   await expect(card("Review policy")).not.toHaveClass(/warning-card|danger-card/);
 
   // Ended fixed-term cover: the lapse is Overdue, so it is in Needs attention, not Upcoming.
-  await expect(vehicleEvent("Ended Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Ended Ute", "Insurance expires")).toHaveCount(0);
   await expect(card("Ended policy")).toHaveCount(0);
 
   // An in-progress Trip segment sits alongside, neutral.
@@ -2906,36 +3040,108 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   await expect(card("Active Ute").filter({ hasText: "Insurance" })).toHaveCount(0);
-  await expect(card("Active Ute").filter({ hasText: "Rego" })).toHaveCount(1);
+  await expect(card("Active Ute").filter({ hasText: "Registration" })).toHaveCount(1);
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
     await expect(card(label).filter({ hasText: "Insurance" })).toHaveCount(1);
   }
 });
 
-// #386 — the shell's hand-ported Due policy runs the same shared cases as
-// the web's (tests/unit/duePolicy.test.ts), so a rule changed on one side
-// only fails one of the two suites.
-test("standalone Due policy port gives every shared case's entries (#386)", async ({ page }) => {
-  const fixture = JSON.parse(readFileSync(`${process.cwd()}/tests/fixtures/due-policy-cases.json`, "utf8")) as {
-    defaults: { now: string; timezone: string; defaultReminderDays: string };
-    cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; record: Record<string, unknown>; expected: unknown[] }[];
-  };
-  expect(fixture.cases.length).toBeGreaterThan(0);
-  const results = await page.evaluate((input) => {
-    const shell = window as unknown as {
-      dueHouseholdDay: (now: Date, timeZone: string) => string;
-      dueEntries: (record: unknown, ctx: { today: string; defaultReminderDays: string }) => { field: string; date: string; daysLeft: number; state: string; label: string }[];
-    };
-    return input.cases.map((c) => {
-      const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
-      const today = shell.dueHouseholdDay(new Date(now), timezone);
-      const entries = shell.dueEntries(c.record, { today, defaultReminderDays });
-      return { name: c.name, entries: entries.map(({ field, date, daysLeft, state, label }) => ({ field, date, daysLeft, state, label })) };
+// #386, #676 — the shell's hand-ported rules run the same case files as the
+// web's (tests/unit), so a rule changed on one side only fails one of the two
+// suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
+// function, called with (input, { today, defaultReminderDays }).
+type RuleCases = {
+  shell?: string;
+  notInShell?: string;
+  defaults: { now: string; timezone: string; defaultReminderDays: string };
+  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
+};
+const fixturesDir = `${process.cwd()}/tests/fixtures`;
+// Runs against both copies in tests/unit/invoice-scan-cases.test.ts instead (#788).
+const RUN_ELSEWHERE = ["invoice-scan-cases.json"];
+// The names of the shell's functions, methods and arrow functions, nested ones
+// included. Each has to start its line, so comments and copy don't count.
+function shellFunctionNames(): string[] {
+  const source = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8");
+  const declared = /^[ \t]*(?:async[ \t]+)?function[ \t]*\*?[ \t]*([\w$]+)/gm;
+  const assigned = /^[ \t]*(?:(?:const|let|var)[ \t]+)?(?:[\w$]+\.)*([\w$]+)[ \t]*[=:][ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[\w$]+[ \t]*=>)/gm;
+  const methods = /^[ \t]*(?:async[ \t]+)?([\w$]+)[ \t]*\([^()]*\)[ \t]*\{/gm;
+  return [declared, assigned, methods].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
+}
+for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
+  test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
+    const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    if (fixture.notInShell) {
+      const word = fixture.notInShell.toLowerCase();
+      expect(shellFunctionNames().filter((name) => name.toLowerCase().includes(word)), "now in the shell: name it in `shell`").toEqual([]);
+      return;
+    }
+    const results = await page.evaluate((input) => {
+      const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return input.cases.map((c) => {
+        const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
+        const today = shell.dueHouseholdDay(new Date(now), timezone);
+        return { name: c.name, result: shell[input.shell!](c.input ?? c.record, { today, defaultReminderDays }) };
+      });
+    }, fixture);
+    expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
+  });
+}
+
+// #676 — where the shared cases showed the shell's screens differed from the web.
+test("standalone Needs attention and Missing key details follow the shared rules (#676)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    rows.contracts = [{ id: "held-due", title: "Held Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-06-05", extraction_pending: 1, updated_at }];
+    rows.products = [];
+    rows.vehicles = [
+      { id: "blank", label: "Blank Ute", vin: "", license_plate: "", updated_at },
+      { id: "plated", label: "Plated Ute", vin: "", license_plate: "ABC123", updated_at },
+    ];
+    rows.inventory_items = [
+      { id: "no-serial", label: "Old Bike", serial_number: null, updated_at },
+      { id: "serial", label: "New Bike", serial_number: "S1", updated_at },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+
+  // A record that Needs review and is Due has a row for each, Due first.
+  const rows = page.locator("#mobile-view .record-card").filter({ hasText: "Held Plan" });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Due soon");
+  await expect(rows.nth(1)).toContainText("Needs review");
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const results = page.locator("#record-results .record-card");
+  // Its own card still has the one badge.
+  await expect(results).toContainText(["Needs review"]);
+  await expect(results).not.toContainText(["Due soon"]);
+  await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Blank Ute/]);
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Old Bike/]);
+});
+
+test.describe("east of UTC+12", () => {
+  test.use({ timezoneId: "Pacific/Auckland" });
+  test("standalone Reminders go out on the threshold's own day (#676)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+      rows.contracts = [{ id: "nz", title: "NZ Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-01-20", reminder_days_before: "7", updated_at: "2099-01-01T00:00:00.000Z" }];
     });
-  }, fixture);
-  for (const [index, c] of fixture.cases.entries()) {
-    expect(results[index], c.name).toEqual({ name: c.name, entries: c.expected });
-  }
+    await page.clock.setFixedTime(new Date("2099-01-01T00:00:00.000Z"));
+    await reloadStandalone(page);
+    const days = await page.evaluate(() => {
+      const shell = window as unknown as { reminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
+      return shell.reminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
+    });
+    expect(days).toEqual([13]);
+  });
 });
 
 // #536 — the household default Reminder thresholds are a device setting:
@@ -3223,7 +3429,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
 
 test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Restore brings it back (#355)", async ({ page }) => {
   const reminderCards = () =>
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Rego|Insurance|Service/ });
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Registration|Insurance|Service/ });
   const open = async (nav: string) => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();

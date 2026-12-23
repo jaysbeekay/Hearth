@@ -11,6 +11,15 @@ describe("document extraction heuristics", () => {
     });
   });
 
+  it("reads an Item's brand, model and serial number as a Warranty's, never the shop as the brand (#802)", () => {
+    const receipt = "Harbour Appliances\nBrand: Bosch\nModel: SMS6HAI01A\nSerial number: FD9912001234\nPurchase date: 25/08/2026\nTotal: $1,299.00";
+    expect(extractInventory(receipt)).toMatchObject({
+      brand: "Bosch", model: "SMS6HAI01A", serialNumber: "FD9912001234", purchaseDate: "2026-08-25", purchasePrice: "1299.00",
+    });
+    expect(extractInventory("Harbour Appliances Pty Ltd\nPurchase date: 25/08/2026\nTotal: $1,299.00").brand).toBeUndefined();
+    expect(extractInventory("Harbour Appliances\nManufacturer warranty: 24 months").brand).toBeUndefined();
+  });
+
   it("extracts lease-specific spaced dates and rent", () => {
     const fields = normaliseFields(extractLease("Residential tenancy agreement\nRent is $650 per week\nCommencement: 01 09 2026\nExpiry: 31/08/2027\nTenant\nGiven name: Jon\nFamily name: Smith"));
     expect(fields).toMatchObject({ weeklyRent: "650", leaseStart: "2026-09-01", leaseEnd: "2027-08-31", tenantName: "Jon Smith" });
@@ -21,6 +30,6 @@ describe("document extraction heuristics", () => {
   });
 
   it("classifies inventory receipts and extracts price", () => {
-    expect(extractInventory("Samsung\nLaptop purchase\nDate: 25/08/2026\nTotal: $999.00")).toMatchObject({ category: "ELECTRONICS", brand: "Samsung", purchaseDate: "2026-08-25", purchasePrice: "999.00" });
+    expect(extractInventory("Samsung\nLaptop purchase\nDate: 25/08/2026\nTotal: $999.00")).toMatchObject({ category: "ELECTRONICS", purchaseDate: "2026-08-25", purchasePrice: "999.00" });
   });
 });
