@@ -2117,36 +2117,87 @@ function showPaywallStatus(message, ok = false) {
   showStatus(paywallStatus, message, ok);
 }
 
-async function showPaywall() {
+// #791: what the store library says goes to the log, never to the screen. API
+// keys (appl_…, goog_…) are cut out in case a message quotes one.
+function logPurchaseError(step, error) {
+  const detail = String(error?.message ?? error).replace(/\b[a-z]{2,5}_[A-Za-z0-9]{8,}/g, "[key]");
+  console.error(`[purchases] ${step} failed:`, error?.code ?? "no code", detail);
+}
+
+async function showPaywall({ checkFailed = false } = {}) {
   show("paywall");
   const priceEl = $("paywall-price");
   const buyButton = $("paywall-buy-button");
+  const retryButton = $("paywall-retry-button");
   priceEl.textContent = "Loading price…";
   buyButton.disabled = true;
+  retryButton.hidden = true;
+  paywallStatus.hidden = true;
   try {
     const pkg = await fetchStandalonePackage();
     if (pkg) {
       priceEl.textContent = `${pkg.product.priceString} — one-time purchase, unlocks forever on this device.`;
       buyButton.disabled = false;
     } else {
-      priceEl.textContent = "Standalone unlock is not available for purchase right now.";
+      priceEl.textContent = "This purchase isn't available right now. Try again later.";
+      retryButton.hidden = false;
+    }
+    if (checkFailed) {
+      showPaywallStatus("Couldn't check whether you've already bought this. If you have, tap Restore purchases.");
     }
   } catch (error) {
-    priceEl.textContent = "Could not load purchase details.";
-    showPaywallStatus(error.message || "Could not load purchase details.");
+    logPurchaseError("load price", error);
+    priceEl.textContent = "Couldn't load the price. Check your internet connection and try again.";
+    retryButton.hidden = false;
   }
 }
 
 async function openStandalone() {
+  let checkFailed = false;
   const unlocked = await isStandaloneUnlocked().catch((error) => {
-    showPaywallStatus(error.message || "Could not check purchase status.");
+    logPurchaseError("check purchase", error);
+    checkFailed = true;
     return false;
   });
   if (unlocked) {
     await enterStandaloneApp();
     return;
   }
-  await showPaywall();
+  await showPaywall({ checkFailed });
+}
+
+// Runs a Buy or Restore, then opens the app if it unlocked it. Opening is
+// apart from the purchase, so a failure there never reads as a failed payment.
+async function unlockFromPaywall(button, { step, busy, locked, failed, unlock }) {
+  button.disabled = true;
+  showPaywallStatus(busy, true);
+  let unlocked = false;
+  try {
+    try {
+      unlocked = await unlock();
+    } catch (error) {
+      if (error?.userCancelled) {
+        showPaywallStatus("Purchase cancelled.");
+        return;
+      }
+      logPurchaseError(step, error);
+      showPaywallStatus(failed);
+      return;
+    }
+    if (!unlocked) {
+      showPaywallStatus(locked);
+      return;
+    }
+    await enterStandaloneApp();
+  } catch (error) {
+    console.error("[standalone] opening after unlock failed:", error);
+    show("paywall");
+    showPaywallStatus("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
+  } finally {
+    button.disabled = false;
+    // Paid for, so there is nothing left to buy even if opening failed.
+    if (unlocked) $("paywall-buy-button").disabled = true;
+  }
 }
 
 async function enterStandaloneApp() {
@@ -6877,41 +6928,35 @@ $("choose-connected").addEventListener("click", async () => {
   await openConnected();
 });
 
-$("paywall-buy-button").addEventListener("click", async () => {
-  const button = $("paywall-buy-button");
+$("paywall-retry-button").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
   button.disabled = true;
-  showPaywallStatus("Processing purchase…", true);
   try {
-    const unlocked = await purchaseStandaloneUnlock();
-    if (unlocked) {
-      await enterStandaloneApp();
-      return;
-    }
-    showPaywallStatus("Purchase completed, but standalone mode is still locked. Try Restore purchases.");
-  } catch (error) {
-    showPaywallStatus(error?.userCancelled ? "Purchase cancelled." : error.message || "Purchase failed.");
+    await openStandalone();
   } finally {
     button.disabled = false;
   }
 });
 
-$("paywall-restore-button").addEventListener("click", async () => {
-  const button = $("paywall-restore-button");
-  button.disabled = true;
-  showPaywallStatus("Restoring purchases…", true);
-  try {
-    const unlocked = await restoreStandalonePurchase();
-    if (unlocked) {
-      await enterStandaloneApp();
-      return;
-    }
-    showPaywallStatus("No previous purchase found for this account.");
-  } catch (error) {
-    showPaywallStatus(error.message || "Could not restore purchases.");
-  } finally {
-    button.disabled = false;
-  }
-});
+$("paywall-buy-button").addEventListener("click", (event) =>
+  unlockFromPaywall(event.currentTarget, {
+    step: "buy",
+    busy: "Processing purchase…",
+    locked: "Purchase completed, but standalone mode is still locked. Try Restore purchases.",
+    failed: "The purchase didn't finish. Try again, or tap Restore purchases if you were charged.",
+    unlock: purchaseStandaloneUnlock,
+  }),
+);
+
+$("paywall-restore-button").addEventListener("click", (event) =>
+  unlockFromPaywall(event.currentTarget, {
+    step: "restore",
+    busy: "Restoring purchases…",
+    locked: "No previous purchase found for this account.",
+    failed: "Couldn't restore purchases. Check your internet connection and try again.",
+    unlock: restoreStandalonePurchase,
+  }),
+);
 
 switchModeButton.addEventListener("click", async () => {
   await prefRemove(MODE_KEY);
