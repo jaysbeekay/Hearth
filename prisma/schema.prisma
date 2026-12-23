@@ -313,6 +313,7 @@ model PasskeyChallenge {
   expiresAt DateTime
   createdAt DateTime @default(now())
 
+  @@index([expiresAt])
   @@map("passkey_challenges")
 }
 
