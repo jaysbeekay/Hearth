@@ -9,15 +9,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Tidier date fields, document rows and setup** (#795). On a phone, date
+  fields stay inside their card and say "Choose a date" while empty. The date
+  is repeated underneath only when your browser writes dates in a different
+  order from your household's format. Share and Delete on a document's row are
+  now in its "⋮" menu, with labels. Setup has a "Show password" tick box.
+- **On a phone, Back is in the top bar** (#816). Records, forms and other
+  pages below a main page show a Back arrow where the Hearth logo was, and the
+  separate "Back to …" row under the bar is gone. Main pages keep the logo, and
+  tablets and computers look the same as before.
 - **Connecting the phone app to a server is easier** (#794). You can type
   `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
   server doesn't answer over https, the app offers `http://` and says it isn't
   encrypted; it never switches by itself. Other addresses still need https, and
   the message now says why.
-- **On a phone, Back is in the top bar** (#816). Records, forms and other
-  pages below a main page show a Back arrow where the Hearth logo was, and the
-  separate "Back to …" row under the bar is gone. Main pages keep the logo, and
-  tablets and computers look the same as before.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -41,9 +46,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   between (DNS rebinding) could reach a cloud metadata address, or a local
   one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
   check itself, and the delivery log says "Refused to deliver" with the
-  reason. AI provider calls follow in #769. These requests now connect
-  directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting doesn't apply
-  to them. A name with any metadata address among its answers is refused.
+  reason. These requests now connect directly, so an HTTP(S)_PROXY or
+  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
+  address among its answers is refused.
 
 - **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
   provider calls (including Ollama) checked the configured URL but then
@@ -57,6 +62,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
   IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
   (64:ff9b:1::/48) counts as a local address.
+- **AI provider calls, including Ollama, connect only to an address that
+  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
+  (#709). A refused address is now given as the reason in the Ollama
+  connection test. An Ollama on your own network works as before, unless
+  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
+  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
+  no longer applies to them. If Hearth can only reach the internet through a
+  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
+  changes.
 - **Mobile app: a server's pages can no longer reset the app, and need your
   yes to start a certificate import (#732).** The connected server's pages
   could reach the native ServerConfig plugin and, by moving to the app's own
@@ -129,6 +143,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **Phone app, on-device mode: three fixes to match the web app** (#676).
+  Needs attention lists a Contract or Warranty that Needs review and is also
+  Due under both, where it used to hide that it was Due. "Missing key
+  details" finds Items with no serial number in the Inventory list. During
+  New Zealand daylight time (UTC+13) and further east, device reminders no
+  longer go out a day early.
 - **iOS app: the privacy manifest declares UserDefaults** (#835). The app
   keeps the saved server address there. App Store Connect can refuse an
   upload that doesn't declare it.
@@ -153,6 +173,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   extraction failed on all three attempts, for example because its file is
   missing after a partial restore, stayed pending with nothing queued for
   it. It is now marked failed, like other Documents.
+- **Screen readers can name every control** (#837). The sort menu on Documents,
+  and the phone app's file pickers, had no name. Upcoming's 30, 60 and 90 day
+  links now say which one is on. Wide tables on Spending and the trade import
+  can be scrolled from the keyboard. Every page and every screen of the phone
+  app has one main area, and headings no longer skip a level.
 - **Android app: the Back button works on the app's own screens** (#833). On
   Connect, the purchase screen and throughout standalone mode, Back did
   nothing. It now does what the on-screen Back does, and leaves the app from
@@ -165,6 +190,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The standalone phone app had the same gap in its device Reminders and now
   drops them when Vehicles is hidden. Turning Vehicles back on brings the
   Reminders back.
+- **A member's role is readable on a phone** (#859). In Settings, Members, the
+  role menu, Save and Remove now sit under the member's name when there isn't
+  room beside it. The menu used to be squeezed until it looked empty.
 - **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
   warranty: 24 months" was read as the brand, and the printed warranty end
   date was missed. Upload and the Inbox now also show and save the model,
@@ -179,6 +207,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   there any more: if you confirmed it before it's already saved, and if not,
   ask again. An old card can't save stale details over newer edits. A
   proposal from a reply you stopped doesn't come back.
+- **The "saved" message no longer covers Save changes in Settings** (#860).
+  It now appears above the bar, so you can save again straight away.
 - **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
   launch because the iOS 27 SDK requires the scene life cycle, which the app
   now uses. If the app can't restart to use a new server address, it now says
@@ -202,6 +232,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.
+- **Phone app without a server: the searches the Assistant suggests now find
+  something** (#877). "Warranty", "contract", "portfolio" and the other names
+  for a kind of record list those records, and "rego", "registration" and
+  "insurance" find vehicles with that date. Search does the same. Records and
+  files that contain the word itself still come first.
 - **The mobile app connects to your server the first time** (#781). After
   you entered an address, the app always said "Could not reach" on iOS, even
   with the server up, until you closed and reopened it. Saving the address

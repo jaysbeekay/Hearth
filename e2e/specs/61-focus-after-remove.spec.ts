@@ -34,9 +34,12 @@ test("deleting a contract's only Document focuses the Documents heading", async 
   await page.locator('input[type="file"]').first().setInputFiles({ name: filename, mimeType: "application/pdf", buffer: pdfBytes() });
   const submit = page.locator('form:has(input[type="file"]) button[type="submit"]').first();
   await submit.click();
-  await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeVisible({ timeout: 30_000 });
+  const menuButton = page.getByRole("button", { name: `More actions for ${filename}`, exact: true });
+  await expect(menuButton).toBeVisible({ timeout: 30_000 });
 
-  await confirmByKeyboard(page, `Delete ${filename}`, "Delete");
+  await menuButton.focus();
+  await page.keyboard.press("Enter");
+  await confirmByKeyboard(page, "Delete", "Delete");
   await expect(page.getByRole("status")).toContainText("Moved to Recently deleted.");
   await expect(page.getByText("No documents uploaded yet.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeFocused();
