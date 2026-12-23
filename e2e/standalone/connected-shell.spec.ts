@@ -154,6 +154,21 @@ test("an address typed without https:// connects over https (#794)", async ({ pa
   expect(pageErrors).toEqual([]);
 });
 
+test("typed and saved addresses connect on iOS 16, which has no URL.canParse (#794)", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    delete (URL as { canParse?: unknown }).canParse;
+  });
+  const typed = await bootConnectedShell(page);
+  await connectTo(page, "hearth.example.com");
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.example.com"]);
+  expect(typed.pageErrors).toEqual([]);
+
+  const reopened = await context.newPage();
+  const saved = await bootConnectedShell(reopened, { mode: "connected", serverUrl: "https://saved.hearth.example" });
+  await expect.poll(() => connectedNavigations(reopened)).toEqual(["https://saved.hearth.example"]);
+  expect(saved.pageErrors).toEqual([]);
+});
+
 test("a LAN IP address over http is refused, and the message says what works (#794)", async ({ page }) => {
   await bootConnectedShell(page);
   await connectTo(page, "http://192.168.1.20:3000");

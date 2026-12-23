@@ -661,11 +661,20 @@ function allowsCleartext(hostname) {
   return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// iOS 16 has no URL.canParse.
+function parseUrl(text) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
 // #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
   const typed = raw.trim().replace(/\/+$/, "");
   const trimmed = /^(https?:|[a-z][a-z0-9+.-]*:(\/\/|$))/i.test(typed) ? typed : `https://${typed}`;
-  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) && URL.canParse(trimmed) ? new URL(trimmed) : null;
+  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) ? parseUrl(trimmed) : null;
   if (!parsed || parsed.username || parsed.password) {
     throw new Error("That isn't a server address. Try one like hearth.example.com.");
   }
