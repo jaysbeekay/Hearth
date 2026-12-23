@@ -9,6 +9,7 @@ const plugin = {
   createChannel: vi.fn(async () => {}),
   schedule: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
   cancel: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
+  checkPermissions: vi.fn<() => Promise<{ display?: string }>>(async () => ({ display: "granted" })),
   getPending: vi.fn<() => Promise<{ notifications: { id: number; extra?: unknown }[] }>>(async () => ({ notifications: [] })),
 };
 
@@ -442,6 +443,76 @@ describe("keepDeviceRemindersCurrent", () => {
     await vi.advanceTimersByTimeAsync(native.RESYNC_MS);
     expect(sync).toHaveBeenCalledTimes(2);
     stop2();
+  });
+});
+
+// #898 — turned off for Hearth in the phone's own Settings, after they were on.
+describe("notifications turned off in the phone's Settings", () => {
+  const listeners = new Set<() => void>();
+  const returnToApp = async () => {
+    listeners.forEach((fn) => fn());
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    listeners.clear();
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    });
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is noticed when the app opens and each time it comes back", async () => {
+    const changed = vi.fn();
+    const stop = native.watchDeviceNotifications(changed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.deviceNotificationsOff()).toBe(false);
+
+    // Android answers "prompt" for a permission taken away in Settings.
+    for (const display of ["denied", "prompt", "prompt-with-rationale"]) {
+      plugin.checkPermissions.mockResolvedValue({ display });
+      await returnToApp();
+      expect(native.deviceNotificationsOff(), display).toBe(true);
+    }
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("isn't claimed when the phone can't say", async () => {
+    const stop = native.watchDeviceNotifications(() => {});
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("not implemented"));
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    plugin.checkPermissions.mockResolvedValueOnce({});
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    stop();
+  });
+
+  it("leaves what's scheduled alone, and syncs on the first return after they're back on", async () => {
+    await native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync());
+    vi.clearAllMocks();
+    fetchReminders.mockResolvedValue({ reminders: [reminder("b", 3)] });
+    plugin.checkPermissions.mockResolvedValue({ display: "denied" });
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    // Scheduling would make Android ask for the permission, out of nowhere.
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(plugin.cancel).not.toHaveBeenCalled();
+    expect(fetchReminders).toHaveBeenCalledTimes(1);
+
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+    await returnToApp();
+    expect(scheduledIds(0)).toEqual([id("b")]);
+    stop();
   });
 });
 

@@ -22,7 +22,10 @@ test.afterAll(async () => {
   db.close();
 });
 
-/** Makes the page believe it runs in the phone app, with a notifications plugin that says yes. */
+/**
+ * Makes the page believe it runs in the phone app, with a notifications plugin
+ * that says yes, or what setPermission last chose.
+ */
 async function stubPhoneApp(page: Page) {
   await page.addInitScript(() => {
     const promise = ["checkPermissions", "requestPermissions", "createChannel", "getPending", "schedule", "cancel"];
@@ -40,11 +43,24 @@ async function stubPhoneApp(page: Page) {
           },
         ],
         nativePromise: async (_plugin: string, method: string) =>
-          method.endsWith("Permissions") ? { display: "granted" } : { notifications: [] },
+{
+          if (!method.endsWith("Permissions")) return { notifications: [] };
+          const display = sessionStorage.getItem("e2e-permission") ?? "granted";
+          if (display === "error") throw new Error("No answer");
+          return { display };
+        },
         nativeCallback: () => "listener",
       },
     });
   });
+}
+
+/** Changes Hearth's notifications in the phone's Settings, then comes back to the app. */
+async function setPermission(page: Page, display: string) {
+  await page.evaluate((value) => {
+    sessionStorage.setItem("e2e-permission", value);
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, display);
 }
 
 const nudge = (page: Page) => page.locator("li", { hasText: "Household reminders aren't set up" });
@@ -132,6 +148,61 @@ test("turning Phone reminders off brings the message back, and a browser never s
   await page.goto(contractUrl);
   await expect(page.getByText("Reminders can't be delivered yet.")).toBeVisible();
   await expect(onHere).toHaveCount(0);
+});
+
+test("the phone app says when notifications are off in the phone's Settings, and when they're back (#898)", async ({ page }) => {
+  await stubPhoneApp(page);
+  const contractUrl = await addContract(page);
+  const device = page.getByTestId("device-reminders");
+  const off = page.getByText("Notifications are off for Hearth. Turn them on in the phone's Settings.", { exact: true });
+  await page.goto("/reminders");
+  await device.getByRole("button", { name: "Notify this phone" }).click();
+  await expect(device).toContainText("Reminders are on for this phone");
+
+  // Android answers "prompt" once the permission is taken away in Settings.
+  for (const display of ["denied", "prompt"]) {
+    await setPermission(page, display);
+    await expect(off).toBeVisible();
+    await expect(device).not.toContainText("Reminders are on for this phone");
+    await expect(device.getByRole("button")).toHaveText(["Turn off"]);
+    await setPermission(page, "granted");
+    await expect(device).toContainText("Reminders are on for this phone");
+    await expect(off).toHaveCount(0);
+  }
+  // A check that fails doesn't say they're off.
+  await setPermission(page, "denied");
+  await expect(off).toBeVisible();
+  await setPermission(page, "error");
+  await expect(device).toContainText("Reminders are on for this phone");
+
+  // Record pages and the dashboard agree, on opening and on coming back.
+  await setPermission(page, "denied");
+  await page.goto(contractUrl);
+  await expect(off).toBeVisible();
+  await expect(page.getByText("On for this phone", { exact: true })).toHaveCount(0);
+  await page.getByText("Details", { exact: true }).click();
+  await expect(page.locator("dt", { hasText: "Delivery status" }).locator("+ dd")).toHaveText("Off in the phone's Settings");
+  await setPermission(page, "granted");
+  await expect(page.getByText("On for this phone", { exact: true }).first()).toBeVisible();
+  await expect(off).toHaveCount(0);
+  await page.goto("/dashboard");
+  await expect(nudge(page).getByText("On for this phone", { exact: true })).toBeVisible();
+  await setPermission(page, "denied");
+  await expect(nudge(page).getByText("Off in the phone's Settings", { exact: true })).toBeVisible();
+});
+
+test("a browser notices when its notifications are blocked while Hearth is open (#898)", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { get: () => sessionStorage.getItem("e2e-permission") ?? "granted" });
+  });
+  await page.goto("/reminders");
+  const device = page.getByTestId("push-device");
+  const blocked = device.getByText("Notifications are blocked for this site.", { exact: false });
+  await expect(device).toContainText("Push needs the app's service worker");
+  await setPermission(page, "denied");
+  await expect(blocked).toBeVisible();
+  await setPermission(page, "granted");
+  await expect(blocked).toHaveCount(0);
 });
 
 test("Turn on reminders lists its options without numbers and says what ntfy is", async ({ page }) => {
