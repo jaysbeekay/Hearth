@@ -300,7 +300,7 @@ for (const marker of [
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
   "Self.validServerUrl(raw)",
-  "private func onBundledPage(",
+  "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.
   "title: \"Import a client certificate?\"",

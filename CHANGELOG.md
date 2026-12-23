@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
+
 ### Changed
 
 - **Tidier date fields, document rows and setup** (#795). On a phone, date
@@ -23,6 +32,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   screen and Help. It now covers standalone mode, purchases, scanning,
   imports from AI tools, how long data is kept and how to delete it, and says
   who to contact.
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form

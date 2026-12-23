@@ -152,6 +152,14 @@ h3 {
   gap: 10px;
 }
 
+#connect-form {
+  margin-bottom: 16px;
+}
+
+#connected-status {
+  margin-top: 12px;
+}
+
 .choice {
   display: grid;
   gap: 4px;
