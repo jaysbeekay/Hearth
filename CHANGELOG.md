@@ -180,12 +180,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Dashboard buttons stay inside their card on a small phone** (#897). On a
   320px wide screen a row with several buttons, such as Cancel, Snooze and
   Renew, ran past the card's edge. The buttons now wrap onto a second line.
-- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
-  the Inbox and the Item form now have a Currency field, starting on your
-  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
-  that name no currency use the household's, and the Assistant uses yours.
-  Records already saved aren't changed: if you don't use AUD, check the ones you
-  uploaded, and your Items.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
@@ -213,6 +207,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
+  the Inbox and the Item form now have a Currency field, starting on your
+  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
+  that name no currency use the household's, and the Assistant uses yours.
+  Records already saved aren't changed: if you don't use AUD, check the ones you
+  uploaded, and your Items.
 - **Close buttons are back in their corner** (#886). The X on the dashboard's
   getting-started card and on the welcome banner sat on a row of its own above
   the text.
