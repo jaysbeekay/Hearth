@@ -54,6 +54,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The "saved" message no longer covers Save changes in Settings** (#860).
+  It now appears above the bar, so you can save again straight away.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
@@ -123,8 +125,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
-- **The "saved" message no longer covers Save changes in Settings** (#860).
-  It now appears above the bar, so you can save again straight away.
 - **An SFTP host key fingerprint setting with no fingerprints in it no longer
   turns host key checks off (#739).** A value of commas or spaces alone (for
   example `BACKUP_SFTP_HOST_KEY_FINGERPRINT=","`) was read as unset, so
