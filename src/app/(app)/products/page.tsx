@@ -11,11 +11,14 @@ import { WARRANTY_DUE_SELECT, warrantyDueFilter } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 import type { DueContext } from "@/lib/duePolicy";
 import {
+  bothMatch,
   hasListFilters,
   legacyListRedirect,
   warrantyLapsedRedirect,
   parseListFilters,
+  PRODUCT_MISSING_SELECT,
   productFilterWheres,
+  productRules,
   filtersForChip,
   type ListFilterCounts,
   type ListFilters,
@@ -34,8 +37,8 @@ const WARRANTY_CHIPS: ToggleableFilter[] = ["dueSoon", "lapsed", "review", "noDo
 
 // The list's query for a search and a set of filters. `?due=soon` is a
 // Warranty ending inside its due-soon window; `?due=lapsed` is one past its
-// end date (the "Lapsed" chip). The query narrows roughly and the Due policy
-// decides (ADR 0002).
+// end date (the "Lapsed" chip). For those and Missing key details the query
+// only narrows, and `matches` decides (ADR 0002, ADR 0007).
 function warrantyListQuery(q: string | undefined, filters: ListFilters, due: DueContext) {
   const and: Prisma.ProductWhereInput[] = [];
   if (q) {
@@ -53,7 +56,8 @@ function warrantyListQuery(q: string | undefined, filters: ListFilters, due: Due
   const dueFilter = filters.due ? warrantyDueFilter(filters.due, due) : null;
   if (dueFilter) and.push(dueFilter.where);
   and.push(...productFilterWheres(filters));
-  return { where: { deletedAt: null, AND: and } satisfies Prisma.ProductWhereInput, dueFilter };
+  const matches = bothMatch(dueFilter?.matches, filters.missingDetails && productRules.missingDetails.matches);
+  return { where: { deletedAt: null, AND: and } satisfies Prisma.ProductWhereInput, matches };
 }
 
 // #517 review — each chip's count is the length of the list it opens from
@@ -61,9 +65,9 @@ function warrantyListQuery(q: string | undefined, filters: ListFilters, due: Due
 async function warrantyCounts(q: string | undefined, filters: ListFilters, due: DueContext): Promise<ListFilterCounts> {
   const entries = await Promise.all(
     WARRANTY_CHIPS.map(async (chip) => {
-      const { where, dueFilter } = warrantyListQuery(q, filtersForChip(filters, chip), due);
-      const count = dueFilter
-        ? (await prisma.product.findMany({ where, select: WARRANTY_DUE_SELECT })).filter(dueFilter.matches).length
+      const { where, matches } = warrantyListQuery(q, filtersForChip(filters, chip), due);
+      const count = matches
+        ? (await prisma.product.findMany({ where, select: { ...WARRANTY_DUE_SELECT, ...PRODUCT_MISSING_SELECT } })).filter(matches).length
         : await prisma.product.count({ where });
       return [chip, count] as const;
     }),
@@ -90,7 +94,7 @@ export default async function ProductsPage({
   // The Due policy decides the filter, the counts and every card's badge (ADR 0002).
   const due = await getDueContext(now);
 
-  const { where, dueFilter } = warrantyListQuery(q, filters, due);
+  const { where, matches } = warrantyListQuery(q, filters, due);
 
   const [allProducts, counts, inventoryEnabled, { dateFormat, region }, session, trashCount] = await Promise.all([
     prisma.product.findMany({
@@ -105,7 +109,7 @@ export default async function ProductsPage({
     // #514 review — an empty list says how many are in Trash.
     prisma.product.count({ where: restorableFromTrash() }),
   ]);
-  const products = dueFilter ? allProducts.filter(dueFilter.matches) : allProducts;
+  const products = matches ? allProducts.filter(matches) : allProducts;
   // Hidden while a list filter is on (see ProductListClient), so not loaded either.
   const inventoryItems = inventoryEnabled && !hasListFilters(filters)
     ? await prisma.inventoryItem.findMany({

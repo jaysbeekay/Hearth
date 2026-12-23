@@ -13,12 +13,14 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 // delivery pipeline instead of waiting on a timer or re-testing scheduling
 // logic that's already unit-tested (tests/unit/thresholds.test.ts).
 test("crossing a reminder threshold delivers a webhook notification", async ({ page, request }) => {
-  let received: { body: string } | null = null;
+  // Records from earlier specs can come due in the same run, so look for this one's.
+  const received: { event: string; title: string; url: string }[] = [];
+  const payload = () => received.find((p) => p.title === "Webhook Notification Test Contract");
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
-      received = { body: Buffer.concat(chunks).toString("utf8") };
+      received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       res.writeHead(200).end("OK");
     });
   });
@@ -55,13 +57,11 @@ test("crossing a reminder threshold delivers a webhook notification", async ({ p
     });
     expect(cronResponse.ok()).toBe(true);
 
-    await expect.poll(() => received !== null, { timeout: 10_000 }).toBe(true);
-    const payload = JSON.parse(received!.body);
-    expect(payload.event).toBe("contract.expiring");
-    expect(payload.title).toBe("Webhook Notification Test Contract");
+    await expect.poll(payload, { timeout: 10_000 }).toBeTruthy();
+    expect(payload()!.event).toBe("contract.expiring");
     // #352 — the payload links straight back to the record (APP_URL is set
     // to this server in the e2e environment).
-    expect(payload.url).toBe(contractPageUrl);
+    expect(payload()!.url).toBe(contractPageUrl);
 
     await page.goto("/settings/webhooks");
     await expect(page.locator("body")).toContainText("E2E Test Webhook");
@@ -146,7 +146,7 @@ test("a tenancy's lease end delivers a tenancy.expiring webhook and shows on the
     await page.locator("main button[type=submit]").click();
     await expect(page.locator("body")).toContainText("Use a comma-separated list of non-negative numbers");
     // The Default preset (blank) means the household default.
-    await page.getByText(/^Default · /).click();
+    await page.getByText(/^Default \(/).click();
     await page.locator("main button[type=submit]").click();
     await page.waitForURL(/\/rental$/);
 
@@ -208,4 +208,31 @@ test("turning push on and off from the Turn on reminders screen", async ({ page 
   await page.reload();
   await expect(device.getByRole("button", { name: "Notify this device" })).toBeVisible();
   await expect(health).not.toContainText("1 device");
+});
+
+// #819 — turning push on takes a moment (the browser, then the server), so
+// the button says so at once, and a toast confirms it as soon as it's saved.
+test("turning push on in My account says so straight away", async ({ page }) => {
+  await stubPushManager(page);
+  await page.goto("/settings#notifications");
+  const device = page.getByTestId("push-device");
+  const notify = device.getByRole("button", { name: "Notify this device" });
+  await expect(notify).toBeVisible();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/settings", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await notify.click();
+  await expect(device.getByRole("button", { name: "Turning on…" })).toBeDisabled();
+  release();
+
+  await expect(page.locator("[data-toast]")).toContainText("Reminders will show up on this device.");
+  await expect(device).toContainText("Push reminders are on for this device.");
+  await expect(page.locator("#notifications")).toContainText("1 device");
+
+  await device.getByRole("button", { name: "Turn off" }).click();
+  await expect(notify).toBeVisible();
 });

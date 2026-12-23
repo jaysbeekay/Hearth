@@ -15,7 +15,7 @@ export function ArchivedNotice({
 }: {
   archivedAt: Date;
   dateFormat?: string;
-  /** What stops, as a full sentence: "Reminders and Needs attention no longer include its rego…". */
+  /** What stops, as a full sentence: "Reminders and Needs attention no longer include its registration…". */
   effect?: string;
   /** Contracts still Active and linked to it: archiving doesn't end them. */
   activeContracts?: { id: string; title: string }[];
