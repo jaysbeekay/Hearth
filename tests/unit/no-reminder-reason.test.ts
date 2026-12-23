@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { householdDay, type DueContext } from "@/lib/duePolicy";
 import { noReminderReason, reminderEntries, type ReminderRecord } from "@/lib/notifications/reminderSchedule";
 import { reminderSummary } from "@/lib/notifications/reminderSummary";
@@ -198,6 +199,16 @@ describe("a way to turn Reminders on (#809)", () => {
         error: "There's nowhere to send a test yet. Turn on notifications on this device, or set up email.",
         link,
       });
+    });
+
+    it("with only a webhook, which a test can't use", async () => {
+      const user = await createTestUser();
+      const endpoint = await prisma.webhookEndpoint.create({
+        data: { name: "Hook", url: "https://hook.invalid/", createdById: user.id },
+      });
+      expect(await sendTestReminder()).toEqual({ error: "Reminders go to your webhook, and this test can't check that. To try one here, turn on notifications on this device, or set up email.", link });
+      await prisma.webhookEndpoint.update({ where: { id: endpoint.id }, data: { enabled: false } });
+      expect((await sendTestReminder())?.error).toMatch(/^There's nowhere to send a test yet\./);
     });
 
     it("when sending it failed", async () => {

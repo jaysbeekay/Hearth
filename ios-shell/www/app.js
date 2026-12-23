@@ -1796,25 +1796,31 @@ async function scanIntoForm(form) {
   );
 }
 
-// #789: shown while a Contract's or Warranty's end date is blank.
-function updateEndDateNote(form) {
-  const note = form?.querySelector("[data-no-end-date]");
-  if (note) note.hidden = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
-}
-
 // #806: an auto-renewing Contract reminds before its notice deadline, so
 // without a notice period it gets no Reminders.
 function lacksNoticePeriod(renewalType, days) {
   return renewalType === "AUTO_RENEW" && !(Number(days) > 0);
 }
 
-// Shown while a Contract auto-renews and its notice period is empty or 0. The
-// end date note is for the Contracts that do need one.
-function updateRenewalNotes(form) {
-  const renewal = form?.elements.namedItem("renewalType")?.value;
-  if (!renewal) return;
-  form.querySelector("[data-no-notice-period]").hidden = !lacksNoticePeriod(renewal, fieldValue(form, "noticePeriodDays"));
-  if (renewal === "AUTO_RENEW") form.querySelector("[data-no-end-date]").hidden = true;
+// #806: the notice deadline counts back from the end date, so with both
+// missing the note asks for both, in place of the end date note.
+function noticePeriodNote(hasEndDate) {
+  return `This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add ${hasEndDate ? "a notice period" : "an end date and a notice period"} to get reminders.`;
+}
+
+// #789, #806: the notes for what a Contract or Warranty still needs before it
+// can be reminded about, kept up to date as the fields change.
+function updateReminderNotes(form) {
+  const endNote = form?.querySelector("[data-no-end-date]");
+  if (!endNote) return;
+  const hasEndDate = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+  const noticeNote = form.querySelector("[data-no-notice-period]");
+  const needsNotice = Boolean(noticeNote) && lacksNoticePeriod(form.elements.namedItem("renewalType").value, fieldValue(form, "noticePeriodDays"));
+  if (noticeNote) {
+    noticeNote.hidden = !needsNotice;
+    noticeNote.textContent = noticePeriodNote(hasEndDate);
+  }
+  endNote.hidden = hasEndDate || needsNotice;
 }
 
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
@@ -1832,8 +1838,7 @@ function prefillFromScan(form, text) {
     control.value = value;
     if (control.value === value) filled += 1;
   }
-  updateEndDateNote(form);
-  updateRenewalNotes(form);
+  updateReminderNotes(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -5166,10 +5171,10 @@ function formFields(type, row) {
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
-        <p class="muted" data-no-end-date ${row?.end_date || row?.renewal_type === "AUTO_RENEW" ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
+        <p class="muted" data-no-end-date ${row?.end_date || lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
         <label>Renewal type<select name="renewalType">${[...RENEWAL_LABELS].map(([value, label]) => `<option value="${value}" ${value === (row?.renewal_type ?? "MANUAL_RENEWAL") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <label>Notice period (days)<input name="noticePeriodDays" type="number" min="0" step="1" value="${escapeAttr(row?.notice_period_days ?? "")}" /></label>
-        <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.</p>
+        <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>${noticePeriodNote(Boolean(row?.end_date))}</p>
         <label>Cost<input name="cost" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -7290,8 +7295,7 @@ mobileView.addEventListener("change", markFormDirty);
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
-  updateEndDateNote(event.target.closest?.("form"));
-  updateRenewalNotes(event.target.closest?.("form"));
+  updateReminderNotes(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");
