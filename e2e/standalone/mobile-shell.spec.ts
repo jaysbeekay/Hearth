@@ -2878,6 +2878,32 @@ test("standalone Due policy port gives every shared case's entries (#386)", asyn
   }
 });
 
+// #793 — the same words as the web's describeThresholds (reminder-presets.test.ts).
+test("a record's reminder days are in words, and marked when they're the default (#793)", async ({ page }) => {
+  const cases: [string | null, string][] = [
+    ["1", "1 day before"],
+    ["7", "7 days before"],
+    ["1,60,30", "60, 30 and 1 days before"],
+    [null, "30, 14, 7 and 1 days before (default)"],
+    // Nothing usable in it, so the default applies.
+    ["soon", "30, 14, 7 and 1 days before (default)"],
+  ];
+  await page.addInitScript((days) => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    days.forEach((reminder_days_before, i) =>
+      rows.contracts.push({ id: `days-${i}`, title: `Days Plan ${i}`, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-12-01", reminder_days_before, updated_at: "2099-01-01T00:00:00.000Z" }),
+    );
+  }, cases.map(([days]) => days));
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  for (const [i, [, words]] of cases.entries()) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await view.getByRole("button", { name: new RegExp(`Days Plan ${i}`) }).click();
+    await expect(view.getByText(words, { exact: true })).toBeVisible();
+  }
+});
+
 // #536 — the household default Reminder thresholds are a device setting:
 // records with none of their own follow it for Due soon and device reminders,
 // and saving it reschedules them.

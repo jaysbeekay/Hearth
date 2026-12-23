@@ -73,6 +73,7 @@ describe("thresholdsHint", () => {
 
   it("words a single threshold and a list", () => {
     expect(describeThresholds([1])).toBe("1 day");
+    expect(describeThresholds([7])).toBe("7 days");
     expect(describeThresholds([1, 60, 30])).toBe("60, 30 and 1 days");
   });
 });
