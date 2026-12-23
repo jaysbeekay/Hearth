@@ -89,6 +89,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scanning a receipt as an Item no longer takes the shop's name as the brand**
+  (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
+  warranty, and the model and serial number are read too.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.
