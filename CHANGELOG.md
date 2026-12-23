@@ -111,6 +111,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **iOS app: the privacy manifest declares UserDefaults** (#835). The app
+  keeps the saved server address there. App Store Connect can refuse an
+  upload that doesn't declare it.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
