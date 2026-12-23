@@ -26,6 +26,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The phone app asks for your currency the first time you use it without a
+  server** (#818), instead of assuming Australian dollars. It suggests the
+  one for the phone's region. The currency in Settings is now a list, with
+  the web app's currencies. Phones already in use keep their currency, and
+  restoring a backup on a new phone brings the backup's.
 - **The upload screen is clearer, above all on a phone** (#792). Touch screens
   show a "Choose a photo or PDF" button instead of "Drag a file here". "File
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
@@ -45,6 +50,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   server doesn't answer over https, the app offers `http://` and says it isn't
   encrypted; it never switches by itself. Other addresses still need https, and
   the message now says why.
+- **The phone app's standalone mode has icons on its bottom tabs** (#814).
+  Dashboard, Contracts, Warranties, Documents and More each show the same
+  icon as the web version's bottom bar, above the label.
+  If Android's font size setting makes the labels too big to fit, they are cut
+  short with "…" and every tab stays on the screen.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -167,6 +177,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   test says it can't check that. Everyone gets the link, because
   anyone can turn on notifications for their own device. ntfy is now called
   "the ntfy app".
+- **Dashboard buttons stay inside their card on a small phone** (#897). On a
+  320px wide screen a row with several buttons, such as Cancel, Snooze and
+  Renew, ran past the card's edge. The buttons now wrap onto a second line.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
@@ -175,6 +188,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   page now points admins to the steps in the README, "Locked out of your own
   Hearth?". If you use the command and then go back to an older version,
   Household settings → Security won't load there until you update again.
+- **A scan that was refused no longer reads as one that found nothing** (#827).
+  Past the scan limit, the Inbox and Upload said they couldn't detect anything
+  in the document. They now say it wasn't scanned and when to scan again, and
+  have a "Scan again" button that keeps what you typed.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
