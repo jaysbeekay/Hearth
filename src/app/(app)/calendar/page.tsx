@@ -13,6 +13,7 @@ import { longMonthName, shortMonthName } from "@/lib/dateParts";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { CalendarSubscribeButton } from "@/components/CalendarSubscribeButton";
+import { ListPageHeader } from "@/components/ListPageHeader";
 import type { CalendarEvent } from "@/lib/calendarEvents";
 import { cardClass, chipClass, emptyStateClass, inlineLinkClass, pillClass } from "@/lib/ui";
 import { BellOff } from "lucide-react";
@@ -98,16 +99,12 @@ export default async function CalendarPage({
           memberCount={memberCount}
         />
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-medium">Upcoming</h1>
-          <p className="text-sm text-muted">
-            What&apos;s coming up across contracts, warranties, vehicles, trips and properties, from
-            today to the horizon you pick. Anything overdue is in Needs attention on the dashboard.
-          </p>
-        </div>
+      <ListPageHeader
+        title="Upcoming"
+        description="What's coming up across contracts, warranties, vehicles, trips and properties, from today to the horizon you pick. Anything overdue is in Needs attention on the dashboard."
+      >
         <CalendarSubscribeButton hasToken={Boolean(user?.icalTokenHash)} appUrl={isAppUrlConfigured() ? env.appUrl : null} />
-      </div>
+      </ListPageHeader>
 
       <div className="flex flex-wrap gap-2">
         {horizons.map((h) => (
