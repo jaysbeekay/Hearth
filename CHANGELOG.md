@@ -7,6 +7,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Plainer words for reminders** (#793). "Turn on reminders" lists its options
+  without numbers, because one is enough, and says ntfy is a free notification
+  app. "Reminder health" is now "Reminders", and days read "30, 14, 7 and 1
+  days before". Every member sees the dashboard's "Turn on reminders" row, not
+  only admins, and the dashboard names the details that are missing.
+- **"On for this phone"** (#796). In the phone app, a member who turned on
+  reminders for their phone is told so, instead of that reminders can't be
+  delivered. The household's own warning stays until email, push, ntfy or a
+  webhook is set up. Standalone mode now says "Phone reminders" too.
+
 ### Security
 
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
