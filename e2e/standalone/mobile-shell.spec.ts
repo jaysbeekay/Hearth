@@ -643,7 +643,10 @@ test.beforeEach(async ({ page }) => {
             // "hearth-test-query-error" names text whose queries fail.
             const failing = testFlag("hearth-test-query-error");
             if (failing && statement.includes(failing)) throw new Error("Bridge timed out");
-            return { values: rowsFor(statement, values) };
+            const rows = rowsFor(statement, values) as Record<string, unknown>[];
+            // The iOS plugin puts a row of column names before any results (#782).
+            const ios = (testFlag("hearth-test-platform") ?? "ios") === "ios";
+            return { values: ios && rows.length > 0 ? [{ ios_columns: Object.keys(rows[0]) }, ...rows] : rows };
           },
           // Recorded like run(), one entry per statement, tagged so a test
           // can tell the statements went in together.
@@ -1309,11 +1312,14 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
   expect(snapshot?.scheduledNotifications.some((notification) => notification.extra?.recordId === "contract-1")).toBe(false);
+  // #787: an exact alarm would send Android people to its settings page.
+  expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 
@@ -1732,6 +1738,51 @@ test("standalone restore keeps only allowed document types", async ({ page }) =>
   expect(inserted("document-png")?.values).toContain("image/png");
 });
 
+// #734 — the other half of #712: opening a restored document never uses a type
+// uploads don't allow, even on a row restored before Restore checked types.
+test("standalone opens a restored text/html document as a plain download type", async ({ page }) => {
+  await openBackupSettings(page);
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const rows: Record<string, unknown>[] = harness.rowsByTable.documents;
+    rows.push({ ...rows[0], id: "document-html", owner_type: "contract", owner_id: "contract-1", filename: "crafted.html", mime_type: "text/html", version: 1 });
+  });
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+
+  const opened = await page.evaluateHandle(() => {
+    const blobTypes = new Map<string, string>();
+    const types: (string | undefined)[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      const url = createObjectURL(blob);
+      blobTypes.set(url, blob.type);
+      return url;
+    };
+    window.open = (url) => {
+      types.push(blobTypes.get(String(url)));
+      return null;
+    };
+    return types;
+  });
+  const openButton = documentCard(page, "crafted.html").getByRole("button", { name: "Open", exact: true });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream"]);
+
+  // The same document as an older restore left it, with the backup's type.
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const row = (harness.rowsByTable.documents as Record<string, unknown>[]).find((candidate) => candidate.id === "document-html");
+    if (!row) throw new Error("document-html was not restored");
+    row.mime_type = "text/html";
+  });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream", "application/octet-stream"]);
+});
+
 test("standalone Merge keeps a local edit that ties on version unless the backup's is later", async ({ page }) => {
   await openBackupSettings(page);
   const { text } = await exportBackup(page);
@@ -1875,6 +1926,54 @@ test("standalone still merges an older unencrypted JSON backup", async ({ page }
   // Merge keeps what was already on the phone.
   expect(rowsByTable.contracts.map((row) => row.title)).toContain("Broadband Plan");
   expect(sqliteRuns.some((run) => run.statement.startsWith("DELETE FROM"))).toBe(false);
+});
+
+for (const mode of ["merge", "replace"] as const) {
+  test(`standalone restores a backup an iPhone made with the column-name row in it, by ${mode} (#782)`, async ({ page }) => {
+    await openBackupSettings(page);
+    const contract = {
+      id: "contract-from-iphone",
+      title: "From An iPhone",
+      category: "OTHER",
+      status: "ACTIVE",
+      currency: "AUD",
+      created_at: "2099-01-01T00:00:00.000Z",
+      updated_at: "2099-01-01T00:00:00.000Z",
+      version: 1,
+    };
+    const backup = {
+      kind: "hearth-standalone-backup",
+      version: 1,
+      schemaVersion: 7,
+      tables: { contracts: [{ ios_columns: Object.keys(contract) }, contract] },
+    };
+    await restoreFile(page, JSON.stringify(backup), { mode, name: "hearth-backup.json" });
+    await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+    const { rowsByTable } = await backupHarness(page);
+    expect(rowsByTable.contracts.map((row) => row.title)).toContain("From An iPhone");
+  });
+}
+
+test("standalone drops the iOS plugin's column-name row from every query (#782)", async ({ page }) => {
+  await page.locator('.bottom-nav [data-record-type="contracts"]').click();
+  await expect(page.locator('[data-open-record="contracts"]')).toHaveCount(1);
+  await expect(page.locator('[data-open-record="contracts"]')).toContainText("Broadband Plan");
+
+  const { mock, backup } = await page.evaluate(async () => {
+    const shell = window as unknown as {
+      Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } };
+      readBackupTables: () => Promise<{ tables: Record<string, Record<string, unknown>[]> }>;
+    };
+    return {
+      mock: (await shell.Capacitor.Plugins.CapacitorSQLite.query({ statement: "SELECT * FROM contracts" })).values,
+      backup: (await shell.readBackupTables()).tables,
+    };
+  });
+  // The mock does return the row, as the iOS plugin does.
+  expect(mock[0]).toHaveProperty("ios_columns");
+  const rows = Object.values(backup).flat();
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter((row) => "ios_columns" in row)).toEqual([]);
 });
 
 test("standalone dashboard asks for a backup until one is made", async ({ page }) => {
@@ -3314,7 +3413,7 @@ const deletedDocuments = (runs: Run[]) => runs.filter((run) => run.statement ===
 async function savedDocuments(page: ShellPage) {
   return page.evaluate(async () => {
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } } }).Capacitor.Plugins.CapacitorSQLite;
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values;
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row));
   });
 }
 
@@ -3923,7 +4022,7 @@ test("standalone the purge statements leave a row that is no longer in Trash alo
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: Sqlite } } }).Capacitor.Plugins.CapacitorSQLite;
     await sqlite.run({ statement: "UPDATE documents SET deleted_at = NULL, version = version + 1 WHERE id = ?", values: ["version-2"] });
     await (window as unknown as { purgeDocument: (id: string) => Promise<unknown> }).purgeDocument("version-2");
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.map((row) => [row.id, row.supersedes_id]);
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row)).map((row) => [row.id, row.supersedes_id]);
   });
   // purgeDocument re-reads the row, finds it live and does nothing.
   expect(result).toContainEqual(["version-2", "version-1"]);

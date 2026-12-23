@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.text.InputType;
+import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import androidx.activity.result.ActivityResult;
@@ -17,6 +18,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Android counterpart of the iOS ServerConfigPlugin (ServerConfigPlugin.swift).
@@ -28,7 +30,7 @@ import java.io.InputStream;
  *  1. Opens a system file-picker for .p12/.pfx files.
  *  2. Shows a native password dialog.
  *  3. Parses the PKCS12 with the user's password (background thread).
- *  4. Re-stores with a fixed internal password in filesDir/client.p12.
+ *  4. Saves it encrypted with an Android Keystore key (ClientCertManager).
  *  5. Returns { label } to JS (matches the iOS API surface).
  *  MtlsWebViewClient.onReceivedClientCertRequest then loads the stored
  *  credential and calls request.proceed(key, chain) automatically.
@@ -40,6 +42,10 @@ public class ServerConfigPlugin extends Plugin {
     static final String SERVER_URL_KEY = "server_url";
     private static final String CERT_LABEL_KEY = "cert_label";
 
+    // #781: whether a page of the saved server has loaded since getServerUrl
+    // was last called. Set by MtlsWebViewClient.
+    final AtomicBoolean serverOpened = new AtomicBoolean(false);
+
     // Only touched on the UI thread (onBundledPage and the dialog's buttons).
     private boolean importPromptShowing = false;
 
@@ -50,6 +56,7 @@ public class ServerConfigPlugin extends Plugin {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE);
         JSObject result = new JSObject();
         result.put("url", prefs.getString(SERVER_URL_KEY, ""));
+        result.put("opened", serverOpened.getAndSet(false));
         call.resolve(result);
     }
 
@@ -225,7 +232,10 @@ public class ServerConfigPlugin extends Plugin {
 
                 JSObject result = new JSObject();
                 result.put("label", label);
-                call.resolve(result);
+                // #757: WebView remembers a refused certificate request until
+                // the app restarts, so the new certificate would go unused.
+                getActivity().runOnUiThread(() ->
+                        WebView.clearClientCertPreferences(() -> call.resolve(result)));
 
             } catch (Exception e) {
                 String msg = e.getMessage();

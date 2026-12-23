@@ -63,7 +63,7 @@ const EXTRACTORS: { name: string; extract: Extractor; keys: string[] }[] = [
     extract: extractContractFields,
     keys: ["title", "provider", "contractNumber", "startDate", "endDate", "cost", "billingFrequency", "contactName", "contactPhone", "contactEmail"],
   },
-  { name: "invoice", extract: extractInvoiceFields, keys: ["description", "manufacturer", "model", "vendor", "serialNumber", "purchaseDate", "price"] },
+  { name: "invoice", extract: extractInvoiceFields, keys: ["description", "manufacturer", "model", "vendor", "serialNumber", "purchaseDate", "price", "warrantyEndDate"] },
   { name: "lease", extract: extractLeaseFields, keys: ["weeklyRent", "tenantName", "leaseStart", "leaseEnd", "bondAmount"] },
   {
     name: "rental statement",
