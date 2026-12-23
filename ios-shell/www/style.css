@@ -325,8 +325,9 @@ button:disabled {
   bottom: 0;
   left: 0;
   display: grid;
-  /* Equal columns, until a narrow phone needs the longer labels' room. */
-  grid-template-columns: repeat(5, 1fr);
+  /* Equal columns, until a narrow phone needs the longer labels' room.
+     More, the shortest, keeps a 44px tap area. */
+  grid-template-columns: repeat(4, 1fr) minmax(44px, 1fr);
   padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -340,7 +341,8 @@ button:disabled {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  /* app.js lowers this when enlarged text wouldn't fit. */
+  font-size: var(--nav-label-size, 12px);
 }
 
 .nav-item svg {

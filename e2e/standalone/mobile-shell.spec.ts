@@ -951,6 +951,37 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
   expect(barHeight).toBeLessThanOrEqual(room);
 });
 
+// Android's font size setting enlarges the WebView's text, whatever its CSS
+// size. No browser setting does that here, so the test multiplies the label
+// size the app asks for, which is what Android does.
+for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3]] as const) {
+  test(`standalone tab labels don't overlap or clip with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: calc(var(--nav-label-size, 12px) * ${scale}); }` });
+    const measure = () => page.locator(".bottom-nav .nav-item").evaluateAll((tabs) =>
+      tabs.map((el) => {
+        const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+        const range = document.createRange();
+        range.selectNodeContents(text!);
+        const [tab, label] = [el.getBoundingClientRect(), range.getBoundingClientRect()];
+        return { left: label.left, right: label.right, tabLeft: tab.left, tabRight: tab.right, tabHeight: tab.height, size: parseFloat(getComputedStyle(el).fontSize) };
+      }),
+    );
+    await expect.poll(async () => (await measure()).at(-1)!.tabRight).toBeLessThanOrEqual(width + 0.5);
+    let previousRight = 0;
+    for (const tab of await measure()) {
+      expect(tab.left).toBeGreaterThanOrEqual(tab.tabLeft);
+      expect(tab.right).toBeLessThanOrEqual(tab.tabRight);
+      expect(tab.left - previousRight).toBeGreaterThanOrEqual(previousRight === 0 ? 0 : 4);
+      previousRight = tab.right;
+      expect(tab.tabRight - tab.tabLeft).toBeGreaterThanOrEqual(44);
+      expect(tab.tabHeight).toBeGreaterThanOrEqual(44);
+      // Labels give up only the enlargement there is no room for.
+      expect(tab.size).toBeGreaterThanOrEqual(11);
+    }
+  });
+}
+
 test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.

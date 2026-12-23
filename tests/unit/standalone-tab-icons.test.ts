@@ -13,19 +13,25 @@ const webIcons: Record<string, LucideIcon> = Object.fromEntries(
 );
 webIcons.More = MoreHorizontal;
 
-const shapes = (markup: string) =>
-  [...markup.matchAll(/<(path|rect|circle) ([^>]*?)\s*\/?>/g)].map(([, tag, attributes]) => [
-    tag,
-    ...[...attributes.matchAll(/[\w-]+="[^"]*"/g)].map((m) => m[0]).sort(),
-  ]);
+/** An icon's viewBox and every element drawn in it, attributes sorted. */
+function drawing(svg: string) {
+  return {
+    viewBox: svg.match(/viewBox="([^"]*)"/)?.[1],
+    elements: [...svg.matchAll(/<(?!svg)([a-z]+) ([^>]*?)\s*\/?>/g)].map(([, tag, attributes]) => [
+      tag,
+      ...[...attributes.matchAll(/[\w-]+="[^"]*"/g)].map((m) => m[0]).sort(),
+    ]),
+  };
+}
+
+const shellIcons = new Map(
+  [...html.matchAll(/<button class="nav-item"[^>]*>\s*(<svg[\s\S]*?<\/svg>)\s*(\w+)\s*<\/button>/g)].map(([, svg, label]) => [label, svg]),
+);
 
 describe("standalone tab icons", () => {
   it.each(["Dashboard", "Contracts", "Warranties", "Documents", "More"])("%s matches the web's icon", (label) => {
-    const button = [...html.matchAll(/<button class="nav-item"[\s\S]*?<\/button>/g)]
-      .map((m) => m[0])
-      .find((b) => b.replace(/<[^>]*>/g, "").trim() === label);
-    const expected = shapes(renderToStaticMarkup(createElement(webIcons[label])));
-    expect(expected.length).toBeGreaterThan(0);
-    expect(shapes(button ?? "")).toEqual(expected);
+    const expected = drawing(renderToStaticMarkup(createElement(webIcons[label])));
+    expect(expected.elements.length).toBeGreaterThan(0);
+    expect(drawing(shellIcons.get(label) ?? "")).toEqual(expected);
   });
 });
