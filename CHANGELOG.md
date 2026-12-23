@@ -35,6 +35,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
@@ -130,11 +135,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   on an iPhone before this fix can be restored again.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
+- **The Inbox keeps what you typed when two scans overlap** (#789). If a
+  document was scanned twice at once, such as after changing its type, the
+  slower scan could overwrite your edits. Only the newest scan now fills in
+  the row.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **Hearth says when a missing end date means no reminders** (#789). A
+  contract or warranty with a blank end date now shows a short note on every
+  form, Upload and the Inbox included, and the saved record has an "Add end
+  date" button. You can still save without one, and contracts that renew
+  automatically aren't asked.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

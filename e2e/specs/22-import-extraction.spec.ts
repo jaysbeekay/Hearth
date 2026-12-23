@@ -255,6 +255,60 @@ test.describe("bulk document import and extraction", () => {
     await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
   });
 
+  // #789 — a record saved with no end date gets no Reminders. The note says so
+  // before saving, after "Save all", and on the record, and never blocks.
+  test("a missing end date is pointed out before and after saving", async ({ page }) => {
+    test.setTimeout(120_000);
+    const note = "Without an end date, Hearth can't remind you.";
+    const names = [`undated-a-${Date.now()}`, `undated-b-${Date.now()}`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({
+        name: `${name}.pdf`,
+        mimeType: "application/pdf",
+        buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Serial number: FD9911", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+      })),
+    );
+    for (const name of names) {
+      await expect(page.getByRole("combobox", { name: `File as ${name}.pdf` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    }
+    await expect(page.getByText(note)).toHaveCount(2);
+    const end = page.locator('input[id$="-warrantyEndDate"]').first();
+    await end.fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(1);
+    await end.fill("");
+    await expect(page.getByText(note)).toHaveCount(2);
+
+    await page.getByRole("combobox", { name: `File as ${names[1]}.pdf` }).selectOption("CONTRACT");
+    await expect(page.getByText(note)).toHaveCount(2);
+    await page.locator('input[id$="-provider"]').first().fill("Bosch");
+
+    await page.getByRole("button", { name: /^Save all/ }).click();
+    await expect(page.getByText("2 saved without an end date. Hearth can't remind you about them.")).toBeVisible({ timeout: 30_000 });
+
+    await page.goto(`/products?q=${names[0]}`);
+    await page.getByRole("link", { name: names[0] }).first().click();
+    await page.getByRole("link", { name: "Add end date" }).click();
+    await expect(page).toHaveURL(/\/products\/[^/]+\/edit#warrantyEndDate$/);
+    await expect(page.getByText(note)).toBeVisible();
+    await page.locator("#warrantyEndDate").fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(0);
+    await page.locator("main button[type=submit]").first().click();
+    await page.waitForURL(/\/products\/(?!new$)[^/]+$/);
+    await expect(page.getByRole("link", { name: "Add end date" })).toHaveCount(0);
+  });
+
+  test("a contract that auto-renews isn't asked for an end date", async ({ page }) => {
+    const note = page.getByText("Without an end date, Hearth can't remind you.");
+    await page.goto("/contracts/new");
+    await expect(note).toBeVisible();
+    await page.locator("details:has(#renewalType)").evaluate((el) => ((el as HTMLDetailsElement).open = true));
+    await page.locator("#renewalType").selectOption("AUTO_RENEW");
+    await expect(note).toBeHidden();
+    await page.locator("#renewalType").selectOption("FIXED_TERM");
+    await expect(note).toBeVisible();
+  });
+
   // #358 — "Apply to selected" sets a field on several files at once, and
   // "Save all" lands on one Quick check screen with every record whose scan
   // was too thin to count as reviewed (#359), confirmed together.
