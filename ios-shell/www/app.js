@@ -538,6 +538,11 @@ function navCurrentFor(button, route) {
   return null;
 }
 
+// The standalone screens with an on-screen Back.
+function hasBack(route) {
+  return ["detail", "form"].includes(route) || isSecondaryRoute(route);
+}
+
 function isSecondaryRoute(route) {
   return ["more", "search", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
 }
@@ -673,6 +678,12 @@ function normalizeUrl(raw) {
 
 function recordAttempt(url) {
   localStorage.setItem(LAST_ATTEMPT_KEY, JSON.stringify({ url, ts: Date.now() }));
+  sessionStorage.setItem(LAST_ATTEMPT_KEY, url);
+}
+
+function forgetAttempt() {
+  localStorage.removeItem(LAST_ATTEMPT_KEY);
+  sessionStorage.removeItem(LAST_ATTEMPT_KEY);
 }
 
 // `path` is a Siri route's server path (#533), from the fixed list in
@@ -697,6 +708,12 @@ function navigateToConnectedServer(rawUrl, path = "") {
 }
 
 function recentFailedAttempt() {
+  // #781: session storage lasts as long as this web view. If it holds an
+  // attempt, that load failed and the native side came back here, however long
+  // that took. A new launch or a newly saved address starts without one, and
+  // openConnected() drops one whose server did open.
+  const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
+  if (tried) return tried;
   try {
     const raw = localStorage.getItem(LAST_ATTEMPT_KEY);
     if (!raw) return null;
@@ -1999,16 +2016,44 @@ function contractFieldsFromText(text) {
   };
 }
 
+// "Manufacturer warranty: 24 months" and "Brand new" aren't brands (#788).
+// tests/fixtures/invoice-scan-cases.json runs against this and the server.
+const SCAN_MANUFACTURER =
+  /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
+const SCAN_WARRANTY_END =
+  /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
+
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't an end date.
+const SCAN_LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
+
+// The date after the label, or alone at the start of the next line.
+function scanWarrantyEndDate(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const label = SCAN_WARRANTY_END.exec(lines[i]);
+    if (!label) continue;
+    const rest = lines[i].slice(label.index + label[0].length);
+    const next = lines[i + 1] ?? "";
+    const date = SCAN_LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
+    const iso = date ? scanMatchDate(date[1]) : undefined;
+    if (iso) return iso;
+  }
+  return undefined;
+}
+
 // Keys are the warranty form's input names.
 function productFieldsFromText(text) {
   return {
     vendor: scanCompanyLine(text),
-    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, /[:#]?\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/),
+    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, SCAN_MANUFACTURER),
     model: scanLabeledValue(text, /model\s*(no\.?|number)?\s*[:#]/i, /[:#]\s*([A-Za-z0-9-/]{2,40})\s*$/),
     description: scanLabeledValue(text, /(product|item)\s*(name|description)?\s*[:#]/i, /[:#]\s*(.{3,100})\s*$/),
     serialNumber: scanLabeledValue(text, /(serial\s*(no\.?|number)?|s\/n|imei)/i, /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/),
     purchaseDate: scanLabeledDate(text, /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i),
     price: scanCost(text),
+    warrantyEndDate: scanWarrantyEndDate(text),
   };
 }
 // ---------------------------------------------------------------------------
@@ -2105,36 +2150,87 @@ function showPaywallStatus(message, ok = false) {
   showStatus(paywallStatus, message, ok);
 }
 
-async function showPaywall() {
+// #791: what the store library says goes to the log, never to the screen. API
+// keys (appl_…, goog_…) are cut out in case a message quotes one.
+function logPurchaseError(step, error) {
+  const detail = String(error?.message ?? error).replace(/\b[a-z]{2,5}_[A-Za-z0-9]{8,}/g, "[key]");
+  console.error(`[purchases] ${step} failed:`, error?.code ?? "no code", detail);
+}
+
+async function showPaywall({ checkFailed = false } = {}) {
   show("paywall");
   const priceEl = $("paywall-price");
   const buyButton = $("paywall-buy-button");
+  const retryButton = $("paywall-retry-button");
   priceEl.textContent = "Loading price…";
   buyButton.disabled = true;
+  retryButton.hidden = true;
+  paywallStatus.hidden = true;
   try {
     const pkg = await fetchStandalonePackage();
     if (pkg) {
       priceEl.textContent = `${pkg.product.priceString} — one-time purchase, unlocks forever on this device.`;
       buyButton.disabled = false;
     } else {
-      priceEl.textContent = "Standalone unlock is not available for purchase right now.";
+      priceEl.textContent = "This purchase isn't available right now. Try again later.";
+      retryButton.hidden = false;
+    }
+    if (checkFailed) {
+      showPaywallStatus("Couldn't check whether you've already bought this. If you have, tap Restore purchases.");
     }
   } catch (error) {
-    priceEl.textContent = "Could not load purchase details.";
-    showPaywallStatus(error.message || "Could not load purchase details.");
+    logPurchaseError("load price", error);
+    priceEl.textContent = "Couldn't load the price. Check your internet connection and try again.";
+    retryButton.hidden = false;
   }
 }
 
 async function openStandalone() {
+  let checkFailed = false;
   const unlocked = await isStandaloneUnlocked().catch((error) => {
-    showPaywallStatus(error.message || "Could not check purchase status.");
+    logPurchaseError("check purchase", error);
+    checkFailed = true;
     return false;
   });
   if (unlocked) {
     await enterStandaloneApp();
     return;
   }
-  await showPaywall();
+  await showPaywall({ checkFailed });
+}
+
+// Runs a Buy or Restore, then opens the app if it unlocked it. Opening is
+// apart from the purchase, so a failure there never reads as a failed payment.
+async function unlockFromPaywall(button, { step, busy, locked, failed, unlock }) {
+  button.disabled = true;
+  showPaywallStatus(busy, true);
+  let unlocked = false;
+  try {
+    try {
+      unlocked = await unlock();
+    } catch (error) {
+      if (error?.userCancelled) {
+        showPaywallStatus("Purchase cancelled.");
+        return;
+      }
+      logPurchaseError(step, error);
+      showPaywallStatus(failed);
+      return;
+    }
+    if (!unlocked) {
+      showPaywallStatus(locked);
+      return;
+    }
+    await enterStandaloneApp();
+  } catch (error) {
+    console.error("[standalone] opening after unlock failed:", error);
+    show("paywall");
+    showPaywallStatus("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
+  } finally {
+    button.disabled = false;
+    // Paid for, so there is nothing left to buy even if opening failed.
+    if (unlocked) $("paywall-buy-button").disabled = true;
+  }
 }
 
 async function enterStandaloneApp() {
@@ -2158,7 +2254,10 @@ async function openConnected() {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
     return;
   }
-  const { url } = await ServerConfig.getServerUrl();
+  // `opened`: the server's page has loaded since the last time this was asked,
+  // so it was a later page that failed. Connect again, as on a new launch.
+  const { url, opened } = await ServerConfig.getServerUrl();
+  if (opened) forgetAttempt();
   if (url) $("server-url").value = url;
 }
 
@@ -2170,7 +2269,7 @@ async function autoConnectIfSaved() {
   $("server-url").value = normalizedUrl;
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
-    localStorage.removeItem(LAST_ATTEMPT_KEY);
+    forgetAttempt();
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
     return;
   }
@@ -2254,7 +2353,7 @@ async function render() {
   };
   viewTitle.textContent = titleMap[route] ?? "Hearth";
   viewKicker.textContent = route === "dashboard" ? "Standalone" : "Private local records";
-  const canGoBack = ["detail", "form", "search", "more", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
+  const canGoBack = hasBack(route);
   backButton.classList.toggle("is-hidden", !canGoBack);
   backButton.toggleAttribute("aria-hidden", !canGoBack);
   backButton.disabled = !canGoBack;
@@ -2880,6 +2979,9 @@ function reminderNotificationPlans(target) {
               ? `Cancel by ${readableDate(target.dueDate)} or it renews (${threshold} days to go).`
               : `${target.kind} is due ${readableDate(target.dueDate)} (${threshold} days to go).`,
         schedule: { at },
+        // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
+        // open its settings to ask for one.
+        isExactNotification: false,
         channelId: REMINDER_CHANNEL_ID,
         extra: {
           source: "hearth-standalone",
@@ -6875,41 +6977,35 @@ $("choose-connected").addEventListener("click", async () => {
   await openConnected();
 });
 
-$("paywall-buy-button").addEventListener("click", async () => {
-  const button = $("paywall-buy-button");
+$("paywall-retry-button").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
   button.disabled = true;
-  showPaywallStatus("Processing purchase…", true);
   try {
-    const unlocked = await purchaseStandaloneUnlock();
-    if (unlocked) {
-      await enterStandaloneApp();
-      return;
-    }
-    showPaywallStatus("Purchase completed, but standalone mode is still locked. Try Restore purchases.");
-  } catch (error) {
-    showPaywallStatus(error?.userCancelled ? "Purchase cancelled." : error.message || "Purchase failed.");
+    await openStandalone();
   } finally {
     button.disabled = false;
   }
 });
 
-$("paywall-restore-button").addEventListener("click", async () => {
-  const button = $("paywall-restore-button");
-  button.disabled = true;
-  showPaywallStatus("Restoring purchases…", true);
-  try {
-    const unlocked = await restoreStandalonePurchase();
-    if (unlocked) {
-      await enterStandaloneApp();
-      return;
-    }
-    showPaywallStatus("No previous purchase found for this account.");
-  } catch (error) {
-    showPaywallStatus(error.message || "Could not restore purchases.");
-  } finally {
-    button.disabled = false;
-  }
-});
+$("paywall-buy-button").addEventListener("click", (event) =>
+  unlockFromPaywall(event.currentTarget, {
+    step: "buy",
+    busy: "Processing purchase…",
+    locked: "Purchase completed, but standalone mode is still locked. Try Restore purchases.",
+    failed: "The purchase didn't finish. Try again, or tap Restore purchases if you were charged.",
+    unlock: purchaseStandaloneUnlock,
+  }),
+);
+
+$("paywall-restore-button").addEventListener("click", (event) =>
+  unlockFromPaywall(event.currentTarget, {
+    step: "restore",
+    busy: "Restoring purchases…",
+    locked: "No previous purchase found for this account.",
+    failed: "Couldn't restore purchases. Check your internet connection and try again.",
+    unlock: restoreStandalonePurchase,
+  }),
+);
 
 switchModeButton.addEventListener("click", async () => {
   await prefRemove(MODE_KEY);
@@ -6919,11 +7015,27 @@ switchModeButton.addEventListener("click", async () => {
 
 backButton.addEventListener("click", goBack);
 
+async function backToModeScreen() {
+  await prefRemove(MODE_KEY);
+  show("mode");
+}
+
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    await prefRemove(MODE_KEY);
-    show("mode");
-  });
+  button.addEventListener("click", backToModeScreen);
+});
+
+// #833: Android's Back button or gesture does what the on-screen Back does,
+// and leaves the app from a screen without one. Without a listener the App
+// plugin ignores Back here, as these screens add no web history. iOS never
+// sends this, and a connected server's pages keep their own history.
+AppLifecycle?.addListener?.("backButton", () => {
+  if (!connectedScreen.hidden || !paywallScreen.hidden) {
+    backToModeScreen().catch(() => undefined);
+  } else if (!standaloneScreen.hidden && hasBack(state.route)) {
+    goBack();
+  } else {
+    AppLifecycle.minimizeApp().catch(() => undefined);
+  }
 });
 
 // #733: the native ServerConfig plugin rejects with exactly "Cancelled" when
@@ -6937,9 +7049,10 @@ function isNativeCancel(error) {
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
+	    // #781: saving rebuilds the native web view, and the new page connects in
+	    // autoConnectIfSaved(). This page must not record an attempt or navigate
+	    // too: the new one would take that attempt for a failed load.
 	    await ServerConfig.setServerUrl({ url });
-	    recordAttempt(url);
-	    navigateToConnectedServer(url);
 	  } catch (error) {
 	    // #712 review: turning down the native "Switch Hearth server?" prompt
 	    // isn't an error.

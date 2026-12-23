@@ -106,7 +106,16 @@ export interface PendingReviewField {
 // formData-supplied column name. The corrections built below name each
 // field explicitly; this list decides which pending fields the panel shows.
 const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "startDate", "endDate"] as const;
-const PRODUCT_REVIEWABLE_FIELDS = ["description", "manufacturer", "price", "purchaseDate", "warrantyEndDate"] as const;
+const PRODUCT_REVIEWABLE_FIELDS = [
+  "description",
+  "manufacturer",
+  "price",
+  "purchaseDate",
+  "warrantyEndDate",
+  "model",
+  "serialNumber",
+  "vendor",
+] as const;
 
 function reviewableFieldsFor(ownerType: ExtractionReviewOwnerType): readonly string[] {
   return ownerType === "CONTRACT" ? CONTRACT_REVIEWABLE_FIELDS : PRODUCT_REVIEWABLE_FIELDS;
@@ -228,6 +237,9 @@ export function productReviewCorrectionsFromForm(formData: FormData) {
     return definedOnly<ProductReviewCorrections>({
       description: requiredText(shape.description, value("description")),
       manufacturer: reviewedText(shape.manufacturer, value("manufacturer")),
+      model: reviewedText(shape.model, value("model")),
+      serialNumber: reviewedText(shape.serialNumber, value("serialNumber")),
+      vendor: reviewedText(shape.vendor, value("vendor")),
       price: optionalAmount(value("price"), "Price"),
       purchaseDate: optionalDate(value("purchaseDate"), "Purchase date"),
       warrantyEndDate: optionalDate(value("warrantyEndDate"), "Warranty end date"),
