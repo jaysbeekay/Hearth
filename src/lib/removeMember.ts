@@ -1,0 +1,66 @@
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/prisma";
+
+/** Thrown when the change would leave the household without an admin. */
+export class LastAdminError extends Error {}
+
+/**
+ * The longest-standing admin other than this member, or null when there is
+ * none. Pass the transaction that makes the change, so two admins leaving
+ * at the same moment can't each count the other as the one who stays.
+ */
+export function findOtherAdmin(client: Prisma.TransactionClient, userId: string) {
+  return client.user.findFirst({
+    where: { role: "ADMIN", id: { not: userId } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, name: true },
+  });
+}
+
+/**
+ * Every table whose required createdById stops its member from being deleted
+ * (ON DELETE RESTRICT), plus the staged items, which copy it without a
+ * foreign key. tests/unit/delete-own-account.test.ts checks this list
+ * against the schema.
+ */
+export const CREATED_BY_TABLES = [
+  "contracts",
+  "products",
+  "webhook_endpoints",
+  "trips",
+  "properties",
+  "vehicles",
+  "inventory_items",
+  "portfolios",
+  "items",
+] as const;
+
+/**
+ * Deletes a member's account and everything private to it, and keeps the
+ * household's records: those the member added are handed to the
+ * longest-standing remaining admin. The schema's foreign keys do the rest:
+ * passkeys, push subscriptions, reset links and chats go with the user row;
+ * "last changed by", snoozes, uploads and shared links lose the name only.
+ *
+ * Returns the deleted row, or null if there was none. Throws LastAdminError,
+ * with nothing changed, when no other admin would be left.
+ */
+export async function removeMember(userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
+    if (!user) return null;
+    const heir = await findOtherAdmin(tx, userId);
+    if (!heir) throw new LastAdminError();
+
+    for (const table of CREATED_BY_TABLES) {
+      // Raw SQL so updatedAt stays as it is: the records haven't changed, and
+      // offline edits are checked against it.
+      await tx.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET "createdById" = ${heir.id} WHERE "createdById" = ${userId}`;
+    }
+    // Keyed by user id without a foreign key, so nothing else removes them.
+    await tx.syncOperationReceipt.deleteMany({ where: { userId } });
+    await tx.passkeyChallenge.deleteMany({ where: { userId } });
+    await tx.user.delete({ where: { id: userId } });
+    return user;
+  });
+}

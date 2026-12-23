@@ -11,6 +11,7 @@ import {
   changePasswordSchema,
   createUserSchema,
   createUserWithPasswordSchema,
+  deleteOwnAccountSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -38,6 +39,7 @@ import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
+import { findOtherAdmin, LastAdminError, removeMember } from "@/lib/removeMember";
 import { safeCallbackPath } from "@/lib/callbackUrl";
 import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
@@ -378,25 +380,70 @@ export async function deleteUser(userId: string): Promise<ActionState> {
     return { error: "You can't remove your own account." };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
-      return { error: "At least one admin must remain." };
-    }
+  let removed: Awaited<ReturnType<typeof removeMember>>;
+  try {
+    removed = await removeMember(userId);
+  } catch (error) {
+    if (error instanceof LastAdminError) return { error: "At least one admin must remain." };
+    throw error;
   }
+  if (!removed) return { error: "User not found." };
 
-  await prisma.user.delete({ where: { id: userId } });
   await logSecurityEvent({
     type: "USER_DELETED",
     userId,
-    email: target.email,
+    email: removed.email,
     detail: `deleted by ${session.user.id}`,
   });
   revalidatePath("/settings/users");
   return { success: "User removed." };
+}
+
+/**
+ * #836 — a member deletes their own account. Open to every role, READONLY
+ * included: it changes the member's own account, not the household's records.
+ */
+export async function deleteOwnAccount(
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+
+  const parsed = deleteOwnAccountSchema.safeParse({ password: formData.get("password") });
+  if (!parsed.success) return { ...issueState(parsed.error) };
+
+  const userId = session.user.id;
+  const confirmation = await confirmCurrentPassword(
+    userId,
+    parsed.data.password,
+    await headers(),
+    "delete your account",
+  );
+  if (!confirmation.ok) return { error: confirmation.error };
+
+  let removed: Awaited<ReturnType<typeof removeMember>>;
+  try {
+    removed = await removeMember(userId);
+  } catch (error) {
+    if (error instanceof LastAdminError) {
+      return { error: "You're the only admin. Make someone else an admin first, then delete your account." };
+    }
+    throw error;
+  }
+  if (removed) {
+    await logSecurityEvent({
+      type: "USER_DELETED",
+      userId,
+      email: removed.email,
+      detail: "deleted their own account",
+    });
+  }
+
+  // Every other device is signed out by the row being gone (the jwt callback
+  // in src/lib/auth.ts); this one also drops its cookie.
+  await signOut({ redirect: false });
+  return { success: "Your account was deleted." };
 }
 
 export async function updateMemberRole(
@@ -417,27 +464,29 @@ export async function updateMemberRole(
     return { ...issueState(parsed.error) };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN" && parsed.data.role !== "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
+  // One transaction, so an admin deleting their own account at the same
+  // moment can't be the one this check counts on (#836).
+  const { role } = parsed.data;
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN" && role !== "ADMIN" && !(await findOtherAdmin(tx, userId))) {
       return { error: "At least one admin must remain." };
     }
-  }
-
-  // A demotion has to take effect immediately, not whenever the target's JWT
-  // happens to expire — their token carries the old role until reissued.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { role: parsed.data.role, sessionVersion: { increment: 1 } },
+    // A demotion has to take effect immediately, not whenever the target's JWT
+    // happens to expire — their token carries the old role until reissued.
+    await tx.user.update({
+      where: { id: userId },
+      data: { role, sessionVersion: { increment: 1 } },
+    });
+    return { email: target.email };
   });
+  if (result.error !== undefined) return { error: result.error };
   await logSecurityEvent({
     type: "ROLE_CHANGED",
     userId,
-    email: target.email,
-    detail: `role → ${parsed.data.role} (by ${session.user.id})`,
+    email: result.email,
+    detail: `role → ${role} (by ${session.user.id})`,
   });
   revalidatePath("/settings/users");
   return { success: "Role updated." };

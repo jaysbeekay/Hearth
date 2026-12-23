@@ -7,6 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Delete your own account** (#836). My account has a new "Delete my
+  account" row, for every member including read-only ones. It asks for your
+  password, deletes your sign-in details, passkeys, settings and Assistant
+  chats, and signs you out everywhere. The household's records stay. The only
+  admin has to make someone else an admin first.
+
 ### Changed
 
 - **On a phone, Back is in the top bar** (#816). Records, forms and other
@@ -71,6 +79,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Removing a member who has added records works again** (#907). It failed
+  with an error once the member had added anything. Their records stay, and
+  show the longest-standing admin as the person who added them. Two admins
+  changing each other's role at the same moment can no longer leave the
+  household without an admin.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.

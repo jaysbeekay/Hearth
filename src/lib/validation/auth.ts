@@ -36,6 +36,15 @@ export const changePasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
+// #836 — deleting your own account asks for the password again.
+const DELETE_ACCOUNT_PASSWORD_REQUIRED = "Enter your password to delete your account.";
+export const deleteOwnAccountSchema = z.object({
+  password: z
+    .string({ error: DELETE_ACCOUNT_PASSWORD_REQUIRED })
+    .min(1, DELETE_ACCOUNT_PASSWORD_REQUIRED)
+    .max(1024, DELETE_ACCOUNT_PASSWORD_REQUIRED),
+});
+
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().max(254, "Enter a valid email address").email("Enter a valid email address"),
 });

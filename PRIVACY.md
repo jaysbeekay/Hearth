@@ -18,6 +18,15 @@ stored per standard WebAuthn/TOTP practice) — is stored in your instance's
 own SQLite database and local file storage. None of it is transmitted to the
 developer or to any Hearth-operated service, because no such service exists.
 
+You can delete your own account at any time in the app, under **My account →
+Delete my account**, after confirming your password. This removes your
+sign-in details, passkeys, two-factor authentication, notifications, calendar
+feed, preferences and Assistant chats from your server. The household's
+records and documents stay, because they belong to the household. The
+Security log keeps your email address, and backups made before then still
+contain your account until your administrator's retention setting removes
+them. The only admin has to make someone else an admin first.
+
 ## The Android/iOS app specifically
 
 The mobile apps are a thin native wrapper: on first launch they ask for your
