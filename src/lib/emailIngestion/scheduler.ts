@@ -3,10 +3,8 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { prisma } from "@/lib/prisma";
 import { isEmailIngestionConfigured, getAppSetting, getEmailIngestConfig, setAppSetting } from "@/lib/appSettings";
-import { saveInboxDocument } from "@/lib/storage";
+import { fileInboxDocument } from "@/lib/commands/inboxDocuments";
 import { UploadRejectedError } from "@/lib/uploadValidation";
-import { extractSearchableText } from "@/lib/documents/textExtraction";
-import { computeInboxIntake } from "@/lib/documents/inboxIntake";
 import {
   addRecentSkipped,
   fromHeaderAddresses,
@@ -131,28 +129,7 @@ export async function runEmailIngestion(
             );
 
             try {
-              const { storedName, size, sha256 } = await saveInboxDocument(file);
-              const extractedText = await extractSearchableText(
-                attachment.content,
-                attachment.contentType,
-              );
-              const { status, guessedType } = await computeInboxIntake({ extractedText, sha256 });
-
-              await prisma.inboxDocument.create({
-                data: {
-                  filename: file.name.slice(0, 255),
-                  storedName,
-                  mimeType: attachment.contentType,
-                  size,
-                  extractedText,
-                  source: "EMAIL",
-                  fromAddress,
-                  guessedType,
-                  status,
-                  sha256,
-                  uploadedById: null,
-                },
-              });
+              await fileInboxDocument({ file, uploadedById: null, email: { from: fromAddress } });
               ingested++;
               ingestedAny = true;
             } catch (error) {

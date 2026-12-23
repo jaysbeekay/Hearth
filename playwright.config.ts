@@ -40,6 +40,8 @@ export default defineConfig({
       CRON_SECRET: "e2e-cron-secret",
       MCP_TOKEN: "e2e-mcp-token",
       PORT: String(PORT),
+      // Its disk writes stall requests for seconds on CI (#826).
+      DISABLE_TURBOPACK_DEV_CACHE: "true",
     },
   },
   projects: [
