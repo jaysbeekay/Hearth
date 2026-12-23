@@ -2,9 +2,12 @@ import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
 import { CURRENCY_NAMES } from "@/lib/currencies";
 import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isOfferedCurrency } from "@/lib/currencyCodes";
 
+const NAME_BY_CODE: ReadonlyMap<string, string> = new Map(Object.entries(CURRENCY_NAMES));
+
 /** "AUD — Australian Dollar" for a listed code, else the bare code. */
 export function currencyLabel(code: string): string {
-  return isOfferedCurrency(code) ? `${code} — ${CURRENCY_NAMES[code]}` : code;
+  const name = NAME_BY_CODE.get(code);
+  return name ? `${code} — ${name}` : code;
 }
 
 function options(codes: readonly string[]) {
