@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { Sidebar } from "@/components/Sidebar";
+import { BackLinkProvider } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
 import { BottomNav } from "@/components/BottomNav";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -45,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <DateFormatProvider dateFormat={dateFormat} timeZone={displayTimeZone}>
     <CanWriteProvider canWrite={canWrite(session)}>
+    <BackLinkProvider>
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only-focusable">
         Skip to content
@@ -57,7 +59,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         inboxCount={inboxCount}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
+        {/* One sticky block on phones, so the banner sits below the header. */}
+        <div className="sticky top-0 z-20 md:contents">
+          <TopBar />
+          <OfflineBanner />
+        </div>
         <OfflineSessionGuard
           userId={session.user.id}
           canWrite={canWrite(session)}
@@ -65,8 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         />
         <DeviceReminderSync userId={session.user.id} />
         <OfflineSyncManager />
-        <OfflineBanner />
-        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8 md:pb-8">
+        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8 md:pt-[calc(2rem+env(safe-area-inset-top))]">
           {children}
         </main>
       </div>
@@ -88,6 +93,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <GlobalSearch />
       <ToastContainer />
     </div>
+    </BackLinkProvider>
     </CanWriteProvider>
     </DateFormatProvider>
   );

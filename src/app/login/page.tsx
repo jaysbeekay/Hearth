@@ -12,6 +12,7 @@ import { safeCallbackPath } from "@/lib/callbackUrl";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
+import { centeredPageClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
@@ -51,7 +52,7 @@ export default async function LoginPage({
   ]);
 
   return (
-    <div className="flex flex-1 items-center justify-center px-4 py-8">
+    <div className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Welcome back</h1>
