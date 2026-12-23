@@ -20,10 +20,12 @@ export function OnboardingChecklist({
   enabledModules,
   memberCount,
   remindersConfigured,
+  remindersOff,
 }: {
   enabledModules: string[];
   memberCount: number;
   remindersConfigured: boolean;
+  remindersOff?: boolean;
 }) {
   const [dismissed, dismiss] = useDismissible(DISMISS_KEY);
   const [modulesReviewed, markModulesReviewed] = useDismissible(MODULES_REVIEWED_KEY);
@@ -34,6 +36,7 @@ export function OnboardingChecklist({
     enabledModuleCount: enabledModules.length,
     memberCount,
     remindersConfigured,
+    remindersOff,
     modulesReviewed,
   });
 

@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { addDays, householdDay } from "@/lib/duePolicy";
+import { memberReminders } from "@/lib/notifications/channels";
+import { onboardingSteps } from "@/lib/onboarding";
 import { getHouseholdReminderHealth, getReminderHealth } from "@/lib/notifications/health";
 import { buildReminderNudgeItem } from "@/lib/needsAttention";
 import { NeedsAttentionQueue } from "@/components/NeedsAttentionQueue";
@@ -43,19 +45,20 @@ const NONE = { email: false, ntfy: false, webhook: false, push: false };
 
 describe("which channels count for a member (#800)", () => {
   it.each([
-    ["push", () => pushFor(theirs)],
-    ["email", () => emailFor(theirs)],
-  ] as const)("another member's %s doesn't count, and its own member's does", async (channel, turnOn) => {
+    ["push", () => pushFor(theirs), "others-only"],
+    // Email on the server reaches everyone who hasn't turned it off, so this one has.
+    ["email", () => emailFor(theirs), "off"],
+  ] as const)("another member's %s doesn't count, and its own member's does", async (channel, turnOn, memberState) => {
     await turnOn();
 
     const other = await healthFor(mine);
-    expect(other).toMatchObject({ channels: NONE, deliveryReady: false, onlyOthers: true });
-    expect((await getHouseholdReminderHealth(mine)).onlyOthers).toBe(true);
+    expect(other).toMatchObject({ channels: NONE, deliveryReady: false, memberState });
+    expect((await getHouseholdReminderHealth(mine)).memberState).toBe(memberState);
 
     const own = await healthFor(theirs);
     expect(own).toMatchObject({ channels: { ...NONE, [channel]: true }, deliveryReady: true });
-    expect(own.onlyOthers).toBeUndefined();
-    expect((await getHouseholdReminderHealth(theirs)).onlyOthers).toBeUndefined();
+    expect(own.memberState).toBe("on");
+    expect((await getHouseholdReminderHealth(theirs)).memberState).toBe("on");
   });
 
   it("the ntfy topic counts for everyone", async () => {
@@ -70,8 +73,7 @@ describe("which channels count for a member (#800)", () => {
     await emailFor(theirs);
     await pushFor(mine);
     const health = await healthFor(mine);
-    expect(health).toMatchObject({ channels: { ...NONE, push: true }, deliveryReady: true });
-    expect(health.onlyOthers).toBeUndefined();
+    expect(health).toMatchObject({ channels: { ...NONE, push: true }, deliveryReady: true, memberState: "on" });
   });
 
   it("an enabled webhook counts for everyone, and a disabled one for nobody", async () => {
@@ -95,10 +97,10 @@ describe("which channels count for a member (#800)", () => {
   it("with nothing set up, or an unknown member, claims nothing about others wrongly", async () => {
     const health = await healthFor(mine);
     expect(health.deliveryReady).toBe(false);
-    expect(health.onlyOthers).toBeUndefined();
+    expect(health.memberState).toBe("not-set-up");
     await pushFor(theirs);
-    expect(await healthFor(undefined)).toMatchObject({ deliveryReady: false, onlyOthers: true });
-    expect(await healthFor("nobody")).toMatchObject({ deliveryReady: false, onlyOthers: true });
+    expect(await healthFor(undefined)).toMatchObject({ deliveryReady: false, memberState: "others-only" });
+    expect(await healthFor("nobody")).toMatchObject({ deliveryReady: false, memberState: "others-only" });
   });
 
   it("the household card still describes the whole household", async () => {
@@ -108,6 +110,76 @@ describe("which channels count for a member (#800)", () => {
       deliveryReady: true,
       pushDevices: { total: 1, failing: 0 },
     });
+  });
+});
+
+// Every combination that can happen. Email on with SMTP set up always reaches
+// the member, so those rows are "on" whatever else is set.
+describe("what each member's Reminders are (#800)", () => {
+  type Case = {
+    wantsEmail: boolean;
+    smtp?: true;
+    othersEmail?: true;
+    ownPush?: true;
+    othersPush?: true;
+    ntfy?: true;
+    webhook?: true;
+  };
+  const stateOf = (c: Case, isAdmin: boolean) =>
+    memberReminders(
+      {
+        smtp: c.smtp ?? false,
+        email: Boolean(c.smtp && (c.wantsEmail || c.othersEmail)),
+        ntfy: c.ntfy ?? false,
+        webhook: c.webhook ?? false,
+        push: Boolean(c.ownPush || c.othersPush),
+      },
+      { emailReminders: c.wantsEmail, pushDevices: c.ownPush ? 1 : 0, isAdmin },
+    ).state;
+
+  it.each<[string, Case, admin: string, member: string]>([
+    ["wants email, SMTP set up", { wantsEmail: true, smtp: true }, "on", "on"],
+    ["wants email, SMTP set up, others have push", { wantsEmail: true, smtp: true, othersPush: true }, "on", "on"],
+    ["wants email, no SMTP, nothing else", { wantsEmail: true }, "not-set-up", "not-set-up"],
+    ["wants email, no SMTP, others have push", { wantsEmail: true, othersPush: true }, "others-only", "others-only"],
+    ["wants email, no SMTP, own push", { wantsEmail: true, ownPush: true }, "on", "on"],
+    ["wants email, no SMTP, ntfy", { wantsEmail: true, ntfy: true }, "on", "on"],
+    ["wants email, no SMTP, webhook", { wantsEmail: true, webhook: true }, "on", "on"],
+    ["email off, nothing set up", { wantsEmail: false }, "not-set-up", "off"],
+    ["email off, SMTP set up, nobody gets email", { wantsEmail: false, smtp: true }, "off", "off"],
+    ["email off, SMTP set up, others get email", { wantsEmail: false, smtp: true, othersEmail: true }, "off", "off"],
+    ["email off, no SMTP, others have push", { wantsEmail: false, othersPush: true }, "off", "off"],
+    ["email off, SMTP set up, others have push", { wantsEmail: false, smtp: true, othersPush: true }, "off", "off"],
+    ["email off, own push", { wantsEmail: false, ownPush: true }, "on", "on"],
+    ["email off, SMTP set up, own push", { wantsEmail: false, smtp: true, ownPush: true }, "on", "on"],
+    ["email off, ntfy", { wantsEmail: false, ntfy: true }, "on", "on"],
+    ["email off, webhook", { wantsEmail: false, webhook: true }, "on", "on"],
+  ])("%s", (_name, c, admin, member) => {
+    expect(stateOf(c, true)).toBe(admin);
+    expect(stateOf(c, false)).toBe(member);
+  });
+});
+
+describe("a member who turned their Reminder emails off (#800)", () => {
+  it("isn't warned on a record page or the household card", async () => {
+    await pushFor(theirs);
+    await db.prisma.user.update({ where: { id: mine }, data: { emailReminders: false } });
+    const card = renderToStaticMarkup(createElement(ReminderHealthCard, { health: await healthFor(mine) }));
+    expect(card).not.toContain("Other members get reminders");
+    expect(card).not.toContain("be delivered yet");
+    expect(card).not.toContain('href="/reminders"');
+    expect(card).not.toContain("Not configured");
+    expect(card).toContain("Off for you");
+    const household = renderToStaticMarkup(
+      createElement(HouseholdReminderHealthCard, { health: await getHouseholdReminderHealth(mine) }),
+    );
+    expect(household).not.toContain("Other members get reminders");
+  });
+
+  it("isn't asked to turn them on by the getting-started checklist", () => {
+    const base = { enabledModuleCount: 0, memberCount: 1, remindersConfigured: false, modulesReviewed: false };
+    expect(onboardingSteps({ ...base, remindersOff: true }).map((s) => s.key)).toEqual(["members", "modules"]);
+    expect(onboardingSteps(base).map((s) => s.key)).toEqual(["members", "reminders", "modules"]);
   });
 });
 

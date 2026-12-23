@@ -1,5 +1,5 @@
 import { getReminderConfig, getHouseholdToday } from "@/lib/appSettings";
-import { activeChannels, channelList, memberReach } from "@/lib/notifications/channels";
+import { activeChannels, channelList, memberReach, type MemberReminderState } from "@/lib/notifications/channels";
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import {
   dayToDate,
@@ -39,8 +39,8 @@ export interface ReminderHealth {
   /** #800 — the channels that reach the member looking, not everyone's. */
   channels: { email: boolean; ntfy: boolean; webhook: boolean; push: boolean };
   deliveryReady: boolean;
-  /** #800 — nothing reaches this member, but another member gets Reminders. */
-  onlyOthers?: true;
+  /** #800 — whether Reminders reach the member looking, and if not, why. */
+  memberState?: MemberReminderState;
   lastSent: { channel: string; thresholdDays: number; sentAt: Date } | null;
   /** The latest failed attempt for the current date that no later send has replaced. */
   lastFailure: { channel: string; thresholdDays: number; sentAt: Date; error: string | null } | null;
@@ -156,7 +156,7 @@ export async function getReminderHealth(params: {
   ]);
   const logs = logsByOwner.get(params.ownerId) ?? [];
   const plan = reminderPlan(params.record, ctx, logs.map(toSentLogRow));
-  return { ...summarize(plan, params.field, logs, reach.channels, channels), onlyOthers: reach.onlyOthers };
+  return { ...summarize(plan, params.field, logs, reach.channels, channels), memberState: reach.state };
 }
 
 export interface UncoveredRecord {
@@ -171,8 +171,8 @@ export interface HouseholdReminderHealth {
   /** Every member's channels: this card is about the household. */
   channels: { email: boolean; ntfy: boolean; webhook: boolean; push: boolean };
   deliveryReady: boolean;
-  /** #800 — nothing reaches the member looking, but another member gets Reminders. */
-  onlyOthers?: true;
+  /** #800 — whether Reminders reach the member looking, and if not, why. */
+  memberState?: MemberReminderState;
   /** Last 30 days, across every channel and record. */
   recentSent: number;
   recentFailed: number;
@@ -280,7 +280,7 @@ export async function getHouseholdReminderHealth(userId?: string): Promise<House
   return {
     channels,
     deliveryReady,
-    onlyOthers: reach.onlyOthers,
+    memberState: reach.state,
     recentSent,
     recentFailed,
     pushDevices,

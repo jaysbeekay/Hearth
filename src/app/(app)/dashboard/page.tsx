@@ -11,7 +11,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { auth } from "@/lib/auth";
-import { activeChannels, channelList, memberReach } from "@/lib/notifications/channels";
+import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
@@ -45,8 +45,9 @@ export default async function DashboardPage() {
       activeChannels(),
     ]);
   // #800 — whether Reminders reach this member, as the health cards say.
-  const reminderReach = await memberReach(activeReminderChannels, session?.user.id);
-  const remindersConfigured = channelList(reminderReach.channels).length > 0;
+  const { state: reminderState } = await memberReach(activeReminderChannels, session?.user.id);
+  // Someone who turned their own off isn't asked to turn them on.
+  const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
   const [{ context: due, records: dueRecords }, contracts, products, vehiclesMissingDetails, trips, memberCount, documentStats] =
     await Promise.all([
@@ -126,8 +127,8 @@ export default async function DashboardPage() {
     ...buildExtractionReviewItems(contracts, products),
     ...buildInboxItem(documentStats.inboxCount),
     ...buildMissingDetailsItems(missingDetails),
-    ...(session?.user.role === "ADMIN" && !remindersConfigured
-      ? [buildReminderNudgeItem(reminderReach)]
+    ...(session?.user.role === "ADMIN" && nudgeReminders
+      ? [buildReminderNudgeItem({ onlyOthers: reminderState === "others-only" })]
       : []),
   ]);
 
@@ -174,7 +175,8 @@ export default async function DashboardPage() {
         <OnboardingChecklist
           enabledModules={[...enabledModules]}
           memberCount={memberCount}
-          remindersConfigured={remindersConfigured}
+          remindersConfigured={reminderState === "on"}
+          remindersOff={reminderState === "off"}
         />
       ) : (
         <p className="text-sm text-muted">

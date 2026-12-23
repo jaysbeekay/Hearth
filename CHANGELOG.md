@@ -77,7 +77,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it, and so do reminder emails. ntfy and webhooks reach the household, so they
   still count for everyone, on the dashboard too. If others get reminders and
   you don't, record pages, "Turn on reminders" and the dashboard's row for
-  admins say so.
+  admins say so. If you turned your own reminder emails off, you aren't warned:
+  "Turn on reminders" just says "Reminders are off for you", with a link to
+  turn them on.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.

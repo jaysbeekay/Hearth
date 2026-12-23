@@ -112,7 +112,10 @@ export function ReminderHealthCard({
   const entries = givenEntries ?? (health ? [{ health, testTarget }] : []);
   if (entries.length === 0) return null;
   // Every entry shares the same channels: those that reach this member (#800).
-  const { channels, deliveryReady, onlyOthers } = entries[0].health;
+  const { channels, deliveryReady, memberState } = entries[0].health;
+  const onlyOthers = memberState === "others-only";
+  // They turned reminder emails off themselves, so that's no warning (#800).
+  const off = memberState === "off";
   const anyEnabled = entries.some((e) => e.health.enabled);
 
   return (
@@ -128,7 +131,7 @@ export function ReminderHealthCard({
           )}
           {title}
         </h2>
-        {!deliveryReady && (
+        {!deliveryReady && !off && (
           <p className="flex items-center gap-1.5 text-sm text-warning">
             <AlertTriangle size={16} className="shrink-0" aria-hidden />
             {onlyOthers ? (
@@ -165,7 +168,7 @@ export function ReminderHealthCard({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery channel</dt>
-              <dd className="text-sm font-medium">{onlyOthers ? "None for you" : channelSummary(channels)}</dd>
+              <dd className="text-sm font-medium">{onlyOthers || off ? "None for you" : channelSummary(channels)}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery status</dt>
@@ -175,6 +178,8 @@ export function ReminderHealthCard({
                     <CheckCircle2 size={16} className="text-success" aria-hidden />
                     Ready
                   </>
+                ) : off ? (
+                  "Off for you"
                 ) : (
                   <>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />

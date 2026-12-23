@@ -17,7 +17,7 @@ import { BackLink } from "@/components/BackLink";
 import { SETTINGS_ROUTES } from "@/lib/routeLabels";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { sectionHeadingClass } from "@/lib/ui";
+import { inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Turn on reminders" };
 
@@ -94,10 +94,21 @@ export default async function TurnOnRemindersPage() {
         <p className="mt-1 text-sm text-muted">
           Hearth reminds you before contracts, warranties and other dates come due. One of these is enough.
         </p>
+        {/* #800 — they turned their own reminder emails off, so a plain line, not a warning. */}
+        {health.memberState === "off" && (
+          <p className="mt-2 text-sm">
+            Reminders are off for you.{" "}
+            <Link href={smtpConfigured ? "#emailReminders" : "#notify-this-device"} className={inlineLinkClass}>
+              Turn on
+            </Link>
+          </p>
+        )}
       </div>
 
       <Step n={1} title="Notify this device" hint="One tap, no account needed. Do it on each phone or computer you use.">
-        <NotifyThisDevice userId={session.user.id} vapidPublicKey={vapidPublicKey} devices={pushDevices} />
+        <div id="notify-this-device">
+          <NotifyThisDevice userId={session.user.id} vapidPublicKey={vapidPublicKey} devices={pushDevices} />
+        </div>
       </Step>
 
       <Step n={2} title="Email" hint={user.email ? `Sent to ${user.email}.` : "Sent to your account's email address."}>
