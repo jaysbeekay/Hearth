@@ -19,3 +19,40 @@ export function isCurrencyCode(code: string): boolean {
 export const currencyCodeSchema = z
   .string()
   .refine(isCurrencyCode, { message: "Must be an ISO 4217 currency code, such as AUD or USD." });
+
+/** The common currencies, which the app's selects list first. */
+export const POPULAR_CURRENCIES = [
+  "AUD",
+  "USD",
+  "EUR",
+  "GBP",
+  "CAD",
+  "NZD",
+  "JPY",
+  "CHF",
+  "CNY",
+  "HKD",
+  "SGD",
+  "INR",
+  "MXN",
+  "BRL",
+  "ZAR",
+  "SEK",
+  "NOK",
+  "DKK",
+  "KRW",
+  "THB",
+] as const;
+
+/** The rest of what the selects offer, by code. */
+export const OTHER_CURRENCIES: readonly string[] = Object.keys(CURRENCY_NAMES).filter(
+  (code) => !(POPULAR_CURRENCIES as readonly string[]).includes(code),
+);
+
+/**
+ * Whether the app's currency selects offer `code`. Server actions validate
+ * against it too (the household currency, a member's preferred currency).
+ */
+export function isOfferedCurrency(code: unknown): code is string {
+  return typeof code === "string" && Object.hasOwn(CURRENCY_NAMES, code);
+}

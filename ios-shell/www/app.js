@@ -1012,7 +1012,7 @@ function daysUntil(value) {
 
 // Every currency in use, copied from src/lib/currencies.ts, which says where
 // the list comes from. tests/unit/currencies.test.ts checks that they match.
-const CURRENCY_NAMES = {
+const CURRENCIES = {
   AED: "United Arab Emirates Dirham", AFN: "Afghan Afghani", ALL: "Albanian Lek", AMD: "Armenian Dram",
   AOA: "Angolan Kwanza", ARS: "Argentine Peso", AUD: "Australian Dollar", AWG: "Aruban Florin",
   AZN: "Azerbaijani Manat", BAM: "Bosnia-Herzegovina Convertible Mark", BBD: "Barbadian Dollar",
@@ -5441,10 +5441,10 @@ function options(values, selected) {
 // is added, so the select never silently shows something else (mirrors
 // CurrencyOptions in src/components/CurrencySelect.tsx).
 function currencyOptions(selected) {
-  const option = (code) => `<option value="${escapeAttr(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(CURRENCY_NAMES[code] ? `${code} — ${CURRENCY_NAMES[code]}` : code)}</option>`;
-  const others = Object.keys(CURRENCY_NAMES).filter((code) => !POPULAR_CURRENCIES.includes(code));
+  const option = (code) => `<option value="${escapeAttr(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(CURRENCIES[code] ? `${code} — ${CURRENCIES[code]}` : code)}</option>`;
+  const others = Object.keys(CURRENCIES).filter((code) => !POPULAR_CURRENCIES.includes(code));
   return `
-    ${selected && !CURRENCY_NAMES[selected] ? option(selected) : ""}
+    ${selected && !CURRENCIES[selected] ? option(selected) : ""}
     <optgroup label="Common">${POPULAR_CURRENCIES.map(option).join("")}</optgroup>
     <optgroup label="All currencies">${others.map(option).join("")}</optgroup>
   `;

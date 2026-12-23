@@ -1,5 +1,6 @@
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
-import { CURRENCY_NAMES, OTHER_CURRENCIES, POPULAR_CURRENCIES, isOfferedCurrency } from "@/lib/currencies";
+import { CURRENCY_NAMES } from "@/lib/currencies";
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isOfferedCurrency } from "@/lib/currencyCodes";
 
 /** "AUD — Australian Dollar" for a listed code, else the bare code. */
 export function currencyLabel(code: string): string {

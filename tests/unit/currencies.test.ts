@@ -5,8 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CurrencySelect } from "@/components/CurrencySelect";
-import { CURRENCY_NAMES, OTHER_CURRENCIES, POPULAR_CURRENCIES, currencyDecimals, isOfferedCurrency } from "@/lib/currencies";
-import { isCurrencyCode } from "@/lib/currencyCodes";
+import { CURRENCY_NAMES, currencyDecimals } from "@/lib/currencies";
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isCurrencyCode, isOfferedCurrency } from "@/lib/currencyCodes";
 import { formatCurrency } from "@/lib/utils";
 
 const codes = Object.keys(CURRENCY_NAMES);
@@ -73,12 +73,12 @@ describe("decimals", () => {
 // The phone app has no build step, so it carries its own copy of the list.
 describe("the phone app's copy", () => {
   const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const block = /const CURRENCY_NAMES = \{[\s\S]*?\nfunction money\([\s\S]*?\n\}/.exec(source)?.[0];
+  const block = /const CURRENCIES = \{[\s\S]*?\nfunction money\([\s\S]*?\n\}/.exec(source)?.[0];
   if (!block) throw new Error("currency block not found in ios-shell/www/app.js");
-  const phone = new Function(`${block}; return { CURRENCY_NAMES, POPULAR_CURRENCIES, currencyDecimals, money };`)();
+  const phone = new Function(`${block}; return { CURRENCIES, POPULAR_CURRENCIES, currencyDecimals, money };`)();
 
   it("offers the same currencies, with the same decimals", () => {
-    expect(phone.CURRENCY_NAMES).toEqual(CURRENCY_NAMES);
+    expect(phone.CURRENCIES).toEqual(CURRENCY_NAMES);
     expect(phone.POPULAR_CURRENCIES).toEqual([...POPULAR_CURRENCIES]);
     expect(codes.map(phone.currencyDecimals)).toEqual(codes.map(currencyDecimals));
   });

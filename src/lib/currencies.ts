@@ -5,7 +5,7 @@
  * Intl.supportedValuesOf, which differs between runtimes (the server and the
  * browser would disagree) and still lists retired currencies.
  *
- * The phone app has its own copy (CURRENCY_NAMES in ios-shell/www/app.js);
+ * The phone app has its own copy (CURRENCIES in ios-shell/www/app.js);
  * tests/unit/currencies.test.ts checks that the two match.
  */
 export const CURRENCY_NAMES: Record<string, string> = {
@@ -164,40 +164,6 @@ export const CURRENCY_NAMES: Record<string, string> = {
   ZMW: "Zambian Kwacha",
   ZWG: "Zimbabwean Gold",
 };
-
-/** The common currencies, which the selects list first. */
-export const POPULAR_CURRENCIES = [
-  "AUD",
-  "USD",
-  "EUR",
-  "GBP",
-  "CAD",
-  "NZD",
-  "JPY",
-  "CHF",
-  "CNY",
-  "HKD",
-  "SGD",
-  "INR",
-  "MXN",
-  "BRL",
-  "ZAR",
-  "SEK",
-  "NOK",
-  "DKK",
-  "KRW",
-  "THB",
-] as const;
-
-/** The rest, by code. */
-export const OTHER_CURRENCIES: readonly string[] = Object.keys(CURRENCY_NAMES).filter(
-  (code) => !(POPULAR_CURRENCIES as readonly string[]).includes(code),
-);
-
-/** Whether the app's currency selects offer `code`. Server actions validate against it. */
-export function isOfferedCurrency(code: unknown): code is string {
-  return typeof code === "string" && Object.hasOwn(CURRENCY_NAMES, code);
-}
 
 // ISO 4217's minor units, where they aren't 2.
 const NO_DECIMALS = new Set("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" "));
