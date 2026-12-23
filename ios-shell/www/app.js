@@ -4994,6 +4994,17 @@ function renderSearch() {
   `;
 }
 
+// #877 — the words for what a record is, which its own text needn't say:
+// "warranty" finds every Warranty, and "rego", "registration" or "insurance"
+// a Vehicle with that date or the Contract it comes from.
+function recordKindWords(type, row) {
+  const words = [typeLabel(type), typeLabel(ownerTypeForRecordType(type))];
+  if (type === "contracts" && row.category === "REGISTRATION") words.push("Rego");
+  if (type === "vehicles" && vehicleDerivedDate(row, "rego_expiry")) words.push("Registration", "Rego");
+  if (type === "vehicles" && vehicleDerivedDate(row, "insurance_expiry")) words.push("Insurance");
+  return words.map((word) => word.toLowerCase());
+}
+
 function searchResults() {
   const text = state.searchQuery.trim().toLowerCase();
   if (!text) return [];
@@ -5012,14 +5023,18 @@ function searchResults() {
     ...(moduleEnabled("portfolios") ? cache.portfolios.map((row) => ({ kind: "record", type: "portfolios", row })) : []),
     ...(moduleEnabled("portfolios") ? cache.holdings.map((row) => ({ kind: "record", type: "holdings", row })) : []),
     ...(moduleEnabled("portfolios") ? cache.trades.map((row) => ({ kind: "record", type: "trades", row })) : []),
-  ].filter((item) => recordTypeEnabled(item.type) && recordSearchText(item.type, item.row).includes(text));
+  ].filter((item) => recordTypeEnabled(item.type));
+  const matches = new Set(records.filter((item) => recordSearchText(item.type, item.row).includes(text)));
+  // From three letters, so a word being typed doesn't bring in every record.
+  const ofKind = text.length < 3 ? [] : records.filter((item) => !matches.has(item) && recordKindWords(item.type, item.row).some((word) => word.startsWith(text)));
   const documents = cache.documents
     .filter((doc) => [doc.filename, ownerLabel(doc), doc.extracted_text].join(" ").toLowerCase().includes(text))
     .map((doc) => ({ kind: "document", doc }));
   const inbox = cache.inboxDocuments
     .filter((doc) => [doc.filename, doc.extracted_text, doc.status].join(" ").toLowerCase().includes(text))
     .map((doc) => ({ kind: "inbox", doc }));
-  return [...records, ...documents, ...inbox].slice(0, 60);
+  // Kind matches come last, so the limit never drops a record or file that has the word itself.
+  return [...matches, ...documents, ...inbox, ...ofKind].slice(0, 60);
 }
 
 function renderSearchResult(result) {

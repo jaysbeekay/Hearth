@@ -54,6 +54,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app without a server: the searches the Assistant suggests now find
+  something** (#877). "Warranty", "contract", "portfolio" and the other names
+  for a kind of record list those records, and "rego", "registration" and
+  "insurance" find vehicles with that date. Search does the same. Records and
+  files that contain the word itself still come first.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
