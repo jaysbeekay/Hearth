@@ -52,6 +52,19 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   page.on("request", (r) => {
     if (r.url().endsWith("/extract")) scans.push(r.url());
   });
+  // The Inbox scans every waiting row, including those earlier specs left.
+  // Only this one needs a real answer; the rest would use up the allowance.
+  await page.goto("/documents?view=all");
+  const href = await page
+    .locator('a[href^="/api/documents/inbox/"]', { hasText: filename })
+    .first()
+    .getAttribute("href");
+  expect(href).toBeTruthy();
+  await page.route("**/api/documents/inbox/*/extract", async (route) => {
+    if (route.request().url().includes(`${href}/`)) await route.continue();
+    else await route.fulfill({ json: { fields: {}, source: "none" } });
+  });
+
   await page.goto("/documents/inbox");
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", {
     hasText: filename,
@@ -83,6 +96,14 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   const endDateInput = row.locator('input[id$="-endDate"]');
   await expect(startDateInput).toHaveValue("2026-06-01", { timeout: 30_000 });
   await expect(endDateInput).toHaveValue("2027-06-01", { timeout: 30_000 });
+
+  // #789 — the Inbox says what a blank end date costs, as Upload does.
+  const endDateNote = row.getByText("Without an end date, Hearth can't remind you.");
+  await expect(endDateNote).toHaveCount(0);
+  await endDateInput.fill("");
+  await expect(endDateNote).toBeVisible();
+  await endDateInput.fill("2027-06-01");
+  await expect(endDateNote).toHaveCount(0);
 
   await row.locator('input[id$="-title"]').fill(policyTitle);
   const providerInput = row.locator('input[id$="-provider"]');
@@ -203,4 +224,55 @@ test.describe("scanning on the contract form", () => {
     await expect(page.getByRole("heading", { name: later })).toBeVisible();
     await expect(page.getByText(/Needs review/).first()).toBeVisible();
   });
+});
+
+test("a slower, older scan doesn't undo what the person typed in the Inbox", async ({ page }) => {
+  const filename = `overlapping-scans-${Date.now()}.pdf`;
+  await page.goto("/dashboard");
+  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: filename,
+    mimeType: "application/pdf",
+    buffer: textPdfBytes([`Overlap Insurance ${Date.now()}`]),
+  });
+  await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+  // The answers are the test's own, so the server's scan limit can't empty
+  // them. This document's first scan answers last.
+  let scans = 0;
+  let release = () => {};
+  const edited = new Promise<void>((resolve) => { release = resolve; });
+  let lateAnswers = 0;
+  await page.goto("/documents?view=all");
+  const href = await page
+    .locator('a[href^="/api/documents/inbox/"]', { hasText: filename })
+    .first()
+    .getAttribute("href");
+  expect(href).toBeTruthy();
+  await page.route("**/api/documents/inbox/*/extract", async (route) => {
+    const isFirst = route.request().url().includes(`${href}/`) && ++scans === 1;
+    if (isFirst) await edited;
+    await route.fulfill({ json: { fields: { title: "Scanned title", endDate: "2027-06-01" }, source: "heuristic" } });
+    if (isFirst) lateAnswers += 1;
+  });
+
+  await page.goto("/documents/inbox");
+  const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+  const title = row.locator('input[id$="-title"]');
+  const endDate = row.locator('input[id$="-endDate"]');
+  // The type can't be changed while a scan runs, so unlock it to start a second one.
+  const type = row.getByLabel(/File .* as/);
+  await expect.poll(() => scans).toBe(1);
+  await type.evaluate((select: HTMLSelectElement) => { select.disabled = false; });
+  await type.selectOption("PRODUCT");
+  await expect(row.locator('input[id$="-warrantyEndDate"]')).toBeEnabled();
+  await type.selectOption("CONTRACT");
+  await expect(endDate).toHaveValue("2027-06-01");
+  await endDate.fill("");
+  await title.fill("My own title");
+
+  release();
+  await expect.poll(() => lateAnswers).toBe(1);
+  await page.waitForTimeout(500); // for the late answer to be handled
+  await expect(title).toHaveValue("My own title");
+  await expect(endDate).toHaveValue("");
 });
