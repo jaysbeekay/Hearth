@@ -172,6 +172,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   page now points admins to the steps in the README, "Locked out of your own
   Hearth?". If you use the command and then go back to an older version,
   Household settings → Security won't load there until you update again.
+- **A scan that was refused no longer reads as one that found nothing** (#827).
+  Past the scan limit, the Inbox and Upload said they couldn't detect anything
+  in the document. They now say it wasn't scanned and when to scan again, and
+  have a "Scan again" button that keeps what you typed.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
