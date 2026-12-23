@@ -6,10 +6,11 @@ import type { DeviceReminder } from "@/lib/notifications/deviceReminders";
 // out wins over its late answer.
 
 const plugin = {
+  checkPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
+  requestPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
   createChannel: vi.fn(async () => {}),
   schedule: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
   cancel: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
-  checkPermissions: vi.fn<() => Promise<{ display?: string }>>(async () => ({ display: "granted" })),
   getPending: vi.fn<() => Promise<{ notifications: { id: number; extra?: unknown }[] }>>(async () => ({ notifications: [] })),
 };
 
@@ -491,7 +492,7 @@ describe("notifications turned off in the phone's Settings", () => {
     plugin.checkPermissions.mockRejectedValueOnce(new Error("not implemented"));
     await returnToApp();
     expect(native.deviceNotificationsOff()).toBe(false);
-    plugin.checkPermissions.mockResolvedValueOnce({});
+    plugin.checkPermissions.mockResolvedValueOnce({ display: "" });
     await returnToApp();
     expect(native.deviceNotificationsOff()).toBe(false);
     stop();

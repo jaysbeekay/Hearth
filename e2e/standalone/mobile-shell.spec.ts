@@ -1462,7 +1462,7 @@ test("standalone says when notifications are off in the phone's Settings, and re
   expect(await scheduled()).toBe(0);
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="settings"]').click();
-  await expect(page.locator(".detail-row").filter({ hasText: "Phone reminders" })).toContainText("Off in the phone's Settings");
+  await expect(page.locator(".detail-row").filter({ has: page.getByText("Phone reminders", { exact: true }) })).toContainText("Off in the phone's Settings");
   await page.evaluate(() => localStorage.setItem("hearth-test-notifications", "granted"));
   await restart();
   await expect.poll(scheduled).toBe(before);
