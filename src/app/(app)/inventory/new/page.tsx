@@ -11,7 +11,7 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { inlineLinkClass } from "@/lib/ui";
 
-export const metadata: Metadata = { title: "Add Item" };
+export const metadata: Metadata = { title: "Add item" };
 
 export default async function NewInventoryItemPage() {
   await requireModuleEnabled("INVENTORY");

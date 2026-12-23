@@ -46,7 +46,7 @@ export function thresholdsHint(value: string, householdDefault: string, before: 
   const whole = (v: string) => (v.trim() ? parseThresholds(v).filter(Number.isInteger) : []);
   const own = whole(value);
   const days = own.length > 0 ? own : whole(householdDefault);
-  if (days.length === 0) return "No Reminders will be sent.";
+  if (days.length === 0) return "No reminders will be sent.";
   const windowDays = Math.max(...days);
   return `Reminders ${describeThresholds(days)} before ${before} · shows in Needs attention from ${windowDays} ${
     windowDays === 1 ? "day" : "days"
