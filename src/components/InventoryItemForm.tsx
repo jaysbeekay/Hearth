@@ -2,6 +2,7 @@
 
 import { moneyInputValue } from "@/lib/utils";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Upload } from "lucide-react";
 import type { InventoryItemModel } from "@/generated/prisma/models";
@@ -51,7 +52,10 @@ export function InventoryItemForm({
   item,
   products = [],
   itemRoute = false,
+  defaultCurrency,
 }: {
+  /** The member's own currency, for a new Item. */
+  defaultCurrency?: string;
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   /** Where Cancel goes: the same place as the page's BackLink. */
   cancelHref: string;
@@ -233,17 +237,17 @@ export function InventoryItemForm({
         </Field>
       </div>
 
-      <Field label="Serial number" htmlFor="serialNumber">
-        <input
-          ref={serialNumberRef}
-          id="serialNumber"
-          name="serialNumber"
-          defaultValue={effectiveValues?.serialNumber ?? item?.serialNumber ?? ""}
-          className={inputClass}
-        />
-      </Field>
-
       <div className="grid grid-cols-2 gap-4">
+        <Field label="Serial number" htmlFor="serialNumber">
+          <input
+            ref={serialNumberRef}
+            id="serialNumber"
+            name="serialNumber"
+            defaultValue={effectiveValues?.serialNumber ?? item?.serialNumber ?? ""}
+            className={inputClass}
+          />
+        </Field>
+
         <Field label="Purchase date" htmlFor="purchaseDate">
           <DateInput
             ref={purchaseDateRef}
@@ -253,7 +257,9 @@ export function InventoryItemForm({
             className={inputClass}
           />
         </Field>
+      </div>
 
+      <div className="grid grid-cols-2 gap-4">
         <Field label="Purchase price" htmlFor="purchasePrice">
           <AmountInput
             ref={purchasePriceRef}
@@ -264,6 +270,13 @@ export function InventoryItemForm({
             defaultValue={effectiveValues?.purchasePrice ?? moneyInputValue(item?.purchasePrice, item?.currency)}
             placeholder="0.00"
             className={inputClass}
+          />
+        </Field>
+
+        <Field label="Currency" htmlFor="currency">
+          <CurrencySelect
+            name="currency"
+            defaultValue={effectiveValues?.currency ?? item?.currency ?? defaultCurrency}
           />
         </Field>
       </div>

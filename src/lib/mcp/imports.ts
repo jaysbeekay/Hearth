@@ -11,6 +11,7 @@ import {
   contractSchema,
 } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { INVENTORY_ITEM_CATEGORIES, inventoryItemSchema } from "@/lib/validation/inventory";
 import { createContractCommand } from "@/lib/commands/contracts";
 import { createProductCommand } from "@/lib/commands/products";
@@ -132,7 +133,8 @@ export async function proposeImport(
   input: Record<string, unknown>,
   tokenLabel: string,
 ): Promise<ProposeResult> {
-  const parsed = validate(kind, input);
+  // #817 — the schemas' own fallback is AUD, whatever the household uses.
+  const parsed = validate(kind, { ...input, currency: input.currency || (await getHouseholdCurrency()) });
   if (!parsed.success) return { ok: false, error: issueMessage(parsed.error) };
 
   const full = {

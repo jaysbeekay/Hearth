@@ -4640,7 +4640,7 @@ test("standalone Merge on a phone with records keeps the currency saved there (#
   expect(await savedCurrency(page)).toEqual([before]);
 });
 
-test.describe("standalone first launch in a region with no listed currency (#818)", () => {
+test.describe("standalone first launch in a region with no suggested currency (#818)", () => {
   test.use({ locale: "pl-PL" });
 
   test("asks for a choice and won't continue without one", async ({ page }) => {

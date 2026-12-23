@@ -15,6 +15,7 @@ import { extractionMessage } from "@/lib/autoFillHighlight";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
+import { CurrencyOptions } from "@/components/CurrencySelect";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass } from "@/lib/ui";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
@@ -108,6 +109,8 @@ interface Row {
   linkVersion: number;
   /** Set once saved, for the review screen. */
   recordId?: string;
+  /** #817 — starts as the member's own currency, whichever type the row is. */
+  currency: string;
   contract: ContractFields;
   // #327 — link a filed policy/warranty to a home or vehicle during review,
   // instead of only being settable later via Edit. Kept outside
@@ -249,7 +252,9 @@ export function ImportClient({
   enabledModules = [],
   properties = [],
   vehicles = [],
+  defaultCurrency,
 }: {
+  defaultCurrency: string;
   enabledModules?: string[];
   properties?: { id: string; label: string }[];
   vehicles?: { id: string; label: string }[];
@@ -380,6 +385,7 @@ export function ImportClient({
         sources: {},
         scanMessages: {},
         linkVersion: 0,
+        currency: defaultCurrency,
         contract: EMPTY_FIELDS.contract,
         contractPropertyId: "",
         contractVehicleId: "",
@@ -404,6 +410,7 @@ export function ImportClient({
     updateRow(row.id, { status: "saving", error: undefined });
     const formData = new FormData();
     formData.append("file", row.file);
+    formData.append("currency", row.currency);
     let result;
     if (row.type === "CONTRACT") {
       formData.append("title", row.contract.title);
@@ -843,6 +850,17 @@ export function ImportClient({
                             className={fieldClass(row.contractAutoFilled.cost)}
                           />
                         </RowField>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                          <select
+                            id={`${row.id}-currency`}
+                            value={row.currency}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => { editRow(row.id, { currency: e.target.value }); }}
+                            className={fieldClass(false)}
+                          >
+                            <CurrencyOptions current={row.currency} />
+                          </select>
+                        </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
                           <DateInput
                             id={`${row.id}-startDate`}
@@ -939,6 +957,19 @@ export function ImportClient({
                             inputMode="decimal"
                             className={fieldClass(row.productAutoFilled.price)}
                           />
+                        </RowField>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                          <select
+                            id={`${row.id}-currency`}
+                            value={row.currency}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, { currency: e.target.value });
+                            }}
+                            className={fieldClass(false)}
+                          >
+                            <CurrencyOptions current={row.currency} />
+                          </select>
                         </RowField>
                         <RowField label="Purchase date" htmlFor={`${row.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate}>
                           <DateInput
@@ -1079,6 +1110,19 @@ export function ImportClient({
                             inputMode="decimal"
                             className={fieldClass(row.inventoryAutoFilled.purchasePrice)}
                           />
+                        </RowField>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                          <select
+                            id={`${row.id}-currency`}
+                            value={row.currency}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, { currency: e.target.value });
+                            }}
+                            className={fieldClass(false)}
+                          >
+                            <CurrencyOptions current={row.currency} />
+                          </select>
                         </RowField>
                       </div>
                     )}
