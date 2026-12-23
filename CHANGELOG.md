@@ -54,6 +54,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Close buttons are back in their corner** (#886). The X on the dashboard's
+  getting-started card and on the welcome banner sat on a row of its own above
+  the text.
+- **Bottom bar labels no longer run together on a small phone** (#887). At
+  320px wide, "Warranties" and "Upcoming" touched and "Dashboard" met the
+  screen edge.
+
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same

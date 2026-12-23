@@ -27,6 +27,10 @@ function isActive(href: string, pathname: string) {
 // document stays on the camera button.
 const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 
+// Five equal tabs, until a narrow phone needs the longer labels' room (#887).
+const TAB_CLASS =
+  "flex min-w-max flex-1 flex-col items-center gap-1 whitespace-nowrap px-1 py-2.5 text-xs font-medium";
+
 function MoreLink({
   href,
   label,
@@ -115,10 +119,7 @@ export function BottomNav({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-                active ? tabActiveClass : "text-muted",
-              )}
+              className={cn(TAB_CLASS, active ? tabActiveClass : "text-muted")}
             >
               <span className="relative">
                 <Icon size={20} />
@@ -135,10 +136,7 @@ export function BottomNav({
           aria-label={inboxCount > 0 ? `More navigation options, ${inboxLinkLabel("Documents", inboxCount)}` : "More navigation options"}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={cn(
-            "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-            overflowActive ? tabActiveClass : "text-muted",
-          )}
+          className={cn(TAB_CLASS, overflowActive ? tabActiveClass : "text-muted")}
         >
           <span className="relative">
             <MoreHorizontal size={20} />
