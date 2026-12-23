@@ -15,6 +15,7 @@ import { extractionMessage } from "@/lib/autoFillHighlight";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass } from "@/lib/ui";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
@@ -808,9 +809,8 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-startDate`}
-                            type="date"
                             value={row.contract.startDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -823,10 +823,9 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="End date" htmlFor={`${row.id}-endDate`} autoFilled={row.contractAutoFilled.endDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-endDate`}
                             aria-describedby={row.contract.endDate ? undefined : `${row.id}-endDate-note`}
-                            type="date"
                             value={row.contract.endDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -907,9 +906,8 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="Purchase date" htmlFor={`${row.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-purchaseDate`}
-                            type="date"
                             value={row.product.purchaseDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -922,10 +920,9 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-warrantyEndDate`}
                             aria-describedby={row.product.warrantyEndDate ? undefined : `${row.id}-warrantyEndDate-note`}
-                            type="date"
                             value={row.product.warrantyEndDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
