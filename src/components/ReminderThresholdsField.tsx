@@ -48,13 +48,16 @@ export function describeThresholds(days: number[]): string {
   return `${list} ${sorted.length === 1 && sorted[0] === 1 ? "day" : "days"}`;
 }
 
+function wholeDays(value: string): number[] {
+  return value.trim() ? parseThresholds(value).filter(Number.isInteger) : [];
+}
+
 /** The hint under the presets: the effective thresholds and the due-soon window they set. */
 export function thresholdsHint(value: string, householdDefault: string, before: string): string {
   // The scheduler's rule (reminderThresholds): the value's whole days, or the
   // household default's when it has none, so "1.5" reads as the default.
-  const whole = (v: string) => (v.trim() ? parseThresholds(v).filter(Number.isInteger) : []);
-  const own = whole(value);
-  const days = own.length > 0 ? own : whole(householdDefault);
+  const own = wholeDays(value);
+  const days = own.length > 0 ? own : wholeDays(householdDefault);
   if (days.length === 0) return "No Reminders will be sent.";
   const windowDays = Math.max(...days);
   return `Reminders ${describeThresholds(days)} before ${before} · shows in Needs attention from ${windowDays} ${
@@ -88,7 +91,8 @@ export function ReminderThresholdsField({
   const [preset, setPreset] = useState<Preset>(initialPreset);
   const [custom, setCustom] = useState(() => (initialPreset === "custom" ? (defaultValue ?? "") : ""));
   const value = preset === "custom" ? custom : (PRESET_VALUES.get(preset) ?? "");
-  const defaultLabel = `Default (${describeThresholds(parseThresholds(householdDefault))} before)`;
+  const defaultDays = wholeDays(householdDefault);
+  const defaultLabel = `Default (${defaultDays.length > 0 ? `${describeThresholds(defaultDays)} before` : "no Reminders"})`;
 
   const options: { preset: Preset; label: string }[] = [
     { preset: "default", label: defaultLabel },

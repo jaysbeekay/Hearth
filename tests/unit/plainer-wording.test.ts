@@ -49,6 +49,9 @@ describe("labels", () => {
       renderToStaticMarkup(createElement(ReminderThresholdsField, { defaultValue: null, householdDefault }));
     expect(render("30,14,7,1")).toContain("Default (30, 14, 7 and 1 days before)");
     expect(render("1")).toContain("Default (1 day before)");
+    // Only whole days count, as in the hint below the choices.
+    expect(render("30,1.5")).toContain("Default (30 days before)");
+    expect(render("soon")).toContain("Default (no Reminders)");
   });
 
   it("says a one-person household's record is visible to the whole household", () => {
