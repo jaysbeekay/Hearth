@@ -10,7 +10,7 @@ import type { ModuleKey } from "@/lib/modules/registry";
 import { AccountMenu } from "@/components/AccountMenu";
 import { accountCurrentClass, buttonClass, sidebarActiveClass } from "@/lib/ui";
 import { openGlobalSearch } from "@/components/GlobalSearch";
-import { InboxCountBadge, inboxLinkLabel } from "@/components/InboxCountBadge";
+import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 
 function isActive(href: string, pathname: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -113,7 +113,6 @@ export function Sidebar({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              aria-label={documents ? inboxLinkLabel(label, inboxCount) : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                 active
@@ -124,6 +123,7 @@ export function Sidebar({
               <Icon size={20} />
               {label}
               {documents && <InboxCountBadge count={inboxCount} className="ml-auto" />}
+              {documents && <InboxCountText count={inboxCount} />}
             </Link>
           );
         })}

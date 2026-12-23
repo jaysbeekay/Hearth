@@ -163,6 +163,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   extraction failed on all three attempts, for example because its file is
   missing after a partial restore, stayed pending with nothing queued for
   it. It is now marked failed, like other Documents.
+- **Screen readers can name every control** (#837). The sort menu on Documents,
+  and the phone app's file pickers, had no name. Upcoming's 30, 60 and 90 day
+  links now say which one is on. Wide tables on Spending and the trade import
+  can be scrolled from the keyboard. Every page and every screen of the phone
+  app has one main area, and headings no longer skip a level.
 - **Android app: the Back button works on the app's own screens** (#833). On
   Connect, the purchase screen and throughout standalone mode, Back did
   nothing. It now does what the on-screen Back does, and leaves the app from

@@ -1824,7 +1824,7 @@ function withTimeout(promise, ms, message) {
 }
 
 function documentFileInput(required = false) {
-  const input = `<input name="file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}/>`;
+  const input = `<label>Document file<input name="file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}/></label>`;
   if (!HearthScan || !scannerAvailable) return input;
   return `${input}
       <button type="button" class="secondary" data-scan-document>Scan with camera</button>
@@ -4190,7 +4190,7 @@ function renderBackupSettings() {
       <h2>Restore from a file</h2>
       <p class="muted">Choose a .hearthbackup file (or an older Hearth JSON backup) from Files, iCloud Drive or Google Drive.</p>
       <form data-import-standalone-backup-form class="field-grid">
-        <input name="file" type="file" required />
+        <label>Backup file<input name="file" type="file" required /></label>
         <label>Backup password<input name="password" type="password" autocomplete="current-password" /></label>
         ${renderRestoreModeFields()}
         <button type="submit" class="secondary">Restore backup</button>
@@ -4373,6 +4373,7 @@ function renderRecords() {
       ${filterChip("missing-info", "Missing key details")}
       ${canArchive(state.recordType) ? filterChip("archived", "Archived") : ""}
     </section>
+    <h2 class="sr-only">Records</h2>
     <section id="record-results" class="list">
       ${rows.length === 0 ? empty("No matching records", "Add a record or adjust the search/filter.") : rows.map((row) => renderRecordCard(state.recordType, row)).join("")}
     </section>
@@ -4658,7 +4659,7 @@ function renderTradeCsvImportSection(portfolioId) {
       </div>
       <p class="muted">Import CommSec, SelfWealth, Stake or generic CSV files with Date, Ticker, Type, Units, Price, Fees and Currency columns.</p>
       <form data-import-trades-portfolio-id="${escapeAttr(portfolioId)}" class="field-grid">
-        <input name="file" type="file" accept=".csv,text/csv" required />
+        <label>CSV file<input name="file" type="file" accept=".csv,text/csv" required /></label>
         <button type="submit" class="secondary">Import CSV trades</button>
       </form>
     </section>
@@ -5189,6 +5190,7 @@ function renderSearch() {
       <input id="global-search" value="${escapeAttr(state.searchQuery)}" placeholder="Search records and documents…" />
       <button class="secondary" data-clear-search>Clear</button>
     </section>
+    <h2 class="sr-only">Results</h2>
     <section id="search-results" class="list">
       ${state.searchQuery.trim() === "" ? empty("Search Hearth", "Find contracts, products, vehicles, vehicle records and documents stored on this phone.") : results.length === 0 ? empty("Nothing found", "Try another title, provider, serial, plate, filename or note.") : results.map(renderSearchResult).join("")}
     </section>
@@ -6420,6 +6422,7 @@ function renderTrash(trashed) {
     <section>
       <p class="muted">Deleted Documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
     </section>
+    <h2 class="sr-only">Documents</h2>
     <section class="list" aria-label="Recently deleted documents">
       ${docs.length === 0 ? empty("Nothing recently deleted", `Documents you delete are kept here for ${TRASH_RETENTION_DAYS} days.`) : docs.map(renderTrashedDocument).join("")}
     </section>

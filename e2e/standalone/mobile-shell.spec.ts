@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { axeViolations } from "../axe";
 import { colourLook, filledPrimaryButtons } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
 
@@ -1018,6 +1019,62 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
   await view.getByRole("button", { name: "Add", exact: true }).click();
   await expect(title).toHaveText("Add record");
   await check("Add warranty");
+});
+
+test("axe finds nothing on the standalone screens (#837)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const title = page.locator("#view-title");
+  const check = async (screen: string) => {
+    expect.soft(await axeViolations(page), screen).toEqual([]);
+  };
+  await expect.soft(page.getByRole("main")).toHaveCount(1);
+  await check("Dashboard");
+
+  for (const [tab, record, form] of [
+    ["Contracts", /Broadband Plan/, "contracts"],
+    ["Warranties", /Laptop/, "products"],
+  ] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await check(tab);
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(title).toHaveText("Add record");
+    await check(`${tab}, add`);
+    await nav.getByRole("button", { name: tab }).click();
+    await page.getByRole("button", { name: record }).click();
+    await check(`${tab}, detail`);
+    await view.locator(`button[data-form-type="${form}"][data-id]`).first().click();
+    await check(`${tab}, edit`);
+  }
+
+  await nav.getByRole("button", { name: "Documents" }).click();
+  await check("Documents");
+  await view.getByRole("button", { name: "Recently deleted documents" }).click();
+  await expect(title).toHaveText("Recently deleted documents");
+  await check("Recently deleted documents");
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await check("More");
+  for (const screen of ["Search", "Calendar", "Spend", "Reminders", "Import", "Assistant", "Settings", "Help"]) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${screen.toLowerCase()}"]`).click();
+    await check(screen);
+  }
+
+  for (const [recordType, record] of [
+    ["vehicles", /Family Car/],
+    ["properties", /Home.*1 Hearth Street/],
+    ["inventoryItems", /Camera/],
+    ["trips", /Japan Holiday/],
+    ["portfolios", /Family Portfolio/],
+  ] as const) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-record-type="${recordType}"]`).click();
+    await check(recordType);
+    await page.getByRole("button", { name: record }).first().click();
+    await check(`${recordType}, detail`);
+  }
 });
 
 test("standalone Contract detail that needs review has one filled primary button, Confirm details (#630)", async ({ page }) => {
