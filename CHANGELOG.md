@@ -169,6 +169,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   test says it can't check that. Everyone gets the link, because
   anyone can turn on notifications for their own device. ntfy is now called
   "the ntfy app".
+- **Dashboard buttons stay inside their card on a small phone** (#897). On a
+  320px wide screen a row with several buttons, such as Cancel, Snooze and
+  Renew, ran past the card's edge. The buttons now wrap onto a second line.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
