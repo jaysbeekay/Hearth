@@ -18,6 +18,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The upload screen is clearer, above all on a phone** (#792). Touch screens
+  show a "Choose a photo or PDF" button instead of "Drag a file here". "File
+  as" waits until the scan has finished, Save stays as "Saving…", and a saved
+  file no longer says to review it: the list counts "1 saved". "Manufacturer"
+  is now "Brand" on every screen, in the standalone app too.
 - **Tidier date fields, document rows and setup** (#795). On a phone, date
   fields stay inside their card and say "Choose a date" while empty. The date
   is repeated underneath only when your browser writes dates in a different

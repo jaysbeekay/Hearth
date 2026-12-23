@@ -76,6 +76,8 @@ test("renewing from Needs attention keeps the old Term and restarts Reminders", 
   const row = page.locator("li", { hasText: title });
   await row.getByRole("link", { name: "Renew", exact: true }).click();
   await page.waitForURL(/\/contracts\/[^/]+\/renew$/);
+  // #792 — said outside the upload button, whose wording changes on a phone.
+  await expect(page.getByText("Add the renewal notice or new policy to fill in the dates.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Renew contract" })).toBeVisible();
 
   // Pre-filled: starts the day after the old end date, same length, same cost.

@@ -864,7 +864,7 @@ export function InboxReviewClient({
                       className={fieldClass(row.productAutoFilled.description, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Manufacturer" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
+                  <RowField label="Brand" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
                     <input
                       id={`${doc.id}-manufacturer`}
                       value={row.product.manufacturer}
@@ -1039,13 +1039,14 @@ export function InboxReviewClient({
               <p className="mt-2 text-xs text-danger">{row.error}</p>
             )}
 
-            {!isDuplicatePending && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && row.status !== "scanning" && (
               <button
                 type="button"
                 onClick={() => classify(doc)}
+                disabled={row.status === "saving"}
                 className={buttonClass("primary", {}, "mt-3")}
               >
-                Save
+                {row.status === "saving" ? "Saving…" : "Save"}
               </button>
             )}
           </Card>

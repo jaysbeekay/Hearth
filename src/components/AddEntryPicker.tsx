@@ -23,7 +23,7 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
   const options: Option[] = [
     {
       label: "Not sure? Just upload it",
-      description: "Drop in a document — Hearth scans it and you confirm what it is.",
+      description: "Add a photo or PDF. Hearth scans it and you confirm what it is.",
       href: uploadHref("/dashboard"),
       icon: Files,
     },

@@ -24,7 +24,7 @@ const FIELD_LABELS: Record<string, string> = {
   startDate: "Start date",
   endDate: "End date",
   description: "Description",
-  manufacturer: "Manufacturer",
+  manufacturer: "Brand",
   price: "Price",
   purchaseDate: "Purchase date",
   warrantyEndDate: "Warranty end date",
