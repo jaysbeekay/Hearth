@@ -134,4 +134,22 @@ public class ServerUrlRulesTest {
                 new String[] {"xn--bcher-kva.example", "https://xn--bcher-kva.example"},
                 ServerUrlRules.allowedNavigation("https://b\u00fccher.example"));
     }
+
+    @Test
+    public void aServerPageMayCallOnlyThePluginsItUses() {
+        String local = "https://localhost";
+        for (String server : new String[] {"http://hearth.local:3000", "https://hearth.example.com", "https://localhost:3000", "http://localhost", "null", null}) {
+            assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local));
+            assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local));
+            for (String plugin : new String[] {"CapacitorSQLite", "Filesystem", "Preferences", "WebView", "CapacitorHttp", "ServerConfig", "SecureClipboard", "Purchases", "AnythingNew", null}) {
+                assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local));
+            }
+        }
+    }
+
+    @Test
+    public void theAppsOwnPageMayCallEveryPlugin() {
+        assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost"));
+        assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost"));
+    }
 }

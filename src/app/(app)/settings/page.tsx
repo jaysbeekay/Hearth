@@ -154,7 +154,7 @@ export default async function SettingsPage() {
             id="two-factor"
             icon={ShieldCheck}
             label="Two-factor authentication"
-            summary={isEncryptionConfigured() ? (user.totpEnabled ? "On" : "Off") : "Not available"}
+            summary={isEncryptionConfigured() ? (user.totpEnabled ? "On" : "Off") : "Needs server setup"}
           >
             {isEncryptionConfigured() ? (
               <TotpSection enabled={user.totpEnabled} />

@@ -97,10 +97,10 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
     await expectNoHorizontalOverflow(page);
     // The filename gets room to show, not one or two letters.
     expect((await link.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(150);
-    await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${filename}`, exact: true })).toBeInViewport();
     // The older version's row is indented, so it's the narrowest one.
     expect((await olderLink.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(120);
-    await expect(page.getByRole("button", { name: `Delete ${olderFilename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${olderFilename}`, exact: true })).toBeInViewport();
   }
 
   // The same long filename on a phone-width Documents page card.
@@ -753,19 +753,19 @@ test("the Inbox count badge matches the Inbox tab in the More sheet and the side
   // The photo button refreshes the page, layout included, so the badge
   // already shows the new count.
   const badgeText = count > 99 ? "99+" : String(count);
-  const moreTab = bottomBar(page).getByRole("button", { name: `More navigation options, Documents, ${count} in Inbox` });
+  const moreTab = bottomBar(page).getByRole("button", { name: `More navigation options, ${count} in Inbox` });
   await expect(moreTab).toBeVisible();
   await expect(moreTab.locator("span[aria-hidden=true]")).toHaveText(badgeText);
   await expectOneLine(moreTab, "More tab with its badge");
 
   await openMoreSheet(page);
-  const documentsLink = moreSheet(page).getByRole("link", { name: `Documents, ${count} in Inbox` });
+  const documentsLink = moreSheet(page).getByRole("link", { name: `Documents ${count} in Inbox` });
   await expect(documentsLink.locator("span[aria-hidden=true]")).toHaveText(badgeText);
   await expect(documentsLink).toHaveAttribute("href", "/documents");
   await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  const sidebarDocuments = page.locator("aside").getByRole("link", { name: `Documents, ${count} in Inbox` });
+  const sidebarDocuments = page.locator("aside").getByRole("link", { name: `Documents ${count} in Inbox` });
   await expect(sidebarDocuments).toBeVisible();
   await expect(sidebarDocuments.locator("span[aria-hidden=true]")).toHaveText(count > 99 ? "99+" : String(count));
 });

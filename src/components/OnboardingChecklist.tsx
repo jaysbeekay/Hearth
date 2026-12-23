@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Check, Circle, FileUp, Plus, X } from "lucide-react";
-import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { Check, Circle, FileUp, X } from "lucide-react";
 import { useDismissible } from "@/lib/useDismissible";
 import { onboardingComplete, onboardingSteps } from "@/lib/onboarding";
 import { buttonClass, cardClass, sectionHeadingClass } from "@/lib/ui";
@@ -14,7 +13,13 @@ const DISMISS_KEY = "hearth:onboarding-checklist-dismissed";
 // the step (it used to require enabling at least one).
 const MODULES_REVIEWED_KEY = "hearth:onboarding-modules-reviewed";
 
-const secondaryOnAccentClass = buttonClass("secondary");
+// #811 — in the words someone arrives with, since "insurance" doesn't say
+// "contract" to most people. The Contract form opens with the category chosen.
+const EVERYDAY_TASKS = [
+  { label: "Track car insurance", href: "/contracts/new?category=CAR_INSURANCE" },
+  { label: "Track a warranty", href: "/products/new" },
+  { label: "Track a contract", href: "/contracts/new" },
+];
 
 export function OnboardingChecklist({
   enabledModules,
@@ -80,21 +85,11 @@ export function OnboardingChecklist({
           <FileUp size={16} />
           Upload a document
         </Link>
-        <Link href="/contracts/new" className={secondaryOnAccentClass}>
-          <Plus size={16} />
-          Add a record manually
-        </Link>
-        {enabledModules.map((key) => {
-          const mod = MODULE_REGISTRY[key as keyof typeof MODULE_REGISTRY];
-          if (!mod) return null;
-          const Icon = mod.icon;
-          return (
-            <Link key={key} href={mod.href} className={secondaryOnAccentClass}>
-              <Icon size={16} />
-              {mod.label}
-            </Link>
-          );
-        })}
+        {EVERYDAY_TASKS.map(({ label, href }) => (
+          <Link key={href} href={href} className={buttonClass("secondary")}>
+            {label}
+          </Link>
+        ))}
       </div>
 
       <ul className="mx-auto max-w-sm space-y-2 text-left">

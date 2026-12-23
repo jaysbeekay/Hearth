@@ -15,6 +15,9 @@ const AUTOFILL_BADGE_TONE = new Map<"heuristic" | "ai", "accent" | "neutral">([
   ["ai", "neutral"],
 ]);
 
+/** Sent to a field after its value was set for the user, which fires no input event. */
+export const AUTO_FILLED_EVENT = "hearth:autofilled";
+
 let autofillDescId = 0;
 
 // Visually marks a field as populated by document extraction. The highlight
@@ -33,6 +36,7 @@ export function markAutoFilled(
   source: "heuristic" | "ai" = "heuristic",
 ) {
   if (!el) return;
+  el.dispatchEvent(new Event(AUTO_FILLED_EVENT));
   // #361 — a field filled inside a collapsed form section must not stay
   // hidden from review: open the section it sits in.
   const section = el.closest("details");
