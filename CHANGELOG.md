@@ -71,6 +71,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **No stray capitals in the middle of sentences** (#807). "No Reminder is
+  scheduled", "No Items yet" and the like now read "No reminder is scheduled"
+  and "No items yet", on the web and in standalone mode.
 - **Hearth says why a contract gets no reminders** (#806). A contract that
   renews by itself is reminded about before its notice deadline, so without a
   notice period it got no reminders and nothing said so. The form now has a
