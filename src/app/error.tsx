@@ -12,7 +12,7 @@ export default function RootError({
   reset: () => void;
 }) {
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth" className="text-center">
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-medium">Something went wrong</h1>
@@ -36,6 +36,6 @@ export default function RootError({
           </Link>
         </div>
       </PageShell>
-    </div>
+    </main>
   );
 }

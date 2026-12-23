@@ -1,0 +1,31 @@
+{
+  "$comment": "Run by tests/unit/sharedRuleCases.test.ts against src, and by the standalone suite against the shell function named in `shell`. Expected: which key details the record lacks.",
+  "$inputs": "A missing value is null. Blank text never reaches the rule: the web's validation drops it before saving, and the shell reads a stored blank as null.",
+  "shell": "missingParts",
+  "defaults": {"now": "2026-10-24T02:00:00.000Z", "timezone": "UTC", "defaultReminderDays": "30,14,7,1"},
+  "cases": [
+    {"name": "contract: complete", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": "2027-01-10", "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": "MONTHLY"}, "expected": []},
+    {"name": "contract: no end date", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": null, "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": "MONTHLY"}, "expected": ["No end date"]},
+    {"name": "contract: no end date, but it auto-renews", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": null, "renewalType": "AUTO_RENEW", "cost": 20, "billingFrequency": "MONTHLY"}, "expected": []},
+    {"name": "contract: no end date on a fixed term", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": null, "renewalType": "FIXED_TERM", "cost": 20, "billingFrequency": "MONTHLY"}, "expected": ["No end date"]},
+    {"name": "contract: a cost with no billing frequency", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": "2027-01-10", "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": null}, "expected": ["No billing frequency"]},
+    {"name": "contract: a cost of 0 still needs a billing frequency", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": "2027-01-10", "renewalType": "MANUAL_RENEWAL", "cost": 0, "billingFrequency": null}, "expected": ["No billing frequency"]},
+    {"name": "contract: no cost needs no billing frequency", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": "2027-01-10", "renewalType": "MANUAL_RENEWAL", "cost": null, "billingFrequency": null}, "expected": []},
+    {"name": "contract: both missing", "input": {"kind": "contract", "deletedAt": null, "status": "ACTIVE", "endDate": null, "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": null}, "expected": ["No end date", "No billing frequency"]},
+    {"name": "contract: Cancelled is never missing anything", "input": {"kind": "contract", "deletedAt": null, "status": "CANCELLED", "endDate": null, "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": null}, "expected": []},
+    {"name": "contract: in Trash is never missing anything", "input": {"kind": "contract", "deletedAt": "2026-10-01T00:00:00.000Z", "status": "ACTIVE", "endDate": null, "renewalType": "MANUAL_RENEWAL", "cost": 20, "billingFrequency": "MONTHLY"}, "expected": []},
+    {"name": "warranty: a serial number and an end date", "input": {"kind": "warranty", "deletedAt": null, "warrantyEndDate": "2027-01-10", "serialNumber": "S1", "barcode": null}, "expected": []},
+    {"name": "warranty: a barcode does instead of a serial number", "input": {"kind": "warranty", "deletedAt": null, "warrantyEndDate": "2027-01-10", "serialNumber": null, "barcode": "931"}, "expected": []},
+    {"name": "warranty: neither serial number nor barcode", "input": {"kind": "warranty", "deletedAt": null, "warrantyEndDate": "2027-01-10", "serialNumber": null, "barcode": null}, "expected": ["No serial number or barcode"]},
+    {"name": "warranty: nothing filled in", "input": {"kind": "warranty", "deletedAt": null, "warrantyEndDate": null, "serialNumber": null, "barcode": null}, "expected": ["No warranty end date", "No serial number or barcode"]},
+    {"name": "warranty: in Trash", "input": {"kind": "warranty", "deletedAt": "2026-10-01T00:00:00.000Z", "warrantyEndDate": null, "serialNumber": "S1", "barcode": null}, "expected": []},
+    {"name": "vehicle: a plate is enough", "input": {"kind": "vehicle", "deletedAt": null, "archivedAt": null, "vin": null, "licensePlate": "ABC123"}, "expected": []},
+    {"name": "vehicle: a VIN is enough", "input": {"kind": "vehicle", "deletedAt": null, "archivedAt": null, "vin": "V1", "licensePlate": null}, "expected": []},
+    {"name": "vehicle: neither VIN nor plate", "input": {"kind": "vehicle", "deletedAt": null, "archivedAt": null, "vin": null, "licensePlate": null}, "expected": ["No VIN or plate"]},
+    {"name": "vehicle: Archived is never missing anything", "input": {"kind": "vehicle", "deletedAt": null, "archivedAt": "2026-10-01T00:00:00.000Z", "vin": null, "licensePlate": null}, "expected": []},
+    {"name": "vehicle: in Trash", "input": {"kind": "vehicle", "deletedAt": "2026-10-01T00:00:00.000Z", "archivedAt": null, "vin": null, "licensePlate": null}, "expected": []},
+    {"name": "inventory: a serial number", "input": {"kind": "inventory", "deletedAt": null, "serialNumber": "S1"}, "expected": []},
+    {"name": "inventory: no serial number", "input": {"kind": "inventory", "deletedAt": null, "serialNumber": null}, "expected": ["No serial number"]},
+    {"name": "inventory: in Trash", "input": {"kind": "inventory", "deletedAt": "2026-10-01T00:00:00.000Z", "serialNumber": null}, "expected": []}
+  ]
+}

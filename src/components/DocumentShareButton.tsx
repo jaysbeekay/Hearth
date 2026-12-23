@@ -27,21 +27,19 @@ function shareSupportsFiles(filename: string, mimeType: string): boolean {
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 const isNotAllowed = (error: unknown) => error instanceof DOMException && error.name === "NotAllowedError";
 
-export function DocumentShareButton({
-  documentId,
-  href,
-  filename,
-  mimeType,
-  labelled = false,
-}: {
+export interface SharedDocument {
   documentId: string;
   /** The Document's file route. */
   href: string;
   filename: string;
   mimeType: string;
-  /** A labelled button (the preview modal) rather than an icon (list rows). */
-  labelled?: boolean;
-}) {
+}
+
+/**
+ * Sharing one Document. `share` says whether it finished, as opposed to
+ * needing a second tap; `dialog` shows a link that couldn't be copied.
+ */
+export function useDocumentShare({ documentId, href, filename, mimeType }: SharedDocument) {
   const canWrite = useCanWrite();
   const [pending, setPending] = useState(false);
   const [manual, setManual] = useState<{ url: string; hours: number } | null>(null);
@@ -49,16 +47,18 @@ export function DocumentShareButton({
   // tap's permission while the file downloads): the next tap shares it at once.
   const ready = useRef<File | null>(null);
 
-  async function shareFile(file: File) {
+  /** Whether it finished: false when the browser needs a second tap. */
+  async function shareFile(file: File): Promise<boolean> {
     try {
       await navigator.share({ files: [file], title: filename });
       ready.current = null;
+      return true;
     } catch (error) {
-      if (isAbort(error)) return;
+      if (isAbort(error)) return true;
       if (isNotAllowed(error)) {
         ready.current = file;
         showToast("Ready to share. Tap Share again.");
-        return;
+        return false;
       }
       throw error;
     }
@@ -114,33 +114,29 @@ export function DocumentShareButton({
     }
   }
 
-  async function onShare() {
-    if (pending) return;
-    if (ready.current) {
-      await shareFile(ready.current);
-      return;
-    }
+  async function share(): Promise<boolean> {
+    if (pending) return false;
+    if (ready.current) return shareFile(ready.current);
     setPending(true);
     try {
       if (shareSupportsFiles(filename, mimeType)) {
         try {
-          await shareFile(await loadFile());
-          return;
+          return await shareFile(await loadFile());
         } catch (error) {
           if (!canWrite) {
             showToast("Couldn't share this file.", "error");
-            return;
+            return true;
           }
           if (error instanceof Error && error.message === "offline") {
             showToast("This file isn't saved for offline use.", "error");
-            return;
+            return true;
           }
           // Fall through to a link.
         }
       }
       if (!canWrite) {
         showToast("Read-only members can't make share links.", "error");
-        return;
+        return true;
       }
       await shareLink();
     } catch {
@@ -148,17 +144,63 @@ export function DocumentShareButton({
     } finally {
       setPending(false);
     }
+    return true;
   }
 
+  const dialog = (
+    <Dialog
+      open={manual != null}
+      onClose={() => {
+        setManual(null);
+      }}
+      label="Share link"
+    >
+      <p className="text-sm">
+        Copy this link to share {filename}. It works for {manual?.hours} hours.
+      </p>
+      <input
+        readOnly
+        value={manual?.url ?? ""}
+        aria-label="Share link"
+        onFocus={(e) => {
+          e.currentTarget.select();
+        }}
+        className={`${inputClass} mt-3 w-full`}
+      />
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            setManual(null);
+          }}
+          className={buttonClass("secondary")}
+        >
+          Done
+        </button>
+      </div>
+    </Dialog>
+  );
+
+  return { share, pending, dialog };
+}
+
+export function DocumentShareButton({
+  labelled = false,
+  ...document
+}: SharedDocument & {
+  /** A labelled button (the preview modal) rather than an icon (the Documents page). */
+  labelled?: boolean;
+}) {
+  const { share, pending, dialog } = useDocumentShare(document);
   return (
     <>
       <button
         type="button"
         onClick={() => {
-          void onShare();
+          void share();
         }}
         disabled={pending}
-        aria-label={labelled ? undefined : `Share ${filename}`}
+        aria-label={labelled ? undefined : `Share ${document.filename}`}
         className={
           labelled
             ? buttonClass("secondary")
@@ -168,37 +210,7 @@ export function DocumentShareButton({
         <Share2 size={16} aria-hidden={labelled || undefined} />
         {labelled && "Share"}
       </button>
-      <Dialog
-        open={manual != null}
-        onClose={() => {
-          setManual(null);
-        }}
-        label="Share link"
-      >
-        <p className="text-sm">
-          Copy this link to share {filename}. It works for {manual?.hours} hours.
-        </p>
-        <input
-          readOnly
-          value={manual?.url ?? ""}
-          aria-label="Share link"
-          onFocus={(e) => {
-            e.currentTarget.select();
-          }}
-          className={`${inputClass} mt-3 w-full`}
-        />
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              setManual(null);
-            }}
-            className={buttonClass("secondary")}
-          >
-            Done
-          </button>
-        </div>
-      </Dialog>
+      {dialog}
     </>
   );
 }

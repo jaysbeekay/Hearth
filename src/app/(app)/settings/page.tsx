@@ -48,6 +48,8 @@ export default async function SettingsPage() {
   const appUrl = isAppUrlConfigured() ? env.appUrl : null;
 
   const pushOn = pushDevices.length;
+  // #819 — "Email on" only when the server can send email.
+  const emailSummary = !smtpConfigured ? "Email not set up" : user.emailReminders ? "Email on" : "Email off";
   const prefsSummary = [
     user.dateFormat,
     user.preferredCurrency,
@@ -89,10 +91,7 @@ export default async function SettingsPage() {
             id="notifications"
             icon={BellRing}
             label="Notifications"
-            summary={[
-              user.emailReminders ? "Email on" : "Email off",
-              `${pushOn} ${pushOn === 1 ? "device" : "devices"}`,
-            ].join(" · ")}
+            summary={[emailSummary, `${pushOn} ${pushOn === 1 ? "device" : "devices"}`].join(" · ")}
           >
             <p className="mb-3 text-sm text-muted">
               Reminders are sent to each device with notifications on
@@ -155,7 +154,7 @@ export default async function SettingsPage() {
             id="two-factor"
             icon={ShieldCheck}
             label="Two-factor authentication"
-            summary={isEncryptionConfigured() ? (user.totpEnabled ? "On" : "Off") : "Not available"}
+            summary={isEncryptionConfigured() ? (user.totpEnabled ? "On" : "Off") : "Needs server setup"}
           >
             {isEncryptionConfigured() ? (
               <TotpSection enabled={user.totpEnabled} />
