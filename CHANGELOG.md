@@ -174,12 +174,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Dashboard buttons stay inside their card on a small phone** (#897). On a
   320px wide screen a row with several buttons, such as Cancel, Snooze and
   Renew, ran past the card's edge. The buttons now wrap onto a second line.
-- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
-  the Inbox and the Item form now have a Currency field, starting on your
-  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
-  that name no currency use the household's, and the Assistant uses yours.
-  Records already saved aren't changed: if you don't use AUD, check the ones you
-  uploaded, and your Items.
+- **Fields and small controls are easier to tap on a phone** (#838). On a
+  touch screen, text fields and menus are 44px tall instead of 36px, and
+  checkboxes, document links and buttons, tabs, "Details" and other links
+  that stand on their own have a tap area of at least 44px that doesn't
+  reach over the next one. With a mouse nothing changes.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
@@ -188,11 +187,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   page now points admins to the steps in the README, "Locked out of your own
   Hearth?". If you use the command and then go back to an older version,
   Household settings → Security won't load there until you update again.
-- **Fields and small controls are easier to tap on a phone** (#838). On a
-  touch screen, text fields and menus are 44px tall instead of 36px, and
-  checkboxes, document links and buttons, tabs, "Details" and other links
-  that stand on their own have a tap area of at least 44px that doesn't
-  reach over the next one. With a mouse nothing changes.
 - **A scan that was refused no longer reads as one that found nothing** (#827).
   Past the scan limit, the Inbox and Upload said they couldn't detect anything
   in the document. They now say it wasn't scanned and when to scan again, and
@@ -212,6 +206,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
+  the Inbox and the Item form now have a Currency field, starting on your
+  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
+  that name no currency use the household's, and the Assistant uses yours.
+  Records already saved aren't changed: if you don't use AUD, check the ones you
+  uploaded, and your Items.
 - **Close buttons are back in their corner** (#886). The X on the dashboard's
   getting-started card and on the welcome banner sat on a row of its own above
   the text.
