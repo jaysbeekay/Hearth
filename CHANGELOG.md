@@ -84,6 +84,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **A locked-out admin can get back in** (#810). With no email set up and no
+  other admin, a forgotten password had no way back short of editing the
+  database. A new command, `node scripts/reset-password.mjs <email>`, run on
+  the server, prints a reset link that works once, for 30 minutes. It leaves
+  two-factor authentication on unless you add `--disable-2fa`. The sign-in
+  page now points admins to the steps in the README, "Locked out of your own
+  Hearth?". If you use the command and then go back to an older version,
+  Household settings → Security won't load there until you update again.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles

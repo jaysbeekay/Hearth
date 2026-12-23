@@ -430,6 +430,34 @@ repository's overview, so the two stay in sync. To build from source
 instead of pulling, run `docker build -t jaysbeekay/hearth:local .` and
 change `image:` in `docker-compose.yml` to that tag.
 
+### Locked out of your own Hearth?
+
+If nobody can sign in as an admin and email isn't set up, make a password
+reset link on the server itself. With Docker Compose, from the folder that
+holds `docker-compose.yml`:
+
+```bash
+docker compose exec app node scripts/reset-password.mjs                  # lists the admin accounts
+docker compose exec app node scripts/reset-password.mjs you@example.com  # prints a reset link
+```
+
+Without Compose, use `docker exec <container> node scripts/reset-password.mjs …`.
+Without Docker, or in a host's own shell such as Render's, run
+`node scripts/reset-password.mjs …` from the app's folder. It works for any
+account, while Hearth is running.
+
+- The link works once, for 30 minutes, and cancels earlier reset links for
+  that account. If `APP_URL` is unset or points at localhost, only the path is
+  printed: add it to the address you open Hearth at.
+- Using the link signs out every device and removes the account's passkeys.
+- Two-factor authentication stays on. If you've lost your authenticator and
+  recovery codes too, add `--disable-2fa` to turn it off straight away.
+- Each use is recorded in Household settings → Security. Versions of Hearth
+  before this command can't read that entry, so if you go back to one after
+  using it, that page won't load until you update again.
+- Anyone who can run the command already has full control of the server and
+  its data.
+
 ## Why not serverless (Vercel, Netlify, Workers)?
 
 Hearth is built to run as a single long-lived container that owns its own

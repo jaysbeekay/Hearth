@@ -3,6 +3,7 @@ import Link from "next/link";
 import { isSmtpConfigured } from "@/lib/appSettings";
 import { isAppUrlConfigured } from "@/lib/env";
 import { ForgotPasswordForm } from "@/components/ForgotPasswordForm";
+import { ForgotPasswordHelp } from "@/components/ForgotPasswordHelp";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { inlineLinkClass, centeredPageClass } from "@/lib/ui";
@@ -21,9 +22,13 @@ export default async function ForgotPasswordPage() {
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Reset your password</h1>
           <p className="text-sm text-muted">
-            {smtpConfigured
-              ? "Enter your email and we'll send you a link to reset your password."
-              : "Password reset emails aren't set up for this household yet. Contact your administrator for help signing in."}
+            {smtpConfigured ? (
+              "Enter your email and we'll send you a link to reset your password."
+            ) : (
+              <>
+                Password reset emails aren&apos;t set up for this household yet. <ForgotPasswordHelp />
+              </>
+            )}
           </p>
         </div>
 
