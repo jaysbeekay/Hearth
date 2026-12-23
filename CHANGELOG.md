@@ -13,6 +13,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
+  "Track a warranty" and "Track a contract" replace "Add a record manually" and
+  the module buttons beside it. "Track car insurance" opens the contract form
+  with that category chosen, whether or not Vehicles is on.
 
 ### Security
 
@@ -71,6 +75,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scanning a receipt as an Item no longer takes the shop's name as the brand**
+  (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
+  warranty, and the model and serial number are read too.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.
@@ -93,9 +100,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
-- **Scanning a receipt as an Item no longer takes the shop's name as the brand**
-  (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
-  warranty, and the model and serial number are read too.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
