@@ -37,6 +37,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   server doesn't answer over https, the app offers `http://` and says it isn't
   encrypted; it never switches by itself. Other addresses still need https, and
   the message now says why.
+- **The phone app's standalone mode has icons on its bottom tabs** (#814).
+  Dashboard, Contracts, Warranties, Documents and More each show the same
+  icon as the web version's bottom bar, above the label.
+  If Android's font size setting makes the labels too big to fit, they are cut
+  short with "…" and every tab stays on the screen.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form

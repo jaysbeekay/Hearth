@@ -344,9 +344,11 @@ button:disabled {
   bottom: 0;
   left: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-  padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  /* Each tab gets its label's width and an equal share of what's left. If
+     Android's font size setting makes the labels wider than the screen, they
+     are cut short instead, and More keeps a 44px tap area. */
+  grid-template-columns: repeat(4, minmax(0, auto)) minmax(44px, auto);
+  padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(16px);
@@ -355,11 +357,30 @@ button:disabled {
 .nav-item {
   position: relative;
   min-height: 50px;
-  padding: 7px 4px;
+  padding: 7px 3px;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-size: 12px;
+}
+
+.nav-item span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-item svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 0 auto 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* The current entry is marked by a bar as well as the accent colour, as the
