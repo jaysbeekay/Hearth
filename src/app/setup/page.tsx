@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { SetupForm } from "@/components/SetupForm";
+import { suggestedCurrency } from "@/lib/currencyCodes";
 import { isSetupTokenRequired } from "@/lib/env";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
@@ -26,7 +28,10 @@ export default async function SetupPage() {
           </p>
         </div>
         <Card>
-          <SetupForm setupTokenRequired={isSetupTokenRequired()} />
+          <SetupForm
+            setupTokenRequired={isSetupTokenRequired()}
+            suggestedCurrency={suggestedCurrency((await headers()).get("accept-language"))}
+          />
         </Card>
       </PageShell>
     </div>

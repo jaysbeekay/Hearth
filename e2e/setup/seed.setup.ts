@@ -12,6 +12,34 @@ import {
   type Fixtures,
 } from "../env";
 
+// Runs before the seed below, while setup is still open (#808).
+setup("setup suggests the region's currency, or asks for one", async ({ browser }) => {
+  for (const [locale, suggested] of [["en-ZA", "ZAR"], ["pl-PL", ""]]) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    await page.goto("/setup");
+    const currency = page.getByLabel("Currency");
+    await expect(currency, locale).toHaveValue(suggested);
+
+    await page.locator('input[name="name"]').fill("Someone");
+    await page.locator('input[name="email"]').fill("someone@example.com");
+    await page.locator('input[name="password"]').fill("a-long-enough-password");
+    if (!suggested) {
+      // The browser stops the form while no currency is chosen.
+      await expect(currency.locator("option:checked")).toHaveText("Choose a currency");
+      await page.locator('button[type="submit"]').click();
+      expect(await currency.evaluate((el) => (el as HTMLSelectElement).validity.valueMissing)).toBe(true);
+    }
+    // A choice survives an attempt the server refuses.
+    await currency.selectOption("NZD");
+    await page.locator('input[name="name"]').fill("   ");
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText("Name is required")).toBeVisible();
+    await expect(currency).toHaveValue("NZD");
+    await context.close();
+  }
+});
+
 setup("seed admin + member users and a sample trip", async ({ page, browser }) => {
   fs.mkdirSync(AUTH_DIR, { recursive: true });
 
@@ -23,6 +51,8 @@ setup("seed admin + member users and a sample trip", async ({ page, browser }) =
   await page.locator('input[name="name"]').fill("E2E Admin");
   await page.locator('input[name="email"]').fill(ADMIN_EMAIL);
   await page.locator('input[name="password"]').fill(ADMIN_PASSWORD);
+  // The browser's region would suggest USD; the specs' records are in AUD.
+  await page.locator('select[name="currency"]').selectOption("AUD");
   for (const moduleKey of ["HOME", "VEHICLES", "INVENTORY", "WEALTH", "TRAVEL"]) {
     await page.locator(`input[type="checkbox"][value="${moduleKey}"]`).check();
   }

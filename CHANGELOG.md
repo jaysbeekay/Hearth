@@ -54,6 +54,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **First-run setup asks for your currency** (#808), instead of assuming
+  Australian dollars. It suggests the one for your browser's region, and
+  saves your choice for the household and for you. Existing households keep
+  their currency.
 - **The upload screen is clearer, above all on a phone** (#792). Touch screens
   show a "Choose a photo or PDF" button instead of "Drag a file here". "File
   as" waits until the scan has finished, Save stays as "Saving…", and a saved

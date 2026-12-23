@@ -5,6 +5,7 @@ import { Bot, FileText } from "lucide-react";
 import { setupAdmin, type ActionState } from "@/lib/actions/auth";
 import { SubmitButton } from "@/components/SubmitButton";
 import { FormMessage } from "@/components/FormMessage";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { inputClass } from "@/components/SelectWrapper";
 import { dimmedClass } from "@/lib/ui";
 import { MODULE_REGISTRY, type ModuleKey } from "@/lib/modules/registry";
@@ -14,8 +15,17 @@ import { MODULE_REGISTRY, type ModuleKey } from "@/lib/modules/registry";
 // MODULE_REGISTRY's own order doesn't drive any list.
 const SETUP_MODULE_ORDER: ModuleKey[] = ["HOME", "VEHICLES", "INVENTORY", "WEALTH", "TRAVEL"];
 
-export function SetupForm({ setupTokenRequired = false }: { setupTokenRequired?: boolean }) {
+export function SetupForm({
+  setupTokenRequired = false,
+  suggestedCurrency,
+}: {
+  setupTokenRequired?: boolean;
+  /** The currency of the browser's region, or "" when there is no clear match. */
+  suggestedCurrency: string;
+}) {
   const [state, formAction] = useActionState<ActionState, FormData>(setupAdmin, null);
+
+  const currency = state?.values?.currency ?? suggestedCurrency;
 
   return (
     <form action={formAction} className="space-y-4">
@@ -79,6 +89,15 @@ export function SetupForm({ setupTokenRequired = false }: { setupTokenRequired?:
           className={inputClass}
         />
         <p className="text-xs text-muted">At least 8 characters.</p>
+      </div>
+
+      <div className="space-y-1">
+        <label htmlFor="currency" className="text-sm font-medium">
+          Currency
+        </label>
+        {/* #361 — a form reset restores a select to its first render's value, so remount it with the echoed one. */}
+        <CurrencySelect key={currency} name="currency" required defaultValue={currency} />
+        <p className="text-xs text-muted">New records start in this currency. You can change it later in Settings.</p>
       </div>
 
       <fieldset className="space-y-2">

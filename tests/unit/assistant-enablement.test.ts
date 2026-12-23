@@ -40,7 +40,7 @@ function form(fields: Record<string, string>): FormData {
   return data;
 }
 
-const setupFields = { name: "Ada", email: "ada@example.com", password: "correct-horse" };
+const setupFields = { name: "Ada", email: "ada@example.com", password: "correct-horse", currency: "AUD" };
 
 describe("assistant at first-run setup", () => {
   beforeEach(() => vi.clearAllMocks());
