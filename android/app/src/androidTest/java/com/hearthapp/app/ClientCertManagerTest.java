@@ -22,7 +22,7 @@ import org.junit.runner.RunWith;
 
 /**
  * #757: the client certificate against the real Android Keystore. Needs a
- * device or emulator (./gradlew connectedDebugAndroidTest), so CI doesn't run
+ * device or emulator (./gradlew :app:connectedDebugAndroidTest), so CI doesn't run
  * it; ClientCertStoreTest covers the file format and the move in CI.
  */
 @RunWith(AndroidJUnit4.class)

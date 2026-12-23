@@ -28,9 +28,8 @@ class KeystoreVault implements ClientCertStore.Vault {
 
     @Override
     public byte[] seal(byte[] plain) throws Exception {
-        SecretKey existing = null;
         try {
-            existing = key();
+            SecretKey existing = key();
             if (existing != null) return encrypt(existing, plain);
         } catch (Exception e) {
             // The key is damaged or no longer valid (the Keystore also throws
