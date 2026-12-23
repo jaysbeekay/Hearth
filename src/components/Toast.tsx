@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonClass } from "@/lib/ui";
@@ -78,6 +78,17 @@ function focusNewestToast(stack: HTMLElement): boolean {
   return true;
 }
 
+// #860 — in their usual corner toasts can cover the "Save changes" bar, so
+// saving again meant waiting for them to go. Lift them above it when they do.
+// Measured, because the bar isn't always at the bottom of the window.
+function clearSaveBar(stack: HTMLElement) {
+  stack.style.bottom = "";
+  const bar = document.querySelector("[data-save-bar]")?.getBoundingClientRect();
+  if (!bar) return;
+  const { top, bottom } = stack.getBoundingClientRect();
+  if (top < bar.bottom && bottom > bar.top) stack.style.bottom = `${window.innerHeight - bar.top + 8}px`;
+}
+
 export function ToastContainer() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const stackRef = useRef<HTMLDivElement>(null);
@@ -106,6 +117,20 @@ export function ToastContainer() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [hasToasts]);
+
+  useLayoutEffect(() => {
+    if (toasts.length === 0) return;
+    const place = () => {
+      if (stackRef.current) clearSaveBar(stackRef.current);
+    };
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [toasts]);
 
   if (!hasToasts) return null;
 
