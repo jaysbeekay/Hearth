@@ -71,12 +71,12 @@ test("crossing a reminder threshold delivers a webhook notification", async ({ p
   }
 });
 
-test("the test reminder button reports no delivery channel when email/ntfy aren't configured", async ({
+test("the test reminder button says a test can't use the webhook, and links to Turn on reminders", async ({
   page,
 }) => {
   // sendTestReminder only exercises email/ntfy (see src/lib/actions/reminders.ts)
-  // — a configured webhook endpoint doesn't count as a channel for it, so
-  // this stays accurate even after the webhook test above runs first.
+  // — the webhook added by the test above gets the real Reminders, but a
+  // test can't use it, and the message says so.
   await page.goto("/contracts/new");
   await page.locator("#title").fill("Reminder Button Test Contract");
   await page.locator("#category").selectOption("OTHER");
@@ -91,7 +91,7 @@ test("the test reminder button reports no delivery channel when email/ntfy aren'
   await page.getByText("Details", { exact: true }).click();
   await page.getByRole("button", { name: "Send test reminder" }).click();
   // #809 — the message and the card both lead to where it's fixed.
-  const failure = page.getByRole("alert").filter({ hasText: "There's nowhere to send a test yet." });
+  const failure = page.getByRole("alert").filter({ hasText: "Reminders go to your webhook, and this test can't check that." });
   await expect(failure.getByRole("link", { name: "Turn on reminders" })).toHaveAttribute("href", "/reminders");
   await failure.getByRole("link", { name: "Turn on reminders" }).click();
   await expect(page.getByRole("heading", { name: "Turn on reminders", level: 1 })).toBeVisible();

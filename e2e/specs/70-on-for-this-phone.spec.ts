@@ -77,8 +77,14 @@ test("the phone app says On for this phone, only to the member who turned Phone 
   await expect(undelivered).toBeVisible();
 
   await page.goto(contractUrl);
-  await expect(onHere).toBeVisible();
+  await expect(onHere.first()).toBeVisible();
   await expect(undelivered).toHaveCount(0);
+  // The card's details agree with its first line.
+  await page.getByText("Details", { exact: true }).click();
+  const details = page.locator("details", { hasText: "Delivery channel" });
+  await expect(details.locator("dt", { hasText: "Delivery channel" }).locator("+ dd")).toHaveText("This phone");
+  await expect(details.locator("dt", { hasText: "Delivery status" }).locator("+ dd")).toHaveText("On for this phone");
+  await expect(details).not.toContainText("None configured");
   await page.goto("/dashboard");
   await expect(nudge(page)).toBeVisible();
   await expect(nudge(page).getByText("On for this phone", { exact: true })).toBeVisible();
@@ -114,11 +120,12 @@ test("turning Phone reminders off brings the message back, and a browser never s
   await page.evaluate((id) => localStorage.setItem("hearth.deviceReminders.user", id), userId);
   await page.reload();
   await expect(page.getByText("Reminders can't be delivered yet.")).toBeVisible();
+  await expect(page.locator("details", { hasText: "Delivery channel" })).toContainText("None configured");
   await expect(onHere).toHaveCount(0);
 
   await stubPhoneApp(page);
   await page.reload();
-  await expect(onHere).toBeVisible();
+  await expect(onHere.first()).toBeVisible();
   await page.goto("/reminders");
   await page.getByTestId("device-reminders").getByRole("button", { name: "Turn off" }).click();
   await expect(page.getByTestId("device-reminders")).toContainText("Reminders are off for this phone.");
