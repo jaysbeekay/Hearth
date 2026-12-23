@@ -22,6 +22,9 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
     private enum CheckResult { case passed, noPasscode, cancelled, failed }
 
     private static let enabledKey = "app_lock_enabled"
+    /// As saved; DueSummary.appLockIsOn() says what it means.
+    static var setting: Any? { UserDefaults.standard.object(forKey: enabledKey) }
+    static var isOn: Bool { DueSummary.appLockIsOn(setting) }
 
     // All of this is only touched on the main queue.
     /// Whether standalone mode, or its lock screen, is showing.
@@ -33,7 +36,6 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
     /// phone's time doesn't move it.
     private var leftAt: ContinuousClock.Instant?
 
-    private var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
     private var window: UIWindow? { bridge?.viewController?.view.window }
 
     public override func load() {
@@ -47,7 +49,7 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getStatus(_ call: CAPPluginCall) {
         onBundledPage(call) {
-            call.resolve(["enabled": self.enabled, "hasPasscode": Self.problem(with: LAContext()) != .noPasscode])
+            call.resolve(["enabled": Self.isOn, "hasPasscode": Self.problem(with: LAContext()) != .noPasscode])
         }
     }
 
@@ -65,6 +67,13 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
                     return
                 }
                 UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
+                // Siri's answers name records, so they go as the lock comes on.
+                // It never reads them while it is on, but none may be left behind.
+                if enabled, (try? DueSummary.clear(in: DueSummary.appFolder)) == nil {
+                    UserDefaults.standard.set(false, forKey: Self.enabledKey)
+                    call.reject("Failed")
+                    return
+                }
                 call.resolve()
             }
         }
@@ -141,7 +150,7 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // The app switcher shows the app from here on, before it is in the background.
     @objc private func willDeactivate() {
-        guard enabled, active, cover == nil, let window else { return }
+        guard Self.isOn, active, cover == nil, let window else { return }
         let view = UIView(frame: window.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.backgroundColor = .systemBackground
@@ -151,7 +160,7 @@ public class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc private func didEnterBackground() {
-        if enabled, active, leftAt == nil { leftAt = .now }
+        if Self.isOn, active, leftAt == nil { leftAt = .now }
     }
 
     /// Back in front. Behind a check, this waits for the check to end.

@@ -20,7 +20,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   when it opens, and again after a minute in the background. While it is on,
   the app switcher shows a plain cover instead of your records. It is off by
   default, and turning it on or off needs the same check. It needs a passcode
-  on the phone. Reminder notifications still name the record.
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
 
 ### Changed
 

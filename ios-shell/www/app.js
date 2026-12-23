@@ -2511,7 +2511,7 @@ function renderAppLockCard() {
   return `
     <section id="app-lock-card" class="card form-card">
       <h2>App lock</h2>
-      <p class="muted">Ask for your face, fingerprint or phone's passcode when Hearth opens, and after a minute in the background. Reminder notifications still name the record.${blocksScreenshots ? " You can't take screenshots of Hearth while it is on." : ""}</p>
+      <p class="muted">Ask for your face, fingerprint or phone's passcode when Hearth opens, and after a minute in the background. Reminder notifications still name the record.${Intents?.setDueSummary ? " Siri only says that Hearth is locked." : ""}${blocksScreenshots ? " You can't take screenshots of Hearth while it is on." : ""}</p>
       <div class="detail-grid">${detailLine("App lock", state.appLock ? (enabled ? "On" : "Off") : "Unknown")}</div>
       ${note ? `<p>${escapeHtml(note)}</p>` : ""}
       <div class="actions">
@@ -2536,6 +2536,7 @@ async function toggleAppLock(button) {
   } catch (error) {
     showStandaloneStatus(isNativeCancel(error) ? "App lock not changed." : "The check didn't work. App lock not changed.");
   }
+  await refreshDueSummary();
   await refreshAppLockCard();
 }
 
@@ -2579,7 +2580,7 @@ function dueSummaryText(day, writtenOn) {
 }
 
 async function writeDueSummary(answers, otherwise) {
-  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
+  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), appLock: false, answers, otherwise });
   // The native side deletes the old summary when it can't save the new one,
   // so Siri then asks to open Hearth rather than giving an old answer.
   await Intents?.setDueSummary?.({ summary })?.catch((error) => {
@@ -2588,8 +2589,16 @@ async function writeDueSummary(answers, otherwise) {
   });
 }
 
-function refreshDueSummary() {
+async function refreshDueSummary() {
   if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
+  // With app lock on, Siri only says that Hearth is locked, so no answers are
+  // kept (#841). An unreadable setting counts as on.
+  if (await appLockEnabled()) {
+    await deleteDueSummary();
+    return;
+  }
+  // It may have been cleared or left while the setting was read.
+  if (!dueSummaryReady || standaloneScreen.hidden) return;
   const today = localTermToday();
   const { contracts, products, vehicles, properties, rentalAgreements } = cache;
   const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
@@ -2601,11 +2610,15 @@ function refreshDueSummary() {
     answers[day] = dueSummaryText(day, today);
   }
   // With no "today" to compare to, dueDateText always gives the year.
-  void writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+  await writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
 }
 
 async function clearDueSummary() {
   dueSummaryReady = false;
+  await deleteDueSummary();
+}
+
+async function deleteDueSummary() {
   dueSummaryInput = null;
   await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
 }

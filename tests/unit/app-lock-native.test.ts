@@ -31,6 +31,16 @@ describe("app lock native code", () => {
     expect(read(path.join(iosDir, "Info.plist"))).toContain("<key>NSFaceIDUsageDescription</key>");
   });
 
+  // DueSummaryChecks.swift covers what Siri answers; this is the wiring.
+  it("keeps records out of Siri's answer while app lock is on", () => {
+    expect(read(path.join(iosDir, "HearthIntents.swift"))).toContain("lockSetting: AppLockPlugin.setting)");
+    const setEnabled = read(path.join(iosDir, "AppLockPlugin.swift")).split("@objc func setEnabled(")[1].split("\n    }\n")[0];
+    expect(setEnabled).toContain("if enabled, (try? DueSummary.clear(in: DueSummary.appFolder)) == nil {");
+    const save = read(path.join(iosDir, "IntentsPlugin.swift")).split("@objc func setDueSummary(")[1].split("\n    }\n")[0];
+    expect(save.indexOf("guard !AppLockPlugin.isOn else {")).toBeGreaterThan(-1);
+    expect(save.indexOf("guard !AppLockPlugin.isOn else {")).toBeLessThan(save.indexOf("DueSummary.save("));
+  });
+
   // The libraries that add these can stop, and a tools:node="remove" for them
   // still builds. Either way the check would then fail on every phone, and
   // app lock could never be turned on. USE_FINGERPRINT is for Android 8.1 and

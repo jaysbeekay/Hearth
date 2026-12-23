@@ -24,11 +24,11 @@ const contract = (id: string, title: string, endDate: string | null, extra: Reco
   id, title, end_date: endDate, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", updated_at: "2026-01-01", ...extra,
 });
 
-async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?: boolean; purchaseCheckFails?: boolean; modules?: string; now?: string; serverUrl?: string } = {}) {
+async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?: boolean; purchaseCheckFails?: boolean; modules?: string; now?: string; serverUrl?: string; lock?: "on" | "off" | "unreadable" } = {}) {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.clock.setFixedTime(new Date(options.now ?? NOW));
-  await page.addInitScript(({ rows, mode, entitled, purchaseCheckFails, modules, serverUrl }) => {
+  await page.addInitScript(({ rows, mode, entitled, purchaseCheckFails, modules, serverUrl, lock }) => {
     const preferences = new Map<string, string>();
     if (mode) preferences.set("hearth.mobile.runtimeMode", mode);
     if (modules) preferences.set("hearth.mobile.enabledStandaloneModules", modules);
@@ -39,6 +39,19 @@ async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?
       failQueries: false,
       resume: () => listeners.forEach((listener) => listener()),
     };
+    // App lock (#841): only there when a test asks for it. Each check passes.
+    let lockOn = lock === "on";
+    const AppLock = {
+      addListener: async () => ({}),
+      getStatus: async () => {
+        if (lock === "unreadable") throw new Error("Failed");
+        return { enabled: lockOn, hasPasscode: true };
+      },
+      setEnabled: async ({ enabled }: { enabled: boolean }) => void (lockOn = enabled),
+      unlock: async () => ({ result: "unlocked" }),
+      setActive: async () => undefined,
+      uncover: async () => undefined,
+    };
     const active = entitled === false ? {} : { standalone_mode: { identifier: "standalone_mode" } };
     Object.assign(window, {
       __summaryTest: harness,
@@ -46,6 +59,7 @@ async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?
       Capacitor: {
         getPlatform: () => "ios",
         Plugins: {
+          ...(lock ? { AppLock } : {}),
           Intents: {
             consumePendingRoute: async () => ({}),
             addListener: async () => ({}),
@@ -265,4 +279,62 @@ test("connected mode only says how to see what's due", async ({ page }) => {
   const summary = await written(page);
   expect(summary.answers).toEqual({});
   expect(summary.otherwise).toBe('Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
+});
+
+const named = (page: Page) => page.evaluate(() => (window as unknown as Shell).__summaryTest.writes.filter((summary) => summary !== null).length);
+
+test("turning app lock on deletes the summary, nothing is written while it is on, and turning it off writes it again", async ({ page }) => {
+  await boot(page, { mode: "standalone", lock: "off", rows: { contracts: [contract("c1", "Gym", "2026-12-25")] } });
+  expect((await written(page)).answers["2026-12-23"]).toContain("Gym");
+  const more = page.locator(".bottom-nav").getByRole("button", { name: "More" });
+  await more.click();
+  await page.getByRole("button", { name: /^Settings/ }).click();
+
+  await page.getByRole("button", { name: "Turn on app lock" }).click();
+  await expect(page.getByRole("button", { name: "Turn off app lock" })).toBeVisible();
+  await expect.poll(() => latest(page)).toBeNull();
+  const before = await named(page);
+
+  // A changed record, a new day and another screen would each write it.
+  await page.evaluate(() => {
+    (window as unknown as Shell).__summaryTest.rows.contracts = [{ id: "c2", title: "Phone plan", end_date: "2026-12-26", status: "ACTIVE" }];
+  });
+  await more.click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  await page.clock.setFixedTime(new Date("2026-12-24T00:01:00+11:00"));
+  await page.evaluate(() => (window as unknown as Shell).__summaryTest.resume());
+  await page.getByRole("button", { name: /^Settings/ }).click();
+  await expect(page.locator("#app-lock-card")).toContainText("Siri only says that Hearth is locked.");
+  expect(await named(page)).toBe(before);
+  expect(await latest(page)).toBeNull();
+
+  await page.getByRole("button", { name: "Turn off app lock" }).click();
+  expect((await written(page)).answers["2026-12-24"]).toContain("Phone plan");
+});
+
+for (const lock of ["on", "unreadable"] as const) {
+  test(`an app lock that is ${lock} at launch deletes the summary, even once unlocked`, async ({ page }) => {
+    await boot(page, { mode: "standalone", lock, rows: { contracts: [contract("c1", "Gym", "2026-12-25")] } });
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await expect.poll(() => writeCount(page)).toBeGreaterThan(0);
+    expect(await latest(page)).toBeNull();
+    expect(await named(page)).toBe(0);
+  });
+}
+
+test("a summary still waiting on the app lock setting isn't written after leaving standalone mode", async ({ page }) => {
+  await boot(page, { mode: "standalone", lock: "off", rows: { contracts: [contract("c1", "Gym", "2026-12-25")] } });
+  await written(page);
+  await page.evaluate(async () => {
+    type Lock = { getStatus: () => Promise<unknown> };
+    const shell = window as unknown as Shell & { Capacitor: { Plugins: { AppLock: Lock } }; clearDueSummary: () => Promise<void>; render: () => Promise<void> };
+    let answer = () => undefined as void;
+    shell.Capacitor.Plugins.AppLock.getStatus = () => new Promise((resolve) => (answer = () => resolve({ enabled: false })));
+    shell.__summaryTest.rows.contracts = [];
+    await shell.render();
+    await shell.clearDueSummary();
+    answer();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  expect(await latest(page)).toBeNull();
 });
