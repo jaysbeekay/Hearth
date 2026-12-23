@@ -118,6 +118,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.
+- **Dashboard buttons stay inside their card on a small phone** (#897). On a
+  320px wide screen a row with several buttons, such as Cancel, Snooze and
+  Renew, ran past the card's edge. The buttons now wrap onto a second line.
 
 ## [0.22.1] - 2026-12-20
 
