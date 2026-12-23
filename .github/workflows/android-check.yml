@@ -21,6 +21,17 @@ on:
       - "package-lock.json"
       - ".github/workflows/android-check.yml"
       - ".github/workflows/android-build.yml"
+  # Pull requests can only share a Gradle cache that was saved on main (#874).
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "ios-shell/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android-check.yml"
+      - ".github/workflows/android-build.yml"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch: {}
