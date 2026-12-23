@@ -56,8 +56,9 @@ function AdminSetupLink({ isAdmin, what }: { isAdmin: boolean; what: string }) {
 
 /**
  * #375 — "Turn on reminders": the dashboard nudge's one screen, in order of
- * effort, not steps: one is enough (#793). Push on this device needs no account anywhere; email and ntfy need
- * an admin's server settings first, which stay in Settings.
+ * effort, not steps: one is enough (#793). Push on this device needs no
+ * account anywhere; email and ntfy need an admin's server settings first,
+ * which stay in Settings.
  */
 export default async function TurnOnRemindersPage() {
   const session = await auth();
