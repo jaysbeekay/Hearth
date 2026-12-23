@@ -5,6 +5,7 @@ import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { addDays, householdDay } from "@/lib/duePolicy";
 import { getHouseholdReminderHealth, getReminderHealth } from "@/lib/notifications/health";
 import { buildReminderNudgeItem } from "@/lib/needsAttention";
+import { NeedsAttentionQueue } from "@/components/NeedsAttentionQueue";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { HouseholdReminderHealthCard } from "@/components/HouseholdReminderHealthCard";
 
@@ -63,6 +64,14 @@ describe("which channels count for a member (#800)", () => {
     for (const userId of [mine, theirs]) {
       expect(await healthFor(userId)).toMatchObject({ channels: { ...NONE, ntfy: true }, deliveryReady: true });
     }
+  });
+
+  it("a member with reminder emails off is reached by their own push, not by email", async () => {
+    await emailFor(theirs);
+    await pushFor(mine);
+    const health = await healthFor(mine);
+    expect(health).toMatchObject({ channels: { ...NONE, push: true }, deliveryReady: true });
+    expect(health.onlyOthers).toBeUndefined();
   });
 
   it("an enabled webhook counts for everyone, and a disabled one for nobody", async () => {
@@ -127,10 +136,20 @@ describe("what a member with no channel is told (#800)", () => {
 
   it("on the dashboard", () => {
     expect(buildReminderNudgeItem({ onlyOthers: true })).toMatchObject({
-      id: "system-reminders",
+      id: "system-reminders-member",
       title: "You don't get reminders yet",
       badge: "Not set up for you",
     });
     expect(buildReminderNudgeItem().title).toBe("Reminders aren't configured");
+  });
+
+  it("on the dashboard even where the household's row was dismissed once", () => {
+    // Static markup takes useDismissible's server snapshot: everything it guards is dismissed.
+    const render = (onlyOthers: boolean) =>
+      renderToStaticMarkup(
+        createElement(NeedsAttentionQueue, { due: [], housekeeping: [buildReminderNudgeItem({ onlyOthers })], canWrite: true }),
+      );
+    expect(render(false)).not.toContain("Reminders aren");
+    expect(render(true)).toContain("You don&#x27;t get reminders yet");
   });
 });

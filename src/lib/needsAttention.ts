@@ -288,7 +288,10 @@ export function buildReminderNudgeItem({ onlyOthers = false }: { onlyOthers?: bo
     href: "/reminders",
     action: { label: "Turn on reminders", href: "/reminders" },
     badge: "Not configured",
-    ...(onlyOthers ? { title: "You don't get reminders yet", badge: "Not set up for you" } : {}),
+    // Its own id: NeedsAttentionQueue hides "system-reminders" where that row was once dismissed.
+    ...(onlyOthers
+      ? { id: "system-reminders-member", title: "You don't get reminders yet", badge: "Not set up for you" }
+      : {}),
   };
 }
 

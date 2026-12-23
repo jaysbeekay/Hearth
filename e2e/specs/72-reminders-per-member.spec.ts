@@ -35,6 +35,8 @@ async function pageFor(browser: Browser, storageState: string) {
 test("a member's push doesn't clear the reminder warning for an admin without one", async ({ browser }) => {
   const admin = await pageFor(browser, ADMIN_AUTH_FILE);
   const { page } = admin;
+  // Dismissed long ago, when nobody had Reminders: that doesn't cover this row.
+  await page.addInitScript(() => localStorage.setItem("hearth:notification-nudge-dismissed", "1"));
   await page.goto("/contracts/new");
   await page.locator("#title").fill("Reminders Per Member Contract");
   await page.locator("#category").selectOption("OTHER");
