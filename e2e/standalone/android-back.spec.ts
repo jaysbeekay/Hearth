@@ -12,8 +12,8 @@ interface BackTest {
   minimized: number;
 }
 
-async function launch(page: Page, { unlocked = true } = {}) {
-  await page.addInitScript((isUnlocked) => {
+async function launch(page: Page, { unlocked = true, newInstall = false } = {}) {
+  await page.addInitScript(({ isUnlocked, isNew }) => {
     const preferences = new Map<string, string>();
     const backListeners: (() => void)[] = [];
     const back: BackTest = { press: () => backListeners.forEach((listener) => listener()), minimized: 0 };
@@ -51,7 +51,9 @@ async function launch(page: Page, { unlocked = true } = {}) {
           open: async () => ({}),
           execute: async () => ({ changes: { changes: 0 } }),
           run: async () => ({ changes: { changes: 1 } }),
-          query: async () => ({ values: [] }),
+          query: async ({ statement }: { statement: string }) => ({
+            values: !isNew && statement.includes("FROM local_profile") ? [{ id: 1, default_currency: "AUD" }] : [],
+          }),
           isSecretStored: async () => ({ result: true }),
           setEncryptionSecret: async () => ({}),
           isDatabase: async () => ({ result: true }),
@@ -59,7 +61,7 @@ async function launch(page: Page, { unlocked = true } = {}) {
         },
       },
     };
-  }, unlocked);
+  }, { isUnlocked: unlocked, isNew: newInstall });
   await page.goto(shellUrl);
 }
 
@@ -84,6 +86,16 @@ test("Back on the purchase screen returns to the first screen", async ({ page })
   await launch(page, { unlocked: false });
   await page.locator("#choose-standalone").click();
   await expect(page.locator("#paywall-screen")).toBeVisible();
+
+  await pressBack(page);
+  await expect(page.locator("#mode-screen")).toBeVisible();
+  expect(await minimized(page)).toBe(0);
+});
+
+test("Back on the currency question returns to the first screen (#818)", async ({ page }) => {
+  await launch(page, { newInstall: true });
+  await page.locator("#choose-standalone").click();
+  await expect(page.locator("#currency-screen")).toBeVisible();
 
   await pressBack(page);
   await expect(page.locator("#mode-screen")).toBeVisible();

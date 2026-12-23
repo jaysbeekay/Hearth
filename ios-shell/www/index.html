@@ -67,6 +67,19 @@
       <button id="try-http-btn" class="secondary" hidden>Use http:// instead</button>
     </section>
 
+    <section id="currency-screen" class="panel" role="main" hidden>
+      <img src="icon.svg" class="logo" alt="" />
+      <h1>Your currency</h1>
+      <p class="hint">New records on this phone use it. You can change it later in Settings.</p>
+      <form id="currency-form">
+        <label for="first-currency">Currency</label>
+        <select id="first-currency" required></select>
+        <button type="submit">Continue</button>
+      </form>
+      <button data-reset-mode class="link-button">Back</button>
+      <p id="currency-status" class="status" hidden></p>
+    </section>
+
     <div id="standalone-screen" class="mobile-app" hidden>
       <header class="mobile-header">
         <button id="back-button" class="icon-button is-hidden" aria-label="Back" aria-hidden="true" disabled>‹</button>

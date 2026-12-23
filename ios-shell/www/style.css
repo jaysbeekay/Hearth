@@ -147,7 +147,8 @@ h3 {
 }
 
 .choice-grid,
-#connect-form {
+#connect-form,
+#currency-form {
   display: grid;
   gap: 10px;
 }

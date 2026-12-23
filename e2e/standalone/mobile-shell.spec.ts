@@ -526,15 +526,21 @@ test.beforeEach(async ({ page }) => {
         (rowsByTable.contracts as Record<string, unknown>[]).push(row);
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
-      if (/INSERT OR REPLACE INTO local_profile/i.test(statement)) {
+      if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
+        const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
+        // Settings bumps the version and keeps created_at; a first launch or a
+        // restore writes the columns it names.
+        const saved = /COALESCE/i.test(statement);
+        const columns = /\(([^)]+)\)/.exec(statement)?.[1].split(",").map((column) => column.trim()) ?? [];
+        const named = Object.fromEntries(columns.map((column, index) => [column, values[index]]));
         rowsByTable.local_profile = [
           {
             id: String(values[0] ?? "local"),
             display_name: String(values[1] ?? "Hearth standalone"),
             default_currency: String(values[2] ?? "AUD"),
-            created_at: "2099-01-01T00:00:00.000Z",
-            updated_at: "2099-01-02T00:00:00.000Z",
-            version: 2,
+            created_at: saved ? (previous?.created_at ?? values[4]) : named.created_at,
+            updated_at: saved ? values[5] : named.updated_at,
+            version: saved ? (previous?.version ?? 0) + 1 : (named.version ?? 1),
           },
         ];
       }
@@ -594,6 +600,8 @@ test.beforeEach(async ({ page }) => {
       throw new Error(`Mock: unhandled documents statement: ${sql}`);
     }
 
+    // "hearth-test-new-install": nothing has ever been saved on this phone.
+    if (testFlag("hearth-test-new-install") === "1") for (const table of Object.keys(rowsByTable)) rowsByTable[table] = [];
     // The seed's preferences, files and rows (an interrupted restore).
     try {
       for (const [key, value] of Object.entries(seed?.preferences ?? {})) preferences.set(key, value);
@@ -2728,10 +2736,10 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator('#mobile-view button[data-nav="settings"]').click();
   await expect(page.getByRole("heading", { name: "Local profile" })).toBeVisible();
   await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("Travel Hearth");
-  await page.locator('form[data-save-local-profile] input[name="defaultCurrency"]').fill("usd");
+  await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
-  await expect(page.locator('form[data-save-local-profile] input[name="defaultCurrency"]')).toHaveValue("USD");
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
@@ -4463,4 +4471,169 @@ test("standalone Recently deleted buttons are 44px targets (#488)", async ({ pag
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
     expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+});
+
+// #818: a new install asks for the currency. One that already has a profile
+// never does.
+async function openNewInstall(page: ShellPage) {
+  await reloadToCurrencyQuestion(page, { "hearth-test-new-install": "1" });
+}
+
+async function reloadToCurrencyQuestion(page: ShellPage, flags: Record<string, string>) {
+  const url = new URL(page.url());
+  for (const [key, value] of Object.entries(flags)) url.searchParams.set(key, value);
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await expect(page.locator("#standalone-screen")).toBeHidden();
+}
+
+const savedCurrency = async (page: ShellPage) => {
+  const { rowsByTable } = await backupHarness(page);
+  return (rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency);
+};
+
+test.describe("standalone first launch on a South African phone (#818)", () => {
+  test.use({ locale: "en-ZA" });
+
+  test("suggests the region's currency, and saves nothing until it is confirmed", async ({ page }) => {
+    await openNewInstall(page);
+    await expect(page.getByLabel("Currency")).toHaveValue("ZAR");
+    expect(await savedCurrency(page)).toEqual([]);
+    // Closing the app without answering asks again.
+    await openNewInstall(page);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+    await expect(page.locator("#mobile-view")).toContainText("ZAR 0");
+    await expect(page.locator("#mobile-view")).not.toContainText("AUD");
+  });
+
+  test("an existing install isn't asked and keeps its currency, even one that isn't listed", async ({ page }) => {
+    await page.evaluate(() => {
+      window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-new-install": "1" }, rows: { local_profile: [{ id: "local", display_name: "Us", default_currency: "PLN", version: 1 }] } })}`;
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    await openBackupSettings(page);
+    const select = page.locator('form[data-save-local-profile] select[name="defaultCurrency"]');
+    await expect(select).toHaveValue("PLN");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    expect(await savedCurrency(page)).toEqual(["PLN"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    test(`a backup restored on a new phone by ${mode} brings its own currency`, async ({ page }) => {
+      await openNewInstall(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await openBackupSettings(page);
+      const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+      await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode, name: "hearth-backup.json" });
+      await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+      expect(await savedCurrency(page)).toEqual(["NZD"]);
+    });
+  }
+
+  // Merge takes the backup's profile only on a phone that has never been used.
+  const oldProfile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  const mergeOldProfile = (page: ShellPage) => restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [oldProfile] } }), { mode: "merge", name: "hearth-backup.json" });
+
+  test("Merge keeps the currency of a phone whose only record is in Recently deleted", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      (rowsByTable.documents as unknown[]).push({ id: "deleted-1", filename: "old.pdf", uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z", version: 1 });
+    });
+    await openBackupSettings(page);
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+  });
+
+  test("Merge keeps a currency saved in Settings, even before the first record", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  test("Merge reads whether the profile was saved from the database, not from what is on screen", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    // As when a save in Settings has landed and the screen hasn't caught up.
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      rowsByTable.local_profile = [{ ...rowsByTable.local_profile[0], default_currency: "USD", version: 2 } as { id?: string }];
+    });
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    for (const [without, tables] of [
+      ["no profile table", { contracts: [] }],
+      ["an empty profile table", { profile: [] }],
+      ["only an iPhone's column-name row", { profile: [{ ios_columns: ["id", "display_name"] }] }],
+    ] as const) {
+      test(`${mode} from a backup with ${without} leaves the saved profile exactly as it was`, async ({ page }) => {
+        await openNewInstall(page);
+        await page.getByRole("button", { name: "Continue" }).click();
+        await openBackupSettings(page);
+        await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("The Beach House");
+        await page.getByRole("button", { name: "Save profile" }).click();
+        await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+        const before = (await backupHarness(page)).rowsByTable.local_profile;
+        expect(before).toMatchObject([{ display_name: "The Beach House", default_currency: "ZAR", version: 2 }]);
+
+        await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables }), { mode, name: "hearth-backup.json" });
+        await expect(page.locator("#standalone-status")).toContainText("Restored 0 records");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+
+        // So a later Merge still knows the profile was saved here.
+        await mergeOldProfile(page);
+        await expect(page.locator("#standalone-status")).toContainText("kept");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+      });
+    }
+  }
+});
+
+test("standalone Merge on a phone with records keeps the currency saved there (#818)", async ({ page }) => {
+  await openBackupSettings(page);
+  const [before] = await savedCurrency(page);
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode: "merge", name: "hearth-backup.json" });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+  expect(await savedCurrency(page)).toEqual([before]);
+});
+
+test.describe("standalone first launch in a region with no listed currency (#818)", () => {
+  test.use({ locale: "pl-PL" });
+
+  test("asks for a choice and won't continue without one", async ({ page }) => {
+    await openNewInstall(page);
+    const select = page.getByLabel("Currency");
+    await expect(select).toHaveValue("");
+    await expect(select.locator("option:checked")).toHaveText("Choose a currency");
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+    expect(await savedCurrency(page)).toEqual([]);
+
+    await select.selectOption("EUR");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["EUR"]);
+  });
 });

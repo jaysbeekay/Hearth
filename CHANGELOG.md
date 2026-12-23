@@ -18,6 +18,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The phone app asks for your currency the first time you use it without a
+  server** (#818), instead of assuming Australian dollars. It suggests the
+  one for the phone's region. The currency in Settings is now a list, with
+  the web app's currencies. Phones already in use keep their currency, and
+  restoring a backup on a new phone brings the backup's.
 - **The upload screen is clearer, above all on a phone** (#792). Touch screens
   show a "Choose a photo or PDF" button instead of "Drag a file here". "File
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
