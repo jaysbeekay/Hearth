@@ -331,7 +331,7 @@ export function ProductForm({
             name="price"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
             className={inputClass}
           />

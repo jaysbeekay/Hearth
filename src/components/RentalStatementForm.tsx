@@ -185,7 +185,7 @@ export function RentalStatementForm({
             name="grossRent"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.grossRent ?? moneyInputValue(statement?.grossRent, statement?.currency)}
             className={inputClass}
           />
@@ -198,7 +198,7 @@ export function RentalStatementForm({
             name="managementFee"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.managementFee ?? moneyInputValue(statement?.managementFee, statement?.currency)}
             className={inputClass}
           />
@@ -211,7 +211,7 @@ export function RentalStatementForm({
             name="otherDeductions"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={
               state?.values?.otherDeductions ?? moneyInputValue(statement?.otherDeductions, statement?.currency)
             }
@@ -225,7 +225,7 @@ export function RentalStatementForm({
             id="netAmount"
             name="netAmount"
             type="number"
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.netAmount ?? moneyInputValue(statement?.netAmount, statement?.currency)}
             className={inputClass}
           />

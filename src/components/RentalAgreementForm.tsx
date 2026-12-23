@@ -131,7 +131,7 @@ export function RentalAgreementForm({
             name="weeklyRent"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             required
             defaultValue={state?.values?.weeklyRent ?? moneyInputValue(agreement?.weeklyRent, agreement?.currency)}
             placeholder="e.g. 650"
@@ -173,7 +173,7 @@ export function RentalAgreementForm({
             name="bondAmount"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.bondAmount ?? moneyInputValue(agreement?.bondAmount, agreement?.currency)}
             placeholder="e.g. 2600"
             className={inputClass}

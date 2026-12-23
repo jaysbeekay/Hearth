@@ -1,4 +1,5 @@
 import { clsx, type ClassValue } from "clsx";
+import { currencyDecimals } from "@/lib/currencies";
 import { isValidTimeZone, isoDay, shortMonthName, zonedDayParts, type DayParts } from "@/lib/dateParts";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 
@@ -137,17 +138,6 @@ export interface CurrencyFormatOptions {
   showCode?: boolean;
 }
 
-// How many decimals a currency's amounts have: 2 for AUD, 0 for JPY, 3 for
-// KWD. 2 when there's no currency or it isn't a valid code.
-function currencyMinorUnits(currency: string | null | undefined): number {
-  if (!currency) return 2;
-  try {
-    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    return 2;
-  }
-}
-
 /**
  * A saved money amount as a form field's starting value, padded to the
  * currency's decimals (two when no currency is given): amounts are stored as
@@ -161,28 +151,29 @@ function currencyMinorUnits(currency: string | null | undefined): number {
  */
 export function moneyInputValue(amount: number | null | undefined, currency?: string | null): string {
   if (amount == null) return "";
-  const padded = amount.toFixed(currencyMinorUnits(currency));
+  const padded = amount.toFixed(currencyDecimals(currency));
   return Number(padded) === amount ? padded : String(amount);
 }
 
 export function formatCurrency(
   amount: number | null | undefined,
   currency: string,
-  fractionDigits?: number,
+  fractionDigits: number = currencyDecimals(currency),
   region: string = DEFAULT_REGION,
   { showCode = false }: CurrencyFormatOptions = {},
 ) {
   if (amount == null) return "—";
   try {
-    const opts: Intl.NumberFormatOptions = { style: "currency", currency };
+    const opts: Intl.NumberFormatOptions = {
+      style: "currency",
+      currency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    };
     if (showCode) opts.currencyDisplay = "code";
-    if (fractionDigits !== undefined) {
-      opts.minimumFractionDigits = fractionDigits;
-      opts.maximumFractionDigits = fractionDigits;
-    }
     return new Intl.NumberFormat(region, opts).format(amount);
   } catch {
-    return `${currency} ${amount.toFixed(fractionDigits ?? 2)}`;
+    return `${currency} ${amount.toFixed(fractionDigits)}`;
   }
 }
 

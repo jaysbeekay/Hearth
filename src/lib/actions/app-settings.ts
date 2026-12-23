@@ -17,7 +17,8 @@ import { sendTestEmail } from "@/lib/notifications/email";
 import { sendTestNtfy } from "@/lib/notifications/ntfy";
 import type { ActionState } from "@/lib/actions/auth";
 import { isValidTimeZone } from "@/lib/duePolicy";
-import { POPULAR_CURRENCIES, isCurrencyCode } from "@/lib/currencyCodes";
+import { isOfferedCurrency } from "@/lib/currencies";
+import { isCurrencyCode } from "@/lib/currencyCodes";
 import { aiProviderFetch, isEgressProxyRefusal } from "@/lib/ai/egressProxy";
 import { failureMessage } from "@/lib/net/outbound";
 import { isAiEgressProxyConfigured } from "@/lib/env";
@@ -337,7 +338,7 @@ export async function saveHouseholdCurrency(
   }
   // New members start with this as their preferred currency, so it must be
   // one the preference and record currency selects offer.
-  if (currency !== "" && !(POPULAR_CURRENCIES as readonly string[]).includes(currency)) {
+  if (currency !== "" && !isOfferedCurrency(currency)) {
     return { error: "Pick one of the listed currencies." };
   }
 

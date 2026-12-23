@@ -2416,10 +2416,13 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator('#mobile-view button[data-nav="settings"]').click();
   await expect(page.getByRole("heading", { name: "Local profile" })).toBeVisible();
   await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("Travel Hearth");
-  await page.locator('form[data-save-local-profile] input[name="defaultCurrency"]').fill("usd");
+  await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
-  await expect(page.locator('form[data-save-local-profile] input[name="defaultCurrency"]')).toHaveValue("USD");
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
+  // #905 — the same list as the web app's selects.
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] option')).toHaveCount(154);
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] optgroup')).toHaveCount(2);
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();

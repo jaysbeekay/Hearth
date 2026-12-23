@@ -185,7 +185,7 @@ export function VehicleItemForm({
             name="cost"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.cost ?? moneyInputValue(item?.cost, item?.currency)}
             className={inputClass}
           />

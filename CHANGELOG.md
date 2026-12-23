@@ -199,6 +199,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reloads the app, and the reloaded page mistook the first page's attempt for
   a failed one.
 
+### Added
+
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, and show, three decimals where the currency has them, such
+  as KWD.
+
 ## [0.22.1] - 2026-12-20
 
 ### Security

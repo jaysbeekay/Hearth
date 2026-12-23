@@ -179,7 +179,7 @@ export function ContractRenewForm({
             name="cost"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={shown.get("cost") ?? ""}
             className={inputClass}
           />

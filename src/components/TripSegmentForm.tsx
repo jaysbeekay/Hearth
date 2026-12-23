@@ -249,7 +249,7 @@ export function TripSegmentForm({
             name="cost"
             type="number"
             min={0}
-            step="0.01"
+            step="any"
             defaultValue={state?.values?.cost ?? moneyInputValue(segment?.cost, segment?.currency)}
             className={inputClass}
           />

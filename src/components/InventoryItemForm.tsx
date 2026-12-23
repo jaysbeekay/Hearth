@@ -259,7 +259,7 @@ export function InventoryItemForm({
             id="purchasePrice"
             name="purchasePrice"
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             defaultValue={effectiveValues?.purchasePrice ?? moneyInputValue(item?.purchasePrice, item?.currency)}
             placeholder="0.00"
