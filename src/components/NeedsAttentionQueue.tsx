@@ -103,7 +103,8 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
             )}
 
             {(canWrite || item.forEveryone) && (
-              <div className="flex shrink-0 items-center gap-2">
+              // #897: on a phone the buttons wrap when they don't fit on one line.
+              <div className="flex flex-wrap items-center gap-2 md:shrink-0">
                 {item.cancelContractId && (
                   <ConfirmForm
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
