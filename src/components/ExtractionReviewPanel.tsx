@@ -28,6 +28,9 @@ const FIELD_LABELS: Record<string, string> = {
   price: "Price",
   purchaseDate: "Purchase date",
   warrantyEndDate: "Warranty end date",
+  model: "Model",
+  serialNumber: "Serial number",
+  vendor: "Vendor / retailer",
 };
 
 const FIELD_LABEL_MAP = new Map<string, string>(Object.entries(FIELD_LABELS));

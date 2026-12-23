@@ -48,6 +48,54 @@ describe("native plugin registration", () => {
     }
   });
 
+  // #787 — Android's WebView refuses a custom scheme with a host as an allowed
+  // origin, and Capacitor then leaves a server on its own port without its
+  // plugin list.
+  // The scheme is set twice: in the config, and again for a saved server.
+  it("serves the Android app from a scheme the WebView accepts as an origin", () => {
+    const activity = read(path.join(androidDir, "MainActivity.java"));
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/androidScheme: "https"/);
+    expect(activity).toContain('.setAndroidScheme("https")');
+  });
+
+  // #787 — an http server's pages are trusted through Capacitor's serverURL,
+  // which would also open the app on the server and let its pages read the
+  // app's files. The three lines only make sense together, and no CI job runs
+  // the iOS app.
+  it("undoes the side effects of trusting an http server on iOS", () => {
+    const controller = read(path.join(iosDir, "MainViewController.swift"));
+    expect(controller).toContain("ServerConfigPlugin.cleartextOrigin(saved)");
+    expect(controller).toContain("startURL = bridge.config.localURL");
+    expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
+  });
+
+  // #787 review — a page the app trusts could otherwise make its own files
+  // the app's start page for good, past the bundled-page checks of #712.
+  it("never starts from a page other than the one in the app", () => {
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/cordova: \{\s+preferences: \{ DisableDeploy: "true" \}/);
+    expect(read(path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor/CAPBridgeViewController.swift"))).toContain(
+      "if !isNewBinary && !descriptor.cordovaDeployDisabled {",
+    );
+    expect(
+      read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java")),
+    ).toContain("if (!isDeployDisabled() && !isNewBinary()) {");
+  });
+
+  // #787 — the above leans on parts of Capacitor that aren't documented. If an
+  // upgrade fails here, check on a device that an http server's pages can still
+  // call native plugins, can't read the app's files, and that the app opens on
+  // its own page, before changing this test.
+  it("still finds the Capacitor internals the http server fix relies on", () => {
+    const ios = path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor");
+    expect(read(path.join(ios, "WebViewDelegationHandler.swift"))).toContain(
+      "let isAppOrigin = !appURLs(scheme: origin.protocol, host: origin.host, port: origin.port).isEmpty",
+    );
+    expect(read(path.join(ios, "WebViewAssetHandler.swift"))).toContain("open func setServerUrl(_ serverUrl: URL?)");
+    expect(read(path.join(ios, "CAPBridgeViewController.swift"))).toContain("let url = bridge.config.appStartServerURL");
+    const bridge = read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java"));
+    expect(bridge).toMatch(/if \(!allowNavigation\.startsWith\("http"\)\) \{\s+allowedOriginRules\.add\("https:\/\/" \+ allowNavigation\);\s+\} else \{\s+allowedOriginRules\.add\(allowNavigation\);/);
+  });
+
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {

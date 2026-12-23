@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE } from "../env";
+import { householdDayIn } from "../dates";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -17,19 +18,13 @@ async function openSearch(page: Page) {
   return page.getByRole("dialog", { name: "Search" });
 }
 
-function isoInDays(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 test("Search opens on Recently viewed and Needs attention", async ({ page }) => {
   const title = `Suggestions Contract ${Date.now()}`;
   await page.goto("/contracts/new");
   await page.locator("#title").fill(title);
   await page.locator("#category").selectOption("OTHER");
   await page.locator("#provider").fill("Suggestions Provider");
-  await page.locator("#endDate").fill(isoInDays(-2));
+  await page.locator("#endDate").fill(householdDayIn(-2));
   await Promise.all([
     page.waitForURL(/\/contracts\/(?!new$)[^/]+$/),
     page.locator("main button[type=submit]").click(),
@@ -76,7 +71,7 @@ test("Search suggestions follow the box and reopen on Ctrl-K", async ({ page }) 
   await page.locator("#title").fill(`Ctrl-K Contract ${Date.now()}`);
   await page.locator("#category").selectOption("OTHER");
   await page.locator("#provider").fill("Suggestions Provider");
-  await page.locator("#endDate").fill(isoInDays(-2));
+  await page.locator("#endDate").fill(householdDayIn(-2));
   await Promise.all([
     page.waitForURL(/\/contracts\/(?!new$)[^/]+$/),
     page.locator("main button[type=submit]").click(),

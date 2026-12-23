@@ -5,6 +5,7 @@ import { Check, Circle, FileUp, X } from "lucide-react";
 import { useDismissible } from "@/lib/useDismissible";
 import { onboardingComplete, onboardingSteps } from "@/lib/onboarding";
 import { buttonClass, cardClass, sectionHeadingClass } from "@/lib/ui";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 const DISMISS_KEY = "hearth:onboarding-checklist-dismissed";
 // #345 — set when the "Review optional modules" step is followed, so a
@@ -77,7 +78,7 @@ export function OnboardingChecklist({
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <Link href="/import" className={buttonClass("primary")}>
+        <Link href={uploadHref("/dashboard")} className={buttonClass("primary")}>
           <FileUp size={16} />
           Upload a document
         </Link>
