@@ -47,7 +47,9 @@ public class IntentsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "IntentsPlugin"
     public let jsName = "Intents"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "consumePendingRoute", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "consumePendingRoute", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setDueSummary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearDueSummary", returnType: CAPPluginReturnPromise)
     ]
 
     /// The live bridge's instance. MainViewController.reloadForUpdatedServerUrl()
@@ -88,6 +90,34 @@ public class IntentsPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             call.resolve(["route": route.rawValue, "path": route.serverPath])
+        }
+    }
+
+    // What Siri answers to "What's due in Hearth" (#542), written by app.js.
+    // Only the app's own pages may set it, never a connected server's.
+    @objc func setDueSummary(_ call: CAPPluginCall) {
+        guard let summary = call.getString("summary") else {
+            call.reject("Missing summary")
+            return
+        }
+        onBundledPage(call) {
+            do {
+                try DueSummary.save(summary, in: DueSummary.appFolder)
+                call.resolve()
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func clearDueSummary(_ call: CAPPluginCall) {
+        onBundledPage(call) {
+            do {
+                try DueSummary.clear(in: DueSummary.appFolder)
+                call.resolve()
+            } catch {
+                call.reject(error.localizedDescription)
+            }
         }
     }
 
