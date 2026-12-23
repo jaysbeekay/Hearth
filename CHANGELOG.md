@@ -73,7 +73,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   header instead of over it.
 - **No stray capitals in the middle of sentences** (#807). "No Reminder is
   scheduled", "No Items yet" and the like now read "No reminder is scheduled"
-  and "No items yet", on the web and in standalone mode.
+  and "No items yet", on the web and in standalone mode. The PDF of a
+  portfolio's trades is now titled "Portfolio trade history".
 - **Hearth says why a contract gets no reminders** (#806). A contract that
   renews by itself is reminded about before its notice deadline, so without a
   notice period it got no reminders and nothing said so. The form now has a
