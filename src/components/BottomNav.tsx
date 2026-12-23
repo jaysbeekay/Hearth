@@ -27,6 +27,14 @@ function isActive(href: string, pathname: string) {
 // document stays on the camera button.
 const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 
+// Five equal tabs, until a narrow phone needs the longer labels' room (#887).
+// Android's font size setting can make the labels wider than the screen. The
+// first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
+// side, they always leave More its 44px (60px = 44 + 4 × 4).
+const TAB_CLASS =
+  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-xs font-medium";
+const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
+
 function MoreLink({
   href,
   label,
@@ -116,15 +124,12 @@ export function BottomNav({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-                active ? tabActiveClass : "text-muted",
-              )}
+              className={cn(TAB_CLASS, active ? tabActiveClass : "text-muted")}
             >
               <span className="relative">
                 <Icon size={20} />
               </span>
-              {label}
+              <span className={LABEL_CLASS}>{label}</span>
             </Link>
           );
         })}
@@ -135,16 +140,13 @@ export function BottomNav({
           }}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={cn(
-            "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-            overflowActive ? tabActiveClass : "text-muted",
-          )}
+          className={cn(TAB_CLASS, "min-w-11", overflowActive ? tabActiveClass : "text-muted")}
         >
           <span className="relative">
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          More{" "}
+          <span className="max-w-full truncate">More</span>{" "}
           <span className="sr-only">navigation options{inboxCount > 0 && `, ${inboxCount} in Inbox`}</span>
         </button>
       </nav>

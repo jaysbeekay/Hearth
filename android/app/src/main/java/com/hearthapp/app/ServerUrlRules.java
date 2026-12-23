@@ -26,7 +26,22 @@ final class ServerUrlRules {
     static final String IMPORT_CONFIRMATION_MESSAGE =
             "Only continue if you chose Import certificate on Hearth's setup screen.";
 
+    /**
+     * What the web app uses in the phone app (src/lib/nativeReminders.ts and
+     * useOnlineStatus.ts), and Capacitor's own console logging. The iOS copy
+     * is in MainViewController.swift.
+     */
+    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console");
+
     private ServerUrlRules() {}
+
+    /**
+     * Whether a page may call a native plugin: any for the app's own page, only
+     * the ones above for a server's. The rest reach data kept on the phone.
+     */
+    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl) {
+        return isBundledPage(pageUrl, localUrl) || SERVER_PAGE_PLUGINS.contains(pluginId);
+    }
 
     private static URL parse(String value) {
         if (value == null) return null;
