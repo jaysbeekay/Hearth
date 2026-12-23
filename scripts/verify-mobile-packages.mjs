@@ -188,6 +188,8 @@ for (const marker of [
   "public void setServerUrl",
   "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
   "getActivity().recreate()",
+  // #734: recreate() and the native dialogs must run on the UI thread.
+  "getActivity().runOnUiThread(() -> {",
   // #712: native address check, bundled-page gate, and a native yes to switch servers.
   "ServerUrlRules.validServerUrl(raw)",
   "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
