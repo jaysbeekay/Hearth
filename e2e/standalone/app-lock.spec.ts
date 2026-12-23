@@ -17,6 +17,7 @@ type Boot = {
   mode?: "standalone" | "connected" | null;
   route?: string;
   statusFails?: boolean;
+  blocksScreenshots?: boolean;
 };
 type LockTest = {
   enabled: boolean;
@@ -85,7 +86,7 @@ async function boot(page: Page, options: Boot = {}) {
             addListener: listen,
             getStatus: async () => {
               if (o.statusFails) throw new Error("Failed");
-              return { enabled: lock.enabled, hasPasscode: lock.hasPasscode };
+              return { enabled: lock.enabled, hasPasscode: lock.hasPasscode, ...(o.blocksScreenshots ? { blocksScreenshots: true } : {}) };
             },
             setEnabled: async ({ enabled }: { enabled: boolean }) => {
               if (lock.hasPasscode) await check();
@@ -185,6 +186,7 @@ test.describe("opening the app", () => {
     expect(await lock(page, (t) => t.checks)).toBe(0);
     await openSettings(page);
     await expect(page.locator("#app-lock-card")).toContainText("Off");
+    await expect(page.locator("#app-lock-card")).not.toContainText("screenshots");
   });
 
   test("a cold start shows nothing until the check passes", async ({ page }) => {
@@ -339,6 +341,12 @@ test.describe("the setting", () => {
     await off.click();
     await expect(on).toBeVisible();
     expect(await lock(page, (t) => [t.enabled, t.checks])).toEqual([false, 5]);
+  });
+
+  test("it says so only where it blocks screenshots", async ({ page }) => {
+    await boot(page, { blocksScreenshots: true });
+    await openSettings(page);
+    await expect(page.locator("#app-lock-card")).toContainText("You can't take screenshots of Hearth while it is on.");
   });
 
   test("without a passcode it explains, and can be turned on once one is set", async ({ page }) => {

@@ -2424,7 +2424,7 @@ async function loadAppLock() {
 
 function renderAppLockCard() {
   if (!AppLock) return "";
-  const { enabled, hasPasscode } = state.appLock ?? {};
+  const { enabled, hasPasscode, blocksScreenshots } = state.appLock ?? {};
   const note = !state.appLock
     ? "Hearth couldn't read this setting. Go back and open Settings again."
     : hasPasscode
@@ -2435,7 +2435,7 @@ function renderAppLockCard() {
   return `
     <section id="app-lock-card" class="card form-card">
       <h2>App lock</h2>
-      <p class="muted">Ask for your face, fingerprint or phone's passcode when Hearth opens, and after a minute in the background. Reminder notifications still name the record.</p>
+      <p class="muted">Ask for your face, fingerprint or phone's passcode when Hearth opens, and after a minute in the background. Reminder notifications still name the record.${blocksScreenshots ? " You can't take screenshots of Hearth while it is on." : ""}</p>
       <div class="detail-grid">${detailLine("App lock", state.appLock ? (enabled ? "On" : "Off") : "Unknown")}</div>
       ${note ? `<p>${escapeHtml(note)}</p>` : ""}
       <div class="actions">

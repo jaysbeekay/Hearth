@@ -13,6 +13,7 @@ import androidx.biometric.BiometricManager.Authenticators;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -32,6 +33,8 @@ public class AppLockPlugin extends Plugin {
     private enum CheckResult { PASSED, NO_PASSCODE, CANCELLED, FAILED }
 
     private static final String ENABLED_KEY = "enabled";
+    /** Before Android 13, only FLAG_SECURE keeps the app out of the Recents picture. */
+    private static final boolean BLOCKS_SCREENSHOTS = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU;
 
     // All of this is only touched on the UI thread.
     /** Whether standalone mode, or its lock screen, is showing. */
@@ -66,6 +69,7 @@ public class AppLockPlugin extends Plugin {
             JSObject status = new JSObject();
             status.put("enabled", prefs().getBoolean(ENABLED_KEY, false));
             status.put("hasPasscode", hasPasscode());
+            status.put("blocksScreenshots", BLOCKS_SCREENSHOTS);
             call.resolve(status);
         });
     }
@@ -164,6 +168,7 @@ public class AppLockPlugin extends Plugin {
                     .setConfirmationRequired(false)
                     .build());
         } catch (RuntimeException e) {
+            Logger.error("App lock: the check could not be opened", e);
             checking = false;
             done.accept(CheckResult.FAILED);
         }
@@ -176,7 +181,7 @@ public class AppLockPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getActivity().setRecentsScreenshotEnabled(!covers());
         } else if (covers()) {
-            // Also blocks screenshots: these versions have nothing narrower.
+            // Also blocks screenshots (BLOCKS_SCREENSHOTS), which Settings says.
             getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } else {
             getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);

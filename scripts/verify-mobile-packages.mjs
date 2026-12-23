@@ -244,6 +244,9 @@ const mergedManifest = text(mergedManifestPath);
 for (const marker of [
   "android.permission.POST_NOTIFICATIONS",
   "android.permission.RECEIVE_BOOT_COMPLETED",
+  // #841: app lock can't be turned on without these.
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
   "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher",
   "com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver",
   "com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver",

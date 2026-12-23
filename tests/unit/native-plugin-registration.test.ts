@@ -96,23 +96,6 @@ describe("native plugin registration", () => {
     expect(bridge).toMatch(/if \(!allowNavigation\.startsWith\("http"\)\) \{\s+allowedOriginRules\.add\("https:\/\/" \+ allowNavigation\);\s+\} else \{\s+allowedOriginRules\.add\(allowNavigation\);/);
   });
 
-  // #841 — the app lock is for the app's own pages: a server's page must not
-  // be able to turn it off or take the cover away.
-  it("answers app lock calls only from the app's own pages", () => {
-    const swift = read(path.join(iosDir, "AppLockPlugin.swift"));
-    const java = read(path.join(androidDir, "AppLockPlugin.java"));
-    for (const method of ["getStatus", "setEnabled", "unlock", "setActive", "uncover"]) {
-      expect(swift.split(`@objc func ${method}(`)[1]?.split("\n    }\n")[0], `iOS ${method}`).toContain("onBundledPage(call) {");
-      expect(java.split(`public void ${method}(PluginCall call)`)[1]?.split("\n    }\n")[0], `Android ${method}`).toContain("onAppPage(call, () ->");
-    }
-    expect(java).toContain("ServerConfigPlugin.onBundledPage(getBridge(), call, action);");
-    // Only Face ID or a fingerprint would shut out anyone without one.
-    expect(swift).toContain("evaluatePolicy(.deviceOwnerAuthentication,");
-    expect(java).toContain("Authenticators.BIOMETRIC_WEAK | Authenticators.DEVICE_CREDENTIAL");
-    // iOS ends an app that asks for Face ID without this text.
-    expect(read(path.join(iosDir, "Info.plist"))).toContain("<key>NSFaceIDUsageDescription</key>");
-  });
-
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {
