@@ -71,6 +71,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   down to one letter. Every list (contracts, warranties, items, properties,
   vehicles, trips, wealth) now fits as many columns as the space beside the
   panel allows, keeping each card at least 18rem wide.
+- **Docker Compose no longer defaults APP_URL to localhost** (#773). The
+  default made a stock install count APP_URL as set, so reminder emails,
+  pushes and password resets carried localhost links that open nothing on
+  another device. Both Compose files and `.env.example` now leave it empty.
+  Until it's set, reminders leave their links out, password-reset emails and
+  invitations aren't sent, and Settings asks you to set it. If you use Hearth
+  only on the server itself and rely on passkeys, set APP_URL in `.env` to the
+  address you open: `http://localhost:3000`, or `https://localhost` with
+  `docker-compose.https.yml`.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
