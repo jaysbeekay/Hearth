@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.text.InputType;
+import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import androidx.activity.result.ActivityResult;
@@ -225,7 +226,10 @@ public class ServerConfigPlugin extends Plugin {
 
                 JSObject result = new JSObject();
                 result.put("label", label);
-                call.resolve(result);
+                // #757: WebView remembers a refused certificate request until
+                // the app restarts, so the new certificate would go unused.
+                getActivity().runOnUiThread(() ->
+                        WebView.clearClientCertPreferences(() -> call.resolve(result)));
 
             } catch (Exception e) {
                 String msg = e.getMessage();
