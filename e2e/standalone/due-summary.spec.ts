@@ -138,7 +138,7 @@ test("lists overdue things first, then what's due in 30 days, as Reminder health
   expect(summary.generatedAt).toBe(new Date(NOW).toISOString());
   expect(summary.answers["2026-12-23"]).toBe(
     "1 overdue and 5 due in the next 30 days. Gym, expired 2 days ago. Fridge, warranty ends today. " +
-      "Corolla, rego due 28 Dec. Phone, cancel by 1 Jan 2027. Broadband, expires 10 Jan 2027. And 1 more.",
+      "Corolla, registration due 28 Dec. Phone, cancel by 1 Jan 2027. Broadband, expires 10 Jan 2027. And 1 more.",
   );
   const health = await page.evaluate(() =>
     (window as unknown as Shell).reminderTargets().filter((t) => t.health.enabled && t.entry && t.entry.daysLeft <= 30).map((t) => t.title ?? t.row.title ?? t.row.label ?? t.row.description),
