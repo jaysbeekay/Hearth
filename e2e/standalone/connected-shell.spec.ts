@@ -93,7 +93,7 @@ test("connected shell rejects unsafe public HTTP server URLs", async ({ page }) 
   await page.locator("#server-url").fill("http://example.com");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
 
-  await expect(page.locator("#connected-status")).toContainText("Plain HTTP is not allowed");
+  await expect(page.locator("#connected-status")).toContainText("http:// isn't encrypted");
   const state = await page.evaluate(() => {
     return (window as Window & { __hearthStandaloneTest?: { savedUrls: string[]; navigations: string[] } }).__hearthStandaloneTest;
   });
@@ -142,6 +142,116 @@ test("connected shell allows local HTTP development and imports client certifica
   expect(pageErrors).toEqual([]);
 });
 
+function savedUrls(page: Page) {
+  return page.evaluate(() => (window as Window & { __hearthStandaloneTest?: { savedUrls: string[] } }).__hearthStandaloneTest?.savedUrls);
+}
+
+async function connectTo(page: Page, address: string) {
+  await page.getByRole("button", { name: "Connect to my server" }).click();
+  await page.locator("#server-url").fill(address);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+}
+
+test("an address typed without https:// connects over https (#794)", async ({ page }) => {
+  const { pageErrors } = await bootConnectedShell(page);
+  await connectTo(page, " hearth.example.com/ ");
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.example.com"]);
+  expect(await savedUrls(page)).toEqual(["https://hearth.example.com"]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("typed and saved addresses connect on iOS 16, which has no URL.canParse (#794)", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    delete (URL as { canParse?: unknown }).canParse;
+  });
+  const typed = await bootConnectedShell(page);
+  await connectTo(page, "hearth.example.com");
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.example.com"]);
+  expect(typed.pageErrors).toEqual([]);
+
+  const reopened = await context.newPage();
+  const saved = await bootConnectedShell(reopened, { mode: "connected", serverUrl: "https://saved.hearth.example" });
+  await expect.poll(() => connectedNavigations(reopened)).toEqual(["https://saved.hearth.example"]);
+  expect(saved.pageErrors).toEqual([]);
+});
+
+test("a LAN IP address over http is refused, and the message says what works (#794)", async ({ page }) => {
+  await bootConnectedShell(page);
+  await connectTo(page, "http://192.168.1.20:3000");
+  const status = page.locator("#connected-status");
+  await expect(status).toContainText("names ending in .local or .home.arpa");
+  await expect(status).toContainText("Use https:// for 192.168.1.20");
+  expect(await savedUrls(page)).toEqual([]);
+});
+
+test("an address that can't be one is refused in plain words (#794)", async ({ page }) => {
+  await bootConnectedShell(page);
+  for (const address of ["my server", "ftp://hearth.local", "https://", "http:/hearth.local", "https:hearth.example.com", "https://me:secret@hearth.example.com"]) {
+    await page.evaluate(() => (window as unknown as { show: (screen: string) => void }).show("mode"));
+    await connectTo(page, address);
+    await expect(page.locator("#connected-status")).toContainText("That isn't a server address. Try one like hearth.example.com.");
+  }
+  expect(await savedUrls(page)).toEqual([]);
+});
+
+test("a local server that fails over https offers http, and never switches by itself (#794)", async ({ page }) => {
+  const { pageErrors } = await bootConnectedShell(page);
+  const tryHttp = page.getByRole("button", { name: "Use http:// instead" });
+  await connectTo(page, "hearth.local:3000");
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.local:3000"]);
+  await expect(tryHttp).toBeHidden();
+
+  // As in "bounced back once": the native error path loads the shell again.
+  await page.evaluate(() => {
+    const kept = (window as unknown as { __hearthStandaloneTest: { savedUrls: string[] } }).__hearthStandaloneTest;
+    window.name = JSON.stringify({
+      preferences: [["hearth.mobile.runtimeMode", "connected"]],
+      url: "https://hearth.local:3000",
+      savedUrls: kept.savedUrls,
+      navigations: [],
+    });
+  });
+  await page.reload();
+  await expect(page.locator("#connected-status")).toContainText("Could not reach https://hearth.local:3000");
+  await expect(page.locator("#connected-status")).toContainText("http:// isn't encrypted, so only use it on your own network.");
+  expect(await connectedNavigations(page)).toEqual([]);
+
+  await tryHttp.click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://hearth.local:3000"]);
+  expect(await savedUrls(page)).toEqual(["https://hearth.local:3000", "http://hearth.local:3000"]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("an IP address that fails over https says why http can't be used (#794)", async ({ page }) => {
+  await bootConnectedShell(page);
+  await connectTo(page, "192.168.1.20:3000");
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://192.168.1.20:3000"]);
+  // The native error path loads the shell again when the server can't be reached.
+  await page.evaluate(() => {
+    window.name = JSON.stringify({
+      preferences: [["hearth.mobile.runtimeMode", "connected"]],
+      url: "https://192.168.1.20:3000",
+      savedUrls: [],
+      navigations: [],
+    });
+  });
+  await page.reload();
+  const status = page.locator("#connected-status");
+  await expect(status).toContainText("Could not reach https://192.168.1.20:3000");
+  await expect(status).toContainText("needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.");
+  await expect(page.getByRole("button", { name: "Use http:// instead" })).toBeHidden();
+});
+
+test("the connect screen explains self-hosted and keeps its buttons apart (#794)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bootConnectedShell(page);
+  await page.getByRole("button", { name: "Connect to my server" }).click();
+  await expect(page.getByText("it runs on your own computer or server")).toBeVisible();
+  const connect = await page.getByRole("button", { name: "Connect", exact: true }).boundingBox();
+  const cert = await page.getByRole("button", { name: "Import client certificate" }).boundingBox();
+  expect(cert!.y - (connect!.y + connect!.height)).toBeGreaterThanOrEqual(12);
+});
+
 test("connected shell autoconnects to a remembered server once", async ({ page }) => {
   const { pageErrors } = await bootConnectedShell(page, {
     mode: "connected",
@@ -165,6 +275,8 @@ test("connected shell reports a server that bounced back once, then lets Connect
   // The native error path loads the shell again when the server can't be reached.
   await page.reload();
   await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
+  // #794: http is never offered for a public address.
+  await expect(page.getByRole("button", { name: "Use http:// instead" })).toBeHidden();
   expect(await connectedNavigations(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Connect", exact: true }).click();

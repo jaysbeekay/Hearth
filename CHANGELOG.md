@@ -18,6 +18,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **Connecting the phone app to a server is easier** (#794). You can type
+  `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
+  server doesn't answer over https, the app offers `http://` and says it isn't
+  encrypted; it never switches by itself. Other addresses still need https, and
+  the message now says why.
 - **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
