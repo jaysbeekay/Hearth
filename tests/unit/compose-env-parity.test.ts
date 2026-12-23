@@ -34,6 +34,16 @@ function appEnvironmentKeys(file: string): string[] {
   return keys;
 }
 
+/** The lines of the `app` service, up to the next service or top-level key. */
+function appServiceLines(file: string): string[] {
+  const lines = read(file).split(/\r?\n/);
+  const app = lines.indexOf("  app:");
+  if (app === -1) throw new Error(`${file}: no app service`);
+  const rest = lines.slice(app + 1);
+  const end = rest.findIndex((line) => /^ {0,2}[^\s#]/.test(line));
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
 /** README's inline copy of docker-compose.yml. */
 function readmeComposeBlock(): string {
   const readme = read("README.md");
@@ -62,6 +72,20 @@ describe("compose files pass the app the same environment", () => {
     expect(read("docker-compose.yml")).toContain("TRUST_PROXY: ${TRUST_PROXY:-}");
   });
 
+  // What makes trusting the header safe (#744): nginx replaces whatever the
+  // client sent, and clients can't reach the app without going through nginx.
+  it("has nginx overwrite X-Forwarded-For with the client's address", () => {
+    const values = [...read("nginx/nginx.conf").matchAll(/^\s*proxy_set_header\s+X-Forwarded-For\s+(.+);/gim)].map((m) => m[1]);
+    expect(values).toEqual(["$remote_addr"]);
+  });
+
+  it("doesn't publish the app's port in the HTTPS deployment", () => {
+    const publishes = (file: string) => appServiceLines(file).some((line) => /^ {4}(ports|network_mode):/.test(line));
+    expect(publishes("docker-compose.https.yml")).toBe(false);
+    // The plain file does publish it, so this shows the check can see a mapping.
+    expect(publishes("docker-compose.yml")).toBe(true);
+  });
+
   it("has the same variables in both files", () => {
     expect([...https].sort()).toEqual([...plain].sort());
   });
@@ -71,6 +95,16 @@ describe("compose files pass the app the same environment", () => {
     for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
       expect(read(file)).toMatch(/^ {6}NTFY_TOPIC: \$\{NTFY_TOPIC:-\}$/m);
     }
+  });
+
+  // #773 — a localhost default made isAppUrlConfigured() true on a stock
+  // install, so reminder emails, pushes and password resets carried
+  // http://localhost links that open nothing on the recipient's device.
+  it("has no default APP_URL in either file or in .env.example (#773)", () => {
+    for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
+      expect(read(file)).toMatch(/^ {6}APP_URL: \$\{APP_URL:-\}$/m);
+    }
+    expect(read(".env.example")).toMatch(/^APP_URL=""$/m);
   });
 
   // README carried an older copy that had drifted the same way (no

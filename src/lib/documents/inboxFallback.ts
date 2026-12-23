@@ -1,7 +1,4 @@
-import { prisma } from "@/lib/prisma";
-import { saveInboxDocument } from "@/lib/storage";
-import { extractSearchableText } from "@/lib/documents/textExtraction";
-import { computeInboxIntake } from "@/lib/documents/inboxIntake";
+import { addInboxDocumentCommand } from "@/lib/commands/inboxDocuments";
 
 /**
  * Last-resort save path (#203) — used when a file has already been
@@ -19,23 +16,7 @@ export async function saveFileToInboxFallback(
   uploadedById: string | null,
 ): Promise<{ id: string } | null> {
   try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const { storedName, size, sha256, mimeType } = await saveInboxDocument(file);
-    const extractedText = await extractSearchableText(buffer, file.type);
-    const { status, guessedType } = await computeInboxIntake({ extractedText, sha256 });
-    const doc = await prisma.inboxDocument.create({
-      data: {
-        filename: file.name.slice(0, 255),
-        storedName,
-        mimeType,
-        size,
-        extractedText,
-        uploadedById,
-        sha256,
-        status,
-        guessedType,
-      },
-    });
+    const doc = await addInboxDocumentCommand({ file, uploadedById });
     return { id: doc.id };
   } catch (error) {
     console.error("[inbox-fallback] failed to save file to inbox:", error);
