@@ -1,8 +1,9 @@
 // #674 — the one place that loads the household's Due records (ADR 0002).
 //
 // Every server caller that needs to know what is Due (the Reminder
-// scheduler, Reminder health, the test Reminder, and in later steps the
-// dashboard, Search, Upcoming, iCal and MCP) asks this module instead of
+// scheduler, Reminder health, the test Reminder, the dashboard and Search's
+// suggestions, and in later steps Search, the lists, Upcoming, iCal and MCP)
+// asks this module instead of
 // writing its own query. It owns everything that used to be repeated per
 // caller: the rough query, the Covers relations, picking a Property's current
 // Tenancy, the module gates (Vehicles, Home), the Trash and Archived filters,
@@ -12,7 +13,9 @@
 // with no Due entries (a Contract with no end date, a Vehicle with no dates
 // inside its window), and callers filter on `entries`. Contracts are not
 // narrowed by end date, so a Contract whose only Due entry has no end date
-// behind it (a Cost review, ADR 0005) is never dropped here.
+// behind it (a Cost review, ADR 0005) is never dropped here. Nor are Vehicles
+// by their own dates: one with none is Overdue once the fixed-term Contract
+// that Covered it has ended.
 //
 // Server-only: it reads the database. The pure Due record builders it uses
 // stay in dueRecords.ts, which the list cards import on the client.
@@ -34,7 +37,13 @@ import { prisma } from "@/lib/prisma";
 
 export type DueRecordKind = "contract" | "warranty" | "vehicle" | "tenancy";
 
+/** How many Documents not in Trash the record has, for Needs attention's "no document" badge. */
+const DOCUMENT_COUNT = { select: { documents: { where: { deletedAt: null } } } } as const;
+type DocumentCount = { _count: { documents: number } };
+
 /** The rows behind each kind of Due record. One fixed shape per kind; callers can't pick their own. */
+export type DueContractRow = Contract & DocumentCount;
+export type DueWarrantyRow = Product & DocumentCount;
 export type DueVehicleRow = Vehicle & { contracts: Prisma.ContractGetPayload<{ select: typeof COVERING_CONTRACTS.select }>[] };
 export type DueTenancyRow = Prisma.RentalAgreementGetPayload<{ select: typeof TENANCY_AGREEMENT_SELECT }>;
 export interface DueTenancy {
@@ -57,8 +66,8 @@ interface Loaded<K extends DueRecordKind, O extends string, R> {
 }
 
 export type LoadedDueRecord =
-  | Loaded<"contract", "CONTRACT", Contract>
-  | Loaded<"warranty", "PRODUCT", Product>
+  | Loaded<"contract", "CONTRACT", DueContractRow>
+  | Loaded<"warranty", "PRODUCT", DueWarrantyRow>
   | Loaded<"vehicle", "VEHICLE", DueVehicleRow>
   | Loaded<"tenancy", "TENANCY", DueTenancy>;
 
@@ -76,10 +85,6 @@ export interface LoadDueRecordsOptions {
 
 const ALL_KINDS: readonly DueRecordKind[] = ["contract", "warranty", "vehicle", "tenancy"];
 
-const VEHICLE_HAS_A_DATE = {
-  OR: [{ regoExpiry: { not: null } }, { insuranceExpiry: { not: null } }, { nextServiceDue: { not: null } }],
-} satisfies Prisma.VehicleWhereInput;
-
 const RENTED_PROPERTY_SELECT = {
   id: true,
   label: true,
@@ -88,12 +93,12 @@ const RENTED_PROPERTY_SELECT = {
   rentalAgreements: LIVE_TENANCY_AGREEMENTS,
 } as const satisfies Prisma.PropertySelect;
 
-function contractRecord(row: Contract, ctx: DueContext): LoadedDueRecord {
+function contractRecord(row: DueContractRow, ctx: DueContext): LoadedDueRecord {
   const record: PlannedRecord = { kind: "contract", ...row };
   return { kind: "contract", ownerType: "CONTRACT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
-function warrantyRecord(row: Product, ctx: DueContext): LoadedDueRecord {
+function warrantyRecord(row: DueWarrantyRow, ctx: DueContext): LoadedDueRecord {
   const record: PlannedRecord = { kind: "warranty", ...row };
   return { kind: "warranty", ownerType: "PRODUCT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
@@ -122,7 +127,7 @@ async function currentTenancies(where: Prisma.PropertyWhereInput): Promise<DueTe
 
 /**
  * Every Due record in the household: Contracts that aren't Cancelled,
- * Warranties with an end date, Vehicles with a date, and each rented
+ * Warranties with an end date, Vehicles, and each rented
  * Property's current Tenancy. Nothing in Trash; no Archived Vehicle or
  * Property; no Vehicles while the Vehicles module is off, and no Tenancies
  * while Home is off.
@@ -133,15 +138,24 @@ export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promi
 
   const [contracts, products, vehicles, tenancies] = await Promise.all([
     kinds.has("contract")
-      ? prisma.contract.findMany({ where: { deletedAt: null, status: { not: "CANCELLED" } } })
+      ? prisma.contract.findMany({
+          where: { deletedAt: null, status: { not: "CANCELLED" } },
+          include: { _count: DOCUMENT_COUNT },
+          orderBy: { endDate: "asc" },
+        })
       : [],
     kinds.has("warranty")
-      ? prisma.product.findMany({ where: { deletedAt: null, warrantyEndDate: { not: null } } })
+      ? prisma.product.findMany({
+          where: { deletedAt: null, warrantyEndDate: { not: null } },
+          include: { _count: DOCUMENT_COUNT },
+          orderBy: { warrantyEndDate: "asc" },
+        })
       : [],
     kinds.has("vehicle") && modules.has("VEHICLES")
       ? prisma.vehicle.findMany({
-          where: { deletedAt: null, archivedAt: null, ...VEHICLE_HAS_A_DATE },
+          where: { deletedAt: null, archivedAt: null },
           include: { contracts: COVERING_CONTRACTS },
+          orderBy: { createdAt: "desc" },
         })
       : [],
     kinds.has("tenancy") && modules.has("HOME") ? currentTenancies({}) : [],
@@ -174,11 +188,17 @@ export async function loadDueRecord(
   const found = async (): Promise<LoadedDueRecord | null> => {
     switch (owner.kind) {
       case "contract": {
-        const row = await prisma.contract.findFirst({ where: { id: owner.id, deletedAt: null } });
+        const row = await prisma.contract.findFirst({
+          where: { id: owner.id, deletedAt: null },
+          include: { _count: DOCUMENT_COUNT },
+        });
         return row && contractRecord(row, context);
       }
       case "warranty": {
-        const row = await prisma.product.findFirst({ where: { id: owner.id, deletedAt: null } });
+        const row = await prisma.product.findFirst({
+          where: { id: owner.id, deletedAt: null },
+          include: { _count: DOCUMENT_COUNT },
+        });
         return row && warrantyRecord(row, context);
       }
       case "vehicle": {

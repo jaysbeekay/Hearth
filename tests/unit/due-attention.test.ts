@@ -87,6 +87,7 @@ describe("the dashboard's Needs attention", () => {
       "failed-contract-phone | Reminder failed",
       "review-contract-review | Needs review",
       "missing-details-warranties | ",
+      "missing-details-vehicles | ",
     ]);
   });
 });

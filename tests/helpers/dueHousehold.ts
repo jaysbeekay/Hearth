@@ -23,6 +23,7 @@ export async function seedDueHousehold() {
       { id: "car", label: "Car", regoExpiry: day("2026-10-30"), insuranceExpiry: day("2026-11-12"), nextServiceDue: day("2026-12-25"), licensePlate: "ABC123", createdById },
       // No date of its own: only the fixed-term registration below, which has ended.
       { id: "ute", label: "Ute", licensePlate: "UTE001", createdById },
+      { id: "bike", label: "Bike", createdById },
       { id: "sold", label: "Sold car", regoExpiry: day("2026-11-05"), licensePlate: "OLD001", archivedAt: gone, createdById },
       { id: "binned-car", label: "Binned car", regoExpiry: day("2026-11-05"), deletedAt: gone, createdById },
     ],
