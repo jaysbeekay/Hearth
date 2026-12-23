@@ -182,7 +182,13 @@ export function ReminderHealthCard({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery channel</dt>
-              <dd className="text-sm font-medium">{channelSummary(channels)}</dd>
+              <dd className="text-sm font-medium">
+                {deliveryReady ? (
+                  channelSummary(channels)
+                ) : (
+                  <UnlessOnForThisPhone label="This phone">{channelSummary(channels)}</UnlessOnForThisPhone>
+                )}
+              </dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery status</dt>
@@ -193,10 +199,10 @@ export function ReminderHealthCard({
                     Ready
                   </>
                 ) : (
-                  <>
+                  <UnlessOnForThisPhone>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />
                     Not configured
-                  </>
+                  </UnlessOnForThisPhone>
                 )}
               </dd>
             </div>

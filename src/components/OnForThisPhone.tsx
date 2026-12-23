@@ -16,16 +16,24 @@ export function MemberIdProvider({ userId, children }: { userId: string; childre
 const subscribe = () => () => {};
 
 /**
- * "On for this phone" where the signed-in member's Phone reminders are on
+ * "On for this phone" (or `label`) where the signed-in member's Phone reminders are on
  * here; otherwise `children`, which say Reminders aren't set up. The server
  * render can't know, so it says the same as a browser.
  */
-export function UnlessOnForThisPhone({ className, children }: { className?: string; children: React.ReactNode }) {
+export function UnlessOnForThisPhone({
+  label = "On for this phone",
+  className,
+  children,
+}: {
+  label?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
   const userId = useContext(MemberIdContext);
   const on = useSyncExternalStore(
     subscribe,
     () => userId != null && deviceRemindersAvailable() && deviceRemindersUser() === userId,
     () => false,
   );
-  return on ? <span className={className}>On for this phone</span> : <>{children}</>;
+  return on ? <span className={className}>{label}</span> : <>{children}</>;
 }
