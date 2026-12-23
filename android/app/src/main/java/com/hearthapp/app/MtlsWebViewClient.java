@@ -1,5 +1,7 @@
 package com.hearthapp.app;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.webkit.ClientCertRequest;
 import android.webkit.WebView;
@@ -18,10 +20,14 @@ import com.getcapacitor.BridgeWebViewClient;
  */
 public class MtlsWebViewClient extends BridgeWebViewClient {
     private final Context context;
+    private final Activity activity;
+    // One notice per screen: a page load can ask for the certificate many times.
+    private boolean reimportNoticeShown = false;
 
     public MtlsWebViewClient(Bridge bridge) {
         super(bridge);
         this.context = bridge.getContext();
+        this.activity = bridge.getActivity();
     }
 
     @Override
@@ -42,6 +48,20 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
             request.proceed(cred.privateKey, cred.chain);
         } else {
             request.cancel();
+            // #757: there is a certificate, but it can't be used.
+            if (ClientCertManager.hasCredential(context)) activity.runOnUiThread(this::showReimportNotice);
         }
+    }
+
+    private void showReimportNotice() {
+        if (reimportNoticeShown || activity.isFinishing() || activity.isDestroyed()) return;
+        reimportNoticeShown = true;
+        new AlertDialog.Builder(activity)
+                .setTitle("Import your client certificate again")
+                .setMessage("Hearth can't use the client certificate saved on this phone, so your server may "
+                        + "refuse to connect. On the Connect screen, tap \"Import client certificate (.p12)\" "
+                        + "and choose the file again.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 }

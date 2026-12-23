@@ -28,7 +28,7 @@ import java.io.InputStream;
  *  1. Opens a system file-picker for .p12/.pfx files.
  *  2. Shows a native password dialog.
  *  3. Parses the PKCS12 with the user's password (background thread).
- *  4. Re-stores with a fixed internal password in filesDir/client.p12.
+ *  4. Saves it encrypted with an Android Keystore key (ClientCertManager).
  *  5. Returns { label } to JS (matches the iOS API surface).
  *  MtlsWebViewClient.onReceivedClientCertRequest then loads the stored
  *  credential and calls request.proceed(key, chain) automatically.

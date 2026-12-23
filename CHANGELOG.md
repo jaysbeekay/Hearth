@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Android app: the client certificate is protected by the phone's own
+  keystore** (#757). The app kept an imported client certificate (mTLS) in
+  its private storage under a password that was the same in every install. It
+  is now encrypted with a key made in the Android Keystore, which can't be
+  copied off the phone. A certificate you imported earlier is moved the first
+  time your server asks for it, and the old copy is deleted. If it can't be
+  moved or read, the app says so and asks you to import it again. The iPhone
+  app already uses the Keychain.
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
   outbound check** (#709). The check looked up the destination's name, and
   then the request looked it up again, so a name that changed its answer in

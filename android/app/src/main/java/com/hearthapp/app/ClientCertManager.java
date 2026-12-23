@@ -3,9 +3,6 @@ package com.hearthapp.app;
 import android.content.Context;
 import android.util.Log;
 import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
@@ -16,18 +13,15 @@ import java.util.Enumeration;
  * Manages the client certificate used for mTLS WebView connections.
  *
  * The user's PKCS12 file is parsed once (with their password), then
- * re-encoded with a fixed internal password and stored in the app's
- * private files directory (context.getFilesDir()/client.p12).
- * App-private storage means the file is not readable by other apps on
- * non-rooted devices — the fixed password is a defence-in-depth layer.
+ * stored in the app's private files directory, encrypted with a key held in
+ * the Android Keystore (#757). ClientCertStore owns the file and the move
+ * from the older format; KeystoreVault owns the key.
  *
  * Android equivalent of ios/App/App/ClientCertManager.swift.
  */
 public class ClientCertManager {
     private static final String TAG = "ClientCertManager";
-    private static final String CERT_FILE = "client.p12";
-    // Fixed password for the stored copy — protects against casual offline access.
-    private static final char[] STORE_PASS = "hearth-mtls-internal".toCharArray();
+    private static final String KEY_ALIAS = "hearth-client-certificate";
 
     public static class Credential {
         public final PrivateKey privateKey;
@@ -40,14 +34,15 @@ public class ClientCertManager {
     }
 
     /**
-     * Parse a PKCS12 from raw bytes, re-encode with the internal password,
-     * and persist to filesDir/client.p12.
+     * Parse a PKCS12 from raw bytes and save its key and chain, replacing any
+     * certificate imported before.
      *
      * @return The Common Name extracted from the leaf certificate, or "Certificate"
      *         if no CN attribute is present.
-     * @throws Exception if the bytes cannot be parsed or the password is wrong.
+     * @throws Exception if the bytes cannot be parsed or the password is wrong,
+     *         or if the certificate can't be saved.
      */
-    public static String importPkcs12(Context context, byte[] p12Bytes, String userPassword)
+    public static synchronized String importPkcs12(Context context, byte[] p12Bytes, String userPassword)
             throws Exception {
         char[] userPass = userPassword.toCharArray();
 
@@ -78,54 +73,55 @@ public class ClientCertManager {
             throw new Exception("No private key found in the certificate file");
         }
 
-        // Re-encode under our fixed internal password
-        KeyStore dest = KeyStore.getInstance("PKCS12");
-        dest.load(null, STORE_PASS);
-        dest.setKeyEntry("client", key, STORE_PASS, chain);
-
-        File outFile = new File(context.getFilesDir(), CERT_FILE);
-        try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            dest.store(fos, STORE_PASS);
+        try {
+            store(context).save(credential(key, chain));
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to save client credential: " + e.getClass().getSimpleName());
+            throw new Exception("Couldn't save the certificate securely on this phone. "
+                    + "Check that it has free space, restart it, then import the certificate again.");
         }
 
         return label;
     }
 
     /**
-     * Load the persisted credential, or null if none has been imported.
+     * Load the persisted credential, or null if none has been imported or the
+     * saved one can't be used. When this is null and hasCredential() is true,
+     * the certificate has to be imported again.
      * Safe to call from any thread — performs synchronous file I/O.
      */
-    public static Credential loadCredential(Context context) {
-        File file = new File(context.getFilesDir(), CERT_FILE);
-        if (!file.exists()) return null;
-
+    public static synchronized Credential loadCredential(Context context) {
         try {
-            KeyStore store = KeyStore.getInstance("PKCS12");
-            try (FileInputStream fis = new FileInputStream(file)) {
-                store.load(fis, STORE_PASS);
-            }
-            PrivateKey key = (PrivateKey) store.getKey("client", STORE_PASS);
-            Certificate[] raw = store.getCertificateChain("client");
-            if (key == null || raw == null) return null;
-
-            X509Certificate[] chain = new X509Certificate[raw.length];
-            for (int i = 0; i < raw.length; i++) {
-                chain[i] = (X509Certificate) raw[i];
-            }
-            return new Credential(key, chain);
+            return store(context).load();
         } catch (Exception e) {
-            Log.e(TAG, "Failed to load client credential", e);
+            // The class only: a message could carry details of the certificate.
+            Log.e(TAG, "Failed to load client credential: " + e.getClass().getSimpleName());
             return null;
         }
     }
 
-    /** Delete the persisted certificate file. */
-    public static void deleteCredential(Context context) {
-        new File(context.getFilesDir(), CERT_FILE).delete();
+    /** Delete the persisted certificate and the key that protects it. */
+    public static synchronized void deleteCredential(Context context) {
+        try {
+            store(context).delete();
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to delete the client credential's key: " + e.getClass().getSimpleName());
+        }
     }
 
-    public static boolean hasCredential(Context context) {
-        return new File(context.getFilesDir(), CERT_FILE).exists();
+    /** Whether a certificate was imported, even if it can no longer be read. */
+    public static synchronized boolean hasCredential(Context context) {
+        return store(context).exists();
+    }
+
+    static Credential credential(PrivateKey key, Certificate[] certificates) {
+        X509Certificate[] chain = new X509Certificate[certificates.length];
+        for (int i = 0; i < chain.length; i++) chain[i] = (X509Certificate) certificates[i];
+        return new Credential(key, chain);
+    }
+
+    private static ClientCertStore store(Context context) {
+        return new ClientCertStore(context.getFilesDir(), new KeystoreVault(KEY_ALIAS));
     }
 
     private static String extractCN(String dn) {
