@@ -1,11 +1,26 @@
 import { test, expect, type Page } from "@playwright/test";
+import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
-import { ADMIN_AUTH_FILE, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
+import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
 
 // #796 — Phone reminders are scheduled on the phone and the server isn't
 // told, so only the phone app can say they're on, and only to the member who
 // turned them on. #793 — every member is offered Turn on reminders.
 test.use({ storageState: ADMIN_AUTH_FILE });
+
+// Earlier specs leave webhooks behind, and one is enough for the household's
+// Reminders to count as set up. They're off while this file runs.
+const db = createClient({ url: DATABASE_URL });
+let webhookIds: string[] = [];
+test.beforeAll(async () => {
+  await db.execute("PRAGMA busy_timeout = 5000");
+  webhookIds = (await db.execute("SELECT id FROM webhook_endpoints WHERE enabled = 1")).rows.map((row) => String(row.id));
+  await db.execute("UPDATE webhook_endpoints SET enabled = 0");
+});
+test.afterAll(async () => {
+  for (const id of webhookIds) await db.execute({ sql: "UPDATE webhook_endpoints SET enabled = 1 WHERE id = ?", args: [id] });
+  db.close();
+});
 
 /** Makes the page believe it runs in the phone app, with a notifications plugin that says yes. */
 async function stubPhoneApp(page: Page) {
@@ -115,8 +130,12 @@ test("turning Phone reminders off brings the message back, and a browser never s
 test("Turn on reminders lists its options without numbers and says what ntfy is", async ({ page }) => {
   await page.goto("/reminders");
   const main = page.locator("main");
+  for (const name of ["Notify this device", "Email", "ntfy"]) {
+    const option = main.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
+    await expect(option).toHaveCount(1);
+    await expect(option.getByText(/^[123]$/)).toHaveCount(0);
+  }
   await expect(main.getByRole("heading", { level: 2 })).toHaveText(["Notify this device", "Email", "ntfy", "Reminders"]);
-  await expect(main.getByText(/^[123]$/)).toHaveCount(0);
   await expect(main).toContainText("A free notification app.");
   await expect(main.getByRole("link", { name: "Reminders & channels" }).first()).toBeVisible();
 });
