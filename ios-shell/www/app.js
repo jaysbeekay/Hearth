@@ -2239,6 +2239,9 @@ const DUE_SUMMARY_DAYS = 30;
 const DUE_SUMMARY_ITEMS = 5;
 // Whether `cache` holds the records as they are now.
 let dueSummaryReady = false;
+// What the saved summary was worked out from, so moving between screens
+// doesn't work it out again.
+let dueSummaryInput = null;
 
 function dueSummaryText(day, writtenOn) {
   const due = reminderTargets({ ...dueContext(), today: day })
@@ -2264,12 +2267,19 @@ async function writeDueSummary(answers, otherwise) {
   const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
   // The native side deletes the old summary when it can't save the new one,
   // so Siri then asks to open Hearth rather than giving an old answer.
-  await Intents?.setDueSummary?.({ summary })?.catch((error) => console.warn("Siri summary not saved:", error?.message));
+  await Intents?.setDueSummary?.({ summary })?.catch((error) => {
+    dueSummaryInput = null;
+    console.warn("Siri summary not saved:", error?.message);
+  });
 }
 
 function refreshDueSummary() {
   if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
   const today = localTermToday();
+  const { contracts, products, vehicles, properties, rentalAgreements } = cache;
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  if (input === dueSummaryInput) return;
+  dueSummaryInput = input;
   const answers = {};
   for (let offset = 0; offset <= DUE_SUMMARY_DAYS; offset += 1) {
     const day = dueAddDays(today, offset);
@@ -2281,6 +2291,7 @@ function refreshDueSummary() {
 
 async function clearDueSummary() {
   dueSummaryReady = false;
+  dueSummaryInput = null;
   await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
 }
 

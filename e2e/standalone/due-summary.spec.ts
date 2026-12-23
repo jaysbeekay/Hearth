@@ -185,6 +185,31 @@ test("a changed record and a hidden module change the summary", async ({ page })
   await expect.poll(async () => (await written(page)).answers["2026-12-23"]).toBe("1 due in the next 30 days. Gym, expires 25 Dec.");
 });
 
+test("moving between screens doesn't write it again, but a failed save is retried", async ({ page }) => {
+  await boot(page, { mode: "standalone" });
+  await written(page);
+  const more = page.locator(".bottom-nav").getByRole("button", { name: "More" });
+  await more.click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  expect(await writeCount(page)).toBe(1);
+
+  await page.evaluate(() => {
+    const shell = window as unknown as Shell & { Capacitor: { Plugins: { Intents: { setDueSummary: unknown } } } };
+    const { Intents } = shell.Capacitor.Plugins;
+    const save = Intents.setDueSummary;
+    Intents.setDueSummary = async () => {
+      Intents.setDueSummary = save;
+      throw new Error("disk full");
+    };
+    shell.__summaryTest.rows.contracts = [{ id: "c1", title: "Gym", end_date: "2026-12-25", status: "ACTIVE" }];
+  });
+  await page.getByRole("button", { name: /^Settings/ }).click();
+  await expect(page.locator("#view-title")).toHaveText("Settings");
+  expect(await writeCount(page)).toBe(1);
+  await more.click();
+  await expect.poll(async () => (await written(page)).answers["2026-12-23"]).toContain("Gym");
+});
+
 test("leaving standalone mode deletes the summary, and a resume doesn't bring it back", async ({ page }) => {
   await boot(page, { mode: "standalone", rows: { contracts: [contract("c1", "Gym", "2026-12-25")] } });
   await written(page);
