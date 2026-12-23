@@ -189,6 +189,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   there any more: if you confirmed it before it's already saved, and if not,
   ask again. An old card can't save stale details over newer edits. A
   proposal from a reply you stopped doesn't come back.
+- **The "saved" message no longer covers Save changes in Settings** (#860).
+  It now appears above the bar, so you can save again straight away.
 - **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
   launch because the iOS 27 SDK requires the scene life cycle, which the app
   now uses. If the app can't restart to use a new server address, it now says
