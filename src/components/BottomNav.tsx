@@ -28,8 +28,12 @@ function isActive(href: string, pathname: string) {
 const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 
 // Five equal tabs, until a narrow phone needs the longer labels' room (#887).
+// Android's font size setting can make the labels wider than the screen. The
+// first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
+// side, they always leave More its 44px (60px = 44 + 4 × 4).
 const TAB_CLASS =
-  "flex min-w-max flex-1 flex-col items-center gap-1 whitespace-nowrap px-1 py-2.5 text-xs font-medium";
+  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-xs font-medium";
+const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
 
 function MoreLink({
   href,
@@ -124,7 +128,7 @@ export function BottomNav({
               <span className="relative">
                 <Icon size={20} />
               </span>
-              {label}
+              <span className={LABEL_CLASS}>{label}</span>
             </Link>
           );
         })}
@@ -136,13 +140,13 @@ export function BottomNav({
           aria-label={inboxCount > 0 ? `More navigation options, ${inboxLinkLabel("Documents", inboxCount)}` : "More navigation options"}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={cn(TAB_CLASS, overflowActive ? tabActiveClass : "text-muted")}
+          className={cn(TAB_CLASS, "min-w-11", overflowActive ? tabActiveClass : "text-muted")}
         >
           <span className="relative">
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          More
+          <span className="max-w-full truncate">More</span>
         </button>
       </nav>
 

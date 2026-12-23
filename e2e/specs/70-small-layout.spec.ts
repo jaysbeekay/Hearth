@@ -51,16 +51,26 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
-/** Each bottom bar tab's box, its label's box and, on More, the Inbox count's. */
+/** Each bottom bar tab's box, what shows of its label and, on More, the Inbox count's box. */
 function bottomBar(page: Page) {
   return page.locator("nav.fixed").evaluate((nav) =>
     [...nav.children].map((tab) => {
-      const text = [...tab.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())!;
+      const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT, (n) => (n.textContent === "99+" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+      const text = walker.nextNode()!;
       const range = document.createRange();
       range.selectNodeContents(text);
       const plain = (r?: DOMRect) => r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      const whole = plain(range.getBoundingClientRect())!;
+      const holder = text.parentElement!.getBoundingClientRect();
+      const label = { ...whole, left: Math.max(whole.left, holder.left), right: Math.min(whole.right, holder.right) };
       const badge = [...tab.querySelectorAll("span")].find((s) => s.textContent === "99+");
-      return { name: text.textContent, tab: plain(tab.getBoundingClientRect())!, label: plain(range.getBoundingClientRect())!, badge: plain(badge?.getBoundingClientRect()) };
+      return {
+        name: text.textContent,
+        tab: plain(tab.getBoundingClientRect())!,
+        label,
+        shortened: whole.right - whole.left > label.right - label.left + 0.5,
+        badge: plain(badge?.getBoundingClientRect()),
+      };
     }),
   );
 }
@@ -81,9 +91,10 @@ for (const width of [320, 390]) {
       const tabs = await bottomBar(page);
       expect(tabs.map((t) => t.name)).toEqual(["Dashboard", "Contracts", "Warranties", "Upcoming", "More"]);
       let previousEnd = 0;
-      for (const { name, tab, label } of tabs) {
-        // 4px from the screen edge, then between one label and the next.
-        expect(label.left - previousEnd, name!).toBeGreaterThanOrEqual(3.9);
+      for (const { name, tab, label, shortened } of tabs) {
+        // 2px from the screen edge, then 4px between one label and the next.
+        expect(label.left - previousEnd, name!).toBeGreaterThanOrEqual(previousEnd === 0 ? 1.9 : 3.9);
+        expect(shortened, name!).toBe(false);
         previousEnd = label.right;
         expect(tab.right - tab.left, name!).toBeGreaterThanOrEqual(44);
         expect(tab.bottom - tab.top, name!).toBeGreaterThanOrEqual(44);
@@ -99,5 +110,36 @@ for (const width of [320, 390]) {
       await db.execute("DELETE FROM inbox_documents WHERE id LIKE 'small-layout-%'");
       db.close();
     }
+  });
+}
+
+// Android's font size setting enlarges the app's text, whatever its CSS size.
+// No browser setting does that here, so the test multiplies the labels' 12px.
+for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
+  test(`every bottom bar tab stays on screen with text ${scale}x bigger at ${width}px (#887)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/dashboard");
+    await page.addStyleTag({ content: `nav.fixed > * { font-size: ${12 * scale}px !important; }` });
+
+    const tabs = await bottomBar(page);
+    let previousEnd = 0;
+    for (const { name, tab, label } of tabs) {
+      expect(tab.left, name!).toBeGreaterThanOrEqual(-0.5);
+      expect(tab.right, name!).toBeLessThanOrEqual(width + 0.5);
+      expect(tab.right - tab.left, name!).toBeGreaterThanOrEqual(43.9);
+      expect(label.left - previousEnd, name!).toBeGreaterThanOrEqual(previousEnd === 0 ? 1.9 : 3.9);
+      previousEnd = label.right;
+    }
+    expect(previousEnd).toBeLessThanOrEqual(width);
+
+    // A label that is cut short is still the tab's whole name.
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Upcoming"]) {
+      await expect(page.locator("nav.fixed").getByRole("link", { name, exact: true })).toBeVisible();
+    }
+    // A real click, near More's outer edge, for the menu nothing else reaches.
+    await expect(async () => {
+      await page.mouse.click(tabs[4].tab.right - 4, tabs[4].tab.top + 24);
+      await expect(page.getByRole("dialog", { name: "More navigation options" })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
   });
 }

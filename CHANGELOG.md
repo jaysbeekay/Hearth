@@ -59,8 +59,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the text.
 - **Bottom bar labels no longer run together on a small phone** (#887). At
   320px wide, "Warranties" and "Upcoming" touched and "Dashboard" met the
-  screen edge.
-
+  screen edge. If Android's font size setting makes them too big to fit,
+  they are cut short with "…" and every tab stays on the screen.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
