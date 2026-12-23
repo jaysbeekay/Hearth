@@ -12,6 +12,7 @@ import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
+import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
@@ -88,6 +89,8 @@ interface Row {
   error?: string;
   href?: string;
   scanMessage?: string;
+  /** #827 — the scan was refused or failed, so it can be run again. */
+  scanFailed?: boolean;
   source: ExtractionSource;
   // Set once at scan time (matches ContractForm/ProductForm's own
   // extractionUsed flag) so the created record is held for review until the
@@ -124,6 +127,12 @@ interface Row {
 
 let nextId = 0;
 
+const EMPTY_FIELDS: Pick<Row, "contract" | "product" | "inventory"> = {
+  contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
+  product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
+  inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
+};
+
 type ScanResult = { fields: Partial<Record<string, string>>; source: ExtractionSource };
 
 interface ImportScan {
@@ -134,15 +143,15 @@ interface ImportScan {
 
 // #358 — one scan per file: its type is guessed and fields come back for
 // every type it could be filed as (src/lib/documents/importExtraction.ts).
-async function scanFile(file: File): Promise<ImportScan | null> {
+async function scanFile(file: File): Promise<{ scan?: ImportScan; failure?: string }> {
   const body = new FormData();
   body.append("file", file);
   try {
     const res = await fetch("/api/import/extract", { method: "POST", body });
-    if (!res.ok) return null;
-    return (await res.json()) as ImportScan;
+    if (!res.ok) return { failure: scanFailureMessage(res) };
+    return { scan: (await res.json()) as ImportScan };
   } catch {
-    return null;
+    return { failure: scanFailureMessage() };
   }
 }
 
@@ -268,14 +277,14 @@ export function ImportClient({
 
   async function scanRow(id: string, file: File) {
     updateRow(id, { status: "scanning" });
-    const scan = await scanFile(file);
+    const { scan, failure } = await scanFile(file);
     const baseName = file.name.replace(/\.[^.]+$/, "");
     const empty: ScanResult = { fields: {}, source: "none" };
     const c = scan?.results.CONTRACT ?? empty;
     const p = scan?.results.PRODUCT ?? empty;
     const inv = scan?.results.INVENTORY ?? empty;
     const textUnavailable = scan?.textUnavailable === true;
-    const message = (r: ScanResult) => extractionMessage(r.source, Object.keys(r.fields).length, textUnavailable);
+    const message = (r: ScanResult) => failure ?? extractionMessage(r.source, Object.keys(r.fields).length, textUnavailable);
     const { type, typeSource } = scannedRowType(scan?.guessedType, inventoryEnabled);
     const sources = { CONTRACT: c.source, PRODUCT: p.source, INVENTORY: inv.source };
     const scanMessages = { CONTRACT: message(c), PRODUCT: message(p), INVENTORY: message(inv) };
@@ -337,7 +346,22 @@ export function ImportClient({
             purchasePrice: Boolean(inv.fields.purchasePrice),
           },
         };
-        return withType(next, type);
+        next.scanFailed = failure !== undefined;
+        if (!r.scanFailed) return withType(next, type);
+        // A repeat scan: what the person chose or typed since stays (#827).
+        const contract = keepTyped(r.contract, { ...EMPTY_FIELDS.contract, title: baseName }, next.contract, next.contractAutoFilled);
+        const product = keepTyped(r.product, { ...EMPTY_FIELDS.product, description: baseName }, next.product, next.productAutoFilled);
+        const inventory = keepTyped(r.inventory, { ...EMPTY_FIELDS.inventory, label: baseName }, next.inventory, next.inventoryAutoFilled);
+        const kept: Row = {
+          ...next,
+          contract: contract.values,
+          contractAutoFilled: contract.autoFilled,
+          product: product.values,
+          productAutoFilled: product.autoFilled,
+          inventory: inventory.values,
+          inventoryAutoFilled: inventory.autoFilled,
+        };
+        return r.typeSource === "user" ? withType({ ...kept, typeSource: "user" }, r.type) : withType(kept, type);
       }),
     );
   }
@@ -356,12 +380,12 @@ export function ImportClient({
         sources: {},
         scanMessages: {},
         linkVersion: 0,
-        contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
+        contract: EMPTY_FIELDS.contract,
         contractPropertyId: "",
         contractVehicleId: "",
-        product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
+        product: EMPTY_FIELDS.product,
         productPropertyId: "",
-        inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
+        inventory: EMPTY_FIELDS.inventory,
         contractAutoFilled: {},
         productAutoFilled: {},
         inventoryAutoFilled: {},
@@ -743,6 +767,17 @@ export function ImportClient({
                     <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                       {row.scanMessage}
                     </p>
+                  )}
+
+                  {row.scanFailed && (row.status === "ready" || row.status === "error") && (
+                    <button
+                      type="button"
+                      disabled={savingAll}
+                      onClick={() => void scanRow(row.id, row.file)}
+                      className={buttonClass("secondary", {}, "mb-2")}
+                    >
+                      Scan again
+                    </button>
                   )}
 
                   {(row.status === "ready" || row.status === "saving" || row.status === "error") &&

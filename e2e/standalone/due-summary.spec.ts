@@ -75,6 +75,8 @@ async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?
             executeSet: async () => ({}),
             query: async ({ statement }: { statement: string }) => {
               if (harness.failQueries) throw new Error("database closed");
+              // Not a new install, so the app doesn't ask for a currency first (#818).
+              if (statement.startsWith("SELECT id FROM local_profile")) return { values: [{ id: "local" }] };
               const table = /^SELECT \* FROM (\w+)/.exec(statement)?.[1] ?? "";
               return { values: harness.rows[table] ?? [] };
             },
