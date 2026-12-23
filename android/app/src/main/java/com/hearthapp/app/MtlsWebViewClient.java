@@ -1,5 +1,7 @@
 package com.hearthapp.app;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.webkit.ClientCertRequest;
 import android.webkit.WebResourceError;
@@ -78,8 +80,44 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         ClientCertManager.Credential cred = ClientCertManager.loadCredential(context);
         if (cred != null) {
             request.proceed(cred.privateKey, cred.chain);
+            // #757: it works, but its old copy couldn't be moved to the Keystore.
+            if (ClientCertManager.needsMove(context)) view.post(this::showNotMovedNotice);
         } else {
             request.cancel();
+            // #757: there is a certificate, but it can't be used.
+            if (ClientCertManager.hasCredential(context)) view.post(this::showReimportNotice);
         }
+    }
+
+    // One notice per screen: a page load can ask for the certificate many times.
+    private boolean reimportNoticeShown = false;
+    // Once per launch: changing the server makes a new screen in the same launch.
+    private static boolean notMovedNoticeShown = false;
+
+    private void showReimportNotice() {
+        if (reimportNoticeShown) return;
+        reimportNoticeShown = showNotice("Import your client certificate again",
+                "Hearth can't use the client certificate saved on this phone, so your server may "
+                        + "refuse to connect. On the Connect screen, tap \"Import client certificate (.p12)\" "
+                        + "and choose the file again.");
+    }
+
+    private void showNotMovedNotice() {
+        if (notMovedNoticeShown) return;
+        notMovedNoticeShown = showNotice("Client certificate not moved yet",
+                "Your client certificate still works, but Hearth couldn't move it to this phone's secure "
+                        + "storage. Hearth will try again next time you open the app. If you keep seeing this, "
+                        + "check that the phone has free space.");
+    }
+
+    private boolean showNotice(String title, String message) {
+        Activity activity = (Activity) context; // the bridge's context is its activity
+        if (activity.isFinishing() || activity.isDestroyed()) return false;
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show();
+        return true;
     }
 }
