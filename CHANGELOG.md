@@ -92,6 +92,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When APP_URL is set to localhost, which is the Docker Compose default,
   Calendar feed still creates the feed but warns that only a calendar on the
   server itself can open it.
+- **Native features work in the phone app on http:// servers again** (#787).
+  Since the Capacitor 8.7.1 update, the app ignored every native call from a
+  server on plain http, so "Notify this phone" greyed out and never answered.
+  The app now accepts them from the server address you connected to. On
+  Android, a server on its own port (such as :3000) never saw the app's
+  native features at all; now it does, and reminders there no longer need the
+  "Alarms & reminders" permission. If the app doesn't respond, Hearth now
+  says so instead of waiting forever.
 - **Documents no longer show "extracting" for ever when extraction keeps
   failing** (#763). A Contract, warranty or Inbox Document whose text
   extraction failed on all three attempts, for example because its file is
