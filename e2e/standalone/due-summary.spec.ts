@@ -24,11 +24,11 @@ const contract = (id: string, title: string, endDate: string | null, extra: Reco
   id, title, end_date: endDate, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", updated_at: "2026-01-01", ...extra,
 });
 
-async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?: boolean; modules?: string; now?: string; serverUrl?: string } = {}) {
+async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?: boolean; purchaseCheckFails?: boolean; modules?: string; now?: string; serverUrl?: string } = {}) {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.clock.setFixedTime(new Date(options.now ?? NOW));
-  await page.addInitScript(({ rows, mode, entitled, modules, serverUrl }) => {
+  await page.addInitScript(({ rows, mode, entitled, purchaseCheckFails, modules, serverUrl }) => {
     const preferences = new Map<string, string>();
     if (mode) preferences.set("hearth.mobile.runtimeMode", mode);
     if (modules) preferences.set("hearth.mobile.enabledStandaloneModules", modules);
@@ -61,7 +61,10 @@ async function boot(page: Page, options: { rows?: Rows; mode?: string; entitled?
           ServerConfig: { getServerUrl: async () => ({ url: serverUrl ?? "" }), setServerUrl: async () => ({}) },
           Purchases: {
             configure: async () => ({}),
-            getCustomerInfo: async () => ({ customerInfo: { entitlements: { active } } }),
+            getCustomerInfo: async () => {
+              if (purchaseCheckFails) throw new Error("store unreachable");
+              return { customerInfo: { entitlements: { active } } };
+            },
             getOfferings: async () => ({ current: null, all: {} }),
           },
           CapacitorSQLite: {
@@ -161,6 +164,11 @@ test("says so when nothing is due", async ({ page }) => {
   expect((await written(page)).answers["2026-12-23"]).toBe("Nothing is due in the next 30 days.");
 });
 
+test("a record with no reminder days of its own uses the default, so it is still named", async ({ page }) => {
+  await boot(page, { mode: "standalone", rows: { contracts: [contract("c1", "Gym", "2026-12-21", { reminder_days_before: "" })] } });
+  expect((await written(page)).answers["2026-12-23"]).toBe("1 overdue. Gym, expired 2 days ago.");
+});
+
 test("resuming the app after midnight starts the summary again from the new day", async ({ page }) => {
   await boot(page, { mode: "standalone", rows: { contracts: [contract("c1", "Gym", "2026-12-23")] } });
   await written(page);
@@ -243,6 +251,13 @@ test("a locked standalone mode replaces the summary with one that names nothing"
   const summary = await written(page);
   expect(summary.answers).toEqual({});
   expect(summary.otherwise).toBe("Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
+});
+
+test("a purchase check that fails leaves the summary alone", async ({ page }) => {
+  await boot(page, { mode: "standalone", purchaseCheckFails: true });
+  // The price is looked up last, after anything written for the paywall.
+  await expect(page.locator("#paywall-price")).toHaveText("Standalone unlock is not available for purchase right now.");
+  expect(await writeCount(page)).toBe(0);
 });
 
 test("connected mode only says how to see what's due", async ({ page }) => {

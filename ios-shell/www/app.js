@@ -2107,7 +2107,6 @@ function showPaywallStatus(message, ok = false) {
 
 async function showPaywall() {
   show("paywall");
-  await writeDueSummary({}, "Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
   const priceEl = $("paywall-price");
   const buyButton = $("paywall-buy-button");
   priceEl.textContent = "Loading price…";
@@ -2129,11 +2128,15 @@ async function showPaywall() {
 async function openStandalone() {
   const unlocked = await isStandaloneUnlocked().catch((error) => {
     showPaywallStatus(error.message || "Could not check purchase status.");
-    return false;
+    return null;
   });
   if (unlocked) {
     await enterStandaloneApp();
     return;
+  }
+  // A check that failed doesn't mean it isn't bought, so Siri keeps its answers.
+  if (unlocked === false) {
+    await writeDueSummary({}, "Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
   }
   await showPaywall();
 }
