@@ -1278,6 +1278,7 @@ test("standalone Search lists records that say the word before ones that are onl
     for (let i = 0; i < 70; i += 1) rows.products.push({ ...laptop, id: `bulk-${i}`, description: `Gadget ${i}` });
     (rows.trips[0] as Record<string, unknown>).notes = "Bring the warranty card";
     Object.assign(rows.vehicles[0] as Record<string, unknown>, { rego_expiry: null, insurance_expiry: null });
+    rows.vehicles.unshift({ id: "vehicle-sold", label: "Sold Van", archived_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-02-01T00:00:00.000Z" });
   });
   await reloadStandalone(page);
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
@@ -1292,6 +1293,11 @@ test("standalone Search lists records that say the word before ones that are onl
   // A Vehicle with neither date isn't found by them.
   await page.locator("#global-search").fill("rego");
   await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
+  // Archived ones come after the household's current ones.
+  await page.locator("#global-search").fill("vehicle");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("Family Car");
+  await expect(cards.last()).toContainText("Sold Van");
 });
 
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {

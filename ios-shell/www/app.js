@@ -5033,8 +5033,9 @@ function searchResults() {
   const inbox = cache.inboxDocuments
     .filter((doc) => [doc.filename, doc.extracted_text, doc.status].join(" ").toLowerCase().includes(text))
     .map((doc) => ({ kind: "inbox", doc }));
-  // Kind matches come last, so the limit never drops a record or file that has the word itself.
-  return [...matches, ...documents, ...inbox, ...ofKind].slice(0, 60);
+  // Kind matches come last, so the limit never drops a record or file that has
+  // the word itself, and Archived ones last among them.
+  return [...matches, ...documents, ...inbox, ...ofKind.filter((item) => !isArchived(item.row)), ...ofKind.filter((item) => isArchived(item.row))].slice(0, 60);
 }
 
 function renderSearchResult(result) {
