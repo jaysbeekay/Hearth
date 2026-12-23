@@ -906,20 +906,20 @@ async function loadReminderDeliveryState() {
 
 // #898 — whether the phone's Settings have notifications off for Hearth, for
 // someone who turned phone reminders on. Android answers "prompt" for a
-// permission taken away there. No answer never counts as off.
+// permission taken away there. A check that fails changes nothing.
 async function refreshNotificationsOff() {
   if (!LocalNotifications || !state.localRemindersEnabled) {
     state.notificationsOff = false;
     return;
   }
   const display = await LocalNotifications.checkPermissions().then((status) => status.display, () => null);
-  state.notificationsOff = Boolean(display) && display !== "granted";
+  if (!display) return;
+  state.notificationsOff = display !== "granted";
   if (state.notificationsOff) {
     await prefSet(NOTIFICATIONS_OFF_KEY, "true");
-  } else if (display && (await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
+  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
     // Back on: schedule what changed meanwhile.
     await syncLocalReminders(false);
-    await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   }
 }
 
@@ -3014,12 +3014,15 @@ function notificationId(value) {
   return Math.abs(hash % 2000000000) + 1000;
 }
 
-async function ensureLocalNotificationPermission() {
+async function ensureLocalNotificationPermission(tapped) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   const checked = await LocalNotifications.checkPermissions();
   if (checked.display === "granted") return;
-  const requested = await LocalNotifications.requestPermissions();
-  if (requested.display === "granted") return;
+  // #898: once they're off in the phone's Settings, saving a record doesn't ask.
+  if (tapped || !state.notificationsOff) {
+    const requested = await LocalNotifications.requestPermissions();
+    if (requested.display === "granted") return;
+  }
   if (state.localRemindersEnabled) {
     state.notificationsOff = true;
     await prefSet(NOTIFICATIONS_OFF_KEY, "true");
@@ -3065,7 +3068,7 @@ async function cancelStoredLocalReminders() {
 async function syncLocalReminders(showToast = true) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   await loadData();
-  await ensureLocalNotificationPermission();
+  await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
   await cancelStoredLocalReminders();
   const notifications = reminderNotifications();
@@ -3083,6 +3086,7 @@ async function syncLocalReminders(showToast = true) {
   const ids = notifications.map((notification) => notification.id);
   await writeScheduledReminderIds(ids);
   await prefSet(LOCAL_REMINDERS_KEY, "true");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = true;
   state.notificationsOff = false;
   state.pendingNotificationCount = ids.length;
@@ -3111,6 +3115,7 @@ async function recordReminderScheduleAttempt(notifications, status, error) {
 async function disableLocalReminders() {
   await cancelStoredLocalReminders();
   await prefSet(LOCAL_REMINDERS_KEY, "false");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = false;
   state.notificationsOff = false;
   showStandaloneStatus("Phone reminders turned off.", true);

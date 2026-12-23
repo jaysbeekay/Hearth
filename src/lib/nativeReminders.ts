@@ -216,14 +216,14 @@ export function deviceNotificationsOff(): boolean {
 
 /**
  * Asks the phone. Anything but "granted" is off: Android answers "prompt" for
- * a permission taken away in Settings. No answer isn't, so a check that fails
- * never says they're off.
+ * a permission taken away in Settings. A check that fails says nothing new, so
+ * the last answer stands.
  */
 async function checkNotificationsOff(): Promise<boolean> {
   const display = await localNotifications()
     .checkPermissions()
     .then((status) => status.display, () => null);
-  const off = Boolean(display) && display !== "granted";
+  const off = display ? display !== "granted" : notificationsOff;
   if (off !== notificationsOff) {
     notificationsOff = off;
     offListeners.forEach((listener) => listener());

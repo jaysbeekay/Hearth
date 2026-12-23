@@ -170,10 +170,10 @@ test("the phone app says when notifications are off in the phone's Settings, and
     await expect(off).toHaveCount(0);
   }
   // A check that fails doesn't say they're off.
-  await setPermission(page, "denied");
-  await expect(off).toBeVisible();
   await setPermission(page, "error");
+  await page.reload();
   await expect(device).toContainText("Reminders are on for this phone");
+  await expect(off).toHaveCount(0);
 
   // Record pages and the dashboard agree, on opening and on coming back.
   await setPermission(page, "denied");

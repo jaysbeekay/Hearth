@@ -817,7 +817,10 @@ test.beforeEach(async ({ page }) => {
             if (display === "error") throw new Error("No answer");
             return { display };
           },
-          requestPermissions: async () => ({ display: testFlag("hearth-test-notifications") ?? "granted" }),
+          requestPermissions: async () => {
+            localStorage.setItem("hearth-test-asked", "true");
+            return { display: testFlag("hearth-test-notifications") ?? "granted" };
+          },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
             scheduledNotifications.push(...notifications);
@@ -1433,11 +1436,23 @@ test("standalone says when notifications are off in the phone's Settings, and re
     await expect(badge).toHaveText("On");
     await expect(off).toHaveCount(0);
   }
-  // A check that fails doesn't say they're off.
-  await setPermission("denied");
-  await expect(off).toBeVisible();
+  // A check that fails changes nothing, whichever it said before.
   await setPermission("error");
   await expect(badge).toHaveText("On");
+  await setPermission("prompt");
+  await expect(off).toBeVisible();
+  await setPermission("error");
+  await expect(badge).toHaveText("Off");
+
+  // Saving something doesn't make the phone ask; Resync reminders does.
+  const asked = () => page.evaluate(() => localStorage.getItem("hearth-test-asked"));
+  await setPermission("prompt");
+  await page.getByRole("button", { name: "Save default" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Notifications are off for Hearth.");
+  expect(await asked()).toBeNull();
+  await page.getByRole("button", { name: "Resync reminders" }).click();
+  await expect.poll(asked).toBe("true");
+  await expect(off).toBeVisible();
 
   // Turned back on while the app was closed: opening it schedules them again.
   await setPermission("denied");

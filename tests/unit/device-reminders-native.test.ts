@@ -495,6 +495,15 @@ describe("notifications turned off in the phone's Settings", () => {
     plugin.checkPermissions.mockResolvedValueOnce({ display: "" });
     await returnToApp();
     expect(native.deviceNotificationsOff()).toBe(false);
+
+    // Nor does it bring back "on" once the phone said they're off.
+    plugin.checkPermissions.mockResolvedValueOnce({ display: "prompt" });
+    await returnToApp();
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("no answer"));
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(true);
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
     stop();
   });
 
