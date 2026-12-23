@@ -154,6 +154,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   there any more: if you confirmed it before it's already saved, and if not,
   ask again. An old card can't save stale details over newer edits. A
   proposal from a reply you stopped doesn't come back.
+- **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
+  launch because the iOS 27 SDK requires the scene life cycle, which the app
+  now uses. If the app can't restart to use a new server address, it now says
+  so instead of doing nothing.
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
   registration failed", or, on localhost, saved a passkey that stopped working

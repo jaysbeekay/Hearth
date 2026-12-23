@@ -59,8 +59,7 @@ class MainViewController: CAPBridgeViewController {
     // therefore needs a fresh MainViewController — instanceDescriptor() above
     // will then pick up the new host — rather than just navigating the
     // existing WebView.
-    static func reloadForUpdatedServerUrl() {
-        guard let window = (UIApplication.shared.delegate as? AppDelegate)?.window else { return }
+    static func reloadForUpdatedServerUrl(in window: UIWindow) {
         window.rootViewController = MainViewController()
     }
 }
