@@ -63,6 +63,8 @@ describe("Upcoming", () => {
       "2026-11-20 | Fridge | Bosch | due-soon |  | /products/fridge",
       "2026-11-25 | Flat lease | End date · Provider | due-soon |  | /contracts/flat-lease",
       "2026-11-28 | Unit — Lease end | Sam | due-soon |  | /home/unit/rental",
+      // Every type of service record, as on the Vehicle's own page.
+      "2026-12-01 | Purchase receipt | Car |  |  | /vehicles/car",
       "2026-12-20 | Gym | End date · Provider |  |  | /contracts/gym",
       "2026-12-25 | Car — Service |  | later |  | /vehicles/car",
     ]);
@@ -98,6 +100,7 @@ describe("the iCal feed", () => {
       "vehicle-rego-car | 20261030–20261031 | Car rego expires |  | /vehicles/car",
       "vehicle-service-car | 20261225–20261226 | Car service due |  | /vehicles/car",
       "vehicleitem-car-past | 20260901–20260902 | Oil change (Car) |  | /vehicles/car",
+      "vehicleitem-car-receipt | 20261201–20261202 | Purchase receipt (Car) |  | /vehicles/car",
       "vehicleitem-car-tyres | 20261109–20261110 | New tyres (Car) |  | /vehicles/car",
     ]);
   });
@@ -105,10 +108,11 @@ describe("the iCal feed", () => {
   it("has every event Upcoming has, on the same day", async () => {
     const ctx = await getDueContext();
     const upcoming = await getCalendarEvents(await getEnabledModuleKeys(), ctx, "2027-12-31");
-    const inFeed = new Set((await feed()).map((line) => line.split(" | ").slice(0, 2).join(" ").slice(0, -9)));
-    const day = (d: string) => d.replaceAll("-", "");
+    const starts = new Map((await feed()).map((line) => [line.split(" | ")[0], line.split(" | ")[1].slice(0, 8)]));
     // A stay already under way starts on its real first day in the feed, and today on Upcoming.
-    const missing = upcoming.filter((e) => e.kind !== "trip" && !inFeed.has(`${e.id} ${day(e.date)}`));
+    const sameDay = (e: (typeof upcoming)[number]) =>
+      e.id === "segment-stay" ? starts.get(e.id) === "20261030" : starts.get(e.id) === e.date.replaceAll("-", "");
+    const missing = upcoming.filter((e) => !sameDay(e));
     expect(missing.map((e) => e.id)).toEqual([]);
     expect(upcoming.length).toBeGreaterThan(10);
   });

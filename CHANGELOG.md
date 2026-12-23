@@ -10,7 +10,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ### Changed
 
 - **The calendar feed shows the same events as Upcoming** (#674). It now
-  includes Vehicle service records, past ones too, as it already did for a
+  includes Vehicle service records of every type (repairs, modifications and
+  purchase documents too), past ones included, as it already did for a
   Property's maintenance records. A Tenancy whose linked Contract ends on the
   lease end has one event, the Contract's, instead of two on the same day.
   Everything else in the feed is unchanged, and events your calendar already
