@@ -60,6 +60,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **Upcoming's calendar button no longer covers the heading on a narrow
+  phone** (#889). On phones it now sits under the text, as on other pages.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
@@ -123,8 +125,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
-- **Upcoming's calendar button no longer covers the heading on a narrow
-  phone** (#889). On phones it now sits under the text, as on other pages.
 - **An SFTP host key fingerprint setting with no fingerprints in it no longer
   turns host key checks off (#739).** A value of commas or spaces alone (for
   example `BACKUP_SFTP_HOST_KEY_FINGERPRINT=","`) was read as unset, so
