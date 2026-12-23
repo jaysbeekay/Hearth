@@ -125,6 +125,7 @@ describe("what the record page says (#806)", () => {
     expect(reminderSummary(health({ noReminder: { kind: "no-notice-period" } }))).toEqual({
       tone: "warning",
       text: "No reminders: this contract renews automatically and has no notice period.",
+      addNoticePeriod: true,
     });
     expect(reminderSummary(health({ noReminder: { kind: "notice-deadline-passed", renewsOn: "2027-01-15" } }))).toEqual({
       tone: "neutral",
@@ -140,6 +141,10 @@ describe("what the record page says (#806)", () => {
     const link = 'href="/contracts/c1/edit#noticePeriodDays"';
     expect(card({ noReminder: { kind: "no-notice-period" } })).toContain(link);
     expect(card({ noReminder: { kind: "date-passed" } })).not.toContain(link);
+    // While the line says something else, the link would answer nothing.
+    for (const over of [{ onHold: true }, { snoozedUntil: new Date("2027-01-01") }]) {
+      expect(card({ ...over, noReminder: { kind: "no-notice-period" } })).not.toContain(link);
+    }
     const readOnly = card({ noReminder: { kind: "no-notice-period" } }, false);
     expect(readOnly).toContain("has no notice period");
     expect(readOnly).not.toContain(link);

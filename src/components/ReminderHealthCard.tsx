@@ -150,12 +150,12 @@ export function ReminderHealthCard({
         )}
         <ul className="space-y-0.5">
           {entries.map((entry) => {
-            const { tone, text } = reminderSummary(entry.health, dateFormat);
+            const { tone, text, addNoticePeriod } = reminderSummary(entry.health, dateFormat);
             return (
               <li key={entry.label ?? "only"} className={cn("text-sm", TONE_TEXT.get(tone))}>
                 {entry.label && <span className="font-medium">{entry.label}: </span>}
                 {text}
-                {noticePeriodHref && entry.health.noReminder?.kind === "no-notice-period" && (
+                {noticePeriodHref && addNoticePeriod && (
                   <WriteOnly>
                     {" "}
                     <Link href={noticePeriodHref} className={inlineLinkClass}>
