@@ -135,6 +135,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.
+- **The mobile app connects to your server the first time** (#781). After
+  you entered an address, the app always said "Could not reach" on iOS, even
+  with the server up, until you closed and reopened it. Saving the address
+  reloads the app, and the reloaded page mistook the first page's attempt for
+  a failed one.
 
 ## [0.22.1] - 2026-12-20
 

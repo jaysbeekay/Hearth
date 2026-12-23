@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Capacitor
+import WebKit
 
 @objc(ServerConfigPlugin)
 public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -16,8 +17,31 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // be changed from iOS Settings > Hearth, not just the in-app form.
     static let serverUrlDefaultsKey = "server_url"
 
+    // #781: whether a page of the saved server has loaded since getServerUrl
+    // was last called. Main thread only.
+    private var serverOpened = false
+
+    // Reports each loaded page from an isolated script world, which the pages
+    // themselves can't reach. A page that fails part way never gets there.
+    public override func load() {
+        guard let content = bridge?.webView?.configuration.userContentController else { return }
+        content.add(self, contentWorld: .defaultClient, name: Self.pageLoadedHandler)
+        content.addUserScript(WKUserScript(
+            source: "addEventListener('load', () => webkit.messageHandlers.\(Self.pageLoadedHandler).postMessage(null))",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
+
+    private static let pageLoadedHandler = "hearthPageLoaded"
+
     @objc func getServerUrl(_ call: CAPPluginCall) {
-        call.resolve(["url": UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey) ?? ""])
+        DispatchQueue.main.async {
+            let opened = self.serverOpened
+            self.serverOpened = false
+            call.resolve([
+                "url": UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey) ?? "",
+                "opened": opened
+            ])
+        }
     }
 
     @objc func setServerUrl(_ call: CAPPluginCall) {
@@ -241,5 +265,16 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         let credential = URLCredential(identity: identity, certificates: certificates, persistence: .forSession)
         completionHandler(.useCredential, credential)
         return true
+    }
+}
+
+extension ServerConfigPlugin: WKScriptMessageHandler {
+    // #781: tells the app's own page that the server did open, so that a page
+    // failing later isn't taken for a server that can't be reached.
+    public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let saved = Self.normalisedOrigin(UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey))
+        if let saved, Self.normalisedOrigin(message.frameInfo.request.url?.absoluteString) == saved {
+            serverOpened = true
+        }
     }
 }

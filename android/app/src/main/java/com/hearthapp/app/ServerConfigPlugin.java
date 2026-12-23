@@ -17,6 +17,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Android counterpart of the iOS ServerConfigPlugin (ServerConfigPlugin.swift).
@@ -40,6 +41,10 @@ public class ServerConfigPlugin extends Plugin {
     static final String SERVER_URL_KEY = "server_url";
     private static final String CERT_LABEL_KEY = "cert_label";
 
+    // #781: whether a page of the saved server has loaded since getServerUrl
+    // was last called. Set by MtlsWebViewClient.
+    final AtomicBoolean serverOpened = new AtomicBoolean(false);
+
     // Only touched on the UI thread (onBundledPage and the dialog's buttons).
     private boolean importPromptShowing = false;
 
@@ -50,6 +55,7 @@ public class ServerConfigPlugin extends Plugin {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE);
         JSObject result = new JSObject();
         result.put("url", prefs.getString(SERVER_URL_KEY, ""));
+        result.put("opened", serverOpened.getAndSet(false));
         call.resolve(result);
     }
 

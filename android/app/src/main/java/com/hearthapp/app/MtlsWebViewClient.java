@@ -2,9 +2,13 @@ package com.hearthapp.app;
 
 import android.content.Context;
 import android.webkit.ClientCertRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.PluginHandle;
 
 /**
  * Extends Capacitor's BridgeWebViewClient to handle TLS client-certificate
@@ -18,10 +22,44 @@ import com.getcapacitor.BridgeWebViewClient;
  */
 public class MtlsWebViewClient extends BridgeWebViewClient {
     private final Context context;
+    private final Bridge bridge;
+
+    // #781: the page whose load failed. Android reports it as finished too.
+    private String failedUrl;
 
     public MtlsWebViewClient(Bridge bridge) {
         super(bridge);
+        this.bridge = bridge;
         this.context = bridge.getContext();
+    }
+
+    @Override
+    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+        if (request.isForMainFrame()) failedUrl = request.getUrl().toString();
+        super.onReceivedError(view, request, error);
+    }
+
+    @Override
+    public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+        if (request.isForMainFrame()) failedUrl = request.getUrl().toString();
+        super.onReceivedHttpError(view, request, errorResponse);
+    }
+
+    // #781: tells the app's own page that the server did open, so that a page
+    // failing later isn't taken for a server that can't be reached.
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        super.onPageFinished(view, url);
+        boolean failed = url.equals(failedUrl);
+        failedUrl = null;
+        if (failed) return;
+        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        String origin = ServerUrlRules.originOf(url);
+        PluginHandle handle = bridge.getPlugin("ServerConfig");
+        if (origin != null && origin.equals(ServerUrlRules.originOf(savedUrl)) && handle != null) {
+            ((ServerConfigPlugin) handle.getInstance()).serverOpened.set(true);
+        }
     }
 
     @Override
