@@ -31,8 +31,18 @@ export async function expiredDeletedEmails(client: Prisma.TransactionClient, now
 
 /** Replaces the whole address wherever it stands, but not inside a longer one (ann@x.com in joann@x.com). */
 export function replaceEmail(text: string, email: string): string {
-  const literal = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`(?<![\\w+.-]|\\w')${literal}(?![\\w-]|\\.\\w)`, "gi"), DELETED_MEMBER);
+  // Only A to Z, as SQLite's lower() does, so positions stay the same.
+  const lower = text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  let result = "";
+  let from = 0;
+  for (let at = lower.indexOf(email); at !== -1; at = lower.indexOf(email, at + email.length)) {
+    const end = at + email.length;
+    const insideLonger = /(?:[\w+.-]|\w')$/.test(text.slice(0, at)) || /^(?:[\w-]|\.\w)/.test(text.slice(end));
+    if (insideLonger) continue;
+    result += text.slice(from, at) + DELETED_MEMBER;
+    from = end;
+  }
+  return result + text.slice(from);
 }
 
 async function scrub(tx: Prisma.TransactionClient, email: string): Promise<void> {
