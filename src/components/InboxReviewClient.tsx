@@ -20,6 +20,7 @@ import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { currencyLabel, currencyOptions } from "@/components/CurrencySelect";
@@ -449,11 +450,14 @@ export function InboxReviewClient({
   const canWrite = useCanWrite();
   // The pre-fill scan runs once, on mount, with the first render's values:
   // re-running when `docs` or `scan` change identity would rescan every row
-  // and overwrite what the member has typed. A ref makes that explicit.
-  const initialScan = useRef({ docs, canWrite, scan });
+  // and overwrite what the member has typed. The ref is emptied once used,
+  // because React's development mode runs the effect twice.
+  const initialScan = useRef<{ docs: typeof docs; canWrite: boolean; scan: typeof scan } | null>({ docs, canWrite, scan });
 
   useEffect(() => {
+    if (!initialScan.current) return;
     const { docs, canWrite, scan } = initialScan.current;
+    initialScan.current = null;
     // A read-only member can't file anything, so there's nothing to pre-fill.
     if (!canWrite) return;
     // Deferred one tick so the initial scan (which sets state) isn't a
@@ -856,9 +860,8 @@ export function InboxReviewClient({
                     </select>
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-startDate`}
-                      type="date"
                       value={row.contract.startDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -871,10 +874,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-endDate`}
                       aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
-                      type="date"
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -889,6 +891,7 @@ export function InboxReviewClient({
                   </RowField>
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
+                    defaultValue={{ propertyId: row.contractPropertyId, vehicleId: row.contractVehicleId }}
                     properties={properties}
                     vehicles={vehicles}
                     homeEnabled={homeEnabled}
@@ -971,9 +974,8 @@ export function InboxReviewClient({
                     </select>
                   </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-purchaseDate`}
-                      type="date"
                       value={row.product.purchaseDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -986,10 +988,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Warranty end date" htmlFor={`${doc.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-warrantyEndDate`}
                       aria-describedby={row.product.warrantyEndDate ? undefined : `${doc.id}-warrantyEndDate-note`}
-                      type="date"
                       value={row.product.warrantyEndDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -1029,6 +1030,7 @@ export function InboxReviewClient({
                   ))}
                   <LinkedToField
                     id={`${doc.id}-productLink`}
+                    defaultValue={{ propertyId: row.productPropertyId }}
                     properties={properties}
                     homeEnabled={homeEnabled}
                     recordNoun="warranty"

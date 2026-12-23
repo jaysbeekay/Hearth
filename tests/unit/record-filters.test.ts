@@ -1,7 +1,9 @@
 // #395 — each rule in src/lib/recordFilters.ts gives a Prisma `where` and an
 // in-memory `matches`. These tests run both against the same fixture records
 // in a real (temporary) SQLite database and check they select the same ones,
-// plus the URL vocabulary and the old-URL mapping.
+// plus the URL vocabulary and the old-URL mapping. Missing key details has a
+// rough `where` (ADR 0007): there, the rows it returns still go through
+// `matches`, and must include every record the rule selects.
 import { beforeEach, describe, expect, it } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import {
@@ -97,10 +99,15 @@ describe("Contract rules", () => {
     await contract("deleted, no end date", { endDate: null, deletedAt: DELETED, extractionPending: true, docs: [doc("e", { isImportant: true })] });
   });
 
-  it("Missing key details: query and in-memory check agree", async () => {
-    const sel = await contractSelections(contractRules.missingDetails);
-    expect(sel.where).toEqual(["cost, no frequency", "no end date", "no end date, fixed term", "zero cost, no frequency"]);
-    expect(sel.matches).toEqual(sel.where);
+  it("Missing key details: the query narrows and the in-memory check decides", async () => {
+    const { where, matches } = contractRules.missingDetails;
+    const narrowed = await db.prisma.contract.findMany({ where });
+    const expected = ["cost, no frequency", "no end date", "no end date, fixed term", "zero cost, no frequency"];
+    expect(narrowed.filter(matches).map((r) => r.title).sort()).toEqual(expected);
+    expect((await db.prisma.contract.findMany()).filter(matches).map((r) => r.title).sort()).toEqual(expected);
+    // Rough: it also returns records the rule rejects.
+    expect(narrowed.map((r) => r.title)).toEqual(expect.arrayContaining(["complete", "cancelled, no end date"]));
+    expect(narrowed.map((r) => r.title)).not.toContain("deleted, no end date");
   });
 
   it("Needs review: query and in-memory check agree", async () => {
@@ -170,9 +177,10 @@ describe("Vehicle rules", () => {
 
     const viaWhere = await db.prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where });
     const all = await db.prisma.vehicle.findMany();
-    expect(viaWhere.map((v) => v.label)).toEqual(["neither"]);
+    const narrowed = viaWhere.filter(vehicleRules.missingDetails.matches);
+    expect(narrowed.map((v) => v.label)).toEqual(["neither"]);
     expect(all.filter(vehicleRules.missingDetails.matches).map((v) => v.label)).toEqual(["neither"]);
-    expect(vehicleMissingParts(viaWhere[0])).toEqual(["No VIN or plate"]);
+    expect(vehicleMissingParts(narrowed[0])).toEqual(["No VIN or plate"]);
   });
 });
 
@@ -194,7 +202,9 @@ describe("Warranty and Inventory item rules (unchanged until #380)", () => {
       [productRules.noDocument, ["barcode only", "no end date", "no identifier", "old document"]],
       [productRules.important, ["complete"]],
     ] as const) {
-      const viaWhere = await db.prisma.product.findMany({ where: rule.where });
+      const rows = await db.prisma.product.findMany({ where: rule.where, include: { documents: LIVE_DOCS } });
+      const rough = rule === productRules.missingDetails;
+      const viaWhere = rough ? rows.filter(productRules.missingDetails.matches) : rows;
       expect(viaWhere.map((p) => p.description).sort()).toEqual(expected);
       expect(all.filter((p) => (rule.matches as (row: typeof p) => boolean)(p)).map((p) => p.description).sort()).toEqual(expected);
     }
@@ -212,7 +222,7 @@ describe("Warranty and Inventory item rules (unchanged until #380)", () => {
     await make("no serial, deleted", { deletedAt: DELETED });
     const viaWhere = await db.prisma.inventoryItem.findMany({ where: inventoryRules.missingDetails.where });
     const all = await db.prisma.inventoryItem.findMany();
-    expect(viaWhere.map((i) => i.label)).toEqual(["no serial"]);
+    expect(viaWhere.filter(inventoryRules.missingDetails.matches).map((i) => i.label)).toEqual(["no serial"]);
     expect(all.filter(inventoryRules.missingDetails.matches).map((i) => i.label)).toEqual(["no serial"]);
   });
 });
@@ -244,10 +254,10 @@ describe("Item rules (#380)", () => {
     await make("archived", { archivedAt: ARCHIVED, warranty: { create: {} } });
     await make("deleted", { deletedAt: DELETED });
 
-    const viaWhere = await db.prisma.item.findMany({ where: itemRules.missingDetails.where, select: { description: true } });
+    const viaWhere = await db.prisma.item.findMany({ where: itemRules.missingDetails.where, include: { warranty: { select: { endDate: true } } } });
     const all = await db.prisma.item.findMany({ include: { warranty: { select: { endDate: true } } } });
     const expected = ["both gaps", "no identifier, no warranty", "warranty no end date"];
-    expect(viaWhere.map((i) => i.description).sort()).toEqual(expected);
+    expect(viaWhere.filter((i) => itemRules.missingDetails.matches(i)).map((i) => i.description).sort()).toEqual(expected);
     expect(all.filter((i) => itemRules.missingDetails.matches(i)).map((i) => i.description).sort()).toEqual(expected);
 
     expect(itemMissingParts({ deletedAt: null, archivedAt: null, serialNumber: null, barcode: null, warranty: { endDate: null } })).toEqual([

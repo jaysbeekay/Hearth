@@ -205,7 +205,7 @@ const listVehiclesTool = defineTool({
     properties: {
       attentionOnly: {
         type: "boolean",
-        description: "Only include vehicles with rego or insurance expiring within 30 days.",
+        description: "Only include vehicles with registration or insurance expiring within 30 days.",
       },
     },
   },

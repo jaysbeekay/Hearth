@@ -7,6 +7,7 @@ import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { buttonClass, dialogPanelClass, cardClass, sectionHeadingClass } from "@/lib/ui";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 interface Option {
   label: string;
@@ -23,7 +24,7 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
     {
       label: "Not sure? Just upload it",
       description: "Add a photo or PDF. Hearth scans it and you confirm what it is.",
-      href: "/import",
+      href: uploadHref("/dashboard"),
       icon: Files,
     },
     {

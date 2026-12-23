@@ -674,6 +674,13 @@ export async function requestPasswordReset(
     await logResetRequest(user.email, address, "SMTP is not configured; nothing sent", user.id);
     return { success: GENERIC_RESET_MESSAGE };
   }
+  // Without APP_URL the link would point at http://localhost:3000, which
+  // opens nothing on the user's own device (#227, #773). The page hides its
+  // form then too.
+  if (!isAppUrlConfigured()) {
+    await logResetRequest(user.email, address, "APP_URL is not set; nothing sent", user.id);
+    return { success: GENERIC_RESET_MESSAGE };
+  }
 
   const token = generateToken();
   await prisma.passwordResetToken.create({
@@ -683,20 +690,11 @@ export async function requestPasswordReset(
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     },
   });
-  // env.appUrl falls back to http://localhost:3000, so this always builds.
+  // APP_URL is set (checked above), so this always builds.
   const resetUrl = buildConfiguredAppUrl(env.appUrl, `/reset-password/${token}`)!;
   try {
     await sendPasswordResetEmail(user.email, resetUrl);
-    await logResetRequest(
-      user.email,
-      address,
-      // #227: without APP_URL the link falls back to http://localhost:3000,
-      // which is broken for anyone not on the server itself.
-      isAppUrlConfigured()
-        ? "Reset email handed to the SMTP server"
-        : "Reset email sent, but APP_URL is not set so its link points at localhost",
-      user.id,
-    );
+    await logResetRequest(user.email, address, "Reset email handed to the SMTP server", user.id);
   } catch (error) {
     // The response stays identical whether or not the account exists, so the
     // failure is only visible to admins: in Settings > Security and the

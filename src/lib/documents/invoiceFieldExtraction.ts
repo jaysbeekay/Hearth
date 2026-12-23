@@ -55,12 +55,17 @@ function findProductDescription(text: string): string | undefined {
 const MANUFACTURER_PATTERN =
   /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
 
-function findManufacturer(text: string): string | undefined {
+export function findManufacturer(text: string): string | undefined {
   return findLabeledValue(text, /(manufacturer|brand|made by)/i, MANUFACTURER_PATTERN);
 }
 
 const WARRANTY_END_LABEL =
   /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
+
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't an end date.
+const LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
 
 // The date after the label, or alone at the start of the next line. A date
 // elsewhere on either line belongs to something else, such as the invoice.
@@ -71,27 +76,31 @@ function findWarrantyEndDate(text: string): string | undefined {
     if (!label) continue;
     const rest = lines[i].slice(label.index + label[0].length);
     const next = lines[i + 1] ?? "";
-    const iso = matchDate(rest) ?? (/^[\s:]*$/.test(rest) && /^\s*\d/.test(next) ? matchDate(next) : undefined);
+    const date = LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
+    const iso = date ? matchDate(date[1]) : undefined;
     if (iso) return iso;
   }
   return undefined;
 }
 
 // The one warranty length the document gives. Different lengths (parts and
-// labour, or an extension on offer) leave no single answer, so none is given.
+// labour, or an extension on offer) leave no single answer, so none is given,
+// and nor is one when a length is a range or a fraction this can't read.
 function findWarrantyMonths(text: string): string | undefined {
   const lengths = new Set<number>();
   for (const line of text.split(/\r?\n/)) {
     if (line.length > MAX_LABELED_LINE_LENGTH || !/\b(?:warranty|guarantee)\b/i.test(line)) continue;
-    for (const [, count, unit] of line.matchAll(/\b(\d{1,3})[\s-]{0,3}(month|year)s?\b/gi)) {
-      const months = Number(count) * (unit.toLowerCase() === "year" ? 12 : 1);
+    for (const [, printed, unit] of line.matchAll(/\b(\d[\d.,/½¼¾–-]*)[\s-]{0,3}(month|year)s?\b/gi)) {
+      const count = printed.replace(/-+$/, "").replace(",", ".");
+      const months = /^\d{1,3}(?:\.\d{1,2})?$/.test(count) ? Number(count) * (unit.toLowerCase() === "year" ? 12 : 1) : NaN;
+      if (!Number.isInteger(months)) return undefined;
       if (months > 0) lengths.add(months);
     }
   }
   return lengths.size === 1 ? String([...lengths][0]) : undefined;
 }
 
-function findModel(text: string): string | undefined {
+export function findModel(text: string): string | undefined {
   return findLabeledValue(
     text,
     /model\s*(no\.?|number)?\s*[:#]/i,
@@ -99,7 +108,7 @@ function findModel(text: string): string | undefined {
   );
 }
 
-function findSerialNumber(text: string): string | undefined {
+export function findSerialNumber(text: string): string | undefined {
   return findLabeledValue(
     text,
     /(serial\s*(no\.?|number)?|s\/n|imei)/i,

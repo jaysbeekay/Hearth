@@ -50,7 +50,15 @@ setup("seed admin + member users and a sample trip", async ({ page, browser }) =
   await expect(page).toHaveURL(/\/setup/);
   await page.locator('input[name="name"]').fill("E2E Admin");
   await page.locator('input[name="email"]').fill(ADMIN_EMAIL);
-  await page.locator('input[name="password"]').fill(ADMIN_PASSWORD);
+  const password = page.locator('input[name="password"]');
+  await password.fill(ADMIN_PASSWORD);
+  // #795 — the password can be shown to check it, and hidden again.
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByLabel("Show password").check();
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(password).toHaveValue(ADMIN_PASSWORD);
+  await page.getByLabel("Show password").uncheck();
+  await expect(password).toHaveAttribute("type", "password");
   // The browser's region would suggest USD; the specs' records are in AUD.
   await page.locator('select[name="currency"]').selectOption("AUD");
   for (const moduleKey of ["HOME", "VEHICLES", "INVENTORY", "WEALTH", "TRAVEL"]) {

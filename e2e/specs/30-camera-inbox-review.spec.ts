@@ -2,8 +2,10 @@ import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE } from "../env";
 import { textPdfBytes } from "../textPdf";
 
-// The member, not the admin: scans are limited per person, and in a full run
-// the upload specs before this one use up the admin's allowance.
+// These run as the member: document extraction is rate limited per user
+// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
+// run the admin has used up most of its five-minute budget in earlier specs,
+// so a scan here could get a 429 and fill nothing in.
 test.use({ storageState: MEMBER_AUTH_FILE, viewport: { width: 375, height: 812 } });
 
 // #327 — camera capture saves straight to the Inbox (not routed through a
@@ -46,6 +48,10 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
+  const scans: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/extract")) scans.push(r.url());
+  });
   // The Inbox scans every waiting row, including those earlier specs left.
   // Only this one needs a real answer; the rest would use up the allowance.
   await page.goto("/documents?view=all");
@@ -66,6 +72,9 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(row).toBeVisible();
 
   await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
+  // Once each: a second scan's answer would replace what's typed below.
+  expect(scans.length).toBeGreaterThan(0);
+  expect(scans).toEqual([...new Set(scans)]);
 
   // Force Contract regardless of computeInboxIntake's guess, so the field
   // locators below are unambiguous. Only re-select (which re-triggers a
@@ -116,20 +125,14 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(page.getByText("Confirm reviewed details")).toHaveCount(0);
   // Who confirmed it is admin audit detail, not shown on the record page.
   await expect(page.getByText(/Auto-filled details confirmed/)).toHaveCount(0);
-  const admin = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
-  const adminPage = await admin.newPage();
+  const adminContext = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
+  const adminPage = await adminContext.newPage();
   await adminPage.goto("/settings/security");
   await expect(adminPage.locator("main")).toContainText(`Contract "${policyTitle}"`);
-  await admin.close();
+  await adminContext.close();
 });
 
-// These run as the member: document extraction is rate limited per user
-// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
-// run the admin has used up most of its five-minute budget in earlier specs,
-// so a scan here could get a 429 and fill nothing in.
 test.describe("scanning on the contract form", () => {
-  test.use({ storageState: MEMBER_AUTH_FILE });
-
   // #359 — on the contract form, pressing Save after a scan is the review:
   // the record saves confirmed. "Save for later review" keeps the old path,
   // Needs review with the per-field review panel (#331).
@@ -234,8 +237,7 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
   // The answers are the test's own, so the server's scan limit can't empty
-  // them. This document's first scan answers last: the test server runs React
-  // in development mode, which starts every row's opening scan twice.
+  // them. This document's first scan answers last.
   let scans = 0;
   let release = () => {};
   const edited = new Promise<void>((resolve) => { release = resolve; });
@@ -257,6 +259,13 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
   const title = row.locator('input[id$="-title"]');
   const endDate = row.locator('input[id$="-endDate"]');
+  // The type can't be changed while a scan runs, so unlock it to start a second one.
+  const type = row.getByLabel(/File .* as/);
+  await expect.poll(() => scans).toBe(1);
+  await type.evaluate((select: HTMLSelectElement) => { select.disabled = false; });
+  await type.selectOption("PRODUCT");
+  await expect(row.locator('input[id$="-warrantyEndDate"]')).toBeEnabled();
+  await type.selectOption("CONTRACT");
   await expect(endDate).toHaveValue("2027-06-01");
   await endDate.fill("");
   await title.fill("My own title");
