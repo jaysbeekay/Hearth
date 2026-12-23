@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { getCACertificates } from "node:tls";
-import { ProxyAgent, fetch as undiciFetch } from "undici";
+import { ProxyAgent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
 import { env, isAiEgressProxyConfigured } from "@/lib/env";
-import { assertSafeOutboundUrl } from "@/lib/net/outbound";
+import { assertSafeOutboundUrl, pinnedFetch } from "@/lib/net/outbound";
 
 // Optional integration point for a local agent-firewall proxy (e.g.
 // Pipelock, https://github.com/pipelab-org/pipelock) sitting between Hearth
@@ -43,28 +43,26 @@ function egressAgent(): ProxyAgent {
 }
 
 // Drop-in for fetch() on every outbound AI provider call. With no proxy
-// configured it is the global fetch, as before. Callers pass a fixed provider
-// endpoint or the admin-configured Ollama URL. Every call goes through the
-// same outbound policy as webhooks and ntfy (#167): http(s) only, never a
-// cloud metadata address, and no local addresses when
-// BLOCK_PRIVATE_NETWORK_TARGETS is set. Throws UnsafeOutboundUrlError
-// otherwise.
+// configured it connects directly, only to an address that passed the check
+// (#769). Callers pass a fixed provider endpoint or the admin-configured
+// Ollama URL. Every call goes through the same outbound policy as webhooks
+// and ntfy (#167): http(s) only, never a cloud metadata address, and no local
+// addresses when BLOCK_PRIVATE_NETWORK_TARGETS is set. Throws
+// UnsafeOutboundUrlError otherwise.
 export async function aiProviderFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const target = await assertSafeOutboundUrl(url);
   // Redirects aren't followed (#709): their target never went through the
   // check above. The provider APIs and Ollama answer without redirecting.
   // Set after the caller's init, so a caller can't turn following back on.
-  const guarded: RequestInit = { ...init, redirect: "manual" };
-  // False positive (node-ssrf): `target` has just passed assertSafeOutboundUrl.
-  if (!isAiEgressProxyConfigured()) return fetch(target, guarded); // nosemgrep
-  const res = await undiciFetch(target, {
-    ...(guarded as Parameters<typeof undiciFetch>[1]),
-    dispatcher: egressAgent(),
-  });
+  const guarded = { ...init, redirect: "manual" } as UndiciRequestInit;
+  const proxied = isAiEgressProxyConfigured();
+  const res = proxied
+    ? await undiciFetch(target, { ...guarded, dispatcher: egressAgent() })
+    : await pinnedFetch(target, guarded);
   // A firewall block otherwise looks like "the model found nothing", since
   // callers fall back quietly on any non-OK response. Log the host and
   // status (never the body) so the block shows up on Hearth's side too.
-  if (isEgressProxyRefusal(res.status)) {
+  if (proxied && isEgressProxyRefusal(res.status)) {
     console.warn(
       `AI egress proxy returned HTTP ${res.status} for ${new URL(target).host}; see the proxy's logs (e.g. docker compose logs pipelock).`,
     );

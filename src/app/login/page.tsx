@@ -52,7 +52,7 @@ export default async function LoginPage({
   ]);
 
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Welcome back</h1>
@@ -80,6 +80,6 @@ export default async function LoginPage({
           />
         </Card>
       </PageShell>
-    </div>
+    </main>
   );
 }

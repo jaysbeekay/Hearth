@@ -96,6 +96,43 @@ describe("native plugin registration", () => {
     expect(bridge).toMatch(/if \(!allowNavigation\.startsWith\("http"\)\) \{\s+allowedOriginRules\.add\("https:\/\/" \+ allowNavigation\);\s+\} else \{\s+allowedOriginRules\.add\(allowNavigation\);/);
   });
 
+  // A server's pages may call only the plugins the web app uses. The native
+  // lists are written by hand, so check them against the web app and each other.
+  it("lets a server's pages call only the plugins the web app uses", () => {
+    const swift = read(path.join(iosDir, "MainViewController.swift"));
+    const java = read(path.join(androidDir, "ServerUrlRules.java"));
+    const names = (source: string, start: RegExp) => [...(start.exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
+    const ios = names(swift, /serverPagePlugins: Set<String> = \[([^\]]*)\]/);
+    expect(ios).toEqual(["Console", "LocalNotifications", "Network"]);
+    expect(names(java, /SERVER_PAGE_PLUGINS = Arrays\.asList\(([^)]*)\)/)).toEqual(ios);
+
+    const packages = new Set<string>();
+    const registered = new Set<string>();
+    for (const file of readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" })) {
+      if (!/\.tsx?$/.test(file)) continue;
+      const source = read(path.join(root, "src", file));
+      for (const m of source.matchAll(/from "(@capacitor\/[\w-]+|@capacitor-community\/[\w-]+|@revenuecat\/[\w-]+)"/g)) packages.add(m[1]);
+      for (const m of source.matchAll(/registerPlugin(?:<[^(]*>)?\("(\w+)"/g)) registered.add(m[1]);
+    }
+    expect([...packages].sort()).toEqual(["@capacitor/core", "@capacitor/local-notifications", "@capacitor/network"]);
+    expect([...registered]).toEqual(["LocalNotifications"]);
+  });
+
+  // The guard replaces Capacitor's own handler, so it has to be installed, and
+  // before the first page loads. If an upgrade fails here, check on a device
+  // that a server's page is still refused the other plugins.
+  it("puts the page check in front of Capacitor's message handler", () => {
+    expect(read(path.join(iosDir, "MainViewController.swift"))).toContain("PageMessageHandler.install(on: bridge)");
+    expect(read(path.join(androidDir, "ServerConfigPlugin.java"))).toMatch(/void load\(\) \{\s+PageMessageHandler\.install\(getBridge\(\)\);/);
+    const ios = path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor");
+    expect(read(path.join(ios, "WebViewDelegationHandler.swift"))).toContain('private let handlerName = "bridge"');
+    const android = path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor");
+    expect(read(path.join(android, "MessageHandler.java"))).toContain('addWebMessageListener(webView, "androidBridge"');
+    expect(read(path.join(android, "Bridge.java"))).toMatch(
+      /this\.msgHandler = new MessageHandler\([\s\S]*this\.registerAllPlugins\(\);\s+this\.loadWebView\(\);/,
+    );
+  });
+
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {

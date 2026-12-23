@@ -17,7 +17,7 @@ export default async function ForgotPasswordPage() {
   const smtpConfigured = (await isSmtpConfigured()) && isAppUrlConfigured();
 
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Reset your password</h1>
@@ -44,6 +44,6 @@ export default async function ForgotPasswordPage() {
           </Link>
         </p>
       </PageShell>
-    </div>
+    </main>
   );
 }

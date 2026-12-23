@@ -234,6 +234,16 @@ describe("mergeClasses", () => {
     expect(buttonClass("secondary", { icon: true }, "w-full").split(" ")).not.toContain("w-9");
   });
 
+  // #886: a button's base is "relative", which beat a caller's "absolute".
+  it("lets an extra position class replace the base's", () => {
+    const cls = buttonClass("quiet", { icon: true }, "absolute right-2 top-2").split(" ");
+    expect(cls).toContain("absolute");
+    expect(cls).not.toContain("relative");
+    // The invisible hit area is placed from the button either way.
+    expect(cls).toContain("before:absolute");
+    expect(buttonClass("quiet", { icon: true }, "text-muted").split(" ")).toContain("relative");
+  });
+
   it("leaves responsive and state variants alongside the base", () => {
     const cls = buttonClass("secondary", {}, "max-sm:hidden sm:w-auto");
     expect(cls).toContain("inline-flex");

@@ -36,9 +36,11 @@ export default async function ManageUsersPage() {
       <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.users.label}</h1>
 
       <Card as="section">
-        <ul className="divide-y divide-border" data-focus-list>
+        <ul className="@container divide-y divide-border" data-focus-list>
           {users.map((user) => (
-            <li key={user.id} data-focus-row className="flex items-center justify-between gap-3 py-3">
+            // #859: the controls go under the name when the list is narrow (a
+            // phone), where one row squeezed the role menu until it was empty.
+            <li key={user.id} data-focus-row className="flex flex-col gap-2 py-3 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium">
                   {user.name} <span className="text-muted">· {ROLE_LABELS[user.role] ?? user.role}</span>
@@ -48,7 +50,7 @@ export default async function ManageUsersPage() {
                 </p>
               </div>
               {user.id !== session.user.id && (
-                <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <MemberRoleForm userId={user.id} role={user.role} name={user.name} />
                   <ConfirmForm
                     removesRow

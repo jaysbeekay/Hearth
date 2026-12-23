@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
   const csv = stringify([
     [
       "Vehicle", "Type", "Title", "Provider", "Date", "Cost", "Currency", "Archived",
-      "Rego expiry", "Rego expiry (own date)", "Insurance expiry", "Insurance expiry (own date)",
+      "Registration expiry", "Registration expiry (own date)", "Insurance expiry", "Insurance expiry (own date)",
     ],
     ...rows.map(sanitizeCsvRow),
   ]);

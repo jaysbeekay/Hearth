@@ -90,14 +90,14 @@ describe("the iCal feed", () => {
       return res.text();
     };
     const before = await feed();
-    for (const text of ["Daily car rego expires", "Sold car rego expires", "Kept flat lease ends", "Sold flat lease ends"]) {
+    for (const text of ["Daily car registration expires", "Sold car registration expires", "Kept flat lease ends", "Sold flat lease ends"]) {
       expect(before).toContain(text);
     }
 
     await archiveVehicleCommand(sold.id, actorId);
     await archivePropertyCommand(soldFlat.property.id, actorId);
     const after = await feed();
-    expect(after).toContain("Daily car rego expires");
+    expect(after).toContain("Daily car registration expires");
     expect(after).toContain("Kept flat lease ends");
     expect(after).not.toContain("Sold car");
     expect(after).not.toContain("Sold flat");
