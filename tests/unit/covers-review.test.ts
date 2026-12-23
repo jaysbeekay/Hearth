@@ -250,7 +250,7 @@ describe("queryVehicles(attentionOnly) and whatsDue", () => {
     const plain = await db.prisma.vehicle.create({ data: { label: "Van", createdById, insuranceExpiry: day("2026-10-28") } });
 
     const attention = (await queryVehicles(true)).map((v) => v.id);
-    const due = ((await whatsDue(new Set(["VEHICLES"]), 30)) as { kind: string; id: string }[])
+    const due = (await whatsDue(30))
       .filter((d) => d.kind === "vehicle")
       .map((d) => d.id);
     expect(new Set(attention)).toEqual(new Set(due));

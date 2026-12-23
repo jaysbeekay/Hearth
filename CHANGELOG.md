@@ -15,6 +15,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   lease end has one event, the Contract's, instead of two on the same day.
   Everything else in the feed is unchanged, and events your calendar already
   has are updated in place.
+- **The MCP server and the Assistant report Due entries for products and
+  vehicles** (#674), as they already did for contracts. `list_products` and
+  `list_vehicles` now give each record's `state` and its `due` entries (field,
+  date, days left, state and label). These replace `daysUntilWarrantyEnd`,
+  `daysUntilRegoExpiry`, `daysUntilInsuranceExpiry` and
+  `daysUntilNextServiceDue`, so an MCP client that reads those fields needs
+  updating. A date that a linked Contract covers has no entry on the Vehicle;
+  the Contract reports it.
 
 ### Security
 
