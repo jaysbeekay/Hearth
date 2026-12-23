@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE } from "../env";
+import { householdDayIn } from "../dates";
 import { openFormSections } from "../formSections";
 
 // #351 — a contract with a notice period counts down to the last day to give
@@ -10,12 +11,6 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 /** A Due policy label such as "Cancel by 4 Nov" or "Ends 3 Dec 2027". */
 const DAY_LABEL = (verb: string) => new RegExp(`^${verb} \\d{1,2} [A-Z][a-z]{2}( \\d{4})?$`);
 
-function isoInDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 test("an auto-renewing contract with a notice period counts down to the notice deadline", async ({ page }) => {
   const title = `Notice Period Contract ${Date.now()}`;
   await page.goto("/contracts/new");
@@ -23,7 +18,7 @@ test("an auto-renewing contract with a notice period counts down to the notice d
   await page.locator("#category").selectOption("OTHER");
   await openFormSections(page);
   await page.locator("#provider").fill("Notice Provider");
-  await page.locator("#endDate").fill(isoInDays(40));
+  await page.locator("#endDate").fill(householdDayIn(40));
   await page.selectOption("#renewalType", "AUTO_RENEW");
   await page.locator("#noticePeriodDays").fill("30");
   await page.locator("main button[type=submit]").click();
@@ -48,7 +43,7 @@ test("a fixed-term contract ignores its notice period", async ({ page }) => {
   await page.locator("#category").selectOption("OTHER");
   await openFormSections(page);
   await page.locator("#provider").fill("Fixed Provider");
-  await page.locator("#endDate").fill(isoInDays(40));
+  await page.locator("#endDate").fill(householdDayIn(40));
   await page.selectOption("#renewalType", "FIXED_TERM");
   await page.locator("#noticePeriodDays").fill("30");
   await page.locator("main button[type=submit]").click();
@@ -77,7 +72,7 @@ test("an auto-renewing contract is asked for whichever of its end date and notic
   await page.locator("#noticePeriodDays").fill("30");
   await expect(both).toHaveCount(0);
   await expect(endOnly).toBeVisible();
-  await page.locator("#endDate").fill(isoInDays(41));
+  await page.locator("#endDate").fill(householdDayIn(41));
   await expect(endOnly).toHaveCount(0);
   await page.locator("#noticePeriodDays").fill("0");
   await expect(noticeOnly).toBeVisible();
@@ -107,7 +102,7 @@ test("an auto-renewing contract with no notice period says why it gets no remind
   await page.locator("#category").selectOption("OTHER");
   await openFormSections(page);
   await page.locator("#provider").fill("Quiet Provider");
-  await page.locator("#endDate").fill(isoInDays(41));
+  await page.locator("#endDate").fill(householdDayIn(41));
   await expect(note).toHaveCount(0);
   await page.selectOption("#renewalType", "AUTO_RENEW");
   await expect(note).toBeVisible();

@@ -109,7 +109,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
                     confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
                     actionLabel="Mark as cancelled"
-                    ariaLabel={`Mark ${item.title} as cancelled`}
+                    ariaLabel={`Cancel ${item.title}`}
                     className={buttonClass("secondary")}
                   >
                     <Ban size={16} />

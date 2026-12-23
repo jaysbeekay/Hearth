@@ -24,6 +24,7 @@ export function ListPageHeader({
   description,
   exportPath,
   action,
+  children,
 }: {
   title: string;
   /** One line under the heading saying what kinds of record the page holds. */
@@ -31,6 +32,8 @@ export function ListPageHeader({
   /** e.g. "/api/export/contracts"; the CSV and PDF links add ?format=. */
   exportPath?: string;
   action?: ListPageAction;
+  /** The page's button when it isn't a link, e.g. one that opens a dialog. */
+  children?: React.ReactNode;
 }) {
   const online = action?.online ?? true;
   return (
@@ -60,8 +63,8 @@ export function ListPageHeader({
         </div>
         {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
-      {(exportPath || action) && (
-        <div className={cn("items-center gap-2", action ? "flex" : "hidden md:flex")}>
+      {(exportPath || action || children) && (
+        <div className={cn("items-center gap-2", action || children ? "flex" : "hidden md:flex")}>
           {exportPath && (
             <details className="relative hidden md:block">
               <summary className={buttonClass("secondary", {}, "list-none")}>
@@ -87,6 +90,7 @@ export function ListPageHeader({
               {action.label}
             </Link>
           )}
+          {children}
         </div>
       )}
     </div>

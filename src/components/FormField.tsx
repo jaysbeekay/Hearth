@@ -21,9 +21,12 @@ export function Field({
     // The hint's id is derived from the control's, and the control lists it
     // in aria-describedby, after any error (#615).
     <div className="flex flex-col gap-1" data-field>
-      <label htmlFor={htmlFor} className="text-sm font-medium">
-        {label} {required && <span className="text-danger">*</span>}
-      </label>
+      {/* A checkbox brings its own label: an empty one here hid that name from axe (#837). */}
+      {label && (
+        <label htmlFor={htmlFor} className="text-sm font-medium">
+          {label} {required && <span className="text-danger">*</span>}
+        </label>
+      )}
       {children}
       {hint && (
         <FieldHint id={fieldHintId(htmlFor)} controlId={htmlFor}>

@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
           start: v.regoExpiry,
           end: new Date(v.regoExpiry.getTime() + 86_400_000),
           allDay: true,
-          summary: `${v.label} rego expires`,
+          summary: `${v.label} registration expires`,
           url: link(`/vehicles/${v.id}`),
         });
       }

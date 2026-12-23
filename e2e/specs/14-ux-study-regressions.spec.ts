@@ -169,6 +169,33 @@ test("copying an identifier from a detail page shows a confirmation state", asyn
   await expect(page.getByRole("button", { name: "Copied Contract number" })).toBeVisible();
 });
 
+// #820 — insurance documents print a policy number, so the label follows the
+// Category as it changes, and the record's page uses the same one.
+test("a contract's number is called Policy number for insurance, live", async ({ page }) => {
+  await page.goto("/contracts/new");
+  await openFormSections(page);
+  const number = page.locator("#contractNumber");
+  const label = page.locator('label[for="contractNumber"]');
+  await expect(label).toHaveText("Contract number");
+  await page.locator("#category").selectOption("CAR_INSURANCE");
+  await expect(label).toHaveText("Policy number");
+  await number.fill("POL-820");
+  await page.locator("#category").selectOption("UTILITY");
+  await expect(label).toHaveText("Contract number");
+  await expect(number).toHaveValue("POL-820");
+
+  await page.locator("#category").selectOption("STRATA_INSURANCE");
+  await page.locator("#title").fill("Policy Number Label Contract");
+  await page.locator("#provider").fill("Regression Provider");
+  await page.locator('form:has(#title) button[type="submit"]').click();
+  await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
+  await expect(page.getByRole("button", { name: "Copy Policy number" })).toBeVisible();
+  await expect(page.getByText("Contract number", { exact: true })).toHaveCount(0);
+
+  await page.goto(`${page.url()}/edit`);
+  await expect(label).toHaveText("Policy number");
+});
+
 test("uploading a file identical to an already-filed document is flagged as a possible duplicate in the inbox", async ({
   page,
 }) => {
