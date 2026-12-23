@@ -3081,7 +3081,7 @@ test("standalone schedules no Vehicle Reminders while the Vehicles module is hid
   await expect.poll(vehicleReminders).toBe(0);
 });
 
-test("standalone property page names the current tenancy, not one that merely ends first (#880)", async ({ page }) => {
+test("standalone property page names the current tenancy, not the lease that ended first (#880)", async ({ page }) => {
   await page.addInitScript(() => {
     const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
     rows.rental_agreements.unshift({
@@ -3093,20 +3093,31 @@ test("standalone property page names the current tenancy, not one that merely en
       lease_end: "2098-12-31",
     });
     if (localStorage.getItem("hearth-test-not-rented")) (rows.properties[0] as Record<string, unknown>).is_rented = 0;
+    if (localStorage.getItem("hearth-test-archived")) Object.assign(rows.properties[0] as Record<string, unknown>, { is_rented: 1, archived_at: "2100-01-01T00:00:00.000Z" });
   });
-  const openHome = async () => {
+  const openHome = async (archived = false) => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await page.getByRole("button", { name: /Properties/ }).click();
+    if (archived) await page.locator('[data-record-filter="archived"]').click();
     await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
   };
   const summary = page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: "Tenancy", exact: true }) });
-  await reloadStandalone(page);
-  await openHome();
-  await expect(summary).toContainText("Alex Tenant");
-  await expect(summary).not.toContainText("Past Tenant");
+  // While Alex's lease runs and Past Tenant's has ended, then once both have:
+  // the latest lease stays the current one until it's replaced, as on the web.
+  for (const now of ["2099-06-01T12:00:00", "2100-03-01T12:00:00"]) {
+    await page.clock.setFixedTime(new Date(now));
+    await reloadStandalone(page);
+    await openHome();
+    await expect(summary).toContainText("Alex Tenant");
+    await expect(summary).not.toContainText("Past Tenant");
+  }
 
   await reloadStandalone(page, { "hearth-test-not-rented": "1" });
   await openHome();
+  await expect(summary).toContainText("No current lease");
+
+  await reloadStandalone(page, { "hearth-test-archived": "1" });
+  await openHome(true);
   await expect(summary).toContainText("No current lease");
 });
 

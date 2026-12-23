@@ -60,3 +60,12 @@ describe("a Property that isn't rented", () => {
     expect(await marked(id)).toEqual([]);
   });
 });
+
+describe("an Archived Property", () => {
+  it("isn't listed, and has no current lease on its Tenancy page", async () => {
+    const id = await seed();
+    await db.prisma.property.update({ where: { id }, data: { archivedAt: day("2026-03-01") } });
+    expect(await queryProperties()).toEqual([]);
+    expect(await marked(id)).toEqual([]);
+  });
+});

@@ -77,7 +77,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   named the past tenant, and the Tenancy page marked that lease as Current. In
   the phone app without a server, a property's page could show the lease that
   ends first. All of them now go by the lease that started latest, and show no
-  current tenant for a Property you don't rent out.
+  current tenant for a Property that is Archived or that you don't rent out.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
