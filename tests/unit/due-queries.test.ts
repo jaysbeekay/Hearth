@@ -61,7 +61,11 @@ describe("list_products and list_vehicles", () => {
       needsAttention: true,
       insuranceExpiry: "2026-11-15T00:00:00.000Z",
       insuranceCoveredBy: { contractId: "car-policy", title: "Car policy" },
+      regoCoveredBy: null,
     });
+    // The countdown for the Covered date is on the Contract it names.
+    const policy = await getContract(car.insuranceCoveredBy!.contractId);
+    expect(dates(policy!.due)).toEqual(["endDate 2026-11-15 14 later"]);
     expect(dates(car.due)).toEqual(["regoExpiry 2026-10-30 -2 overdue", "nextServiceDue 2026-12-25 54 later"]);
     expect(dates(vehicles.get("ute")!.due)).toEqual(["regoExpiry 2026-10-20 -12 overdue"]);
     expect(vehicles.get("bike")).toMatchObject({ state: null, due: [], needsAttention: false });

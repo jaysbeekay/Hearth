@@ -573,6 +573,7 @@ export const TOOL_DESCRIPTIONS = {
   listVehicles:
     "List vehicles with their registration, insurance and next service dates, optionally only ones needing " +
     `attention (a date that is due soon or has passed). Each has ${DUE_SHAPE}: later, due-soon or overdue, or null ` +
-    "with none. A date a linked Contract covers (regoCoveredBy, insuranceCoveredBy) has no entry here: it is the " +
-    "Contract's to report. Archived vehicles (no longer owned) are left out.",
+    "with none. When regoCoveredBy or insuranceCoveredBy is set, regoExpiry or insuranceExpiry is that linked " +
+    "Contract's end date and has no entry here: use get_contract with its contractId for the days left and state. " +
+    "Newest vehicle first. Archived vehicles (no longer owned) are left out.",
 } as const;

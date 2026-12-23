@@ -23,7 +23,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   `daysUntilRegoExpiry`, `daysUntilInsuranceExpiry` and
   `daysUntilNextServiceDue`, so an MCP client that reads those fields needs
   updating. A date that a linked Contract covers has no entry on the Vehicle;
-  the Contract reports it.
+  the Contract reports it. Vehicles are listed newest first.
 
 ### Security
 
