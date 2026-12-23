@@ -3081,6 +3081,35 @@ test("standalone schedules no Vehicle Reminders while the Vehicles module is hid
   await expect.poll(vehicleReminders).toBe(0);
 });
 
+test("standalone property page names the current tenancy, not one that merely ends first (#880)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.rental_agreements.unshift({
+      ...(rows.rental_agreements[0] as Record<string, unknown>),
+      id: "rental-agreement-past",
+      tenant_name: "Past Tenant",
+      weekly_rent: 400,
+      lease_start: "2097-01-01",
+      lease_end: "2098-12-31",
+    });
+    if (localStorage.getItem("hearth-test-not-rented")) (rows.properties[0] as Record<string, unknown>).is_rented = 0;
+  });
+  const openHome = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.getByRole("button", { name: /Properties/ }).click();
+    await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  };
+  const summary = page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: "Tenancy", exact: true }) });
+  await reloadStandalone(page);
+  await openHome();
+  await expect(summary).toContainText("Alex Tenant");
+  await expect(summary).not.toContainText("Past Tenant");
+
+  await reloadStandalone(page, { "hearth-test-not-rented": "1" });
+  await openHome();
+  await expect(summary).toContainText("No current lease");
+});
+
 test("standalone schedules a local Reminder for a tenancy's lease end (#388)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();

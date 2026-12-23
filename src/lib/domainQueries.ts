@@ -17,7 +17,7 @@ import { getDueContext, getHouseholdCurrency } from "@/lib/appSettings";
 import { currencyCodeSchema, isCurrencyCode } from "@/lib/currencyCodes";
 import { calendarDayOf, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { withVehicleCovers } from "@/lib/covers";
-import { contractDue, warrantyDue } from "@/lib/dueRecords";
+import { contractDue, currentTenancy, warrantyDue } from "@/lib/dueRecords";
 import { loadDueRecords, type DueRecordKind, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { getFxRateMap, refreshFxRates } from "@/lib/fx";
@@ -140,13 +140,12 @@ export async function queryProperties() {
       postcode: true,
       country: true,
       isRented: true,
+      archivedAt: true,
       occupancyStatus: true,
       notes: true,
       rentalAgreements: {
         where: { deletedAt: null },
-        select: { tenantName: true, weeklyRent: true, leaseEnd: true },
-        orderBy: { createdAt: "desc" },
-        take: 1,
+        select: { tenantName: true, weeklyRent: true, leaseStart: true, leaseEnd: true, createdAt: true, deletedAt: true },
       },
       valuations: {
         where: { deletedAt: null },
@@ -156,19 +155,17 @@ export async function queryProperties() {
       },
     },
   });
-  return properties.map((p) => ({
+  // The latest lease, not the latest entered, and none unless it's rented (#880).
+  const withTenancy = properties.map((p) => ({ p, tenancy: currentTenancy(p) }));
+  return withTenancy.map(({ p, tenancy }) => ({
     id: p.id,
     label: p.label,
     address: formatPropertyAddress(p) || null,
     isRented: p.isRented,
     occupancyStatus: p.occupancyStatus,
     notes: p.notes,
-    currentTenant: p.rentalAgreements[0]
-      ? {
-          tenantName: p.rentalAgreements[0].tenantName,
-          weeklyRent: p.rentalAgreements[0].weeklyRent,
-          leaseEnd: iso(p.rentalAgreements[0].leaseEnd),
-        }
+    currentTenant: tenancy
+      ? { tenantName: tenancy.tenantName, weeklyRent: tenancy.weeklyRent, leaseEnd: iso(tenancy.leaseEnd) }
       : null,
     latestValuation: p.valuations[0]
       ? {
