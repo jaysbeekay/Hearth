@@ -27,7 +27,7 @@ if (!dbPath || !uploadsDir) {
   console.error("[demo-seed] Set DATABASE_URL (file:...) and UPLOADS_DIR to a scratch database and folder.");
   process.exit(1);
 }
-const live = [dbPath, uploadsDir].filter((p) => touchesLive(path.resolve(p), LIVE_DEFAULTS));
+const live = [dbPath, uploadsDir].filter((p) => touchesLive(p, LIVE_DEFAULTS));
 if (live.length > 0) {
   console.error(`[demo-seed] Refusing to seed the live install (${live.join(", ")}). Use a scratch path.`);
   process.exit(1);

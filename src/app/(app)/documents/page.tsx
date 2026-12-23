@@ -5,6 +5,7 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { DocumentsExplorer, type DocRow } from "@/components/DocumentsExplorer";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
+import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { documentsEmptyMessage } from "@/lib/documents/emptyMessage";
 import { auth } from "@/lib/auth";
 import { documentFileHref } from "@/lib/documents/kinds";
@@ -452,7 +453,7 @@ export default async function DocumentsPage({
               : "Documents you've saved to a contract, warranty, or other record."}
           </p>
         </div>
-        {canWrite && <DocumentsUploadActions />}
+        {canWrite && <DocumentsUploadActions from={showAll ? DOCUMENTS_TABS.all.href : DOCUMENTS_TABS.filed.href} />}
       </div>
 
       <DocumentsTabs
