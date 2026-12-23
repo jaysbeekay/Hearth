@@ -14,11 +14,14 @@ const db = setupTestDb();
 
 describe("backfillAppSettingSecrets", () => {
   it("encrypts plaintext secrets, leaves other settings alone, and is idempotent", async () => {
+    const secrets = {
+      "smtp.password": "mail-pass",
+      "backup.sftp.privateKey": "-----BEGIN KEY-----",
+      "push.vapidPrivateKey": "vapid-private-key",
+    };
     await db.prisma.appSetting.createMany({
       data: [
-        { key: "smtp.password", value: "mail-pass", encrypted: false },
-        { key: "backup.sftp.privateKey", value: "-----BEGIN KEY-----", encrypted: false },
-        { key: "push.vapidPrivateKey", value: "vapid", encrypted: false },
+        ...Object.entries(secrets).map(([key, value]) => ({ key, value, encrypted: false })),
         { key: "smtp.host", value: "mail.example.com", encrypted: false },
       ],
     });
@@ -28,13 +31,12 @@ describe("backfillAppSettingSecrets", () => {
     const rows = Object.fromEntries(
       (await db.prisma.appSetting.findMany()).map((r) => [r.key, r] as const),
     );
-    for (const key of ["smtp.password", "backup.sftp.privateKey", "push.vapidPrivateKey"]) {
+    for (const [key, value] of Object.entries(secrets)) {
       expect(rows[key].encrypted).toBe(true);
-      expect(rows[key].value).not.toContain("mail-pass");
+      expect(rows[key].value).not.toContain(value);
+      expect(await getAppSetting(key)).toBe(value);
     }
     expect(rows["smtp.host"]).toMatchObject({ encrypted: false, value: "mail.example.com" });
-    expect(await getAppSetting("smtp.password")).toBe("mail-pass");
-    expect(await getAppSetting("backup.sftp.privateKey")).toBe("-----BEGIN KEY-----");
 
     expect(await backfillAppSettingSecrets()).toBe(0);
   });
@@ -54,7 +56,29 @@ describe("backfillAppSettingSecrets", () => {
       expect(row.encrypted).toBe(true);
       expect(row.updatedAt.toISOString()).toBe(savedAt.toISOString());
     }
+    expect(await getAppSetting("backup.sftp.password")).toBe("sftp-pass");
+    expect(await getAppSetting("emailIngest.password")).toBe("imap-pass");
     expect((await settingsSavedAt("backup."))?.toISOString()).toBe(savedAt.toISOString());
     expect((await settingsSavedAt("emailIngest."))?.toISOString()).toBe(savedAt.toISOString());
+  });
+
+  // #741 — a save landing between the backfill's read and its write wins.
+  it("leaves a setting saved while it runs alone, and doesn't count it", async () => {
+    const key = "smtp.password";
+    await db.prisma.appSetting.create({ data: { key, value: "old-pass", encrypted: false } });
+
+    // The backfill gets the rows as they were before the save.
+    const staleRead = db.prisma.appSetting.findMany();
+    await staleRead;
+    await db.prisma.appSetting.update({ where: { key }, data: { value: "new-pass" } });
+    const read = vi.spyOn(db.prisma.appSetting, "findMany").mockReturnValueOnce(staleRead);
+    try {
+      expect(await backfillAppSettingSecrets()).toBe(0);
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+    }
+
+    expect(await db.prisma.appSetting.findUnique({ where: { key } })).toMatchObject({ value: "new-pass", encrypted: false });
   });
 });

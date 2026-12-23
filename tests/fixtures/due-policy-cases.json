@@ -1,6 +1,7 @@
 {
   "$comment": "Shared Due-policy cases (ADR 0002). Run by tests/unit/duePolicy.test.ts against src/lib/duePolicy.ts, and by the standalone shell's tests against its port (#386). Each case: work out today as the calendar day `now` falls on in `timezone` (an invalid zone means UTC), then dueEntries(record, { today, defaultReminderDays }) must equal `expected` exactly, in order (soonest first; a Vehicle's ties keep rego, insurance, service order). Fields a case leaves out come from `defaults`.",
   "$inputs": "Record inputs follow src/lib/duePolicy.ts's input contract. Dates are calendar dates stored at UTC midnight: a `YYYY-MM-DD` string, or a full ISO-8601 timestamp with Z or an offset, reduced to its UTC date. Any other string (locale formats, timestamps with no offset, impossible dates) means no date. `status` and `renewalType` are the Prisma enum values (ACTIVE/CANCELLED; AUTO_RENEW/MANUAL_RENEWAL/FIXED_TERM), matched exactly and case-sensitively: only CANCELLED is cancelled, and any renewal type other than AUTO_RENEW or FIXED_TERM is treated as MANUAL_RENEWAL. Reminder thresholds and notice periods count only as whole, non-negative days.",
+  "shell": "dueEntries",
   "defaults": {
     "now": "2026-10-24T02:00:00.000Z",
     "timezone": "UTC",

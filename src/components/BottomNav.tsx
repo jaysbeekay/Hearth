@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
-import { InboxCountBadge, inboxLinkLabel } from "@/components/InboxCountBadge";
+import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { Avatar } from "@/components/AccountMenu";
 import { versionLabel } from "@/lib/account";
@@ -40,23 +40,23 @@ function MoreLink({
   label,
   icon: Icon,
   active,
-  ariaLabel,
   badge,
+  srText,
   current,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
   active: boolean;
-  ariaLabel?: string;
   badge?: React.ReactNode;
+  /** Read out after the label. */
+  srText?: React.ReactNode;
   /** aria-current: navCurrent() for most links, footerNavCurrent() for the footer's. */
   current: "page" | "true" | undefined;
 }) {
   return (
     <Link
       href={href}
-      aria-label={ariaLabel}
       aria-current={current}
       className={cn(
         "flex flex-col items-center gap-1.5 whitespace-nowrap rounded-lg p-3 text-xs font-medium",
@@ -68,6 +68,7 @@ function MoreLink({
         {badge}
       </span>
       {label}
+      {srText}
     </Link>
   );
 }
@@ -137,7 +138,6 @@ export function BottomNav({
           onClick={() => {
             setMoreOpen(true);
           }}
-          aria-label={inboxCount > 0 ? `More navigation options, ${inboxLinkLabel("Documents", inboxCount)}` : "More navigation options"}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
           className={cn(TAB_CLASS, "min-w-11", overflowActive ? tabActiveClass : "text-muted")}
@@ -146,7 +146,8 @@ export function BottomNav({
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          <span className="max-w-full truncate">More</span>
+          <span className="max-w-full truncate">More</span>{" "}
+          <span className="sr-only">navigation options{inboxCount > 0 && `, ${inboxCount} in Inbox`}</span>
         </button>
       </nav>
 
@@ -201,7 +202,7 @@ export function BottomNav({
                 icon={icon}
                 active={isActive(href, pathname)}
                 current={navCurrent(href, pathname)}
-                ariaLabel={href === "/documents" ? inboxLinkLabel(label, inboxCount) : undefined}
+                srText={href === "/documents" ? <InboxCountText count={inboxCount} /> : undefined}
                 badge={href === "/documents" ? inboxBadge : undefined}
               />
             ))}
