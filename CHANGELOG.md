@@ -9,6 +9,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
 - **Phone app: optional app lock in standalone mode** (#841). Turn it on in
   Settings to have Hearth ask for your face, fingerprint or phone's passcode
   when it opens, and again after a minute in the background. While it is on,
