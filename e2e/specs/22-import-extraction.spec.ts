@@ -162,6 +162,153 @@ test.describe("bulk document import and extraction", () => {
     expect(scans).toBe(1);
   });
 
+  // #788 — the warranty line used to be read as the brand, and the end date,
+  // model, serial number and vendor were dropped on save.
+  test("a receipt's warranty end date, model, serial number and vendor are shown and saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const receipt = [
+      "Harbour Appliances",
+      "TAX INVOICE",
+      "Invoice date: 14/11/2026",
+      "Model: WAN28281AU",
+      "Serial number: FD0123456789",
+      "Total: $1,149.00",
+      "Manufacturer warranty: 24 months",
+    ];
+    const upload = async (name: string, lines: string[]) => {
+      await page.goto("/import");
+      await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "application/pdf", buffer: textPdfBytes(lines) });
+      await expect(page.getByRole("combobox", { name: `File as ${name}` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    };
+    const endDate = page.getByLabel(/^Warranty end date/);
+    const offer = page.getByRole("button", { name: /24 months from purchase/ });
+
+    await upload(`receipt-dated-${Date.now()}.pdf`, [...receipt, "Warranty expires: 14/11/2028"]);
+    await expect(page.locator('input[id$="-manufacturer"]')).toHaveValue("");
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+
+    // Only a length printed: the end date is offered, not filled in.
+    await upload(`receipt-length-${Date.now()}.pdf`, receipt);
+    await expect(endDate).toHaveValue("");
+    await offer.click();
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+    await expect(page.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: /view/i }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
+  test("the Inbox shows and saves a receipt's warranty details, and offers the printed length", async ({ page }) => {
+    const filename = `inbox-receipt-${Date.now()}.pdf`;
+    // The answers are the test's own: the Inbox scans every waiting row, and
+    // that would use up the server's scan limit.
+    await page.route("**/api/documents/inbox/*/extract", (route) =>
+      route.fulfill({
+        json: {
+          fields: { description: filename, purchaseDate: "2026-11-14", model: "WAN28281AU", serialNumber: "FD0123456789", vendor: "Harbour Appliances", warrantyMonths: "24" },
+          source: "heuristic",
+        },
+      }),
+    );
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([`Harbour Appliances ${filename}`]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    await row.getByLabel(/File .* as/).selectOption("PRODUCT");
+    await expect(row.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
+    await row.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(`Filed ${filename}`)).toBeVisible();
+
+    await page.goto("/products");
+    await page.getByRole("link", { name: filename }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
+  // #788 — the full form used to set the end date to 12 months after purchase.
+  test("Add warranty offers the printed length and never guesses an end date", async ({ page }) => {
+    await page.goto("/products/new");
+    await page.locator("#purchaseDate").fill("2026-11-14");
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Harbour Appliances", "Model: WAN28281AU", "Warranty: 24 months"]),
+    });
+    await page.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
+  });
+
+  // #789 — a record saved with no end date gets no Reminders. The note says so
+  // before saving, after "Save all", and on the record, and never blocks.
+  test("a missing end date is pointed out before and after saving", async ({ page }) => {
+    test.setTimeout(120_000);
+    const note = "Without an end date, Hearth can't remind you.";
+    const names = [`undated-a-${Date.now()}`, `undated-b-${Date.now()}`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({
+        name: `${name}.pdf`,
+        mimeType: "application/pdf",
+        buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Serial number: FD9911", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+      })),
+    );
+    for (const name of names) {
+      await expect(page.getByRole("combobox", { name: `File as ${name}.pdf` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    }
+    await expect(page.getByText(note)).toHaveCount(2);
+    const end = page.locator('input[id$="-warrantyEndDate"]').first();
+    await end.fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(1);
+    await end.fill("");
+    await expect(page.getByText(note)).toHaveCount(2);
+
+    await page.getByRole("combobox", { name: `File as ${names[1]}.pdf` }).selectOption("CONTRACT");
+    await expect(page.getByText(note)).toHaveCount(2);
+    await page.locator('input[id$="-provider"]').first().fill("Bosch");
+
+    await page.getByRole("button", { name: /^Save all/ }).click();
+    await expect(page.getByText("2 saved without an end date. Hearth can't remind you about them.")).toBeVisible({ timeout: 30_000 });
+
+    await page.goto(`/products?q=${names[0]}`);
+    await page.getByRole("link", { name: names[0] }).first().click();
+    await page.getByRole("link", { name: "Add end date" }).click();
+    await expect(page).toHaveURL(/\/products\/[^/]+\/edit#warrantyEndDate$/);
+    await expect(page.getByText(note)).toBeVisible();
+    await page.locator("#warrantyEndDate").fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(0);
+    await page.locator("main button[type=submit]").first().click();
+    await page.waitForURL(/\/products\/(?!new$)[^/]+$/);
+    await expect(page.getByRole("link", { name: "Add end date" })).toHaveCount(0);
+  });
+
+  test("a contract that auto-renews isn't asked for an end date", async ({ page }) => {
+    const note = page.getByText("Without an end date, Hearth can't remind you.");
+    await page.goto("/contracts/new");
+    await expect(note).toBeVisible();
+    await page.locator("details:has(#renewalType)").evaluate((el) => ((el as HTMLDetailsElement).open = true));
+    await page.locator("#renewalType").selectOption("AUTO_RENEW");
+    await expect(note).toBeHidden();
+    await page.locator("#renewalType").selectOption("FIXED_TERM");
+    await expect(note).toBeVisible();
+  });
+
   // #358 — "Apply to selected" sets a field on several files at once, and
   // "Save all" lands on one Quick check screen with every record whose scan
   // was too thin to count as reviewed (#359), confirmed together.

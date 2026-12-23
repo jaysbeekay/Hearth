@@ -29,9 +29,9 @@ function webcalUrl(url: string): string {
   return url.replace(/^https?:\/\//, "webcal://");
 }
 
-// The Compose file and .env.example default APP_URL to http://localhost:3000
-// (#768 review). That works for a calendar on the server itself, so the feed
-// is still offered, but a phone subscribing to it gets nothing.
+// APP_URL set to a loopback address (#768 review) works for a calendar on the
+// server itself, so the feed is still offered, but a phone subscribing to it
+// gets nothing.
 function isLoopback(url: string): boolean {
   try {
     const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();

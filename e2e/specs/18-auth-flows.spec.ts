@@ -42,6 +42,13 @@ test.describe("password reset and invitation flows", () => {
       "Password reset emails aren't set up for this household yet.",
     );
     await expect(page.locator("#email")).toHaveCount(0);
+    // #810 — a sole admin has nobody to ask, so the page points at recovery.
+    const recovery = page.getByRole("link", { name: "see how to reset it" });
+    await expect(recovery).toHaveAttribute("href", /#locked-out-of-your-own-hearth$/);
+
+    await page.context().clearCookies();
+    await page.goto("/login");
+    await expect(recovery).toHaveAttribute("href", /#locked-out-of-your-own-hearth$/);
 
     await page.goto("/reset-password/not-a-real-token");
     await expect(page.locator("body")).toContainText(
