@@ -26,7 +26,7 @@ import {
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
-import { EndDateNote } from "@/components/EndDateNote";
+import { EndDateNote, lacksNoticePeriod, NoticePeriodNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -182,18 +182,27 @@ export function ContractForm({
   const contactPhoneRef = useRef<HTMLInputElement>(null);
   const contactEmailRef = useRef<HTMLInputElement>(null);
 
-  // #789 — same rule as "missing details": an auto-renewing Contract doesn't
-  // need an end date. Before anything changes, the values the
-  // fields start with decide.
+  // #789, #806 — what's missing for Reminders: an end date, and, on an
+  // auto-renewing Contract, a notice period too. Before anything changes, the
+  // values the fields start with decide.
   const renewalTypeRef = useRef<HTMLSelectElement>(null);
-  const [needsEndDate, setNeedsEndDate] = useState<boolean>();
-  function checkEndDate() {
-    setNeedsEndDate(!endDateRef.current?.value && renewalTypeRef.current?.value !== "AUTO_RENEW");
+  const noticePeriodRef = useRef<HTMLInputElement>(null);
+  const [missing, setMissing] = useState<{ endDate: boolean; noticePeriod: boolean }>();
+  function checkReminderFields() {
+    setMissing({
+      endDate: !endDateRef.current?.value,
+      noticePeriod: lacksNoticePeriod(renewalTypeRef.current?.value, noticePeriodRef.current?.value),
+    });
   }
-  const showEndDateNote =
-    needsEndDate ??
-    (!(effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)) &&
-      (effectiveValues?.renewalType ?? contract?.renewalType) !== "AUTO_RENEW");
+  const needsEndDate = missing?.endDate ?? !(effectiveValues?.endDate ?? toDateInputValue(contract?.endDate));
+  const showNoticePeriodNote =
+    missing?.noticePeriod ??
+    lacksNoticePeriod(
+      effectiveValues?.renewalType ?? contract?.renewalType,
+      effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays,
+    );
+  // With both missing, the notice period's note asks for both.
+  const showEndDateNote = needsEndDate && !showNoticePeriodNote;
 
   function applyExtractedFields(fields: ExtractedFields, source: "byok" | "heuristic" | "llm" | "none") {
     const highlight = isAiExtractionSource(source) ? "ai" : "heuristic";
@@ -214,7 +223,7 @@ export function ContractForm({
     );
     setChosenCategory(categoryRef.current?.value);
     checkCostMissingFrequency();
-    checkEndDate();
+    checkReminderFields();
   }
 
   async function handleFileChange(file: File | null) {
@@ -344,7 +353,7 @@ export function ContractForm({
               id="endDate"
               name="endDate"
               defaultValue={effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)}
-              onChange={checkEndDate}
+              onChange={checkReminderFields}
               aria-describedby={showEndDateNote ? "endDate-note" : undefined}
               className={inputClass}
             />
@@ -464,7 +473,7 @@ export function ContractForm({
               <select
                 key={effectiveValues?.renewalType ?? ""}
                 ref={renewalTypeRef}
-                onChange={checkEndDate}
+                onChange={checkReminderFields}
                 id="renewalType"
                 name="renewalType"
                 defaultValue={effectiveValues?.renewalType ?? contract?.renewalType ?? "MANUAL_RENEWAL"}
@@ -481,14 +490,18 @@ export function ContractForm({
 
           <Field label="Notice period (days)" htmlFor="noticePeriodDays">
             <input
+              ref={noticePeriodRef}
               id="noticePeriodDays"
               name="noticePeriodDays"
               type="number"
               min={0}
               defaultValue={effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays ?? ""}
               placeholder="e.g. 30"
+              onChange={checkReminderFields}
+              aria-describedby={showNoticePeriodNote ? "noticePeriodDays-note" : undefined}
               className={inputClass}
             />
+            {showNoticePeriodNote && <NoticePeriodNote id="noticePeriodDays-note" needsEndDate={needsEndDate} />}
           </Field>
 
           <LinkedToField

@@ -2,8 +2,11 @@
 
 import { useState, useTransition } from "react";
 import type { ActionState } from "@/lib/actions/auth";
+import type { ActionState as ReminderActionState } from "@/lib/actions/reminders";
 import { FormMessage } from "@/components/FormMessage";
 import { buttonClass } from "@/lib/ui";
+
+type Result = ActionState | ReminderActionState;
 
 const testButtonClass = buttonClass("secondary");
 
@@ -15,7 +18,7 @@ export function TestConnectionButton({
   label,
   inRow = false,
 }: {
-  action: () => Promise<ActionState>;
+  action: () => Promise<Result>;
   label: string;
   /**
    * Set when it sits in a SETTINGS_ACTION_ROW beside a Save button: the
@@ -23,10 +26,10 @@ export function TestConnectionButton({
    */
   inRow?: boolean;
 }) {
-  const [result, setResult] = useState<ActionState>(null);
+  const [result, setResult] = useState<Result>(null);
   const [pending, startTransition] = useTransition();
 
-  const message = <FormMessage attempt={result} error={result?.error} success={result?.success} />;
+  const message = <FormMessage attempt={result} error={result?.error} success={result?.success} link={result && "link" in result ? result.link : undefined} />;
   if (inRow) {
     // A long result (an SMTP server's full rejection) used to sit beside the
     // Save button and run into it; here it spans the row below instead.

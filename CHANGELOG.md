@@ -141,11 +141,24 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **Hearth says why a contract gets no reminders** (#806). A contract that
+  renews by itself is reminded about before its notice deadline, so without a
+  notice period it got no reminders and nothing said so. The form now has a
+  note beside the notice period, which also asks for the end date when that is
+  missing, and the record page gives the reason with an
+  "Add notice period" link. It also says when a notice deadline or a date has
+  passed. The phone app's standalone mode shows the same, and its contract form
+  now has the renewal type and notice period.
 - **Hearth says when a missing end date means no reminders** (#789). A
   contract or warranty with a blank end date now shows a short note on every
   form, Upload and the Inbox included, and the saved record has an "Add end
-  date" button. You can still save without one, and contracts that renew
-  automatically aren't asked.
+  date" button. You can still save without one. The saved page of a
+  contract that renews automatically doesn't ask.
+- **"Reminders can't be delivered yet" now links to Turn on reminders** (#809),
+  and so does a test reminder that fails. If only a webhook is set up, the
+  test says it can't check that. Everyone gets the link, because
+  anyone can turn on notifications for their own device. ntfy is now called
+  "the ntfy app".
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on
