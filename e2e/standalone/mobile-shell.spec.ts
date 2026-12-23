@@ -525,7 +525,7 @@ test.beforeEach(async ({ page }) => {
         (rowsByTable.contracts as Record<string, unknown>[]).push(row);
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
-      if (/INSERT OR REPLACE INTO local_profile/i.test(statement)) {
+      if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
         rowsByTable.local_profile = [
           {
             id: String(values[0] ?? "local"),
@@ -593,6 +593,8 @@ test.beforeEach(async ({ page }) => {
       throw new Error(`Mock: unhandled documents statement: ${sql}`);
     }
 
+    // "hearth-test-new-install": nothing has ever been saved on this phone.
+    if (testFlag("hearth-test-new-install") === "1") for (const table of Object.keys(rowsByTable)) rowsByTable[table] = [];
     // The seed's preferences, files and rows (an interrupted restore).
     try {
       for (const [key, value] of Object.entries(seed?.preferences ?? {})) preferences.set(key, value);
@@ -2368,10 +2370,10 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator('#mobile-view button[data-nav="settings"]').click();
   await expect(page.getByRole("heading", { name: "Local profile" })).toBeVisible();
   await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("Travel Hearth");
-  await page.locator('form[data-save-local-profile] input[name="defaultCurrency"]').fill("usd");
+  await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
-  await expect(page.locator('form[data-save-local-profile] input[name="defaultCurrency"]')).toHaveValue("USD");
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
@@ -4031,4 +4033,106 @@ test("standalone Recently deleted buttons are 44px targets (#488)", async ({ pag
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
     expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+});
+
+// #818: a new install asks for the currency. One that already has a profile
+// never does.
+async function openNewInstall(page: ShellPage) {
+  await reloadToCurrencyQuestion(page, { "hearth-test-new-install": "1" });
+}
+
+async function reloadToCurrencyQuestion(page: ShellPage, flags: Record<string, string>) {
+  const url = new URL(page.url());
+  for (const [key, value] of Object.entries(flags)) url.searchParams.set(key, value);
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await expect(page.locator("#standalone-screen")).toBeHidden();
+}
+
+const savedCurrency = async (page: ShellPage) => {
+  const { rowsByTable } = await backupHarness(page);
+  return (rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency);
+};
+
+test.describe("standalone first launch on a South African phone (#818)", () => {
+  test.use({ locale: "en-ZA" });
+
+  test("suggests the region's currency, and saves nothing until it is confirmed", async ({ page }) => {
+    await openNewInstall(page);
+    await expect(page.getByLabel("Currency")).toHaveValue("ZAR");
+    expect(await savedCurrency(page)).toEqual([]);
+    // Closing the app without answering asks again.
+    await openNewInstall(page);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+    await expect(page.locator("#mobile-view")).toContainText("ZAR 0");
+    await expect(page.locator("#mobile-view")).not.toContainText("AUD");
+  });
+
+  test("an existing install isn't asked and keeps its currency, even one that isn't listed", async ({ page }) => {
+    await page.evaluate(() => {
+      window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-new-install": "1" }, rows: { local_profile: [{ id: "local", display_name: "Us", default_currency: "PLN", version: 1 }] } })}`;
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    await openBackupSettings(page);
+    const select = page.locator('form[data-save-local-profile] select[name="defaultCurrency"]');
+    await expect(select).toHaveValue("PLN");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    expect(await savedCurrency(page)).toEqual(["PLN"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    test(`a backup restored on a new phone by ${mode} brings its own currency`, async ({ page }) => {
+      await openNewInstall(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await openBackupSettings(page);
+      const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+      await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode, name: "hearth-backup.json" });
+      await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+      expect(await savedCurrency(page)).toEqual(["NZD"]);
+    });
+  }
+
+  test("a backup without a profile leaves the phone's currency alone", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { contracts: [] } }), { mode: "replace", name: "hearth-backup.json" });
+    await expect(page.locator("#standalone-status")).toContainText("Restored 0 records");
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+  });
+});
+
+test("standalone Merge on a phone with records keeps the currency saved there (#818)", async ({ page }) => {
+  await openBackupSettings(page);
+  const [before] = await savedCurrency(page);
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode: "merge", name: "hearth-backup.json" });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+  expect(await savedCurrency(page)).toEqual([before]);
+});
+
+test.describe("standalone first launch in a region with no listed currency (#818)", () => {
+  test.use({ locale: "pl-PL" });
+
+  test("asks for a choice and won't continue without one", async ({ page }) => {
+    await openNewInstall(page);
+    const select = page.getByLabel("Currency");
+    await expect(select).toHaveValue("");
+    await expect(select.locator("option:checked")).toHaveText("Choose a currency");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+    expect(await savedCurrency(page)).toEqual([]);
+
+    await select.selectOption("EUR");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["EUR"]);
+  });
 });

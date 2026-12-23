@@ -457,6 +457,7 @@ const modeScreen = $("mode-screen");
 const connectedScreen = $("connected-screen");
 const standaloneScreen = $("standalone-screen");
 const paywallScreen = $("paywall-screen");
+const currencyScreen = $("currency-screen");
 const connectedStatus = $("connected-status");
 const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
@@ -638,6 +639,7 @@ function show(screen) {
   connectedScreen.hidden = screen !== "connected";
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
+  currencyScreen.hidden = screen !== "currency";
   $("mode-status").hidden = true;
 }
 
@@ -722,11 +724,6 @@ async function initDb() {
   await SQLite.open({ database: DB, readonly: false });
   await SQLite.execute({ database: DB, statements: schema, transaction: true });
   await ensureStandaloneSchema();
-  const now = new Date().toISOString();
-  await run(
-    "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    ["local", "Hearth standalone", "AUD", now, now],
-  );
 }
 
 async function ensureStandaloneSchema() {
@@ -991,6 +988,74 @@ function daysUntil(value) {
   if (Number.isNaN(target)) return null;
   const today = new Date();
   return Math.round((target - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+}
+
+// The web app's list: POPULAR_CURRENCIES (src/lib/currencyCodes.ts) with the
+// names from CurrencySelect. tests/unit/shell-currencies.test.ts compares them.
+const CURRENCIES = {
+  AUD: "AUD — Australian Dollar",
+  USD: "USD — US Dollar",
+  EUR: "EUR — Euro",
+  GBP: "GBP — British Pound",
+  CAD: "CAD — Canadian Dollar",
+  NZD: "NZD — New Zealand Dollar",
+  JPY: "JPY — Japanese Yen",
+  CHF: "CHF — Swiss Franc",
+  CNY: "CNY — Chinese Yuan",
+  HKD: "HKD — Hong Kong Dollar",
+  SGD: "SGD — Singapore Dollar",
+  INR: "INR — Indian Rupee",
+  MXN: "MXN — Mexican Peso",
+  BRL: "BRL — Brazilian Real",
+  ZAR: "ZAR — South African Rand",
+  SEK: "SEK — Swedish Krona",
+  NOK: "NOK — Norwegian Krone",
+  DKK: "DKK — Danish Krone",
+  KRW: "KRW — South Korean Won",
+  THB: "THB — Thai Baht",
+};
+
+// The regions whose own currency each one is.
+const CURRENCY_REGIONS = {
+  AUD: "AU",
+  USD: "US",
+  EUR: "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK",
+  GBP: "GB",
+  CAD: "CA",
+  NZD: "NZ",
+  JPY: "JP",
+  CHF: "CH LI",
+  CNY: "CN",
+  HKD: "HK",
+  SGD: "SG",
+  INR: "IN",
+  MXN: "MX",
+  BRL: "BR",
+  ZAR: "ZA",
+  SEK: "SE",
+  NOK: "NO",
+  DKK: "DK",
+  KRW: "KR",
+  THB: "TH",
+};
+
+// The currency of the phone's region ("en-ZA" gives ZAR), or "" when there is
+// no clear match.
+function currencyForLocale(locale) {
+  let region;
+  try {
+    region = new Intl.Locale(locale).region;
+  } catch {
+    return "";
+  }
+  return Object.keys(CURRENCY_REGIONS).find((code) => CURRENCY_REGIONS[code].split(" ").includes(region)) ?? "";
+}
+
+// The listed currencies, plus the saved one when it isn't listed.
+function currencyOptions(selected) {
+  const codes = Object.keys(CURRENCIES);
+  if (selected && !CURRENCIES[selected]) codes.unshift(selected);
+  return codes.map((code) => `<option value="${escapeAttr(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(CURRENCIES[code] ?? code)}</option>`).join("");
 }
 
 function money(amount, currency = "AUD") {
@@ -2143,6 +2208,31 @@ async function enterStandaloneApp() {
   await prefSet(MODE_KEY, "standalone");
   await initDb();
   await recoverInterruptedRestore().catch(() => undefined);
+  // #818: only a new install has no profile yet; it gets one with its currency.
+  if ((await query("SELECT id FROM local_profile WHERE id = 'local' LIMIT 1")).length === 0) {
+    askForCurrency();
+    return;
+  }
+  await openStandaloneRecords();
+}
+
+function askForCurrency() {
+  const suggested = currencyForLocale(navigator.language);
+  $("first-currency").innerHTML = `<option value="">Choose a currency</option>${currencyOptions(suggested)}`;
+  show("currency");
+}
+
+async function saveFirstCurrency() {
+  const now = nowIso();
+  await run(
+    "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
+    ["local", "Hearth standalone", $("first-currency").value, now, now],
+  );
+  show("standalone");
+  await openStandaloneRecords();
+}
+
+async function openStandaloneRecords() {
   // A failure leaves the Trash as it was; the next launch tries again.
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
@@ -3145,7 +3235,7 @@ function renderSettings() {
       <p class="muted">Used for standalone display and as the default currency for new local records. Existing records keep their saved currency.</p>
       <form data-save-local-profile class="field-grid">
         <label>Display name<input name="displayName" value="${escapeAttr(defaultDisplayName())}" required /></label>
-        <label>Default currency<input name="defaultCurrency" value="${escapeAttr(defaultCurrency())}" maxlength="6" autocapitalize="characters" required /></label>
+        <label>Default currency<select name="defaultCurrency">${currencyOptions(defaultCurrency())}</select></label>
         <button type="submit">Save profile</button>
       </form>
     </section>
@@ -3594,6 +3684,9 @@ async function buildRestoreStatements(tables, mode) {
     if (!owners || owners.has(`${table.table}:${row.id}`)) return true;
     return [...owners].every((owner) => backupKeys.get(owner) === row.storage_key);
   };
+  // #818: Merge into a phone with no records yet takes the backup's profile, so
+  // its currency wins over the one just picked at first launch.
+  const takeProfile = !hasStandaloneData();
   for (const table of BACKUP_TABLES) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
@@ -3616,6 +3709,7 @@ async function buildRestoreStatements(tables, mode) {
     }
     const keepLocal = (row) => {
       if (!localRows.has(row.id)) return false;
+      if (table.key === "profile" && takeProfile) return false;
       if (!versioned) return true;
       const local = localRows.get(row.id);
       const localVersion = Number(local.version) || 0;
@@ -3653,11 +3747,11 @@ async function buildRestoreStatements(tables, mode) {
       restored += 1;
     }
   }
-  // A backup without a profile row still leaves the phone with one.
+  // A backup without a profile row still leaves the phone with one, in its own currency.
   const now = nowIso();
   set.push({
     statement: "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    values: ["local", "Hearth standalone", "AUD", now, now],
+    values: ["local", "Hearth standalone", defaultCurrency(), now, now],
   });
   return { set, restored, kept, acceptedKeys };
 }
@@ -6852,6 +6946,15 @@ $("choose-standalone").addEventListener("click", async () => {
     await openStandalone();
   } catch (error) {
     showStatus(standaloneStatus, error.message || "Could not open standalone mode.");
+  }
+});
+
+$("currency-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await saveFirstCurrency();
+  } catch (error) {
+    showStatus(currencyScreen.hidden ? standaloneStatus : $("currency-status"), error.message || "Could not save the currency.");
   }
 });
 

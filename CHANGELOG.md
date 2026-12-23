@@ -52,6 +52,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   scan flags it. The `mysql2` override is now `^3.25.0` in both
   `package.json` and `docker/migrate/package.json`.
 
+### Changed
+
+- **The phone app asks for your currency the first time you use it without a
+  server** (#818), instead of assuming Australian dollars. It suggests the
+  one for the phone's region. The currency in Settings is now a list, with
+  the web app's currencies. Phones already in use keep their currency, and
+  restoring a backup on a new phone brings the backup's.
+
 ### Fixed
 
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
