@@ -7,11 +7,15 @@ import { importContract, importProduct, importInventoryItem, saveToInbox } from 
 import { cn, CATEGORY_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
+import { EndDateNote } from "@/components/EndDateNote";
+import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
+import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
-import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
+import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
@@ -44,7 +48,19 @@ interface ProductFields {
   price: string;
   purchaseDate: string;
   warrantyEndDate: string;
+  model: string;
+  serialNumber: string;
+  vendor: string;
 }
+
+type ProductAutoFilled = Partial<Record<keyof ProductFields, boolean>>;
+
+// #788 — read by the scan, so shown and saved with the rest.
+const PRODUCT_DETAIL_FIELDS = [
+  { key: "model", label: "Model", value: (p: ProductFields) => p.model, filled: (a: ProductAutoFilled) => a.model },
+  { key: "serialNumber", label: "Serial number", value: (p: ProductFields) => p.serialNumber, filled: (a: ProductAutoFilled) => a.serialNumber },
+  { key: "vendor", label: "Vendor / retailer", value: (p: ProductFields) => p.vendor, filled: (a: ProductAutoFilled) => a.vendor },
+] as const;
 
 interface InventoryFields {
   label: string;
@@ -97,10 +113,12 @@ interface Row {
   contractPropertyId: string;
   contractVehicleId: string;
   product: ProductFields;
+  /** #788 — a scanned warranty length, offered as an end date. */
+  warrantyMonths?: string;
   productPropertyId: string;
   inventory: InventoryFields;
   contractAutoFilled: Partial<Record<keyof ContractFields, boolean>>;
-  productAutoFilled: Partial<Record<keyof ProductFields, boolean>>;
+  productAutoFilled: ProductAutoFilled;
   inventoryAutoFilled: Partial<Record<keyof InventoryFields, boolean>>;
 }
 
@@ -166,6 +184,20 @@ function withType(row: Row, type: UploadRowType): Row {
   };
 }
 
+/** #789 — whether the row files a record with no end date, which gets no Reminders. */
+function lacksEndDate(row: Row) {
+  return (row.type === "CONTRACT" && !row.contract.endDate) || (row.type === "PRODUCT" && !row.product.warrantyEndDate);
+}
+
+/** "2 files queued", "1 saved", or both while some are still to save (#792). */
+function queueSummary(rows: Row[]) {
+  const saved = rows.filter((r) => r.status === "saved").length;
+  const queued = rows.length - saved;
+  return [queued > 0 && `${queued} ${queued === 1 ? "file" : "files"} queued`, saved > 0 && `${saved} saved`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** Whether a saved row's record is held for a quick check (it was saved unconfirmed). */
 function needsCheck(row: Row) {
   if (row.type === "CONTRACT") return row.extractionUsed && !confirmedOnSave(row, row.contractAutoFilled);
@@ -177,7 +209,7 @@ function confirmedOnSave(row: Row, autoFilled: Partial<Record<string, boolean>>)
   return extractionReviewedOnSave({
     edited: row.edited === true,
     source: row.source,
-    autoFilledCount: Object.values(autoFilled).filter(Boolean).length,
+    autoFilledCount: scannedFieldCount(autoFilled),
   });
 }
 
@@ -219,6 +251,7 @@ export function ImportClient({
   const [rows, setRows] = useState<Row[]>([]);
   const [bulk, setBulk] = useState<BulkPatch>(EMPTY_BULK);
   const [dragOver, setDragOver] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const inventoryEnabled = enabledModules.includes("INVENTORY");
@@ -275,13 +308,21 @@ export function ImportClient({
             manufacturer: p.fields.manufacturer ?? "",
             price: p.fields.price ?? "",
             purchaseDate: p.fields.purchaseDate ?? "",
-            warrantyEndDate: "",
+            warrantyEndDate: p.fields.warrantyEndDate ?? "",
+            model: p.fields.model ?? "",
+            serialNumber: p.fields.serialNumber ?? "",
+            vendor: p.fields.vendor ?? "",
           },
+          warrantyMonths: p.fields.warrantyMonths,
           productAutoFilled: {
             description: Boolean(p.fields.description),
             manufacturer: Boolean(p.fields.manufacturer),
             price: Boolean(p.fields.price),
             purchaseDate: Boolean(p.fields.purchaseDate),
+            warrantyEndDate: Boolean(p.fields.warrantyEndDate),
+            model: Boolean(p.fields.model),
+            serialNumber: Boolean(p.fields.serialNumber),
+            vendor: Boolean(p.fields.vendor),
           },
           inventory: {
             label: inv.fields.label ?? baseName,
@@ -318,7 +359,7 @@ export function ImportClient({
         contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
         contractPropertyId: "",
         contractVehicleId: "",
-        product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "" },
+        product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
         productPropertyId: "",
         inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
         contractAutoFilled: {},
@@ -360,6 +401,7 @@ export function ImportClient({
       formData.append("price", row.product.price);
       formData.append("purchaseDate", row.product.purchaseDate);
       formData.append("warrantyEndDate", row.product.warrantyEndDate);
+      for (const { key, value } of PRODUCT_DETAIL_FIELDS) formData.append(key, value(row.product));
       if (row.productPropertyId) formData.append("propertyId", row.productPropertyId);
       formData.append("extractionUsed", row.extractionUsed ? "1" : "0");
       formData.append("confirmExtraction", confirmedOnSave(row, row.productAutoFilled) ? "1" : "0");
@@ -389,13 +431,26 @@ export function ImportClient({
   async function saveAll() {
     let added = 0;
     let toCheck = 0;
-    for (const row of rows) {
-      if (row.status === "ready" || row.status === "error") {
-        if (await saveRow(row, true)) {
-          added += 1;
-          if (needsCheck(row)) toCheck += 1;
+    let undated = 0;
+    setSavingAll(true);
+    try {
+      for (const row of rows) {
+        if (row.status === "ready" || row.status === "error") {
+          if (await saveRow(row, true)) {
+            added += 1;
+            if (needsCheck(row)) toCheck += 1;
+            if (lacksEndDate(row)) undated += 1;
+          }
         }
       }
+    } finally {
+      setSavingAll(false);
+    }
+    if (undated > 0) {
+      showToast(
+        `${undated} saved without an end date. Hearth can't remind you about ${undated === 1 ? "it" : "them"}.`,
+        "info",
+      );
     }
     if (toCheck > 0) {
       router.push(reviewScreenHref(added));
@@ -454,8 +509,8 @@ export function ImportClient({
         }`}
       >
         <Upload size={20} className="text-muted" />
-        <p className="text-sm font-medium">Drag a file here or click to browse</p>
-        <p className="text-xs text-muted">Drop in more than one at a time if you have several — each is scanned and added to the list below</p>
+        <UploadPrompt />
+        <p className="text-xs text-muted">You can add several at once. Each is scanned and added to the list below.</p>
         {/* #285 — capture-time disclosure that this isn't private storage. */}
         <p className="text-xs text-muted">Visible to your whole household once saved.</p>
         <input
@@ -476,15 +531,16 @@ export function ImportClient({
         <>
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted">
-              {rows.length} {rows.length === 1 ? "file" : "files"} queued
+              {queueSummary(rows)}
             </p>
-            {readyCount > 1 && (
+            {(savingAll || readyCount > 1) && (
               <button
                 type="button"
                 onClick={saveAll}
+                disabled={savingAll}
                 className={buttonClass("primary")}
               >
-                Save all ({readyCount})
+                {savingAll ? "Saving…" : `Save all (${readyCount})`}
               </button>
             )}
           </div>
@@ -623,33 +679,38 @@ export function ImportClient({
                         </span>
                       ) : (
                         <>
-                          <label
-                            id={`${row.id}-type-label`}
-                            htmlFor={`${row.id}-type`}
-                            className="whitespace-nowrap text-xs font-medium text-muted"
-                          >
-                            File as
-                          </label>
-                          <select
-                            id={`${row.id}-type`}
-                            aria-labelledby={`${row.id}-type-label ${row.id}-name`}
-                            aria-describedby={typeNote ? `${row.id}-type-note` : undefined}
-                            value={row.type}
-                            disabled={row.status === "scanning" || row.status === "saving"}
-                            onChange={(e) => {
-                              // #358 — the scan already covered every type.
-                              const type = e.target.value as UploadRowType;
-                              setRows((prev) =>
-                                prev.map((r) => (r.id === row.id ? { ...withType(r, type), typeSource: "user" } : r)),
-                              );
-                            }}
-                            className={inputClass}
-                          >
-                            <option value="CONTRACT">Contract</option>
-                            <option value="PRODUCT">Warranty</option>
-                            {inventoryEnabled && <option value="INVENTORY">Item</option>}
-                            <option value="INBOX">Save to review later</option>
-                          </select>
+                          {/* #792 — hidden while scanning: it would show a type the scan then changes. */}
+                          {row.status !== "scanning" && (
+                            <>
+                              <label
+                                id={`${row.id}-type-label`}
+                                htmlFor={`${row.id}-type`}
+                                className="whitespace-nowrap text-xs font-medium text-muted"
+                              >
+                                File as
+                              </label>
+                              <select
+                                id={`${row.id}-type`}
+                                aria-labelledby={`${row.id}-type-label ${row.id}-name`}
+                                aria-describedby={typeNote ? `${row.id}-type-note` : undefined}
+                                value={row.type}
+                                disabled={row.status === "saving"}
+                                onChange={(e) => {
+                                  // #358 — the scan already covered every type.
+                                  const type = e.target.value as UploadRowType;
+                                  setRows((prev) =>
+                                    prev.map((r) => (r.id === row.id ? { ...withType(r, type), typeSource: "user" } : r)),
+                                  );
+                                }}
+                                className={inputClass}
+                              >
+                                <option value="CONTRACT">Contract</option>
+                                <option value="PRODUCT">Warranty</option>
+                                {inventoryEnabled && <option value="INVENTORY">Item</option>}
+                                <option value="INBOX">Save to review later</option>
+                              </select>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => removeRow(row.id)}
@@ -678,7 +739,7 @@ export function ImportClient({
                     </p>
                   )}
 
-                  {row.scanMessage && row.status !== "scanning" && (
+                  {row.scanMessage && row.status !== "scanning" && row.status !== "saved" && (
                     <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                       {row.scanMessage}
                     </p>
@@ -750,9 +811,8 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-startDate`}
-                            type="date"
                             value={row.contract.startDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -765,9 +825,9 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="End date" htmlFor={`${row.id}-endDate`} autoFilled={row.contractAutoFilled.endDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-endDate`}
-                            type="date"
+                            aria-describedby={row.contract.endDate ? undefined : `${row.id}-endDate-note`}
                             value={row.contract.endDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -778,6 +838,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(row.contractAutoFilled.endDate)}
                           />
+                          {!row.contract.endDate && <EndDateNote id={`${row.id}-endDate-note`} />}
                         </RowField>
                         <LinkedToField
                           key={`${row.id}-contractLink-${row.linkVersion}`}
@@ -817,7 +878,7 @@ export function ImportClient({
                             className={fieldClass(row.productAutoFilled.description)}
                           />
                         </RowField>
-                        <RowField label="Manufacturer" htmlFor={`${row.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer}>
+                        <RowField label="Brand" htmlFor={`${row.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer}>
                           <input
                             id={`${row.id}-manufacturer`}
                             value={row.product.manufacturer}
@@ -847,9 +908,8 @@ export function ImportClient({
                           />
                         </RowField>
                         <RowField label="Purchase date" htmlFor={`${row.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate}>
-                          <input
+                          <DateInput
                             id={`${row.id}-purchaseDate`}
-                            type="date"
                             value={row.product.purchaseDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -861,20 +921,47 @@ export function ImportClient({
                             className={fieldClass(row.productAutoFilled.purchaseDate)}
                           />
                         </RowField>
-                        <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`}>
-                          <input
+                        <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate}>
+                          <DateInput
                             id={`${row.id}-warrantyEndDate`}
-                            type="date"
+                            aria-describedby={row.product.warrantyEndDate ? undefined : `${row.id}-warrantyEndDate-note`}
                             value={row.product.warrantyEndDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
                               editRow(row.id, {
                                 product: { ...row.product, warrantyEndDate: e.target.value },
+                                productAutoFilled: { ...row.productAutoFilled, warrantyEndDate: false },
                               });
                             }}
-                            className={fieldClass(false)}
+                            className={fieldClass(row.productAutoFilled.warrantyEndDate)}
+                          />
+                          {!row.product.warrantyEndDate && <EndDateNote id={`${row.id}-warrantyEndDate-note`} />}
+                          <WarrantyLengthOffer
+                            purchaseDate={row.product.purchaseDate}
+                            endDate={row.product.warrantyEndDate}
+                            months={row.warrantyMonths}
+                            disabled={row.status === "saving"}
+                            onUse={(day) => {
+                              editRow(row.id, { product: { ...row.product, warrantyEndDate: day } });
+                            }}
                           />
                         </RowField>
+                        {PRODUCT_DETAIL_FIELDS.map(({ key, label, value, filled }) => (
+                          <RowField key={key} label={label} htmlFor={`${row.id}-${key}`} autoFilled={filled(row.productAutoFilled)}>
+                            <input
+                              id={`${row.id}-${key}`}
+                              value={value(row.product)}
+                              disabled={row.status === "saving"}
+                              onChange={(e) => {
+                                editRow(row.id, {
+                                  product: { ...row.product, [key]: e.target.value },
+                                  productAutoFilled: { ...row.productAutoFilled, [key]: false },
+                                });
+                              }}
+                              className={fieldClass(filled(row.productAutoFilled))}
+                            />
+                          </RowField>
+                        ))}
                         <LinkedToField
                           key={`${row.id}-productLink-${row.linkVersion}`}
                           defaultValue={{ propertyId: row.productPropertyId }}
@@ -977,19 +1064,31 @@ export function ImportClient({
 
                   {row.error && <p className="mt-2 text-xs text-danger">{row.error}</p>}
 
-                  {(row.status === "ready" || row.status === "error") && (
+                  {(row.status === "ready" || row.status === "saving" || row.status === "error") && (
                     <button
                       type="button"
                       onClick={() => saveRow(row)}
+                      disabled={row.status === "saving" || savingAll}
                       className={`mt-3 ${buttonClass("secondary")}`}
                     >
-                      Save
+                      {row.status === "saving" ? "Saving…" : "Save"}
                     </button>
                   )}
                   {row.status === "saved" && row.href && (
                     <a href={row.href} className={cn("mt-2 inline-block text-xs text-accent hover:underline", tapAreaClass)}>
                       View →
                     </a>
+                  )}
+                  {row.status === "saved" && row.href && lacksEndDate(row) && (
+                    <p className="mt-1 text-xs text-muted">
+                      No end date, so Hearth can&apos;t remind you.{" "}
+                      <a
+                        href={`${row.href}/edit#${row.type === "CONTRACT" ? "endDate" : "warrantyEndDate"}`}
+                        className={inlineLinkClass}
+                      >
+                        Add end date
+                      </a>
+                    </p>
                   )}
                 </Card>
               );

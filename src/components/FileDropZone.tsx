@@ -6,12 +6,31 @@ import { cn, humanFileSize } from "@/lib/utils";
 import { MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import { buttonClass, cardClass } from "@/lib/ui";
 
+/** #792 — a touch screen can't drag a file in, so it gets a button's look and wording instead. */
+export function UploadPrompt({
+  label = "Drag a file here or click to browse",
+  touchLabel = "Choose a photo or PDF",
+}: {
+  label?: string;
+  touchLabel?: string;
+}) {
+  return (
+    <>
+      <span className="text-sm font-medium pointer-coarse:hidden">{label}</span>
+      <span className="hidden pointer-coarse:block">
+        <span className={buttonClass("secondary")}>{touchLabel}</span>
+      </span>
+    </>
+  );
+}
+
 export function FileDropZone({
   name = "file",
   accept = ".pdf,.doc,.docx,image/*",
   required,
   onFileSelected,
-  label = "Drag a file here or click to browse",
+  label,
+  touchLabel,
   hint = "PDF, Word, or image — up to 15MB",
 }: {
   name?: string;
@@ -19,6 +38,7 @@ export function FileDropZone({
   required?: boolean;
   onFileSelected?: (file: File | null) => void;
   label?: string;
+  touchLabel?: string;
   hint?: string;
 }) {
   const inputId = useId();
@@ -90,7 +110,7 @@ export function FileDropZone({
         )}
       >
         <Upload size={20} className="text-muted" />
-        <p className="text-sm font-medium">{label}</p>
+        <UploadPrompt label={label} touchLabel={touchLabel} />
         <p className="text-xs text-muted">{hint}</p>
         {/* #285 — capture-time disclosure that this isn't private storage. */}
         <p className="text-xs text-muted">Visible to your whole household once saved.</p>

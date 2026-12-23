@@ -29,6 +29,7 @@ import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClas
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
 import { cn } from "@/lib/utils";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 const CHIPS: { chip: ToggleableFilter; label: string; onlyWhenActive?: boolean }[] = [
   { chip: "dueSoon", label: "Due soon" },
@@ -221,7 +222,7 @@ export function ProductListClient({
                   <Plus size={16} />
                   Add warranty
                 </Link>
-                <Link href="/import" className={buttonClass("secondary")}>
+                <Link href={uploadHref("/products")} className={buttonClass("secondary")}>
                   <Upload size={16} />
                   Upload a document
                 </Link>

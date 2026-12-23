@@ -93,7 +93,7 @@ for (const marker of [
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
-  "standalone_schema_version', '8'",
+  "standalone_schema_version', '${STANDALONE_SCHEMA_VERSION}'",
   "CREATE TABLE IF NOT EXISTS rental_agreements",
   "CREATE TABLE IF NOT EXISTS rental_statements",
   "function toggleImportantDocument",
@@ -116,7 +116,7 @@ for (const marker of [
   "function recomputeHoldingFromTrades",
   "Trade history",
   "Import CSV trades",
-  "Rental agreements",
+  "Tenancies",
   "Rental statements",
   "Modules on this phone",
   "Using Hearth on mobile",
@@ -135,7 +135,7 @@ for (const marker of [
 
 const html = text(join(root, "ios-shell/www/index.html"));
 for (const marker of [
-  'data-nav="dashboard">Dashboard',
+  'data-nav="dashboard" aria-current="page">Dashboard',
   'data-nav="records" data-record-type="contracts">Contracts',
   'data-nav="records" data-record-type="products">Warranties',
   'data-nav="documents">Documents',
@@ -188,6 +188,8 @@ for (const marker of [
   "public void setServerUrl",
   "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
   "getActivity().recreate()",
+  // #734: recreate() and the native dialogs must run on the UI thread.
+  "getActivity().runOnUiThread(() -> {",
   // #712: native address check, bundled-page gate, and a native yes to switch servers.
   "ServerUrlRules.validServerUrl(raw)",
   "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
@@ -284,7 +286,7 @@ for (const marker of [
   "bridge?.registerPluginInstance(ServerConfigPlugin())",
   "override func instanceDescriptor() -> InstanceDescriptor",
   "descriptor.allowedNavigationHostnames += [host]",
-  "static func reloadForUpdatedServerUrl()",
+  "static func reloadForUpdatedServerUrl(in window: UIWindow)",
 ]) {
   assertIncludes(iosMainViewController, marker, "iOS connected-mode view controller");
 }
@@ -298,13 +300,13 @@ for (const marker of [
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
   "Self.validServerUrl(raw)",
-  "private func onBundledPage(",
+  "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.
   "title: \"Import a client certificate?\"",
   "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
-  "MainViewController.reloadForUpdatedServerUrl()",
+  "MainViewController.reloadForUpdatedServerUrl(in: window)",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",
 ]) {

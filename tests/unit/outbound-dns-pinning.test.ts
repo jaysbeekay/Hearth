@@ -26,17 +26,36 @@ vi.mock("node:dns/promises", async (importOriginal) => {
   return { ...actual, default: { ...actual, lookup }, lookup };
 });
 
+vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { role: "ADMIN" } }) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/appSettings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/appSettings")>()),
+  getOllamaConfig: vi.fn(),
+}));
+
 const db = setupTestDb();
 const { assertSafeOutboundUrl, safeFetch, UnsafeOutboundUrlError } = await import("@/lib/net/outbound");
 const { sendTestWebhook } = await import("@/lib/notifications/webhook");
+const { aiProviderFetch } = await import("@/lib/ai/egressProxy");
+const { callOllamaChat } = await import("@/lib/ai/chat/providers/ollama");
+const { getOllamaConfig } = await import("@/lib/appSettings");
+const { testOllamaConnection } = await import("@/lib/actions/app-settings");
 
 let server: http.Server;
 let port = 0;
 let hits = 0;
 
 beforeAll(async () => {
-  server = http.createServer((_req, res) => {
+  server = http.createServer((req, res) => {
     hits += 1;
+    if (req.url === "/api/tags") return res.end(JSON.stringify({ models: [{ name: "m" }] }));
+    // Ollama's streamed chat: one line now, the rest a moment later.
+    if (req.url === "/api/chat") {
+      res.write('{"message":{"content":"Hel"}}\n');
+      return setTimeout(() => res.end('{"message":{"content":"lo"}}\n'), 50);
+    }
+    // A streamed chat that never finishes.
+    if (req.url === "/stall/api/chat") return res.write('{"message":{"content":"Hel"}}\n');
     res.end("reached");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -53,6 +72,7 @@ beforeEach(() => {
   answers.byName.clear();
   answers.unresolvable.clear();
   vi.unstubAllEnvs();
+  vi.stubEnv("AI_EGRESS_PROXY_URL", "");
 });
 
 // Not resolving isn't a policy failure: the check has no address to judge,
@@ -123,5 +143,80 @@ describe("safeFetch connects to the address it checked (#709)", () => {
 
     expect(error).toBeInstanceOf(UnsafeOutboundUrlError);
     expect(hits).toBe(0);
+  });
+});
+
+// #769: AI provider calls checked the name, then the global fetch looked it
+// up again. They now connect the way safeFetch does.
+describe("aiProviderFetch connects to the address it checked (#769)", () => {
+  const METADATA_REFUSAL = "ollama.test resolves to 169.254.169.254, a cloud instance-metadata address.";
+  const useOllama = (baseUrl: string) => vi.mocked(getOllamaConfig).mockResolvedValue({ baseUrl, model: "m" });
+  const chat = (onDelta?: (text: string) => void, signal?: AbortSignal) =>
+    callOllamaChat(
+      { apiKey: "", model: "m", system: "", messages: [{ role: "user", content: "Hi" }], tools: [], signal },
+      onDelta,
+    );
+
+  it("refuses a name that answers a metadata address when it connects", async () => {
+    answers.byName.set("ollama.test", ["127.0.0.1", "169.254.169.254"]);
+
+    const error = await aiProviderFetch(`http://ollama.test:${port}/api/chat`, { method: "POST", body: "{}" }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(UnsafeOutboundUrlError);
+    expect((error as Error).message).toBe(METADATA_REFUSAL);
+    expect(hits).toBe(0);
+  });
+
+  it("refuses a name that turns local at connect time when local targets are blocked", async () => {
+    vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "true");
+    answers.byName.set("ollama.test", ["93.184.216.34", "127.0.0.1"]);
+
+    const error = await aiProviderFetch(`http://ollama.test:${port}/api/chat`).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnsafeOutboundUrlError);
+    expect(hits).toBe(0);
+  });
+
+  it("refuses a local IP address when local targets are blocked", async () => {
+    vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "true");
+
+    const error = await aiProviderFetch(`http://127.0.0.1:${port}/api/chat`).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnsafeOutboundUrlError);
+    expect(hits).toBe(0);
+  });
+
+  it("gives the refusal as the reason in the Ollama connection test, and the Assistant sends nothing", async () => {
+    useOllama(`http://ollama.test:${port}`);
+
+    answers.byName.set("ollama.test", ["127.0.0.1", "169.254.169.254"]);
+    expect(await testOllamaConnection()).toEqual({ error: METADATA_REFUSAL });
+
+    answers.byName.set("ollama.test", ["127.0.0.1", "169.254.169.254"]);
+    expect(await chat()).toMatchObject({ ok: false, errorKind: "network" });
+    expect(hits).toBe(0);
+  });
+
+  it.each(["ollama.test", "127.0.0.1", "localhost"])("still reaches a local Ollama at %s, streaming its reply", async (host) => {
+    answers.byName.set("ollama.test", ["127.0.0.1"]);
+    useOllama(`http://${host}:${port}`);
+    const deltas: string[] = [];
+
+    expect(await testOllamaConnection()).toEqual({ success: "Connected — 1 model available." });
+    expect(await chat((text) => deltas.push(text))).toMatchObject({ ok: true, text: "Hello" });
+    expect(deltas).toEqual(["Hel", "lo"]);
+    expect(hits).toBe(2);
+  });
+
+  it("stops a streaming reply when the caller aborts", async () => {
+    useOllama(`http://127.0.0.1:${port}/stall`);
+    const stop = new AbortController();
+
+    const result = await chat(() => stop.abort(), stop.signal);
+
+    expect(result).toMatchObject({ ok: false });
+    expect(hits).toBe(1);
   });
 });

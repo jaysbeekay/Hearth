@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 // Ported from #504.
 const CLASS_GROUPS: RegExp[] = [
   /^(inline-flex|flex|block|inline-block|hidden|grid)$/,
+  /^(static|relative|absolute|fixed|sticky)$/,
   /^justify-/,
   /^items-/,
   /^gap-/,

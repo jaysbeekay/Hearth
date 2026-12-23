@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { approveMcpImports, rejectMcpImports, type ImportReviewResult } from "@/lib/actions/mcpImports";
@@ -209,7 +209,7 @@ export function McpImportReviewClient({
               <Banner tone="warning">
                 Possible duplicate of{" "}
                 {proposal.duplicates.map((dup, index) => (
-                  <span key={dup.href}>
+                  <Fragment key={dup.href}>
                     {index > 0 && ", "}
                     {dup.href.startsWith("#") ? (
                       <a href={dup.href} className={inlineLinkClass}>
@@ -220,7 +220,7 @@ export function McpImportReviewClient({
                         {dup.label}
                       </Link>
                     )}
-                  </span>
+                  </Fragment>
                 ))}
                 . Approving creates a new record; nothing is merged.
               </Banner>

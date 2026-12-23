@@ -63,12 +63,13 @@ let db: Client;
 // Buttons that write. Names are matched whole, so a record whose title
 // happens to start with "Delete" (a link, not a button) can't trip this.
 const WRITE_BUTTON =
-  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
+  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel.*|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
 // Links that lead to a write: by name for the actions whose target is the
-// record itself, and by href for every create, edit and import page.
+// record itself, and by href for every create, edit and import page. "Turn on
+// reminders" isn't one: any member can turn on push for their own device (#809).
 const WRITE_LINK =
-  /^(Edit|Renew|Renew or cancel|Set the new end date|Set the new lease end|Update tenancy|Upload document|Upload a document|Upload|Fill in|Confirm details|Review|Turn on reminders|Add.*|New .*|Import CSV)$/;
-const WRITE_HREF = 'a[href$="/new"], a[href*="/new?"], a[href$="/edit"], a[href$="/import"], a[href="/import"]';
+  /^(Edit|Renew|Renew or cancel|Set the new end date|Set the new lease end|Update tenancy|Upload document|Upload a document|Upload|Fill in|Confirm details|Review|Add.*|New .*|Import CSV)$/;
+const WRITE_HREF = 'a[href$="/new"], a[href*="/new?"], a[href$="/edit"], a[href$="/import"], a[href^="/import"]';
 // A form bound to a server action carries Next's $ACTION_ hidden inputs.
 // Plain GET forms (search, export, list filters) are the only forms a
 // read-only member should be offered, and none of them post to an action.

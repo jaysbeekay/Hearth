@@ -57,10 +57,9 @@ export function SmtpForm({
       {fromWarning && <p className={bannerClass("warning")}>{fromWarning}</p>}
       {!appUrlConfigured && (
         <p className={bannerClass("warning")}>
-          APP_URL isn&apos;t set — password-reset and invitation links in emails will point to
-          http://localhost:3000 and won&apos;t work for recipients. Set APP_URL to this
-          app&apos;s real address (see .env.example). Passkeys also stay off until it&apos;s
-          set.
+          APP_URL isn&apos;t set, so password-reset emails and invitations are off, and
+          reminders leave out their links. Set APP_URL to this app&apos;s real address (see
+          .env.example). Passkeys also stay off until it&apos;s set.
         </p>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
