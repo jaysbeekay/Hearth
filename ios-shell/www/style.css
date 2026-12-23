@@ -219,6 +219,16 @@ button {
   color: var(--accent);
 }
 
+/* A link out of the app (#834), with a button's hit area. */
+a.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 15px;
+  text-decoration: underline;
+}
+
 .secondary {
   border: 1px solid var(--border-control);
 }

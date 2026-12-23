@@ -58,6 +58,23 @@ export default function HelpPage() {
 
       <Card as="section">
         <div className="mb-4">
+          <h2 className={sectionHeadingClass()}>Privacy</h2>
+          <p className="mt-1 text-sm text-muted">
+            What Hearth keeps, what it sends where, and how to delete it.
+          </p>
+        </div>
+        <a
+          href="https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonClass("secondary")}
+        >
+          Read the privacy policy
+        </a>
+      </Card>
+
+      <Card as="section">
+        <div className="mb-4">
           <h2 className={sectionHeadingClass()}>Share feedback</h2>
           <p className="mt-1 text-sm text-muted">
             Found a bug, or have an idea for an improvement? Report it

@@ -3268,6 +3268,7 @@ function renderHelp() {
     <section class="list">
       ${helpItems.map(([title, copy]) => `<article class="record-card"><h3>${escapeHtml(title)}</h3><p class="card-meta">${escapeHtml(copy)}</p></article>`).join("")}
     </section>
+    <a class="link-button" href="https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
     <section class="card form-card">
       <h2>Need the full web app?</h2>
       <p class="muted">Connected mode opens your self-hosted Hearth server with users, passkeys, household settings, integrations and AI-backed extraction.</p>

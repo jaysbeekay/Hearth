@@ -1000,6 +1000,7 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     ["search", "Search"],
     ["reminders", "Reminders"],
     ["settings", "Settings"],
+    ["help", "Help"],
   ] as const) {
     await nav.getByRole("button", { name: "More" }).click();
     await check("More");
@@ -1007,6 +1008,12 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     await expect(title).toHaveText(screen);
     await check(screen);
   }
+  // #834: checked above with the rest of Help.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="help"]').click();
+  const policy = view.getByRole("link", { name: "Privacy policy" });
+  await expect(policy).toHaveAttribute("href", "https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md");
+  await expect(policy).toHaveAttribute("target", "_blank");
 
   // A module screen and its detail.
   await nav.getByRole("button", { name: "More" }).click();
