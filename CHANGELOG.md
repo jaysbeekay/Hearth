@@ -141,10 +141,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **Close buttons are back in their corner** (#886). The X on the dashboard's
+  getting-started card and on the welcome banner sat on a row of its own above
+  the text.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **Bottom bar labels no longer run together on a small phone** (#887). At
+  320px wide, "Warranties" and "Upcoming" touched and "Dashboard" met the
+  screen edge. If Android's font size setting makes them too big to fit,
+  they are cut short with "…" and every tab stays on the screen.
 - **Phone app, on-device mode: three fixes to match the web app** (#676).
   Needs attention lists a Contract or Warranty that Needs review and is also
   Due under both, where it used to hide that it was Due. "Missing key
