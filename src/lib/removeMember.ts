@@ -35,10 +35,21 @@ export const CREATED_BY_TABLES = [
   "items",
 ] as const;
 
+/** Those that say who added them, marked as added by a former member. */
+export const SHOWS_CREATOR: readonly (typeof CREATED_BY_TABLES)[number][] = [
+  "contracts",
+  "products",
+  "trips",
+  "properties",
+  "vehicles",
+  "inventory_items",
+  "items",
+];
+
 /**
  * Deletes a member's account and everything private to it, and keeps the
  * household's records: those the member added are handed to the
- * longest-standing remaining admin. The schema's foreign keys do the rest:
+ * longest-standing remaining admin and marked creatorRemoved. The schema's foreign keys do the rest:
  * passkeys, push subscriptions, reset links and chats go with the user row;
  * "last changed by", snoozes, uploads and shared links lose the name only.
  *
@@ -55,7 +66,8 @@ export async function removeMember(userId: string) {
     for (const table of CREATED_BY_TABLES) {
       // Raw SQL so updatedAt stays as it is: the records haven't changed, and
       // offline edits are checked against it.
-      await tx.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET "createdById" = ${heir.id} WHERE "createdById" = ${userId}`;
+      const mark = SHOWS_CREATOR.includes(table) ? Prisma.sql`, "creatorRemoved" = 1` : Prisma.empty;
+      await tx.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET "createdById" = ${heir.id}${mark} WHERE "createdById" = ${userId}`;
     }
     // Keyed by user id without a foreign key, so nothing else removes them.
     await tx.syncOperationReceipt.deleteMany({ where: { userId } });

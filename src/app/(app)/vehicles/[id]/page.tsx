@@ -443,6 +443,7 @@ export default async function VehicleDetailPage({
 
       <RecordMeta
         createdByName={vehicle.createdBy.name}
+        creatorRemoved={vehicle.creatorRemoved}
         updatedByName={vehicle.updatedBy?.name}
         createdAt={vehicle.createdAt}
         updatedAt={vehicle.updatedAt}

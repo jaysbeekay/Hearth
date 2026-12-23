@@ -83,7 +83,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **Removing a member who has added records works again** (#907). It failed
   with an error once the member had added anything. Their records stay, and
-  show the longest-standing admin as the person who added them. Two admins
+  say "Added by a former member". Two admins
   changing each other's role at the same moment can no longer leave the
   household without an admin.
 - **Clearer feedback in a few places** (#819).

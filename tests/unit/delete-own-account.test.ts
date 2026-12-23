@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { __clearAllRateLimits, RATE_LIMITS } from "@/lib/rateLimit";
 import { auth, signOut } from "@/lib/auth";
-import { CREATED_BY_TABLES, LastAdminError, removeMember } from "@/lib/removeMember";
+import { syncLegacyInventory, syncLegacyProduct } from "@/lib/items/syncLegacyItem";
+import { CREATED_BY_TABLES, LastAdminError, removeMember, SHOWS_CREATOR } from "@/lib/removeMember";
 
 // #836 — a member deletes their own account: what goes, what stays, and who
 // is refused. Admin removal (deleteUser) shares the same code.
@@ -144,6 +145,43 @@ describe("deleting your own account (#836)", () => {
     expect(contract).toMatchObject({ title: "Power", updatedById: null, snoozedById: null, updatedAt: OLD });
   });
 
+  it("marks what they added as a former member's, and leaves other records alone", async () => {
+    const admin = await member("ADMIN");
+    const leaving = await member("MEMBER");
+    await addRecords(admin.id);
+    await addRecords(leaving.id);
+    const before = await db.prisma.vehicle.findFirstOrThrow({ where: { createdById: leaving.id } });
+    await deleteAs(leaving);
+    for (const table of SHOWS_CREATOR) {
+      const rows = await db.prisma.$queryRawUnsafe<{ flag: number | bigint | boolean; n: number | bigint }[]>(
+        `SELECT "creatorRemoved" AS flag, COUNT(*) AS n FROM "${table}" GROUP BY 1 ORDER BY 1`,
+      );
+      const each = table === "contracts" ? 2 : 1;
+      expect(rows.map((r) => [Number(r.flag), Number(r.n)]), table).toEqual([[0, each], [1, each]]);
+    }
+    const after = await db.prisma.vehicle.findUniqueOrThrow({ where: { id: before.id } });
+    expect(after).toEqual({ ...before, createdById: admin.id, creatorRemoved: true });
+
+    // It stays set when the admin holding the records leaves in turn.
+    await member("ADMIN");
+    await deleteAs(admin);
+    expect(await db.prisma.vehicle.count({ where: { creatorRemoved: true } })).toBe(2);
+  });
+
+  it("keeps the mark on the staged Item when the record is edited later", async () => {
+    await member("ADMIN");
+    const leaving = await member("MEMBER");
+    const product = await db.prisma.product.create({ data: { createdById: leaving.id, description: "Kettle" } });
+    const loose = await db.prisma.inventoryItem.create({ data: { createdById: leaving.id, label: "Drill" } });
+    await deleteAs(leaving);
+    await db.prisma.$transaction(async (tx) => {
+      await syncLegacyProduct(tx, product.id);
+      await syncLegacyInventory(tx, loose.id);
+    });
+    const items = await db.prisma.item.findMany();
+    expect(items.map((i) => i.creatorRemoved)).toEqual([true, true]);
+  });
+
   it("covers every table that would block or cascade a household record", async () => {
     const tables = await db.prisma.$queryRawUnsafe<{ name: string }[]>("SELECT name FROM sqlite_master WHERE type = 'table'");
     const byRule: Record<string, string[]> = {};
@@ -266,7 +304,7 @@ describe("an admin removing a member", () => {
     signInAs(admin);
     expect(await deleteUser(target.id)).toEqual({ success: "User removed." });
     expect(await exists(target.id)).toBe(false);
-    expect(await db.prisma.contract.count({ where: { createdById: admin.id } })).toBe(2);
+    expect(await db.prisma.contract.count({ where: { createdById: admin.id, creatorRemoved: true } })).toBe(2);
   });
 
   it("is refused for a member, for an unknown id, and for yourself", async () => {

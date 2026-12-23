@@ -503,6 +503,7 @@ export default async function PropertyDetailPage({
 
       <RecordMeta
         createdByName={property.createdBy.name}
+        creatorRemoved={property.creatorRemoved}
         updatedByName={property.updatedBy?.name}
         createdAt={property.createdAt}
         updatedAt={property.updatedAt}

@@ -23,7 +23,8 @@ Delete my account**, after confirming your password. If you sign in with
 GitHub and never set a password, set one with Forgot password first. This removes your
 sign-in details, passkeys, two-factor authentication, notifications, calendar
 feed, preferences and Assistant chats from your server. The household's
-records and documents stay, because they belong to the household. The
+records and documents stay, because they belong to the household; the ones
+you added say "Added by a former member". The
 Security log keeps your email address, and backups made before then still
 contain your account until your administrator's retention setting removes
 them. The only admin has to make someone else an admin first.

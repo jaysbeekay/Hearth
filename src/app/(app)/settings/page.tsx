@@ -209,7 +209,7 @@ export default async function SettingsPage() {
               </p>
               <p>
                 <span className="font-medium">Kept:</span> the household&apos;s records and documents, including
-                the ones you added{otherAdmin && <>, which will show {otherAdmin.name} as the person who added them</>}.
+                the ones you added, which will say &quot;Added by a former member&quot;.
                 Links you shared work until they expire. The Security log keeps your email address, and existing
                 backups still contain your account.
               </p>

@@ -62,6 +62,7 @@ describe("the Delete my account row", () => {
     const html = await row();
     expect(html).toContain(PASSWORD_FIELD);
     expect(html).toContain("on any device");
+    expect(html).toContain("a former member");
   });
 
   it("sends a GitHub member who never set a password to Forgot password", async () => {
