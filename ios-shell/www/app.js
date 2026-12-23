@@ -4717,7 +4717,7 @@ function describeThresholds(days) {
 function thresholdsLine(type, row) {
   if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
   const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
-  return row.reminder_days_before ? words : `${words} (default)`;
+  return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
 }
 
 function renderRecordReminderHealth(type, row) {

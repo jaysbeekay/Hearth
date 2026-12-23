@@ -26,11 +26,12 @@ export type ReminderTone = "neutral" | "warning" | "danger";
  * #360 — a record's Reminders card in one sentence: when the next Reminder goes
  * out, how, and on which thresholds; or why it won't. The household's
  * missing delivery set-up is said once by the card, not here.
+ * `addNoticePeriod`: the text asks for one, so the card can link to it.
  */
 export function reminderSummary(
   health: ReminderHealth,
   dateFormat?: string | null,
-): { tone: ReminderTone; text: string } {
+): { tone: ReminderTone; text: string; addNoticePeriod?: true } {
   if (health.onHold) return { tone: "warning", text: "Reminders are on hold until this record is reviewed." };
   if (health.snoozedUntil) {
     return { tone: "neutral", text: `Snoozed: reminders resume on ${formatDate(health.snoozedUntil, dateFormat)}.` };
@@ -42,7 +43,11 @@ export function reminderSummary(
   // #806 — nothing to be reminded of, and why.
   switch (health.noReminder?.kind) {
     case "no-notice-period":
-      return { tone: "warning", text: "No reminders: this contract renews automatically and has no notice period." };
+      return {
+        tone: "warning",
+        text: "No reminders: this contract renews automatically and has no notice period.",
+        addNoticePeriod: true,
+      };
     case "notice-deadline-passed":
       return {
         tone: "neutral",
