@@ -1298,6 +1298,24 @@ RevenueCat; connected mode is free. Store products, the RevenueCat project,
 where the public SDK keys go, sandbox testing and key rotation are covered in
 [`docs/mobile/revenuecat.md`](docs/mobile/revenuecat.md).
 
+## Mobile app: app lock
+
+Standalone mode has an optional app lock (Settings → App lock, off by
+default). Hearth then asks for Face ID, a fingerprint or the phone's passcode
+when it opens and after a minute in the background, and the app switcher shows
+a plain cover. On Android 12 and older this also blocks screenshots of Hearth.
+
+- It hides the screens. It doesn't add encryption: records are encrypted on
+  the phone with or without it.
+- Reminder notifications still name the record; how much of them shows on the
+  phone's lock screen is set in the phone's own settings.
+- If the phone's passcode is removed, Hearth opens without asking and says so,
+  and locks again once a passcode is set.
+- Connected mode isn't covered.
+
+The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
+`ios-shell/www/app.js`.
+
 ## Mobile app: Siri and Shortcuts (iOS)
 
 The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the

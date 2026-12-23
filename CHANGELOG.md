@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. Reminder notifications still name the record.
+
 ### Changed
 
 - **On a phone, Back is in the top bar** (#816). Records, forms and other
