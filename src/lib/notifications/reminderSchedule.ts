@@ -18,6 +18,7 @@ import {
   daysBetween,
   dueEntries,
   formatDueDate,
+  noticeApplies,
   type CalendarDay,
   type DueContext,
   type DueEntry,
@@ -91,6 +92,26 @@ export function reminderEntries(record: ReminderRecord, ctx: DueContext): DueEnt
       remindableState(entry) &&
       !(record.kind === "contract" && record.renewalType === "AUTO_RENEW" && entry.field === "endDate"),
   );
+}
+
+/** Why a dated record has nothing left to be reminded of (#806). */
+export type NoReminderReason =
+  | { kind: "no-notice-period" }
+  | { kind: "notice-deadline-passed"; renewsOn: CalendarDay }
+  | { kind: "date-passed" };
+
+/**
+ * Why none of a record's dates gets Reminders, or null when one does or it
+ * has no date. `field` narrows a Vehicle to one of its dates.
+ */
+export function noReminderReason(record: ReminderRecord, ctx: DueContext, field?: string): NoReminderReason | null {
+  const ofField = (entry: DueEntry) => !field || entry.field === field;
+  const entry = dueEntries(record, ctx).find(ofField);
+  if (!entry || reminderEntries(record, ctx).some(ofField)) return null;
+  if (entry.daysLeft < 0) return { kind: "date-passed" };
+  if (record.kind !== "contract") return null;
+  // Only an auto-renewing Contract is quiet about a date still ahead.
+  return noticeApplies(record) ? { kind: "notice-deadline-passed", renewsOn: entry.date } : { kind: "no-notice-period" };
 }
 
 /**

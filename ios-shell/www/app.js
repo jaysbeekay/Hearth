@@ -1538,8 +1538,8 @@ function warrantyDueRecord(row) {
 
 // A Covered rego/insurance date goes through vehicleOwnDates (#456/#487): null
 // while the Contract Covers it, or the fixed-term Contract's end once ended.
-function vehicleDueRecordFor(row) {
-  const own = vehicleOwnDates(row);
+function vehicleDueRecordFor(row, today = localTermToday()) {
+  const own = vehicleOwnDates(row, today);
   return {
     kind: "vehicle",
     regoExpiry: rowDueDate(own.rego_expiry),
@@ -1664,15 +1664,15 @@ function vehicleDateLine(row, field) {
 // #487 review — a fixed-term Covering Contract just ends (never Due), so once
 // its end date has passed the Vehicle is uncovered and its date is Overdue
 // from that day, as in the web's Due policy (fixedTermCoverEnds).
-function coverEnded(cover) {
+function coverEnded(cover, today) {
   if (!cover || cover.renewal_type !== "FIXED_TERM") return false;
-  const days = daysUntil(cover.end_date);
-  return days != null && days < 0;
+  const end = rowDueDate(cover.end_date);
+  return end != null && end < today;
 }
 
-function vehicleOwnDates(row) {
+function vehicleOwnDates(row, today) {
   const own = { ...row };
-  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover) ? cover.end_date : null;
+  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover, today) ? cover.end_date : null;
   return own;
 }
 
@@ -1909,10 +1909,31 @@ async function scanIntoForm(form) {
   );
 }
 
-// #789: shown while a Contract's or Warranty's end date is blank.
-function updateEndDateNote(form) {
-  const note = form?.querySelector("[data-no-end-date]");
-  if (note) note.hidden = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+// #806: an auto-renewing Contract reminds before its notice deadline, so
+// without a notice period it gets no Reminders.
+function lacksNoticePeriod(renewalType, days) {
+  return renewalType === "AUTO_RENEW" && !(Number(days) > 0);
+}
+
+// #806: the notice deadline counts back from the end date, so with both
+// missing the note asks for both, in place of the end date note.
+function noticePeriodNote(hasEndDate) {
+  return `This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add ${hasEndDate ? "a notice period" : "an end date and a notice period"} to get reminders.`;
+}
+
+// #789, #806: the notes for what a Contract or Warranty still needs before it
+// can be reminded about, kept up to date as the fields change.
+function updateReminderNotes(form) {
+  const endNote = form?.querySelector("[data-no-end-date]");
+  if (!endNote) return;
+  const hasEndDate = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+  const noticeNote = form.querySelector("[data-no-notice-period]");
+  const needsNotice = Boolean(noticeNote) && lacksNoticePeriod(form.elements.namedItem("renewalType").value, fieldValue(form, "noticePeriodDays"));
+  if (noticeNote) {
+    noticeNote.hidden = !needsNotice;
+    noticeNote.textContent = noticePeriodNote(hasEndDate);
+  }
+  endNote.hidden = hasEndDate || needsNotice;
 }
 
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
@@ -1930,7 +1951,7 @@ function prefillFromScan(form, text) {
     control.value = value;
     if (control.value === value) filled += 1;
   }
-  updateEndDateNote(form);
+  updateReminderNotes(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -2297,6 +2318,10 @@ async function openStandalone() {
     await enterStandaloneApp();
     return;
   }
+  // A check that failed doesn't mean it isn't bought, so Siri keeps its answers.
+  if (!checkFailed) {
+    await writeDueSummary({}, "Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
+  }
   await showPaywall({ checkFailed });
 }
 
@@ -2350,6 +2375,8 @@ async function enterStandaloneApp() {
 
 async function openConnected() {
   show("connected");
+  // #543 covers answering from the server.
+  await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
   if (!ServerConfig) {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
@@ -2434,6 +2461,74 @@ function onIntentWake() {
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
 
+// What Siri answers to "What's due in Hearth" (#542). The Due rules stay
+// here: this writes one ready-made answer per day for the next month, and
+// DueSummary.swift only looks up the phone's date, so an answer asked for
+// after midnight is still right. `otherwise` is what it says on any other
+// day. Only the iPhone app's plugin has these methods.
+const DUE_SUMMARY_VERSION = 1;
+const DUE_SUMMARY_DAYS = 30;
+const DUE_SUMMARY_ITEMS = 5;
+// Whether `cache` holds the records as they are now.
+let dueSummaryReady = false;
+// What the saved summary was worked out from, so moving between screens
+// doesn't work it out again.
+let dueSummaryInput = null;
+
+function dueSummaryText(day, writtenOn) {
+  const due = reminderTargets({ ...dueContext(), today: day })
+    .filter((target) => target.health.enabled && target.entry && target.entry.daysLeft <= DUE_SUMMARY_DAYS)
+    .sort((a, b) => a.entry.daysLeft - b.entry.daysLeft);
+  const overdue = due.filter((target) => target.entry.state === "overdue").length;
+  const counts = [
+    overdue > 0 ? `${overdue} overdue` : "",
+    due.length > overdue ? `${due.length - overdue} due in the next ${DUE_SUMMARY_DAYS} days` : "",
+  ].filter(Boolean);
+  const parts = [due.length === 0 ? `Nothing is due in the next ${DUE_SUMMARY_DAYS} days.` : `${counts.join(" and ")}.`];
+  for (const target of due.slice(0, DUE_SUMMARY_ITEMS)) {
+    const label = target.entry.label.charAt(0).toLowerCase() + target.entry.label.slice(1);
+    parts.push(`${target.title ?? recordTitle(target.type, target.row)}, ${target.kind === "Warranty" ? "warranty " : ""}${label}.`);
+  }
+  if (due.length > DUE_SUMMARY_ITEMS) parts.push(`And ${due.length - DUE_SUMMARY_ITEMS} more.`);
+  const age = dueDaysBetween(writtenOn, day);
+  if (age > 0) parts.push(`Last updated ${age === 1 ? "yesterday" : dueDateText(writtenOn, day)}.`);
+  return parts.join(" ");
+}
+
+async function writeDueSummary(answers, otherwise) {
+  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
+  // The native side deletes the old summary when it can't save the new one,
+  // so Siri then asks to open Hearth rather than giving an old answer.
+  await Intents?.setDueSummary?.({ summary })?.catch((error) => {
+    dueSummaryInput = null;
+    console.warn("Siri summary not saved:", error?.message);
+  });
+}
+
+function refreshDueSummary() {
+  if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
+  const today = localTermToday();
+  const { contracts, products, vehicles, properties, rentalAgreements } = cache;
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  if (input === dueSummaryInput) return;
+  dueSummaryInput = input;
+  const answers = {};
+  for (let offset = 0; offset <= DUE_SUMMARY_DAYS; offset += 1) {
+    const day = dueAddDays(today, offset);
+    answers[day] = dueSummaryText(day, today);
+  }
+  // With no "today" to compare to, dueDateText always gives the year.
+  void writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+}
+
+async function clearDueSummary() {
+  dueSummaryReady = false;
+  dueSummaryInput = null;
+  await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
+}
+
+AppLifecycle?.addListener?.("resume", refreshDueSummary);
+
 async function render() {
   // The backup password is only ever on the Settings screen.
   if (state.route !== "settings" && !state.backupExportRunning) clearPendingBackupPassword();
@@ -2442,6 +2537,8 @@ async function render() {
     state.recordType = "contracts";
     state.recordFilter = "all";
   }
+  dueSummaryReady = true;
+  refreshDueSummary();
   const route = state.route;
   const titleMap = {
     dashboard: "Dashboard",
@@ -2834,8 +2931,7 @@ function renderReminderCard(target) {
 // it's ahead, then its end date unless it auto-renews; nothing reminds once
 // its date has passed; a Cancelled Contract has none. A Covered date (#456,
 // #457) is the Covering Contract's to remind about.
-function reminderTargets() {
-  const ctx = dueContext();
+function reminderTargets(ctx = dueContext()) {
   return [
     ...cache.contracts.flatMap((row) => recordReminderTargets("contracts", row, "Contract", ctx)),
     ...cache.products.flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
@@ -2887,7 +2983,7 @@ function currentTenancyFor(propertyId) {
 // Once a fixed-term Covering Contract has ended, the Vehicle reminds from
 // its end date again (vehicleOwnDates, #487).
 function vehicleReminderTargets(type, row, ctx = dueContext()) {
-  const record = vehicleDueRecordFor(row);
+  const record = vehicleDueRecordFor(row, ctx.today);
   const entries = dueEntries(record, ctx);
   const remindable = dueReminderEntries(record, ctx);
   const covered = vehicleCoverRows(row.id);
@@ -2950,7 +3046,7 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
         nextReminderDate: null,
         sortDate: String(rawDate ?? "9999-12-31").slice(0, 10),
       }
-    : entryReminderHealth(entry, rawDate, thresholds, remindable);
+    : entryReminderHealth(entry, rawDate, thresholds, remindable, lacksNoticePeriod(row.renewal_type, row.notice_period_days));
   const logs = reminderLogsFor(type, row.id, field);
   return {
     type,
@@ -2970,7 +3066,6 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
 
 // Why an entry that has a date gets no Reminder.
 const QUIET_ENTRY_LABELS = {
-  later: ["Renews", "Renews automatically, so its end date needs no reminder."],
   ended: ["Ended", "Fixed term has ended; nothing to remind about."],
   lapsed: ["Lapsed", "Warranty has lapsed; nothing to remind about."],
   "needs-new-end-date": ["Needs new end date", "Renewed automatically; set the new end date."],
@@ -2981,7 +3076,7 @@ function entryDueText(entry) {
   return `${entry.field === "noticeDeadline" ? "Cancel by" : "Due"} ${readableDate(entry.date)}`;
 }
 
-function entryReminderHealth(entry, rawDate, thresholds, remindable) {
+function entryReminderHealth(entry, rawDate, thresholds, remindable, noNoticePeriod) {
   if (!entry) {
     if (!rawDate) return { enabled: false, missing: true, tone: "neutral", label: "No date", summary: "Add a target date before reminders can be planned.", nextReminderDate: null, sortDate: null };
     return { enabled: false, missing: true, tone: "neutral", label: "Invalid date", summary: "The saved date could not be read.", nextReminderDate: null, sortDate: null };
@@ -2989,11 +3084,27 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable) {
   if (thresholds.length === 0) return { enabled: false, missing: true, tone: "neutral", label: "No thresholds", summary: "Add comma-separated reminder days, for example 30,14,7,1.", nextReminderDate: null, sortDate: entry.date };
   const listed = [...thresholds].sort((a, b) => b - a);
   if (entry.state === "overdue") {
-    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}; thresholds ${listed.join(", ")} days.`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}. This date has passed.`, quiet: true, nextReminderDate: null, sortDate: entry.date };
+  }
+  // #806 — an auto-renewing Contract's end date, still ahead.
+  if (!remindable && entry.state === "later") {
+    return {
+      enabled: false,
+      missing: false,
+      quiet: true,
+      noNoticePeriod,
+      tone: noNoticePeriod ? "warning" : "neutral",
+      label: "Renews",
+      summary: noNoticePeriod
+        ? `${entry.label}. No reminders: this contract renews automatically and has no notice period.`
+        : `The notice deadline has passed. This contract renews on ${readableDate(entry.date)}.`,
+      nextReminderDate: null,
+      sortDate: entry.date,
+    };
   }
   if (!remindable) {
     const [label, summary] = QUIET_ENTRY_LABELS[entry.state] ?? ["No reminder", entry.label];
-    return { enabled: false, missing: false, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: false, missing: false, quiet: true, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
   }
   const nextThreshold = listed.find((threshold) => threshold <= entry.daysLeft);
   const nextReminderDate = nextThreshold == null ? localTermToday() : dueAddDays(entry.date, -nextThreshold);
@@ -4060,7 +4171,7 @@ async function clearUnreadableRestoreJournal() {
 // overwritten by it (#226 review). Nothing inside may call run()/runSet()
 // (they wait on the same gate): the commit is a direct executeSet.
 async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = false }) {
-  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode }));
+  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode })).finally(clearDueSummary);
   // From here on the records and files are already restored and committed.
   // Nothing below may throw as if the restore had failed, or the user would
   // be told the phone was left as it was and might restore again.
@@ -4706,6 +4817,7 @@ function renderTradeCsvImportSection(portfolioId) {
 }
 
 function renderDetailRows(type, row) {
+  const thresholds = ["contracts", "products", "vehicles"].includes(type) ? thresholdsLine(type, row) : null;
   const rows = {
     contracts: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
@@ -4715,7 +4827,9 @@ function renderDetailRows(type, row) {
       ["Status", row.status],
       ["Start", readableDate(row.start_date)],
       ["End", readableDate(row.end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
+      ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
+      ["Reminder thresholds", thresholds],
       ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", row.billing_frequency],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
@@ -4723,14 +4837,14 @@ function renderDetailRows(type, row) {
     ],
     products: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
-      ["Manufacturer", row.manufacturer],
+      ["Brand", row.manufacturer],
       ["Model", row.model],
       ["Vendor", row.vendor],
       ["Serial", row.serial_number],
       ["Barcode", row.barcode],
       ["Purchase", readableDate(row.purchase_date)],
       ["Warranty", readableDate(row.warranty_end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Price", money(row.price, row.currency)],
       ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
       ["Notes", row.notes],
@@ -4745,7 +4859,7 @@ function renderDetailRows(type, row) {
       ["Registration expires", vehicleDateLine(row, "rego_expiry")],
       ["Insurance expires", vehicleDateLine(row, "insurance_expiry")],
       ["Next service due", readableDate(row.next_service_due)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Notes", row.notes],
     ],
     vehicleItems: [
@@ -4870,15 +4984,21 @@ function isCopyableDetail(label) {
   return ["Contract number", "Policy number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
 }
 
+function reminderTargetsFor(type, row) {
+  if (type === "contracts") return recordReminderTargets(type, row, "Contract");
+  return type === "products" ? recordReminderTargets(type, row, "Warranty") : vehicleReminderTargets(type, row);
+}
+
+// Left out when no Reminder can go out: the reminder card says why (#806).
+function thresholdsLine(type, row) {
+  if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
+  return row.reminder_days_before || `${householdDefaultReminderDays()} (default)`;
+}
+
 function renderRecordReminderHealth(type, row) {
   if (!["contracts", "products", "vehicles"].includes(type)) return "";
   if (isArchived(row)) return "";
-  const targets =
-    type === "contracts"
-      ? recordReminderTargets(type, row, "Contract")
-      : type === "products"
-        ? recordReminderTargets(type, row, "Warranty")
-        : vehicleReminderTargets(type, row);
+  const targets = reminderTargetsFor(type, row);
   if (targets.length === 0) return "";
   return `
     <div class="subsection">
@@ -4892,6 +5012,7 @@ function renderRecordReminderHealth(type, row) {
             </div>
             <p class="card-meta">${escapeHtml(target.health.summary)}</p>
             <p class="card-meta">${escapeHtml(reminderDeliverySummary(target.health))}</p>
+            ${target.health.noNoticePeriod ? `<div class="actions"><button class="secondary" data-form-type="contracts" data-id="${escapeAttr(row.id)}">Add notice period</button></div>` : ""}
           </article>
         `).join("")}
       </div>
@@ -5331,6 +5452,13 @@ function categoryChoices(current) {
   return current && !CONTRACT_CATEGORIES.includes(current) ? [...CONTRACT_CATEGORIES, current] : CONTRACT_CATEGORIES;
 }
 
+// As on the web (RENEWAL_LABELS in src/lib/utils.ts).
+const RENEWAL_LABELS = new Map([
+  ["AUTO_RENEW", "Auto-renews"],
+  ["MANUAL_RENEWAL", "Manual renewal"],
+  ["FIXED_TERM", "Fixed term (ends, no renewal)"],
+]);
+
 function formFields(type, row) {
   if (type === "contracts") {
     return `
@@ -5342,7 +5470,10 @@ function formFields(type, row) {
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
-        ${row?.renewal_type === "AUTO_RENEW" ? "" : `<p class="muted" data-no-end-date ${row?.end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>`}
+        <p class="muted" data-no-end-date ${row?.end_date || lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
+        <label>Renewal type<select name="renewalType">${[...RENEWAL_LABELS].map(([value, label]) => `<option value="${value}" ${value === (row?.renewal_type ?? "MANUAL_RENEWAL") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Notice period (days)<input name="noticePeriodDays" type="number" min="0" step="1" value="${escapeAttr(row?.notice_period_days ?? "")}" /></label>
+        <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>${noticePeriodNote(Boolean(row?.end_date))}</p>
         <label>Cost<input name="cost" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -5358,7 +5489,7 @@ function formFields(type, row) {
     return `
       <div class="field-grid">
         <label>Description<input name="description" value="${escapeAttr(row?.description)}" required /></label>
-        <label>Manufacturer<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
+        <label>Brand<input name="manufacturer" value="${escapeAttr(row?.manufacturer)}" /></label>
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Vendor<input name="vendor" value="${escapeAttr(row?.vendor)}" /></label>
         <label>Serial number<input name="serialNumber" value="${escapeAttr(row?.serial_number)}" /></label>
@@ -5670,17 +5801,19 @@ async function saveContract(form) {
     extractionConfirmedAt,
     // Without the select (Vehicles hidden) the saved link is kept.
     form.elements.namedItem("vehicleId") ? valueOrNull(fieldValue(form, "vehicleId")) : existing?.vehicle_id ?? null,
+    fieldValue(form, "renewalType") || "MANUAL_RENEWAL",
+    numberOrNull(fieldValue(form, "noticePeriodDays")),
     nowIso(),
   ];
   if (exists) {
     await run(
-      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, updated_at = ?, version = version + 1 WHERE id = ?",
+      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, renewal_type = ?, notice_period_days = ?, updated_at = ?, version = version + 1 WHERE id = ?",
       [...values, id],
     );
   } else {
     await run(
-      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 15), values[15], values[15]],
+      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, renewal_type, notice_period_days, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 17), values[17], values[17]],
     );
   }
   await maybeStoreFormFile(form, "contract", id);
@@ -7161,6 +7294,7 @@ switchModeButton.addEventListener("click", async () => {
   await prefRemove(MODE_KEY);
   state.route = "dashboard";
   show("mode");
+  await clearDueSummary();
 });
 
 backButton.addEventListener("click", goBack);
@@ -7168,6 +7302,7 @@ backButton.addEventListener("click", goBack);
 async function backToModeScreen() {
   await prefRemove(MODE_KEY);
   show("mode");
+  await clearDueSummary();
 }
 
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
@@ -7454,6 +7589,7 @@ mobileView.addEventListener("click", async (event) => {
   if (button.dataset.switchRuntimeMode !== undefined) {
     await prefRemove(MODE_KEY);
     show("mode");
+    await clearDueSummary();
     return;
   }
   if (button.dataset.enableLocalReminders !== undefined) {
@@ -7489,7 +7625,7 @@ mobileView.addEventListener("change", (event) => {
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
-  updateEndDateNote(event.target.closest?.("form"));
+  updateReminderNotes(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");

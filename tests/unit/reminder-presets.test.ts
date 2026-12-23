@@ -79,6 +79,7 @@ describe("thresholdsHint", () => {
 
 const base: ReminderHealth = {
   enabled: true,
+  noReminder: null,
   onHold: false,
   snoozedUntil: null,
   thresholds: [1, 7, 14, 30],
@@ -100,10 +101,10 @@ describe("reminderSummary", () => {
   it("names only the channels sending the next one (#516 review)", () => {
     const both = { ...base, channels: { email: true, ntfy: true, webhook: false, push: false } };
     expect(reminderSummary({ ...both, nextReminder: { ...base.nextReminder!, by: ["NTFY"] } }).text).toBe(
-      "Next reminder 20 Sep 2026 by ntfy · thresholds 30/14/7/1",
+      "Next reminder 20 Sep 2026 by ntfy app · thresholds 30/14/7/1",
     );
     expect(reminderSummary({ ...both, nextReminder: { ...base.nextReminder!, by: ["EMAIL", "NTFY"] } }).text).toBe(
-      "Next reminder 20 Sep 2026 by email + ntfy · thresholds 30/14/7/1",
+      "Next reminder 20 Sep 2026 by email + ntfy app · thresholds 30/14/7/1",
     );
   });
 
