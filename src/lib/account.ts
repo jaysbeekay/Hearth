@@ -7,6 +7,8 @@ const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "";
 const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT ?? "";
 
 export const CHANGELOG_URL = "https://github.com/jaysbeekay/Hearth/blob/main/CHANGELOG.md";
+// #810 — where the sign-in page sends an admin nobody else can let back in.
+export const RECOVERY_URL = "https://github.com/jaysbeekay/Hearth#locked-out-of-your-own-hearth";
 // The same new-issue chooser the Help page links to.
 export const FEEDBACK_URL = "https://github.com/jaysbeekay/Hearth/issues/new/choose";
 

@@ -33,7 +33,10 @@ export type ProductPatch = ClearablePatch<ProductInput> & ProductExtractionField
 
 /** The fields a field-level extraction review can correct (#331). */
 export type ProductReviewCorrections = ClearablePatch<
-  Pick<ProductInput, "description" | "manufacturer" | "price" | "purchaseDate" | "warrantyEndDate">
+  Pick<
+    ProductInput,
+    "description" | "manufacturer" | "price" | "purchaseDate" | "warrantyEndDate" | "model" | "serialNumber" | "vendor"
+  >
 >;
 
 type ProductClient = Pick<Prisma.TransactionClient, "product">;

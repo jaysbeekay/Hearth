@@ -1235,6 +1235,69 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
+test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+  const box = page.locator("#assistant-query");
+  const results = page.locator("#assistant-results");
+  // Read from the page, so a reworded suggestion is checked too.
+  const placeholder = (await box.getAttribute("placeholder")) ?? "";
+  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
+  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
+  expect(suggested.length).toBeGreaterThanOrEqual(7);
+
+  const finds: [RegExp, RegExp][] = [
+    [/^warranty$/, /Laptop/],
+    [/^(rego|registration)$/, /Family Car/],
+    [/^insurance$/, /Family Car/],
+    [/^contract$/, /Broadband Plan/],
+    [/^portfolio$/, /Family Portfolio/],
+  ];
+  // Both words for a registration work, whichever one is suggested.
+  for (const word of new Set([...suggested, "rego", "registration"])) {
+    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
+    expect(record, `no expected record for "${word}"`).toBeDefined();
+    await box.fill(word);
+    await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+
+  // Other kinds, and Search, which shares the lookup.
+  await page.locator("#back-button").click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  for (const [word, record] of [["vehicles", /Family Car/], ["Trip", /Japan Holiday/], ["tenancy", /Alex Tenant/], ["trades", /BUY VAS/]] as const) {
+    await page.locator("#global-search").fill(word);
+    await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+});
+
+test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const laptop = rows.products[0] as Record<string, unknown>;
+    // More Warranties than the 60 results Search shows.
+    for (let i = 0; i < 70; i += 1) rows.products.push({ ...laptop, id: `bulk-${i}`, description: `Gadget ${i}` });
+    (rows.trips[0] as Record<string, unknown>).notes = "Bring the warranty card";
+    Object.assign(rows.vehicles[0] as Record<string, unknown>, { rego_expiry: null, insurance_expiry: null });
+    rows.vehicles.unshift({ id: "vehicle-sold", label: "Sold Van", archived_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-02-01T00:00:00.000Z" });
+  });
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  const cards = page.locator("#search-results .record-card");
+  await page.locator("#global-search").fill("warranty");
+  await expect(cards.first()).toContainText("Japan Holiday");
+  await expect(cards).toHaveCount(60);
+  // Two letters are too few to mean a kind of record.
+  await page.locator("#global-search").fill("wa");
+  await expect(cards.filter({ hasText: "Gadget" })).toHaveCount(0);
+  // A Vehicle with neither date isn't found by them.
+  await page.locator("#global-search").fill("rego");
+  await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
+  // Archived ones come after the household's current ones.
+  await page.locator("#global-search").fill("vehicle");
+  await expect(page.locator('#search-results [data-open-record="vehicles"] h3')).toHaveText(["Family Car", "Sold Van"]);
+});
+
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: /Properties/ }).click();
@@ -1312,11 +1375,14 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
   expect(snapshot?.scheduledNotifications.some((notification) => notification.extra?.recordId === "contract-1")).toBe(false);
+  // #787: an exact alarm would send Android people to its settings page.
+  expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 
@@ -1733,6 +1799,51 @@ test("standalone restore keeps only allowed document types", async ({ page }) =>
   expect(inserted("document-html")?.values).toContain("application/octet-stream");
   expect(inserted("document-html")?.values).not.toContain("text/html");
   expect(inserted("document-png")?.values).toContain("image/png");
+});
+
+// #734 — the other half of #712: opening a restored document never uses a type
+// uploads don't allow, even on a row restored before Restore checked types.
+test("standalone opens a restored text/html document as a plain download type", async ({ page }) => {
+  await openBackupSettings(page);
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const rows: Record<string, unknown>[] = harness.rowsByTable.documents;
+    rows.push({ ...rows[0], id: "document-html", owner_type: "contract", owner_id: "contract-1", filename: "crafted.html", mime_type: "text/html", version: 1 });
+  });
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+
+  const opened = await page.evaluateHandle(() => {
+    const blobTypes = new Map<string, string>();
+    const types: (string | undefined)[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      const url = createObjectURL(blob);
+      blobTypes.set(url, blob.type);
+      return url;
+    };
+    window.open = (url) => {
+      types.push(blobTypes.get(String(url)));
+      return null;
+    };
+    return types;
+  });
+  const openButton = documentCard(page, "crafted.html").getByRole("button", { name: "Open", exact: true });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream"]);
+
+  // The same document as an older restore left it, with the backup's type.
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const row = (harness.rowsByTable.documents as Record<string, unknown>[]).find((candidate) => candidate.id === "document-html");
+    if (!row) throw new Error("document-html was not restored");
+    row.mime_type = "text/html";
+  });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream", "application/octet-stream"]);
 });
 
 test("standalone Merge keeps a local edit that ties on version unless the backup's is later", async ({ page }) => {
