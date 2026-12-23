@@ -1295,9 +1295,7 @@ test("standalone Search lists records that say the word before ones that are onl
   await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
   // Archived ones come after the household's current ones.
   await page.locator("#global-search").fill("vehicle");
-  await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toContainText("Family Car");
-  await expect(cards.last()).toContainText("Sold Van");
+  await expect(page.locator('#search-results [data-open-record="vehicles"] h3')).toHaveText(["Family Car", "Sold Van"]);
 });
 
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {
