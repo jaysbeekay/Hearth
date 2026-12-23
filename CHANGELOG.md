@@ -13,6 +13,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
+- **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
+  "Track a warranty" and "Track a contract" replace "Add a record manually" and
+  the module buttons beside it. "Track car insurance" opens the contract form
+  with that category chosen, whether or not Vehicles is on.
 
 ### Security
 
