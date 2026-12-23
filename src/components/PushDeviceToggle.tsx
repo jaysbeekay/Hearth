@@ -71,6 +71,8 @@ export function PushDeviceToggle({ vapidPublicKey, devices }: { vapidPublicKey: 
   const [thisDevice, setThisDevice] = useState<string | null>(null);
   const [state, setState] = useState<PushActionState>(null);
   const [pending, startTransition] = useTransition();
+  // #819 — subscribing can take seconds, so the button says it has started.
+  const [turningOn, setTurningOn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,6 +123,7 @@ export function PushDeviceToggle({ vapidPublicKey, devices }: { vapidPublicKey: 
 
   function enable() {
     if (!vapidPublicKey) return;
+    setTurningOn(true);
     startTransition(async () => {
       try {
         const permission = await Notification.requestPermission();
@@ -144,6 +147,8 @@ export function PushDeviceToggle({ vapidPublicKey, devices }: { vapidPublicKey: 
         if (!result?.error) setStatus("on");
       } catch (error) {
         setState(errorMessage(error, "This browser couldn't turn on push."));
+      } finally {
+        setTurningOn(false);
       }
     });
   }
@@ -206,7 +211,7 @@ export function PushDeviceToggle({ vapidPublicKey, devices }: { vapidPublicKey: 
           ) : (
             <button type="button" className={buttonClass("primary")} onClick={enable} disabled={pending}>
               <BellRing size={16} aria-hidden />
-              Notify this device
+              {turningOn ? "Turning on…" : "Notify this device"}
             </button>
           )}
         </div>

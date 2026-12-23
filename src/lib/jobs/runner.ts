@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { refreshAllPortfolioPrices } from "@/lib/prices";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
-import { readDocument, readProductDocument, readInboxDocument } from "@/lib/storage";
+import { readDocument, readProductDocument } from "@/lib/storage";
+import { giveUpInboxExtractedTextCommand, recordInboxExtractedTextCommand } from "@/lib/commands/inboxDocuments";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { runBackup } from "@/lib/backup/scheduler";
 import { runEmailIngestion } from "@/lib/emailIngestion/scheduler";
@@ -270,8 +271,7 @@ async function settleFailedOcr(payload: string, error: unknown) {
       const { giveUpExtractedTextCommand } = await import("@/lib/commands/documents");
       await giveUpExtractedTextCommand(kind === "contract" ? "CONTRACT" : "PRODUCT", id);
     } else if (kind === "inbox" && typeof id === "string") {
-      // No Inbox command yet (#762): written directly, like its other writes.
-      await prisma.inboxDocument.updateMany({ where: { id, extractionStatus: "PENDING" }, data: { extractionStatus: "FAILED" } });
+      await giveUpInboxExtractedTextCommand(id);
     }
   } catch (settleError) {
     console.error("[jobs] couldn't settle a failed text extraction", settleError);
@@ -291,10 +291,7 @@ async function processOcr(payload: ExtractionJobPayload) {
     );
     return;
   }
-  // Inbox Documents have no command yet: import, email ingestion and the
-  // inbox fallback all write them directly too.
-  const text = await extractSearchableText(await readInboxDocument(payload.storedName), payload.mimeType);
-  await prisma.inboxDocument.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
+  await recordInboxExtractedTextCommand(payload.id);
 }
 
 export async function runPendingJobs(limit = 4, options: RunOptions = {}): Promise<void> {
