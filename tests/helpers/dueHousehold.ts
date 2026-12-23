@@ -79,6 +79,7 @@ export async function seedDueHousehold() {
   await prisma.vehicleItem.createMany({
     data: [
       { id: "car-tyres", vehicleId: "car", type: "SERVICE", title: "New tyres", date: day("2026-11-09") },
+      { id: "car-receipt", vehicleId: "car", type: "PURCHASE", title: "Purchase receipt", date: day("2026-12-01") },
       { id: "car-past", vehicleId: "car", type: "SERVICE", title: "Oil change", date: day("2026-09-01") },
       { id: "sold-past", vehicleId: "sold", type: "SERVICE", title: "Sold car service", date: day("2026-11-09") },
       { id: "car-binned", vehicleId: "car", type: "SERVICE", title: "Binned service", date: day("2026-11-09"), deletedAt: gone },

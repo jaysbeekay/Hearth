@@ -105,8 +105,10 @@ function contractEvents({ row, entries }: Extract<LoadedDueRecord, { kind: "cont
 
 /** The events of one Due record's dates, past and ahead. */
 function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
-  // A Covered date is its Contract's own event. (Once a fixed-term Contract
-  // has ended, the Vehicle or Tenancy has an entry for that date again.)
+  // A Covered date is its Contract's own event, so it's left out here. That
+  // still holds once a fixed-term Contract has ended: the Due policy then
+  // gives the Vehicle or Tenancy an Overdue entry on the Contract's end date,
+  // which would show that day twice.
   const covered: readonly string[] = ("coveredFields" in loaded.record && loaded.record.coveredFields) || [];
   const entries = loaded.entries.filter((e) => !covered.includes(e.field));
   switch (loaded.kind) {
