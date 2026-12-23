@@ -1235,6 +1235,69 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
+test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+  const box = page.locator("#assistant-query");
+  const results = page.locator("#assistant-results");
+  // Read from the page, so a reworded suggestion is checked too.
+  const placeholder = (await box.getAttribute("placeholder")) ?? "";
+  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
+  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
+  expect(suggested.length).toBeGreaterThanOrEqual(7);
+
+  const finds: [RegExp, RegExp][] = [
+    [/^warranty$/, /Laptop/],
+    [/^(rego|registration)$/, /Family Car/],
+    [/^insurance$/, /Family Car/],
+    [/^contract$/, /Broadband Plan/],
+    [/^portfolio$/, /Family Portfolio/],
+  ];
+  // Both words for a registration work, whichever one is suggested.
+  for (const word of new Set([...suggested, "rego", "registration"])) {
+    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
+    expect(record, `no expected record for "${word}"`).toBeDefined();
+    await box.fill(word);
+    await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+
+  // Other kinds, and Search, which shares the lookup.
+  await page.locator("#back-button").click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  for (const [word, record] of [["vehicles", /Family Car/], ["Trip", /Japan Holiday/], ["tenancy", /Alex Tenant/], ["trades", /BUY VAS/]] as const) {
+    await page.locator("#global-search").fill(word);
+    await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+});
+
+test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const laptop = rows.products[0] as Record<string, unknown>;
+    // More Warranties than the 60 results Search shows.
+    for (let i = 0; i < 70; i += 1) rows.products.push({ ...laptop, id: `bulk-${i}`, description: `Gadget ${i}` });
+    (rows.trips[0] as Record<string, unknown>).notes = "Bring the warranty card";
+    Object.assign(rows.vehicles[0] as Record<string, unknown>, { rego_expiry: null, insurance_expiry: null });
+    rows.vehicles.unshift({ id: "vehicle-sold", label: "Sold Van", archived_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-02-01T00:00:00.000Z" });
+  });
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  const cards = page.locator("#search-results .record-card");
+  await page.locator("#global-search").fill("warranty");
+  await expect(cards.first()).toContainText("Japan Holiday");
+  await expect(cards).toHaveCount(60);
+  // Two letters are too few to mean a kind of record.
+  await page.locator("#global-search").fill("wa");
+  await expect(cards.filter({ hasText: "Gadget" })).toHaveCount(0);
+  // A Vehicle with neither date isn't found by them.
+  await page.locator("#global-search").fill("rego");
+  await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
+  // Archived ones come after the household's current ones.
+  await page.locator("#global-search").fill("vehicle");
+  await expect(page.locator('#search-results [data-open-record="vehicles"] h3')).toHaveText(["Family Car", "Sold Van"]);
+});
+
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: /Properties/ }).click();
