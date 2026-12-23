@@ -140,6 +140,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **Date fields stay inside their card in the iPhone app's standalone mode**
+  (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
