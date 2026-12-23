@@ -1,10 +1,7 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
-import {
-  findCompanyLine,
-  findCost,
-  findLabeledDate,
-} from "@/lib/documents/textHeuristics";
+import { findCost, findLabeledDate } from "@/lib/documents/textHeuristics";
+import { findManufacturer, findModel, findSerialNumber } from "@/lib/documents/invoiceFieldExtraction";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -47,7 +44,10 @@ function findInventoryCategory(text: string): string | undefined {
 export function heuristicExtract(text: string): ExtractedInventoryItemFields {
   return {
     category: findInventoryCategory(text),
-    brand: findCompanyLine(text),
+    // The rules a Warranty uses: the first company-like line is the shop (#802).
+    brand: findManufacturer(text),
+    model: findModel(text),
+    serialNumber: findSerialNumber(text),
     purchaseDate: findLabeledDate(text, /(purchase date|date|invoice date|sale date)/i),
     purchasePrice: findCost(text),
   };

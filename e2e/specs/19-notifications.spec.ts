@@ -142,7 +142,7 @@ test("a tenancy's lease end delivers a tenancy.expiring webhook and shows on the
     await page.locator("main button[type=submit]").click();
     await expect(page.locator("body")).toContainText("Use a comma-separated list of non-negative numbers");
     // The Default preset (blank) means the household default.
-    await page.getByText(/^Default · /).click();
+    await page.getByText(/^Default \(/).click();
     await page.locator("main button[type=submit]").click();
     await page.waitForURL(/\/rental$/);
 
@@ -204,4 +204,31 @@ test("turning push on and off from the Turn on reminders screen", async ({ page 
   await page.reload();
   await expect(device.getByRole("button", { name: "Notify this device" })).toBeVisible();
   await expect(health).not.toContainText("1 device");
+});
+
+// #819 — turning push on takes a moment (the browser, then the server), so
+// the button says so at once, and a toast confirms it as soon as it's saved.
+test("turning push on in My account says so straight away", async ({ page }) => {
+  await stubPushManager(page);
+  await page.goto("/settings#notifications");
+  const device = page.getByTestId("push-device");
+  const notify = device.getByRole("button", { name: "Notify this device" });
+  await expect(notify).toBeVisible();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/settings", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await notify.click();
+  await expect(device.getByRole("button", { name: "Turning on…" })).toBeDisabled();
+  release();
+
+  await expect(page.locator("[data-toast]")).toContainText("Reminders will show up on this device.");
+  await expect(device).toContainText("Push reminders are on for this device.");
+  await expect(page.locator("#notifications")).toContainText("1 device");
+
+  await device.getByRole("button", { name: "Turn off" }).click();
+  await expect(notify).toBeVisible();
 });

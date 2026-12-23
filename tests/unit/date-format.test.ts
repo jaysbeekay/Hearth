@@ -15,7 +15,7 @@ const DATED: { key: Extract<DueLabel, { date: string }>["key"]; text: string }[]
   { key: "renews", text: "Renews" },
   { key: "expires", text: "Expires" },
   { key: "ends", text: "Ends" },
-  { key: "regoDue", text: "Rego due" },
+  { key: "regoDue", text: "Registration due" },
   { key: "insuranceDue", text: "Insurance due" },
   { key: "serviceDue", text: "Service due" },
   { key: "leaseEnds", text: "Lease ends" },
@@ -49,7 +49,7 @@ describe("Due labels in the viewer's date format", () => {
     for (const dateFormat of ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"]) {
       expect(label({ key: "expiredAgo", days: 5 }, dateFormat)).toBe("Expired 5 days ago");
       expect(label({ key: "expiredAgo", days: 1 }, dateFormat)).toBe("Expired yesterday");
-      expect(label({ key: "regoExpiredAgo", days: 3 }, dateFormat)).toBe("Rego expired 3 days ago");
+      expect(label({ key: "regoExpiredAgo", days: 3 }, dateFormat)).toBe("Registration expired 3 days ago");
       expect(label({ key: "insuranceExpiredAgo", days: 1 }, dateFormat)).toBe("Insurance expired yesterday");
       expect(label({ key: "serviceOverdue", days: 1 }, dateFormat)).toBe("Service overdue by 1 day");
       expect(label({ key: "serviceOverdue", days: 9 }, dateFormat)).toBe("Service overdue by 9 days");
@@ -75,7 +75,7 @@ describe("Due labels in the viewer's date format", () => {
     }
     expect(entries.map((e) => formatDueLabel(e, { dateFormat: "MM/DD/YYYY" }))).toEqual([
       "Insurance expired 4 days ago",
-      "Rego due Nov 3",
+      "Registration due Nov 3",
       "Service due Jan 5, 2027",
     ]);
   });

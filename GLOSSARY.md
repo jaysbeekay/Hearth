@@ -37,6 +37,14 @@ _Avoid_: Home, house
 **Vehicle**:
 A car, motorbike or other registered vehicle the household owns.
 
+**Registration**:
+A Vehicle's right to be on the road, which runs out on a date. This is the word people see, whatever the country; the stored field keeps the name regoExpiry. The Contract that pays for it has Category registration.
+_Avoid_: Rego, licence disc, road tax
+
+**Policy number**:
+What an insurance-category Contract's contract number is called on its form and its page, because that is what the document says. Search and CSV exports call it Contract number for every Category.
+_Avoid_: Reference, №
+
 **Service record**:
 A record of work done or money spent on a Vehicle, such as a service, repair, roadworthy or modification.
 _Avoid_: Vehicle item
@@ -148,17 +156,17 @@ The household's queue of things to act on, split into Due and Housekeeping.
 _Avoid_: Alerts, tasks, to-do
 
 **Due**:
-A Needs attention entry whose date is within its due-soon window or has passed and still needs action. Only Contracts (the notice deadline, then the end date unless the Contract auto-renews, or a Cost review), Warranties, a Vehicle's rego, insurance and service dates, and a Tenancy's lease end before it passes can be Due; Cancelled Contracts, Ended Contracts and Lapsed Warranties never are. Days are counted in the household's day, not any one person's.
+A Needs attention entry whose date is within its due-soon window or has passed and still needs action. Only Contracts (the notice deadline, then the end date unless the Contract auto-renews, or a Cost review), Warranties, a Vehicle's registration, insurance and service dates, and a Tenancy's lease end before it passes can be Due; Cancelled Contracts, Ended Contracts and Lapsed Warranties never are. Days are counted in the household's day, not any one person's.
 
 **Due entry**:
-One dated obligation of a record: a Contract's notice deadline, end date or Cost review, a Warranty's end date, one of a Vehicle's rego, insurance or service dates, or a Tenancy's lease end. A record has one Due entry per such date, each with its own state.
+One dated obligation of a record: a Contract's notice deadline, end date or Cost review, a Warranty's end date, one of a Vehicle's registration, insurance or service dates, or a Tenancy's lease end. A record has one Due entry per such date, each with its own state.
 
 **Due-soon window**:
 How far ahead of its date a record becomes Due: its largest Reminder threshold, so a record enters Needs attention when its first Reminder goes out.
 _Avoid_: Expiring soon (as a fixed 30 days)
 
 **Overdue**:
-A Due entry whose date has passed, such as an Expired Contract or a Vehicle's rego that has run out.
+A Due entry whose date has passed, such as an Expired Contract or a Vehicle's registration that has run out.
 
 **Housekeeping**:
 A Needs attention entry about a record that needs tidying rather than a date, such as missing details, a Document waiting in the Inbox, a record that Needs review, an auto-renewing Contract past its end date that needs its new end date, or a Tenancy past its lease end that needs its new lease end.
