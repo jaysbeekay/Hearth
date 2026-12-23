@@ -15,9 +15,19 @@ test("a warranty in a three-decimal currency keeps its price", async ({ page }) 
   const currency = page.locator("#currency");
   await expect(currency.locator("optgroup")).toHaveCount(2);
   await expect(currency.locator("option")).toHaveCount(154);
+  // The price takes as many decimals as the currency picked (#912 review).
+  const price = page.locator("#price");
+  const refused = () => price.evaluate((input: HTMLInputElement) => input.validity.stepMismatch);
+  await currency.selectOption("AUD");
+  await price.fill("12.345");
+  await expect.poll(refused).toBe(true);
+  await currency.selectOption("JPY");
+  await price.fill("12.5");
+  await expect.poll(refused).toBe(true);
   await currency.selectOption({ label: "KWD — Kuwaiti Dinar" });
   await page.locator("#description").fill("Dinar kettle");
-  await page.locator("#price").fill("12.345");
+  await price.fill("12.345");
+  await expect.poll(refused).toBe(false);
   await page.locator('form:has(#description) button[type="submit"]').click();
 
   await page.waitForURL(/\/products\/(?!new$)[^/]+$/);

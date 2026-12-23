@@ -14,7 +14,7 @@
 import { prisma } from "@/lib/prisma";
 import { CATEGORY_LABELS, daysUntil, formatPropertyAddress, monthlyEquivalent } from "@/lib/utils";
 import { getDueContext, getHouseholdCurrency, getHouseholdToday } from "@/lib/appSettings";
-import { currencyDecimals } from "@/lib/currencies";
+import { roundMoney } from "@/lib/currencies";
 import { currencyCodeSchema, isCurrencyCode } from "@/lib/currencyCodes";
 import { calendarDayOf, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { COVERING_CONTRACTS, withVehicleCovers } from "@/lib/covers";
@@ -288,12 +288,6 @@ interface ContractRow {
   renewalType: string;
   status: string;
   reminderDaysBefore: string | null;
-}
-
-/** `n` rounded to the currency's decimals (2 for AUD, 0 for JPY, 3 for KWD). */
-function roundMoney(n: number, currency: string): number {
-  const scale = 10 ** currencyDecimals(currency);
-  return Math.round(n * scale) / scale;
 }
 
 /**

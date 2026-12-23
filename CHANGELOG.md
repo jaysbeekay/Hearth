@@ -205,8 +205,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   they now have all 154 in use, with the same 20 at the top. This covers
   records, your own preference, the household currency and the phone app, where
   Currency was a text box. A record saved in a currency that isn't listed keeps
-  it. Amounts take, and show, three decimals where the currency has them, such
-  as KWD.
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
 
 ## [0.22.1] - 2026-12-20
 

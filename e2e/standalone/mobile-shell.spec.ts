@@ -1265,6 +1265,25 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
     return (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest?.sqliteRuns ?? [];
   });
   expect(runs.some((run) => run.statement.includes("INSERT INTO rental_statements") && run.values.includes("property-1") && run.values.includes(2375))).toBe(true);
+
+  // Amounts take as many decimals as the currency picked, and an amount worked
+  // out from them is rounded to the same (#912 review).
+  await page.locator('button[data-form-type="rentalStatements"]').click();
+  await page.locator('input[name="statementDate"]').fill("2099-04-01");
+  const gross = page.locator('input[name="grossRent"]');
+  await gross.fill("12.345");
+  const refused = () => gross.evaluate((input: HTMLInputElement) => input.validity.stepMismatch);
+  expect(await refused()).toBe(true);
+  await page.locator('select[name="currency"]').selectOption("KWD");
+  expect(await refused()).toBe(false);
+  await page.locator('input[name="managementFee"]').fill("0.1");
+  await page.locator('form[data-save-type="rentalStatements"]').getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Saved");
+  const saved = await page.evaluate(() =>
+    (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } })
+      .__hearthStandaloneTest?.sqliteRuns.findLast((run) => run.statement.includes("INSERT INTO rental_statements"))?.values,
+  );
+  expect(saved).toEqual(expect.arrayContaining([12.345, 0.1, 12.245, "KWD"]));
 });
 
 test("standalone shell exposes 0.16 document parity actions", async ({ page }) => {

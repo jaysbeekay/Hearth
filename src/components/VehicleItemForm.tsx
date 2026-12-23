@@ -17,6 +17,7 @@ import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -179,13 +180,12 @@ export function VehicleItemForm({
         </Field>
 
         <Field label="Cost" htmlFor="cost">
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="any"
+            currency={state?.values?.currency ?? item?.currency ?? defaultCurrency}
             defaultValue={state?.values?.cost ?? moneyInputValue(item?.cost, item?.currency)}
             className={inputClass}
           />

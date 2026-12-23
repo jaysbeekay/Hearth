@@ -179,3 +179,37 @@ export function currencyDecimals(currency: string | null | undefined): number {
   if (NO_DECIMALS.has(code)) return 0;
   return THREE_DECIMALS.has(code) ? 3 : 2;
 }
+
+function isListed(currency: string): boolean {
+  return Object.hasOwn(CURRENCY_NAMES, currency.toUpperCase());
+}
+
+/** `n` rounded to the currency's decimals (2 for AUD, 0 for JPY, 3 for KWD). */
+export function roundMoney(n: number, currency: string): number {
+  const scale = 10 ** currencyDecimals(currency);
+  return Math.round(n * scale) / scale || 0;
+}
+
+/**
+ * An amount as it's saved: rounded to its currency's decimals, so the figure
+ * on screen is the figure the totals use. Only for whole amounts (a cost, a
+ * price, a fee), not a unit price, quantity, rate or percentage. An amount in
+ * a currency that isn't listed is left alone, since its decimals aren't known.
+ */
+export function capAmount(amount: number, currency: string): number {
+  if (!isListed(currency)) return amount;
+  return roundMoney(amount, currency);
+}
+
+/**
+ * The `step` of an amount field, so the browser refuses more decimals than the
+ * currency has. "any" when the saved amount is already finer, which would
+ * otherwise block the form until someone changed it; capAmount rounds it.
+ */
+export function amountStep(currency: string | null | undefined, saved?: string | number | null): string {
+  const code = currency || "AUD";
+  if (!isListed(code)) return "any";
+  const amount = Number(saved ?? 0);
+  if (Number.isFinite(amount) && capAmount(amount, code) !== amount) return "any";
+  return (10 ** -currencyDecimals(code)).toFixed(currencyDecimals(code));
+}

@@ -973,6 +973,11 @@ function numberOrNull(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+// An amount field, rounded to its currency (capAmount).
+function amountOrNull(form, name, currency) {
+  return capAmount(numberOrNull(fieldValue(form, name)), currency || defaultCurrency());
+}
+
 // A Contract's, Warranty's or Vehicle's own thresholds, normalised, or null
 // when blank or unreadable, so the household default applies (#536), as
 // on the web, where a blank field means "none of its own".
@@ -1058,6 +1063,21 @@ function currencyDecimals(currency) {
   const code = String(currency ?? "").toUpperCase();
   if (NO_DECIMALS.includes(code)) return 0;
   return THREE_DECIMALS.includes(code) ? 3 : 2;
+}
+
+// An amount as it's saved, rounded to its currency's decimals, and the step of
+// its field. Both mirror src/lib/currencies.ts, which says why.
+function capAmount(amount, currency) {
+  if (amount == null || !Object.hasOwn(CURRENCIES, currency.toUpperCase())) return amount;
+  const scale = 10 ** currencyDecimals(currency);
+  return Math.round(amount * scale) / scale || 0;
+}
+
+function amountStep(currency, saved) {
+  if (!Object.hasOwn(CURRENCIES, currency.toUpperCase())) return "any";
+  const amount = Number(saved ?? 0);
+  if (Number.isFinite(amount) && capAmount(amount, currency) !== amount) return "any";
+  return (10 ** -currencyDecimals(currency)).toFixed(currencyDecimals(currency));
 }
 
 function money(amount, currency = "AUD") {
@@ -5221,7 +5241,7 @@ function formFields(type, row) {
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
-        <label>Cost<input name="cost" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
+        <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review — hold reminders until confirmed</label>
@@ -5243,7 +5263,7 @@ function formFields(type, row) {
         <label>Barcode<input name="barcode" value="${escapeAttr(row?.barcode)}" /></label>
         <label>Purchase date<input name="purchaseDate" type="date" value="${escapeAttr(dateInputValue(row?.purchase_date))}" /></label>
         <label>Warranty end<input name="warrantyEndDate" type="date" value="${escapeAttr(dateInputValue(row?.warranty_end_date))}" /></label>
-        <label>Price<input name="price" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.price, row?.currency))}" /></label>
+        <label>Price<input name="price" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.price)}" data-amount value="${escapeAttr(moneyInputValue(row?.price, row?.currency))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review — hold reminders until confirmed</label>
         ${propertyPickerOrHint(propertyId)}
@@ -5276,7 +5296,7 @@ function formFields(type, row) {
         <label>Title<input name="title" value="${escapeAttr(row?.title)}" required /></label>
         <label>Provider<input name="provider" value="${escapeAttr(row?.provider)}" /></label>
         <label>Date<input name="date" type="date" value="${escapeAttr(dateInputValue(row?.date))}" /></label>
-        <label>Cost<input name="cost" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
+        <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
     `;
@@ -5291,7 +5311,7 @@ function formFields(type, row) {
         <label>Postcode<input name="postcode" value="${escapeAttr(row?.postcode)}" /></label>
         <label>Country<input name="country" value="${escapeAttr(row?.country ?? "Australia")}" /></label>
         <label>Occupancy<select name="occupancyStatus">${options(["OWNER_OCCUPIED", "RENTED", "VACANT"], row?.occupancy_status ?? "OWNER_OCCUPIED")}</select></label>
-        <label>Estimated value<input name="estimatedValue" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.estimated_value, row?.currency))}" /></label>
+        <label>Estimated value<input name="estimatedValue" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.estimated_value)}" data-amount value="${escapeAttr(moneyInputValue(row?.estimated_value, row?.currency))}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
     `;
@@ -5303,7 +5323,7 @@ function formFields(type, row) {
         <label>Title<input name="title" value="${escapeAttr(row?.title)}" required /></label>
         <label>Provider<input name="provider" value="${escapeAttr(row?.provider)}" /></label>
         <label>Date<input name="date" type="date" value="${escapeAttr(dateInputValue(row?.date))}" /></label>
-        <label>Cost<input name="cost" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
+        <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Tax deductible<select name="isTaxDeductible">${options(["NO", "YES"], row?.is_tax_deductible ? "YES" : "NO")}</select></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
@@ -5315,11 +5335,11 @@ function formFields(type, row) {
       <div class="field-grid">
         <input name="propertyId" type="hidden" value="${escapeAttr(propertyId)}" />
         <label>Tenant name<input name="tenantName" value="${escapeAttr(row?.tenant_name)}" /></label>
-        <label>Weekly rent<input name="weeklyRent" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.weekly_rent, row?.currency))}" required /></label>
+        <label>Weekly rent<input name="weeklyRent" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.weekly_rent)}" data-amount value="${escapeAttr(moneyInputValue(row?.weekly_rent, row?.currency))}" required /></label>
         <label>Management fee %<input name="managementFeePercent" type="number" min="0" step="0.01" value="${escapeAttr(row?.management_fee_percent ?? "")}" /></label>
         <label>Lease start<input name="leaseStart" type="date" value="${escapeAttr(dateInputValue(row?.lease_start))}" /></label>
         <label>Lease end<input name="leaseEnd" type="date" value="${escapeAttr(dateInputValue(row?.lease_end))}" /></label>
-        <label>Bond amount<input name="bondAmount" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.bond_amount, row?.currency))}" /></label>
+        <label>Bond amount<input name="bondAmount" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.bond_amount)}" data-amount value="${escapeAttr(moneyInputValue(row?.bond_amount, row?.currency))}" /></label>
         <label>Currency<select name="currency">${currencyOptions(row?.currency ?? defaultCurrency())}</select></label>
         <label>Linked contract<select name="contractId">${contractOptions(row?.contract_id)}</select></label>
         <label>Reminder thresholds (days before lease end)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -5335,10 +5355,10 @@ function formFields(type, row) {
         <label>Period start<input name="periodStart" type="date" value="${escapeAttr(dateInputValue(row?.period_start))}" /></label>
         <label>Period end<input name="periodEnd" type="date" value="${escapeAttr(dateInputValue(row?.period_end))}" /></label>
         <label>Statement date<input name="statementDate" type="date" value="${escapeAttr(dateInputValue(row?.statement_date))}" /></label>
-        <label>Gross rent<input name="grossRent" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.gross_rent, row?.currency))}" /></label>
-        <label>Management fee<input name="managementFee" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.management_fee, row?.currency))}" /></label>
-        <label>Other deductions<input name="otherDeductions" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.other_deductions, row?.currency))}" /></label>
-        <label>Net amount<input name="netAmount" type="number" step="any" value="${escapeAttr(moneyInputValue(row?.net_amount, row?.currency))}" /></label>
+        <label>Gross rent<input name="grossRent" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.gross_rent)}" data-amount value="${escapeAttr(moneyInputValue(row?.gross_rent, row?.currency))}" /></label>
+        <label>Management fee<input name="managementFee" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.management_fee)}" data-amount value="${escapeAttr(moneyInputValue(row?.management_fee, row?.currency))}" /></label>
+        <label>Other deductions<input name="otherDeductions" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.other_deductions)}" data-amount value="${escapeAttr(moneyInputValue(row?.other_deductions, row?.currency))}" /></label>
+        <label>Net amount<input name="netAmount" type="number" step="${amountStep(row?.currency ?? defaultCurrency(), row?.net_amount)}" data-amount value="${escapeAttr(moneyInputValue(row?.net_amount, row?.currency))}" /></label>
         <label>Currency<select name="currency">${currencyOptions(row?.currency ?? defaultCurrency())}</select></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
@@ -5353,7 +5373,7 @@ function formFields(type, row) {
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Serial number<input name="serialNumber" value="${escapeAttr(row?.serial_number)}" /></label>
         <label>Purchase date<input name="purchaseDate" type="date" value="${escapeAttr(dateInputValue(row?.purchase_date))}" /></label>
-        <label>Purchase price<input name="purchasePrice" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.purchase_price, row?.currency))}" /></label>
+        <label>Purchase price<input name="purchasePrice" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.purchase_price)}" data-amount value="${escapeAttr(moneyInputValue(row?.purchase_price, row?.currency))}" /></label>
         <label>Location<input name="location" value="${escapeAttr(row?.location)}" /></label>
         <label>Warranty<select name="warrantyProductId">${productOptions(row?.warranty_product_id)}</select></label>
         <label class="checkbox-row"><input name="warrantyRegistered" type="checkbox" ${row?.warranty_registered ? "checked" : ""} /> Warranty registered with manufacturer</label>
@@ -5383,7 +5403,7 @@ function formFields(type, row) {
         <label>Start<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
         <label>Location<input name="location" value="${escapeAttr(row?.location)}" /></label>
-        <label>Cost<input name="cost" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
+        <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
     `;
@@ -5550,7 +5570,7 @@ async function saveContract(form) {
     valueOrNull(fieldValue(form, "contractNumber")),
     valueOrNull(fieldValue(form, "startDate")),
     valueOrNull(fieldValue(form, "endDate")),
-    numberOrNull(fieldValue(form, "cost")),
+    amountOrNull(form, "cost", existing?.currency),
     valueOrNull(fieldValue(form, "billingFrequency")),
     valueOrNull(fieldValue(form, "status")) ?? "ACTIVE",
     valueOrNull(fieldValue(form, "contactEmail")),
@@ -5591,7 +5611,7 @@ async function saveProduct(form) {
     valueOrNull(fieldValue(form, "barcode")),
     valueOrNull(fieldValue(form, "purchaseDate")),
     valueOrNull(fieldValue(form, "warrantyEndDate")),
-    numberOrNull(fieldValue(form, "price")),
+    amountOrNull(form, "price", existing?.currency),
     valueOrNull(fieldValue(form, "notes")),
     reminderDaysOrDefault(fieldValue(form, "reminderDaysBefore")),
     extractionPending,
@@ -5656,7 +5676,7 @@ async function saveVehicleItem(form) {
     valueOrNull(fieldValue(form, "title")),
     valueOrNull(fieldValue(form, "provider")),
     valueOrNull(fieldValue(form, "date")),
-    numberOrNull(fieldValue(form, "cost")),
+    amountOrNull(form, "cost", getRecord("vehicleItems", id)?.currency),
     valueOrNull(fieldValue(form, "notes")),
     nowIso(),
   ];
@@ -5688,7 +5708,7 @@ async function saveProperty(form) {
     valueOrNull(fieldValue(form, "notes")),
     occupancy === "RENTED" ? 1 : 0,
     occupancy,
-    numberOrNull(fieldValue(form, "estimatedValue")),
+    amountOrNull(form, "estimatedValue", getRecord("properties", id)?.currency),
     nowIso(),
   ];
   if (exists) {
@@ -5710,7 +5730,7 @@ async function saveHomeItem(form) {
     valueOrNull(fieldValue(form, "title")),
     valueOrNull(fieldValue(form, "provider")),
     valueOrNull(fieldValue(form, "date")),
-    numberOrNull(fieldValue(form, "cost")),
+    amountOrNull(form, "cost", getRecord("homeItems", id)?.currency),
     fieldValue(form, "isTaxDeductible") === "YES" ? 1 : 0,
     valueOrNull(fieldValue(form, "notes")),
     nowIso(),
@@ -5732,16 +5752,17 @@ async function saveRentalAgreement(form) {
   if (reminderDays == null && String(fieldValue(form, "reminderDaysBefore") ?? "").trim()) {
     throw new Error("Reminder thresholds must be whole days, comma-separated, e.g. 30,14,7,1.");
   }
+  const currency = currencyOrDefault(fieldValue(form, "currency"));
   const values = [
     parentId,
     valueOrNull(fieldValue(form, "contractId")),
     valueOrNull(fieldValue(form, "tenantName")),
-    numberOrNull(fieldValue(form, "weeklyRent")) ?? 0,
+    amountOrNull(form, "weeklyRent", currency) ?? 0,
     numberOrNull(fieldValue(form, "managementFeePercent")),
     valueOrNull(fieldValue(form, "leaseStart")),
     valueOrNull(fieldValue(form, "leaseEnd")),
-    numberOrNull(fieldValue(form, "bondAmount")),
-    currencyOrDefault(fieldValue(form, "currency")),
+    amountOrNull(form, "bondAmount", currency),
+    currency,
     valueOrNull(fieldValue(form, "notes")),
     reminderDays,
     nowIso(),
@@ -5760,11 +5781,12 @@ async function saveRentalStatement(form) {
   const exists = Boolean(form.dataset.id);
   const parentId = form.dataset.parentId || fieldValue(form, "propertyId") || getRecord("rentalStatements", id)?.property_id;
   if (!parentId) throw new Error("Property is missing.");
-  const grossRent = numberOrNull(fieldValue(form, "grossRent"));
-  const managementFee = numberOrNull(fieldValue(form, "managementFee"));
-  const otherDeductions = numberOrNull(fieldValue(form, "otherDeductions"));
-  const explicitNetAmount = numberOrNull(fieldValue(form, "netAmount"));
-  const netAmount = explicitNetAmount ?? (grossRent != null ? grossRent - (managementFee ?? 0) - (otherDeductions ?? 0) : null);
+  const currency = currencyOrDefault(fieldValue(form, "currency"));
+  const grossRent = amountOrNull(form, "grossRent", currency);
+  const managementFee = amountOrNull(form, "managementFee", currency);
+  const otherDeductions = amountOrNull(form, "otherDeductions", currency);
+  const explicitNetAmount = amountOrNull(form, "netAmount", currency);
+  const netAmount = explicitNetAmount ?? (grossRent != null ? capAmount(grossRent - (managementFee ?? 0) - (otherDeductions ?? 0), currency) : null);
   const values = [
     parentId,
     valueOrNull(fieldValue(form, "periodStart")),
@@ -5774,7 +5796,7 @@ async function saveRentalStatement(form) {
     managementFee,
     otherDeductions,
     netAmount,
-    currencyOrDefault(fieldValue(form, "currency")),
+    currency,
     valueOrNull(fieldValue(form, "notes")),
     nowIso(),
   ];
@@ -5797,7 +5819,7 @@ async function saveInventoryItem(form) {
     valueOrNull(fieldValue(form, "model")),
     valueOrNull(fieldValue(form, "serialNumber")),
     valueOrNull(fieldValue(form, "purchaseDate")),
-    numberOrNull(fieldValue(form, "purchasePrice")),
+    amountOrNull(form, "purchasePrice", getRecord("inventoryItems", id)?.currency),
     valueOrNull(fieldValue(form, "location")),
     valueOrNull(fieldValue(form, "warrantyProductId")),
     fieldChecked(form, "warrantyRegistered") ? 1 : 0,
@@ -5846,7 +5868,7 @@ async function saveTripSegment(form) {
     valueOrNull(fieldValue(form, "startDate")),
     valueOrNull(fieldValue(form, "endDate")),
     valueOrNull(fieldValue(form, "location")),
-    numberOrNull(fieldValue(form, "cost")),
+    amountOrNull(form, "cost", getRecord("tripSegments", id)?.currency),
     valueOrNull(fieldValue(form, "notes")),
     nowIso(),
   ];
@@ -6846,7 +6868,7 @@ function renderContractRenewalForm(row) {
         <label>New start date<input name="startDate" type="date" value="${escapeAttr(next.startDate)}" /></label>
         <label>New end date<input name="endDate" type="date" value="${escapeAttr(next.endDate)}" data-today="${escapeAttr(today)}" required /></label>
         <p class="muted" data-end-date-passed ${next.endDate && next.endDate < today ? "" : "hidden"}>This date has already passed, so the contract will still need attention after renewing.</p>
-        <label>New cost<input name="cost" type="number" min="0" step="any" value="${escapeAttr(moneyInputValue(row.cost, row.currency))}" /></label>
+        <label>New cost<input name="cost" type="number" min="0" step="${amountStep(row.currency, row.cost)}" data-amount value="${escapeAttr(moneyInputValue(row.cost, row.currency))}" /></label>
         ${candidates.length >= 2 ? `<label>Paperwork for the term being kept<select name="termDocumentId">
           ${candidates.map((doc) => `<option value="${escapeAttr(doc.id)}" ${doc.id === picked ? "selected" : ""}>${escapeHtml(doc.filename)}</option>`).join("")}
           <option value="">None</option>
@@ -6892,7 +6914,7 @@ async function renewContract(form) {
       },
       {
         statement: "UPDATE contracts SET start_date = ?, end_date = ?, cost = ?, updated_at = ?, version = version + 1 WHERE id = ?",
-        values: [startDate, endDate, numberOrNull(fieldValue(form, "cost")), now, id],
+        values: [startDate, endDate, amountOrNull(form, "cost", row.currency), now, id],
       },
     ]);
     await maybeStoreFormFile(form, "contract", id);
@@ -7359,6 +7381,14 @@ function markFormDirty(event) {
   if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
 }
 mobileView.addEventListener("change", markFormDirty);
+
+// Amount fields take as many decimals as the currency picked beside them.
+mobileView.addEventListener("change", (event) => {
+  if (event.target.name !== "currency") return;
+  for (const input of event.target.form?.querySelectorAll("[data-amount]") ?? []) {
+    input.step = amountStep(event.target.value, input.defaultValue);
+  }
+});
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
