@@ -870,6 +870,7 @@ export function InboxReviewClient({
                   </RowField>
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
+                    defaultValue={{ propertyId: row.contractPropertyId, vehicleId: row.contractVehicleId }}
                     properties={properties}
                     vehicles={vehicles}
                     homeEnabled={homeEnabled}
@@ -993,6 +994,7 @@ export function InboxReviewClient({
                   ))}
                   <LinkedToField
                     id={`${doc.id}-productLink`}
+                    defaultValue={{ propertyId: row.productPropertyId }}
                     properties={properties}
                     homeEnabled={homeEnabled}
                     recordNoun="warranty"
