@@ -135,6 +135,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   extraction failed on all three attempts, for example because its file is
   missing after a partial restore, stayed pending with nothing queued for
   it. It is now marked failed, like other Documents.
+- **Android app: the Back button works on the app's own screens** (#833). On
+  Connect, the purchase screen and throughout standalone mode, Back did
+  nothing. It now does what the on-screen Back does, and leaves the app from
+  the first screen or a main tab.
 - **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
   Vehicles off hid them everywhere except the Reminder scheduler, Reminder
   health and the test Reminder, which kept reminding about their rego,
