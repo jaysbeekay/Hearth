@@ -111,7 +111,7 @@ export default async function CalendarPage({
           <Link
             key={h}
             href={`/calendar?horizon=${h}`}
-            aria-pressed={horizon === h}
+            aria-current={horizon === h ? "true" : undefined}
             className={chipClass(horizon === h)}
           >
             {h} days

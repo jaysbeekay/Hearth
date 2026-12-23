@@ -34,7 +34,7 @@ export function RecordMeta({
         </>
       )}
       {memberCount != null &&
-        ` · Visible to ${memberCount === 1 ? "you" : `all ${memberCount} household members`}`}
+        ` · Visible to ${memberCount === 1 ? "your whole household" : `all ${memberCount} household members`}`}
     </p>
   );
 }
