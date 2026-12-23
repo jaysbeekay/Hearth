@@ -2,7 +2,11 @@ import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE } from "../env";
 import { textPdfBytes } from "../textPdf";
 
-test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 } });
+// These run as the member: document extraction is rate limited per user
+// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
+// run the admin has used up most of its five-minute budget in earlier specs,
+// so a scan here could get a 429 and fill nothing in.
+test.use({ storageState: MEMBER_AUTH_FILE, viewport: { width: 375, height: 812 } });
 
 // #327 — camera capture saves straight to the Inbox (not routed through a
 // generic untyped queue), and Inbox classification supports the same
@@ -13,6 +17,7 @@ test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 } 
 // record files as confirmed rather than landing in Needs review.
 test("capturing a document saves it to the Inbox, and classifying it after editing files it as reviewed", async ({
   page,
+  browser,
 }) => {
   // Playwright's default per-test budget (30s, since this repo sets no
   // top-level `timeout`) is tight for a flow with two full extraction
@@ -43,6 +48,10 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
+  const scans: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/extract")) scans.push(r.url());
+  });
   await page.goto("/documents/inbox");
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", {
     hasText: filename,
@@ -50,6 +59,9 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(row).toBeVisible();
 
   await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
+  // Once each: a second scan's answer would replace what's typed below.
+  expect(scans.length).toBeGreaterThan(0);
+  expect(scans).toEqual([...new Set(scans)]);
 
   // Force Contract regardless of computeInboxIntake's guess, so the field
   // locators below are unambiguous. Only re-select (which re-triggers a
@@ -92,17 +104,14 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(page.getByText("Confirm reviewed details")).toHaveCount(0);
   // Who confirmed it is admin audit detail, not shown on the record page.
   await expect(page.getByText(/Auto-filled details confirmed/)).toHaveCount(0);
-  await page.goto("/settings/security");
-  await expect(page.locator("main")).toContainText(`Contract "${policyTitle}"`);
+  const adminContext = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
+  const adminPage = await adminContext.newPage();
+  await adminPage.goto("/settings/security");
+  await expect(adminPage.locator("main")).toContainText(`Contract "${policyTitle}"`);
+  await adminContext.close();
 });
 
-// These run as the member: document extraction is rate limited per user
-// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
-// run the admin has used up most of its five-minute budget in earlier specs,
-// so a scan here could get a 429 and fill nothing in.
 test.describe("scanning on the contract form", () => {
-  test.use({ storageState: MEMBER_AUTH_FILE });
-
   // #359 — on the contract form, pressing Save after a scan is the review:
   // the record saves confirmed. "Save for later review" keeps the old path,
   // Needs review with the per-field review panel (#331).

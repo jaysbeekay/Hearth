@@ -33,6 +33,9 @@ const FIELD_LABELS = new Map([
   ["price", "Price"],
   ["purchaseDate", "Purchase date"],
   ["warrantyEndDate", "Warranty end date"],
+  ["model", "Model"],
+  ["serialNumber", "Serial number"],
+  ["vendor", "Vendor / retailer"],
 ]);
 const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
 const NUMBER_FIELDS = new Set(["cost", "price"]);

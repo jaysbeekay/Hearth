@@ -79,6 +79,8 @@ enum SecurityEventType {
   PASSWORD_RESET_REQUESTED
   PASSWORD_RESET_EMAIL_FAILED
   PASSWORD_RESET_COMPLETED
+  // #810 — written by scripts/reset-password.mjs, not the app.
+  PASSWORD_RESET_LINK_CREATED
   TOTP_DISABLED
   ROLE_CHANGED
   USER_DELETED
@@ -313,6 +315,7 @@ model PasskeyChallenge {
   expiresAt DateTime
   createdAt DateTime @default(now())
 
+  @@index([expiresAt])
   @@map("passkey_challenges")
 }
 
@@ -1114,6 +1117,7 @@ model HomeItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("home_items")
 }
 
@@ -1211,6 +1215,7 @@ model VehicleItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("vehicle_items")
 }
 
