@@ -18,6 +18,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
   file no longer says to review it: the list counts "1 saved". "Manufacturer"
   is now "Brand" on every screen, in the standalone app too.
+- **An empty dashboard offers everyday tasks** (#811). "Track car insurance",
+  "Track a warranty" and "Track a contract" replace "Add a record manually" and
+  the module buttons beside it. "Track car insurance" opens the contract form
+  with that category chosen, whether or not Vehicles is on.
 
 ### Security
 
@@ -76,6 +80,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The Inbox keeps what you typed when two scans overlap** (#789). If a
+  document was scanned twice at once, such as after changing its type, the
+  slower scan could overwrite your edits. Only the newest scan now fills in
+  the row.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.
@@ -85,6 +93,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     Warranties.
   - When Upcoming has nothing in the range you picked, it names the next event
     and links to a range that shows it.
+- **Hearth says when a missing end date means no reminders** (#789). A
+  contract or warranty with a blank end date now shows a short note on every
+  form, Upload and the Inbox included, and the saved record has an "Add end
+  date" button. You can still save without one, and contracts that renew
+  automatically aren't asked.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
@@ -112,10 +125,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   down to one letter. Every list (contracts, warranties, items, properties,
   vehicles, trips, wealth) now fits as many columns as the space beside the
   panel allows, keeping each card at least 18rem wide.
-- **The Inbox keeps what you typed when two scans overlap** (#789). If a
-  document was scanned twice at once, such as after changing its type, the
-  slower scan could overwrite your edits. Only the newest scan now fills in
-  the row.
 - **Docker Compose no longer defaults APP_URL to localhost** (#773). The
   default made a stock install count APP_URL as set, so reminder emails,
   pushes and password resets carried localhost links that open nothing on
@@ -125,11 +134,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
-- **Hearth says when a missing end date means no reminders** (#789). A
-  contract or warranty with a blank end date now shows a short note on every
-  form, Upload and the Inbox included, and the saved record has an "Add end
-  date" button. You can still save without one, and contracts that renew
-  automatically aren't asked.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
@@ -137,10 +141,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **iOS app: the privacy manifest declares UserDefaults** (#835). The app
   keeps the saved server address there. App Store Connect can refuse an
   upload that doesn't declare it.
-- **A scan that was refused no longer reads as one that found nothing** (#827).
-  Past the scan limit, the Inbox and Upload said they couldn't detect anything
-  in the document. They now say it wasn't scanned and when to scan again, and
-  have a "Scan again" button that keeps what you typed.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
@@ -149,6 +149,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When APP_URL is set to localhost, which is the Docker Compose default,
   Calendar feed still creates the feed but warns that only a calendar on the
   server itself can open it.
+- **A scan that was refused no longer reads as one that found nothing** (#827).
+  Past the scan limit, the Inbox and Upload said they couldn't detect anything
+  in the document. They now say it wasn't scanned and when to scan again, and
+  have a "Scan again" button that keeps what you typed.
 - **Native features work in the phone app on http:// servers again** (#787).
   Since the Capacitor 8.7.1 update, the app ignored every native call from a
   server on plain http, so "Notify this phone" greyed out and never answered.
