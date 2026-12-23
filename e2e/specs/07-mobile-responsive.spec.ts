@@ -363,7 +363,7 @@ test("phones have one navigation: no menu drawer, and each destination is in the
   expect(barHrefs).toEqual(PHONE_DESTINATIONS.bar);
   expect(new Set(hrefs)).toEqual(new Set(Object.values(PHONE_DESTINATIONS).flat()));
   expect(hrefs).not.toContain("/assistant");
-  expect(hrefs).not.toContain("/import");
+  expect(hrefs.filter((href) => href?.startsWith("/import"))).toEqual([]);
   expect(hrefs).not.toContain("/documents/inbox");
 
   await expect(moreSheet(page).getByText("E2E Admin", { exact: true })).toBeVisible();
@@ -710,7 +710,7 @@ test.describe("fixed mobile UI never covers controls (#401)", () => {
     await openMoreSheet(viewer);
     for (const nav of [bottomBar(viewer), moreSheet(viewer)]) {
       await expect(nav.getByRole("link", { name: /upload/i })).toHaveCount(0);
-      await expect(nav.locator('a[href="/import"]')).toHaveCount(0);
+      await expect(nav.locator('a[href^="/import"]')).toHaveCount(0);
     }
     await viewer.keyboard.press("Escape");
 

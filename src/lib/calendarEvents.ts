@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { calendarDayOf, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
+import { addDays, calendarDayOf, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import {
   contractDue,
   currentTenancy,
@@ -269,4 +269,13 @@ export async function getCalendarEvents(
   }
 
   return events.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// How far ahead Upcoming looks for the next event when its range is empty.
+export const MAX_UPCOMING_DAYS = 36_500;
+
+/** #819 — the first event on or after today, however far off, for an empty range to name. */
+export async function getNextCalendarEvent(enabledModules: Set<string>, ctx: DueContext): Promise<CalendarEvent | null> {
+  const [next] = await getCalendarEvents(enabledModules, ctx, addDays(ctx.today, MAX_UPCOMING_DAYS));
+  return next ?? null;
 }
