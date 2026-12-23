@@ -123,6 +123,14 @@ body {
   }
 }
 
+/* #816 — on phones BackLink shows in the top bar instead, so a page's wrapper
+   around it would only leave a gap. */
+@media (width < 48rem) {
+  div:has(> [data-back-link]:only-child) {
+    display: none;
+  }
+}
+
 /* #790 — iOS zooms the page when a focused field's text is under 16px, and
    leaves it zoomed. Outside any layer, so it wins over a field's text-sm. */
 @media (pointer: coarse) {

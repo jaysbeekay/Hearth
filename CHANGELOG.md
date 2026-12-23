@@ -7,6 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **On a phone, Back is in the top bar** (#816). Records, forms and other
+  pages below a main page show a Back arrow where the Hearth logo was, and the
+  separate "Back to …" row under the bar is gone. Main pages keep the logo, and
+  tablets and computers look the same as before.
+
 ### Security
 
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
