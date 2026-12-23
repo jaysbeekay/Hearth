@@ -236,7 +236,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   CAR_INSURANCE: "Car insurance",
   REGISTRATION: "Vehicle registration",
   HOME_INSURANCE: "Home insurance",
-  STRATA_INSURANCE: "Strata insurance (body corporate / HOA)",
+  STRATA_INSURANCE: "Strata / body corporate insurance",
   HEALTH_INSURANCE: "Health insurance",
   LIFE_INSURANCE: "Life insurance",
   UTILITY: "Utility",
@@ -246,6 +246,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
   WARRANTY: "Warranty",
   OTHER: "Other",
 };
+
+const POLICY_CATEGORIES = new Set(["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"]);
+
+/** #820 — an insurance Contract's number is the "Policy number" printed on it. */
+export function contractNumberLabel(category: string | null | undefined): string {
+  return category && POLICY_CATEGORIES.has(category) ? "Policy number" : "Contract number";
+}
 
 export const BILLING_LABELS: Record<string, string> = {
   WEEKLY: "Weekly",

@@ -147,6 +147,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **iOS app: the privacy manifest declares UserDefaults** (#835). The app
   keeps the saved server address there. App Store Connect can refuse an
   upload that doesn't declare it.
+- **Plainer wording** (#820). "Rego" is now "Registration" everywhere, and a
+  vehicle's dates read "Registration expires" and "Insurance expires". The
+  contract number is called "Policy number" for car, home, strata, health and
+  life insurance. A vehicle's "Label" is now its "Name". Also reworded: the
+  strata insurance category, the default reminder choice, two-factor on a
+  server without an encryption key ("Needs server setup") and who can see a
+  record. Search no longer shows a "№" sign.
+  **If you use the vehicle CSV export in a spreadsheet or script:** the
+  columns "Rego expiry" and "Rego expiry (own date)" are now "Registration
+  expiry" and "Registration expiry (own date)". Their order and contents are
+  the same. Calendar feed entries now say "registration expires" instead of
+  "rego expires".
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now

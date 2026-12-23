@@ -31,7 +31,7 @@ import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 import { ContractTermHistory } from "@/components/ContractTermHistory";
 import { formatTermCost, formatTermCostChange, termCostChange } from "@/lib/contractTerms";
-import { CATEGORY_LABELS, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
 import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
@@ -287,7 +287,7 @@ export default async function ContractDetailPage({
 
       <Card>
         <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
-          <Detail label="Contract number" value={contract.contractNumber ?? "—"} copyable />
+          <Detail label={contractNumberLabel(contract.category)} value={contract.contractNumber ?? "—"} copyable />
           <Detail label="Start date" value={formatDate(contract.startDate, dateFormat)} />
           <Detail label="End date" value={formatDate(contract.endDate, dateFormat)} />
           <Detail
@@ -366,7 +366,7 @@ export default async function ContractDetailPage({
                   <span className="block text-sm font-medium">{contract.vehicle.label}</span>
                   <span className="block text-xs text-muted">
                     {winning
-                      ? `Covers its ${winning.field === "regoExpiry" ? "rego" : "insurance"} date`
+                      ? `Covers its ${winning.field === "regoExpiry" ? "registration" : "insurance"} date`
                       : isCovering(contract)
                         ? "Vehicle · a later-ending contract sets its date"
                         : "Vehicle"}
