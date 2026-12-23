@@ -53,7 +53,7 @@ export default async function ManageUsersPage() {
                   <ConfirmForm
                     removesRow
                     action={deleteUser.bind(null, user.id)}
-                    confirmText={`Remove ${user.name} from the household? Their records and documents stay with the household.`}
+                    confirmText={`Remove ${user.name} from the household? Their records and documents stay with the household. The Security log keeps their email address for 90 days.`}
                     actionLabel={`Remove ${user.name}`}
                     ariaLabel={`Remove ${user.name} from the household`}
                     className={buttonClass("quiet", { icon: true }, "text-muted hover:text-danger")}

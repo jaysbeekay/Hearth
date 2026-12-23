@@ -19,6 +19,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The Security log forgets a deleted member's email address after 90 days**
+  (#836). It is then replaced by "Deleted member" throughout the log, whether
+  they left or an admin removed them, including members removed before this
+  version. An address a current member uses again is left alone. If it fails,
+  the Security log page says so. Existing backups keep what they had.
 - **On a phone, Back is in the top bar** (#816). Records, forms and other
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and

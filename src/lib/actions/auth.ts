@@ -380,21 +380,12 @@ export async function deleteUser(userId: string): Promise<ActionState> {
     return { error: "You can't remove your own account." };
   }
 
-  let removed: Awaited<ReturnType<typeof removeMember>>;
   try {
-    removed = await removeMember(userId);
+    if (!(await removeMember(userId, `deleted by ${session.user.id}`))) return { error: "User not found." };
   } catch (error) {
     if (error instanceof LastAdminError) return { error: "At least one admin must remain." };
     throw error;
   }
-  if (!removed) return { error: "User not found." };
-
-  await logSecurityEvent({
-    type: "USER_DELETED",
-    userId,
-    email: removed.email,
-    detail: `deleted by ${session.user.id}`,
-  });
   revalidatePath("/settings/users");
   return { success: "User removed." };
 }
@@ -422,22 +413,13 @@ export async function deleteOwnAccount(
   );
   if (!confirmation.ok) return { error: confirmation.error };
 
-  let removed: Awaited<ReturnType<typeof removeMember>>;
   try {
-    removed = await removeMember(userId);
+    await removeMember(userId, "deleted their own account");
   } catch (error) {
     if (error instanceof LastAdminError) {
       return { error: "You're the only admin. Make someone else an admin first, then delete your account." };
     }
     throw error;
-  }
-  if (removed) {
-    await logSecurityEvent({
-      type: "USER_DELETED",
-      userId,
-      email: removed.email,
-      detail: "deleted their own account",
-    });
   }
 
   // Every other device is signed out by the row being gone (the jwt callback
