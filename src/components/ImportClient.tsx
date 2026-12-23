@@ -7,6 +7,7 @@ import { importContract, importProduct, importInventoryItem, saveToInbox } from 
 import { CATEGORY_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
@@ -180,6 +181,11 @@ function withType(row: Row, type: UploadRowType): Row {
     extractionUsed: Object.values(autoFilled).some(Boolean),
     scanMessage: forType(row.scanMessages, type),
   };
+}
+
+/** #789 — whether the row files a record with no end date, which gets no Reminders. */
+function lacksEndDate(row: Row) {
+  return (row.type === "CONTRACT" && !row.contract.endDate) || (row.type === "PRODUCT" && !row.product.warrantyEndDate);
 }
 
 /** Whether a saved row's record is held for a quick check (it was saved unconfirmed). */
@@ -414,13 +420,21 @@ export function ImportClient({
   async function saveAll() {
     let added = 0;
     let toCheck = 0;
+    let undated = 0;
     for (const row of rows) {
       if (row.status === "ready" || row.status === "error") {
         if (await saveRow(row, true)) {
           added += 1;
           if (needsCheck(row)) toCheck += 1;
+          if (lacksEndDate(row)) undated += 1;
         }
       }
+    }
+    if (undated > 0) {
+      showToast(
+        `${undated} saved without an end date. Hearth can't remind you about ${undated === 1 ? "it" : "them"}.`,
+        "info",
+      );
     }
     if (toCheck > 0) {
       router.push(reviewScreenHref(added));
@@ -789,6 +803,7 @@ export function ImportClient({
                         <RowField label="End date" htmlFor={`${row.id}-endDate`} autoFilled={row.contractAutoFilled.endDate}>
                           <DateInput
                             id={`${row.id}-endDate`}
+                            aria-describedby={row.contract.endDate ? undefined : `${row.id}-endDate-note`}
                             value={row.contract.endDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -799,6 +814,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(row.contractAutoFilled.endDate)}
                           />
+                          {!row.contract.endDate && <EndDateNote id={`${row.id}-endDate-note`} />}
                         </RowField>
                         <LinkedToField
                           key={`${row.id}-contractLink-${row.linkVersion}`}
@@ -884,6 +900,7 @@ export function ImportClient({
                         <RowField label="Warranty end date" htmlFor={`${row.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate}>
                           <DateInput
                             id={`${row.id}-warrantyEndDate`}
+                            aria-describedby={row.product.warrantyEndDate ? undefined : `${row.id}-warrantyEndDate-note`}
                             value={row.product.warrantyEndDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -894,6 +911,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(row.productAutoFilled.warrantyEndDate)}
                           />
+                          {!row.product.warrantyEndDate && <EndDateNote id={`${row.id}-warrantyEndDate-note`} />}
                           <WarrantyLengthOffer
                             purchaseDate={row.product.purchaseDate}
                             endDate={row.product.warrantyEndDate}
@@ -1035,6 +1053,17 @@ export function ImportClient({
                     <a href={row.href} className="mt-2 inline-block text-xs text-accent hover:underline">
                       View →
                     </a>
+                  )}
+                  {row.status === "saved" && row.href && lacksEndDate(row) && (
+                    <p className="mt-1 text-xs text-muted">
+                      No end date, so Hearth can&apos;t remind you.{" "}
+                      <a
+                        href={`${row.href}/edit#${row.type === "CONTRACT" ? "endDate" : "warrantyEndDate"}`}
+                        className={inlineLinkClass}
+                      >
+                        Add end date
+                      </a>
+                    </p>
                   )}
                 </Card>
               );
