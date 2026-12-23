@@ -1,10 +1,13 @@
 // #395 — the one home for list filter rules and their URL vocabulary.
 //
 // Each rule is defined once per record type and gives both a Prisma `where`
-// (for lists, Search and counts) and an in-memory `matches` (for pages that
-// already hold the rows, such as the dashboard). The two must select the
-// same records; tests/unit/record-filters.test.ts checks that against a real
-// database. Lists, Search, the dashboard and Needs attention import their
+// (for lists, Search and counts) and an in-memory `matches`. Needs review, no
+// Document and Important are one condition each, so their `where` is exact.
+// Missing key details combines several fields, so its `where` only narrows
+// and `matches` decides (ADR 0007): apply `matches` to the rows, and never
+// count, limit or page by the `where` alone. Don't tighten it into exact SQL.
+// tests/unit/record-filters.test.ts checks both against a real database.
+// Lists, Search, the dashboard and Needs attention import their
 // rules from here instead of writing their own `where` clauses.
 //
 // Rules here: Missing key details, Needs review, no Document, Important.
@@ -220,9 +223,22 @@ export function parseSearchFilters(params: SearchParamsLike): ListFilters {
 // ---------------------------------------------------------------------------
 
 export interface RecordRule<Where, Row> {
-  /** Complete `where`: includes the liveness conditions, so it can be used on its own or inside `AND`. */
+  /** Includes the liveness conditions, so it can be used on its own or inside `AND`. Rough for Missing key details. */
   where: Where;
   matches(row: Row): boolean;
+}
+
+type Check<Row> = ((row: Row) => boolean) | null | undefined | false;
+
+/**
+ * What a rough query still has to check in memory: the Due filter's check
+ * (ADR 0002), Missing key details' (ADR 0007), or both. Null when there is
+ * neither: then the query is exact, and can be counted or limited in the
+ * database.
+ */
+export function bothMatch<A, B>(due: Check<A>, missingDetails: Check<B>): ((row: A & B) => boolean) | null {
+  if (!due && !missingDetails) return null;
+  return (row) => (!due || due(row)) && (!missingDetails || missingDetails(row));
 }
 
 /** Live (not soft-deleted) Documents of a record, as loaded with `documents: { where: { deletedAt: null }, select: { isImportant: true } }`. */
@@ -271,14 +287,7 @@ const LIVE_CONTRACT = { deletedAt: null } as const satisfies Prisma.ContractWher
 
 export const contractRules = {
   missingDetails: {
-    where: {
-      deletedAt: null,
-      status: { not: "CANCELLED" },
-      OR: [
-        { endDate: null, renewalType: { not: "AUTO_RENEW" } },
-        { cost: { not: null }, billingFrequency: null },
-      ],
-    },
+    where: LIVE_CONTRACT,
     matches: (row) => contractMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.ContractWhereInput, Omit<ContractRuleRow, "extractionPending">>,
 
@@ -298,7 +307,7 @@ export const contractRules = {
   } satisfies RecordRule<Prisma.ContractWhereInput, Pick<ContractRuleRow, "deletedAt"> & LiveDocumentsRow>,
 };
 
-/** The `where` conditions for the non-Due filters in `filters`, to AND into a Contract query. */
+/** The `where` conditions for the non-Due filters in `filters`, to AND into a Contract query. Missing key details also needs its `matches`. */
 export function contractFilterWheres(filters: ListFilters): Prisma.ContractWhereInput[] {
   const wheres: Prisma.ContractWhereInput[] = [];
   if (filters.missingDetails) wheres.push(contractRules.missingDetails.where);
@@ -324,7 +333,7 @@ export const VEHICLE_MISSING_SELECT = { deletedAt: true, archivedAt: true, vin: 
 
 export const vehicleRules = {
   missingDetails: {
-    where: { deletedAt: null, archivedAt: null, vin: null, licensePlate: null },
+    where: { deletedAt: null, archivedAt: null },
     matches: (row) => vehicleMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.VehicleWhereInput, VehicleRuleRow>,
 };
@@ -367,10 +376,7 @@ const LIVE_PRODUCT = { deletedAt: null } as const satisfies Prisma.ProductWhereI
 
 export const productRules = {
   missingDetails: {
-    where: {
-      deletedAt: null,
-      OR: [{ warrantyEndDate: null }, { serialNumber: null, barcode: null }],
-    },
+    where: LIVE_PRODUCT,
     matches: (row) => productMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.ProductWhereInput, Omit<ProductRuleRow, "extractionPending">>,
 
@@ -407,7 +413,7 @@ export function inventoryMissingParts(row: InventoryRuleRow): "No serial number"
 
 export const inventoryRules = {
   missingDetails: {
-    where: { deletedAt: null, serialNumber: null },
+    where: { deletedAt: null },
     matches: (row) => inventoryMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.InventoryItemWhereInput, InventoryRuleRow>,
 };
@@ -450,13 +456,7 @@ const LIVE_ITEM = { deletedAt: null, archivedAt: null } as const satisfies Prism
 
 export const itemRules = {
   missingDetails: {
-    where: {
-      ...LIVE_ITEM,
-      OR: [
-        { warranty: { is: { endDate: null } } },
-        { serialNumber: null, barcode: null },
-      ],
-    },
+    where: LIVE_ITEM,
     matches: (row) => itemMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.ItemWhereInput, ItemRuleRow>,
 
@@ -471,7 +471,7 @@ export const itemRules = {
   } satisfies RecordRule<Prisma.ItemWhereInput, Pick<ItemRuleRow, "deletedAt" | "archivedAt"> & LiveDocumentsRow>,
 };
 
-/** The `where` conditions for the non-Due filters, to AND into an Item query. */
+/** The `where` conditions for the non-Due filters, to AND into an Item query. Missing key details also needs its `matches`. */
 export function itemFilterWheres(filters: ListFilters): Prisma.ItemWhereInput[] {
   const wheres: Prisma.ItemWhereInput[] = [];
   if (filters.missingDetails) wheres.push(itemRules.missingDetails.where);

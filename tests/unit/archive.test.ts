@@ -317,10 +317,12 @@ describe("Archived records drop out of what's Due, Upcoming and the lists the As
 
   it("an Archived Vehicle is never missing key details", async () => {
     const vehicle = await createVehicleCommand({ label: "No ids" }, actorId);
-    expect(await db.prisma.vehicle.count({ where: vehicleRules.missingDetails.where })).toBe(1);
+    const { where, matches } = vehicleRules.missingDetails;
+    const missing = async () => (await db.prisma.vehicle.findMany({ where })).filter(matches).length;
+    expect(await missing()).toBe(1);
     await archiveVehicleCommand(vehicle.id, actorId);
-    expect(await db.prisma.vehicle.count({ where: vehicleRules.missingDetails.where })).toBe(0);
+    expect(await missing()).toBe(0);
     const row = await db.prisma.vehicle.findUniqueOrThrow({ where: { id: vehicle.id } });
-    expect(vehicleRules.missingDetails.matches(row)).toBe(false);
+    expect(matches(row)).toBe(false);
   });
 });
