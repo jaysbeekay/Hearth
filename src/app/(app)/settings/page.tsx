@@ -9,6 +9,7 @@ import { isSmtpConfigured, isNtfyConfigured, getHouseholdTimeZone, getHouseholdC
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { DeleteAccountForm } from "@/components/DeleteAccountForm";
+import { ForgotPasswordHelp } from "@/components/ForgotPasswordHelp";
 import { IcalTokenSection } from "@/components/IcalTokenSection";
 import { TotpSection } from "@/components/TotpSection";
 import { NotificationPreferencesForm } from "@/components/NotificationPreferencesForm";
@@ -17,6 +18,7 @@ import { getVapidPublicKey, ownPushDevices } from "@/lib/notifications/push";
 import { PreferencesForm } from "@/components/PreferencesForm";
 import { OfflineDocumentsPanel } from "@/components/OfflineDocumentsPanel";
 import { UnconfiguredNotice } from "@/components/UnconfiguredNotice";
+import { hasNeverSetPassword } from "@/lib/confirmPassword";
 import { findOtherAdmin } from "@/lib/removeMember";
 import { ROLE_LABELS } from "@/lib/utils";
 import { SETTINGS_ROUTES } from "@/lib/routeLabels";
@@ -33,7 +35,7 @@ export default async function SettingsPage() {
   // is deleted, which the proxy won't have caught for an in-flight request.
   if (!session?.user) redirect("/login");
 
-  const [user, smtpConfigured, ntfyConfigured, householdTimeZone, householdCurrency, vapidPublicKey, pushDevices, passkeyCount, otherAdmin] =
+  const [user, smtpConfigured, ntfyConfigured, householdTimeZone, householdCurrency, vapidPublicKey, pushDevices, passkeyCount, otherAdmin, noPassword] =
     await Promise.all([
     prisma.user.findUnique({ where: { id: session.user.id } }),
     isSmtpConfigured(),
@@ -45,6 +47,7 @@ export default async function SettingsPage() {
     ownPushDevices(session.user.id),
     prisma.passkeyCredential.count({ where: { userId: session.user.id } }),
     findOtherAdmin(prisma, session.user.id),
+    hasNeverSetPassword(session.user.id),
   ]);
   if (!user) redirect("/login");
   // #760: no feed URL from the localhost fallback.
@@ -201,7 +204,7 @@ export default async function SettingsPage() {
               <p>
                 <span className="font-medium">Deleted:</span> your sign-in details, passkeys, two-factor
                 authentication, notifications, calendar feed, preferences and Assistant chats, plus any offline
-                changes on this device that haven&apos;t synced. You&apos;re signed out on every device. This
+                changes, on any device, that haven&apos;t synced. You&apos;re signed out on every device. This
                 can&apos;t be undone.
               </p>
               <p>
@@ -210,9 +213,26 @@ export default async function SettingsPage() {
                 Links you shared work until they expire. The Security log keeps your email address, and existing
                 backups still contain your account.
               </p>
-              {otherAdmin ? (
-                <DeleteAccountForm />
-              ) : (
+              {otherAdmin && !noPassword && <DeleteAccountForm />}
+              {otherAdmin && noPassword && (
+                <p>
+                  You sign in without a password, and deleting your account needs one.{" "}
+                  {smtpConfigured && appUrl ? (
+                    <>
+                      Set one with{" "}
+                      <Link href="/forgot-password" className="underline">
+                        Forgot password
+                      </Link>
+                      , sign in with it, then come back here.
+                    </>
+                  ) : (
+                    <>
+                      Password reset emails aren&apos;t set up for this household yet. <ForgotPasswordHelp />
+                    </>
+                  )}
+                </p>
+              )}
+              {!otherAdmin && (
                 <p>
                   You&apos;re the only admin, so you can&apos;t delete your account yet. Make someone else an admin in{" "}
                   <Link href={SETTINGS_ROUTES.users.href} className="underline">

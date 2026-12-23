@@ -12,8 +12,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Delete your own account** (#836). My account has a new "Delete my
   account" row, for every member including read-only ones. It asks for your
   password, deletes your sign-in details, passkeys, settings and Assistant
-  chats, and signs you out everywhere. The household's records stay. The only
-  admin has to make someone else an admin first.
+  chats, and signs you out everywhere. This can't be undone, and it doesn't
+  ask for a two-factor code. The household's records stay. The only admin has
+  to make someone else an admin first, and someone who signs in with GitHub
+  and has no password has to set one first.
 
 ### Changed
 

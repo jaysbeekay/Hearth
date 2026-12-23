@@ -19,7 +19,8 @@ own SQLite database and local file storage. None of it is transmitted to the
 developer or to any Hearth-operated service, because no such service exists.
 
 You can delete your own account at any time in the app, under **My account →
-Delete my account**, after confirming your password. This removes your
+Delete my account**, after confirming your password. If you sign in with
+GitHub and never set a password, set one with Forgot password first. This removes your
 sign-in details, passkeys, two-factor authentication, notifications, calendar
 feed, preferences and Assistant chats from your server. The household's
 records and documents stay, because they belong to the household. The
