@@ -16,14 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
+import java.util.UUID;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -35,7 +33,7 @@ import org.junit.rules.TemporaryFolder;
  * real Android Keystore. Certificates are generated with the JDK's keytool.
  */
 public class ClientCertStoreTest {
-    private static final String PASS = "test-only";
+    private static final String PASS = UUID.randomUUID().toString();
 
     @Rule public TemporaryFolder work = new TemporaryFolder();
     private File dir;
@@ -81,24 +79,26 @@ public class ClientCertStoreTest {
     }
 
     @Test
-    public void aFailedMoveIsReportedAndKeepsTheOldCopy() throws Exception {
+    public void aCertificateThatCannotBeMovedStillWorksAndIsReported() throws Exception {
         ClientCertManager.Credential old = generate("EC", "256");
         writeLegacy(old);
         vault.failSeal = true;
-        assertThrows(GeneralSecurityException.class, store::load);
-        assertTrue(store.exists());
+        assertSame(old, store.load());
+        assertTrue(store.oldCopyRemains());
         assertArrayEquals(new String[] {ClientCertStore.LEGACY_FILE}, dir.list());
 
         vault.failSeal = false;
         assertSame(old, store.load());
-        assertFalse(legacy().exists());
+        assertFalse(store.oldCopyRemains());
     }
 
     @Test
     public void theOldCopyStaysUntilTheNewOneHasBeenReadBack() throws Exception {
-        writeLegacy(generate("EC", "256"));
+        ClientCertManager.Credential old = generate("EC", "256");
+        writeLegacy(old);
         vault.failOpen = true;
-        assertThrows(GeneralSecurityException.class, store::load);
+        assertSame(old, store.load());
+        assertTrue(store.oldCopyRemains());
         assertArrayEquals(new String[] {ClientCertStore.LEGACY_FILE}, dir.list());
     }
 
@@ -132,7 +132,7 @@ public class ClientCertStoreTest {
         store.save(generate("EC", "256"));
         ClientCertManager.Credential old = generate("EC", "256");
         writeLegacy(old);
-        vault.key = null;
+        vault.loseKeys();
         assertSame(old, store.load());
         assertFalse(legacy().exists());
     }
@@ -141,9 +141,9 @@ public class ClientCertStoreTest {
     public void aLostKeyIsReportedUntilTheCertificateIsImportedAgain() throws Exception {
         ClientCertManager.Credential credential = generate("EC", "256");
         store.save(credential);
-        vault.key = null;
+        vault.loseKeys();
         assertThrows(GeneralSecurityException.class, store::load);
-        assertNull("loading must not create a key", vault.key);
+        assertEquals("loading must not create a key", 0, vault.keyCount());
         assertTrue(store.exists());
 
         store.save(credential);
@@ -176,6 +176,22 @@ public class ClientCertStoreTest {
     }
 
     @Test
+    public void anImportThatFailsAfterSealingKeepsTheEarlierCertificate() throws Exception {
+        ClientCertManager.Credential earlier = generate("EC", "256");
+        ClientCertManager.Credential next = generate("EC", "256");
+        store.save(earlier);
+        // Twice, so both key slots have been the one in use.
+        for (int i = 0; i < 2; i++) {
+            vault.failOpen = true;
+            assertThrows(GeneralSecurityException.class, () -> store.save(next));
+            vault.failOpen = false;
+            assertSame(earlier, store.load());
+            store.save(earlier);
+            assertEquals("only the key in use is kept", 1, vault.keyCount());
+        }
+    }
+
+    @Test
     public void aNewImportReplacesAnOldCopy() throws Exception {
         writeLegacy(generate("EC", "256"));
         ClientCertManager.Credential next = generate("EC", "256");
@@ -190,7 +206,7 @@ public class ClientCertStoreTest {
         writeLegacy(generate("EC", "256"));
         store.delete();
         assertEquals(0, dir.list().length);
-        assertNull(vault.key);
+        assertEquals(0, vault.keyCount());
         assertNull(store.load());
     }
 
@@ -252,38 +268,53 @@ public class ClientCertStoreTest {
         command.addAll(Arrays.asList(args));
         command.addAll(Arrays.asList("-keystore", file.getPath(), "-storetype", "PKCS12", "-storepass", PASS));
         File log = work.newFile();
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- the JDK's own keytool with this test's arguments, no shell
         Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log).start();
         assertEquals(new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8), 0, process.waitFor());
     }
 
+    /** Not encryption: a random key id and a checksum stand in for the key and the GCM tag. */
     private static class FakeVault implements ClientCertStore.Vault {
-        SecretKey key;
+        private final byte[][] keys = new byte[2][];
         boolean failSeal;
         boolean failOpen;
 
         @Override
-        public byte[] seal(byte[] plain) throws Exception {
+        public byte[] seal(int slot, byte[] plain) throws Exception {
             if (failSeal) throw new GeneralSecurityException("seal");
-            if (key == null) key = KeyGenerator.getInstance("AES").generateKey();
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            byte[] ciphertext = cipher.doFinal(plain);
-            byte[] sealed = Arrays.copyOf(cipher.getIV(), 12 + ciphertext.length);
-            System.arraycopy(ciphertext, 0, sealed, 12, ciphertext.length);
+            keys[slot] = UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8);
+            byte[] sealed = Arrays.copyOf(tag(keys[slot], plain), 32 + plain.length);
+            System.arraycopy(plain, 0, sealed, 32, plain.length);
             return sealed;
         }
 
         @Override
-        public byte[] open(byte[] sealed) throws Exception {
-            if (failOpen || key == null || sealed.length <= 12) throw new GeneralSecurityException("open");
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, sealed, 0, 12));
-            return cipher.doFinal(sealed, 12, sealed.length - 12);
+        public byte[] open(int slot, byte[] sealed) throws Exception {
+            if (failOpen || keys[slot] == null) throw new GeneralSecurityException("open");
+            byte[] plain = Arrays.copyOfRange(sealed, 32, sealed.length);
+            if (!Arrays.equals(tag(keys[slot], plain), Arrays.copyOf(sealed, 32))) {
+                throw new GeneralSecurityException("tag");
+            }
+            return plain;
         }
 
         @Override
-        public void deleteKey() {
-            key = null;
+        public void deleteKey(int slot) {
+            keys[slot] = null;
+        }
+
+        void loseKeys() {
+            Arrays.fill(keys, null);
+        }
+
+        int keyCount() {
+            return (keys[0] == null ? 0 : 1) + (keys[1] == null ? 0 : 1);
+        }
+
+        private static byte[] tag(byte[] key, byte[] plain) throws Exception {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(key);
+            return digest.digest(plain);
         }
     }
 }

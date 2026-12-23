@@ -22,17 +22,20 @@ import java.util.Arrays;
  * #757. Plain Java, so JVM unit tests cover it; encryption is behind Vault,
  * which KeystoreVault implements with the Android Keystore.
  *
- * client.cred is a version byte followed by the sealed private key and chain.
+ * client.cred is a version byte, the number of the key slot it is sealed with
+ * (0 or 1), then the sealed private key and chain. Each save makes a new key in
+ * the slot the current file doesn't use, so a save that fails can't harm it,
+ * and a broken key never has to be told apart from a passing Keystore error.
  */
 class ClientCertStore {
     interface Vault {
-        /** Encrypts, creating the key when there is none or it no longer works. */
-        byte[] seal(byte[] plain) throws Exception;
+        /** Encrypts with a new key, replacing any key in the slot. */
+        byte[] seal(int slot, byte[] plain) throws Exception;
 
         /** Decrypts. Fails when the key is gone; never creates one. */
-        byte[] open(byte[] sealed) throws Exception;
+        byte[] open(int slot, byte[] sealed) throws Exception;
 
-        void deleteKey() throws Exception;
+        void deleteKey(int slot) throws Exception;
     }
 
     static final String FILE = "client.cred";
@@ -64,10 +67,12 @@ class ClientCertStore {
      * replaced once the new one has been read back from disk.
      */
     void save(ClientCertManager.Credential credential) throws Exception {
+        int slot = freeSlot();
         try {
-            byte[] sealed = vault.seal(encode(credential));
+            byte[] sealed = vault.seal(slot, encode(credential));
             try (FileOutputStream out = new FileOutputStream(temp)) {
                 out.write(VERSION);
+                out.write(slot);
                 out.write(sealed);
                 out.getFD().sync();
             }
@@ -77,12 +82,31 @@ class ClientCertStore {
             temp.delete();
         }
         legacy.delete();
+        try {
+            vault.deleteKey(1 - slot);
+        } catch (Exception e) {
+            // Nothing is sealed with it any more, and the next save replaces it.
+        }
+    }
+
+    /** The key slot the current file doesn't use. */
+    private int freeSlot() throws IOException {
+        if (!file.exists()) return 0;
+        try (FileInputStream in = new FileInputStream(file)) {
+            in.read(); // the version
+            return in.read() == 0 ? 1 : 0;
+        }
+    }
+
+    /** True after a load that couldn't move an old copy to the new format. */
+    boolean oldCopyRemains() {
+        return legacy.exists();
     }
 
     /**
      * The saved credential, or null when nothing was imported. An old copy is
-     * moved to the new format first; if that fails it stays where it is, so
-     * the next load tries again.
+     * moved to the new format; if that fails it is still used, and stays
+     * where it is so the next load tries again (see oldCopyRemains).
      *
      * @throws Exception when there is a certificate but it can't be used, so
      *         it has to be imported again.
@@ -100,7 +124,11 @@ class ClientCertStore {
         }
         if (!legacy.exists()) return null;
         ClientCertManager.Credential credential = readLegacy();
-        save(credential);
+        try {
+            save(credential);
+        } catch (Exception e) {
+            // Reported through oldCopyRemains.
+        }
         return credential;
     }
 
@@ -108,15 +136,17 @@ class ClientCertStore {
         file.delete();
         temp.delete();
         legacy.delete();
-        vault.deleteKey();
+        vault.deleteKey(0);
+        vault.deleteKey(1);
     }
 
     private ClientCertManager.Credential read(File from) throws Exception {
         try (DataInputStream in = new DataInputStream(new FileInputStream(from))) {
             if (in.readUnsignedByte() != VERSION) throw new IOException("Unknown certificate format");
-            byte[] sealed = new byte[(int) from.length() - 1];
+            int slot = in.readUnsignedByte();
+            byte[] sealed = new byte[(int) from.length() - 2];
             in.readFully(sealed);
-            return decode(vault.open(sealed));
+            return decode(vault.open(slot, sealed));
         }
     }
 

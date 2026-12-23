@@ -21,7 +21,7 @@ import java.util.Enumeration;
  */
 public class ClientCertManager {
     private static final String TAG = "ClientCertManager";
-    private static final String KEY_ALIAS = "hearth-client-certificate";
+    private static final String KEY_ALIAS_PREFIX = "hearth-client-certificate-";
 
     public static class Credential {
         public final PrivateKey privateKey;
@@ -92,7 +92,9 @@ public class ClientCertManager {
      */
     public static synchronized Credential loadCredential(Context context) {
         try {
-            return store(context).load();
+            Credential credential = store(context).load();
+            if (needsMove(context)) Log.w(TAG, "Could not move the client credential to the Keystore");
+            return credential;
         } catch (Exception e) {
             // The class only: a message could carry details of the certificate.
             Log.e(TAG, "Failed to load client credential: " + e.getClass().getSimpleName());
@@ -100,18 +102,26 @@ public class ClientCertManager {
         }
     }
 
-    /** Delete the persisted certificate and the key that protects it. */
+    /** Delete the persisted certificate and the keys that protect it. */
     public static synchronized void deleteCredential(Context context) {
         try {
             store(context).delete();
         } catch (Exception e) {
-            Log.e(TAG, "Failed to delete the client credential's key: " + e.getClass().getSimpleName());
+            Log.e(TAG, "Failed to delete the client credential's keys: " + e.getClass().getSimpleName());
         }
     }
 
     /** Whether a certificate was imported, even if it can no longer be read. */
     public static synchronized boolean hasCredential(Context context) {
         return store(context).exists();
+    }
+
+    /**
+     * Whether a certificate from an earlier version is still in its old file.
+     * After loadCredential(), that means it works but couldn't be moved.
+     */
+    public static synchronized boolean needsMove(Context context) {
+        return store(context).oldCopyRemains();
     }
 
     static Credential credential(PrivateKey key, Certificate[] certificates) {
@@ -121,7 +131,7 @@ public class ClientCertManager {
     }
 
     private static ClientCertStore store(Context context) {
-        return new ClientCertStore(context.getFilesDir(), new KeystoreVault(KEY_ALIAS));
+        return new ClientCertStore(context.getFilesDir(), new KeystoreVault(KEY_ALIAS_PREFIX));
     }
 
     private static String extractCN(String dn) {
