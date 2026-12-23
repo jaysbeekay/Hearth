@@ -141,6 +141,30 @@ final class ServerUrlRules {
     }
 
     /**
+     * The allowNavigation entries for the saved server, or null if it isn't a
+     * URL. The host lets the WebView open it. #787: Capacitor reads a bare host
+     * as https on port 443 when deciding which pages may call native plugins,
+     * so the exact origin is listed too, for http and for other ports.
+     */
+    static String[] allowedNavigation(String serverUrl) {
+        URL url = parse(serverUrl);
+        if (url == null || url.getHost().isEmpty()) return null;
+        String host = url.getHost();
+        if (!host.startsWith("[")) {
+            try {
+                // A rule the WebView can't read makes Capacitor drop the origin
+                // check altogether, so use the xn-- form its pages report.
+                host = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        if (validServerUrl(serverUrl) == null) return new String[] {host};
+        String port = url.getPort() == -1 ? "" : ":" + url.getPort();
+        return new String[] {host, url.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + port};
+    }
+
+    /**
      * Whether a new server URL reaches a different server from the saved one:
      * another scheme, host or port (#712 review: a same-host port or scheme
      * change is a different server too). False when nothing is saved yet.

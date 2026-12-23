@@ -9,6 +9,7 @@ import {
   type TenancyDueRow,
   type VehicleDueRow,
 } from "@/lib/dueRecords";
+import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
 
@@ -242,6 +243,38 @@ export function buildTenancyAttentionItems(tenancies: AttentionTenancy[], ctx: D
     }
   }
   return items;
+}
+
+function attentionTenancy({ propertyId, propertyLabel, tenancy }: DueTenancy): AttentionTenancy {
+  return {
+    propertyId,
+    propertyLabel,
+    agreementId: tenancy.id,
+    tenantName: tenancy.tenantName,
+    leaseEnd: tenancy.leaseEnd,
+    reminderDaysBefore: tenancy.reminderDaysBefore,
+    contract: tenancy.contract,
+  };
+}
+
+/** The loaded Due records' rows by kind, as the builders here take them (#674). */
+export function attentionRows(records: LoadedDueRecord[]) {
+  return {
+    contracts: records.flatMap((r) => (r.kind === "contract" ? [r.row] : [])),
+    products: records.flatMap((r) => (r.kind === "warranty" ? [r.row] : [])),
+    vehicles: records.flatMap((r) => (r.kind === "vehicle" ? [r.row] : [])),
+    tenancies: records.flatMap((r) => (r.kind === "tenancy" ? [attentionTenancy(r.row)] : [])),
+  };
+}
+
+/** Every row a Due entry gives, for the dashboard and Search's suggestions: Due ones, and a passed date that needs a new one. */
+export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext): AttentionItem[] {
+  return [
+    ...buildContractAttentionItems(rows.contracts, ctx),
+    ...buildWarrantyAttentionItems(rows.products, ctx),
+    ...buildVehicleAttentionItems(rows.vehicles, ctx),
+    ...buildTenancyAttentionItems(rows.tenancies, ctx),
+  ];
 }
 
 export function buildReminderNudgeItem(): AttentionItem {

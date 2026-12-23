@@ -2,18 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
-import { getDueContext } from "@/lib/appSettings";
 import { getUserPreferences } from "@/lib/userPreferences";
-import { currentTenancy, LIVE_TENANCY_AGREEMENTS } from "@/lib/dueRecords";
-import { COVERING_CONTRACTS } from "@/lib/covers";
-import {
-  buildContractAttentionItems,
-  buildExtractionReviewItems,
-  buildTenancyAttentionItems,
-  buildVehicleAttentionItems,
-  buildWarrantyAttentionItems,
-  groupAttentionItems,
-} from "@/lib/needsAttention";
+import { loadDueRecords } from "@/lib/loadDueRecords";
+import { attentionRows, buildDueEntryItems, buildExtractionReviewItems, groupAttentionItems } from "@/lib/needsAttention";
+import { contractRules, productRules } from "@/lib/recordFilters";
 import { parseRecentParam, type RecentKind } from "@/lib/recentRecords";
 import { attentionSuggestions, orderRecent, RECENT_KIND_LABELS } from "@/lib/searchSuggestions";
 import type { SearchResult } from "@/app/api/search/route";
@@ -42,8 +34,7 @@ export async function GET(request: NextRequest) {
     );
   const none = Promise.resolve([] as SearchResult[]);
 
-  const [due, prefs, recentGroups] = await Promise.all([
-    getDueContext(),
+  const [prefs, recentGroups] = await Promise.all([
     getUserPreferences(),
     Promise.all([
       idsOf("contract").length
@@ -82,53 +73,14 @@ export async function GET(request: NextRequest) {
   // The top of the dashboard's Needs attention queue (src/lib/needsAttention.ts):
   // Due rows, then record housekeeping (a passed auto-renew end date, unconfirmed
   // scanned details). Household-wide nudges (inbox, reminder setup) stay on the dashboard.
-  const [contracts, products, vehicles, properties] = await Promise.all([
-    prisma.contract.findMany({
-      where: { deletedAt: null },
-      orderBy: { endDate: "asc" },
-      include: { _count: { select: { documents: { where: { deletedAt: null } } } } },
-    }),
-    prisma.product.findMany({
-      where: { deletedAt: null },
-      orderBy: { warrantyEndDate: "asc" },
-      include: { _count: { select: { documents: { where: { deletedAt: null } } } } },
-    }),
-    enabled.has("VEHICLES")
-      ? prisma.vehicle.findMany({
-          where: { deletedAt: null, archivedAt: null },
-          orderBy: { createdAt: "desc" },
-          include: { contracts: COVERING_CONTRACTS },
-        })
-      : [],
-    enabled.has("HOME")
-      ? prisma.property.findMany({
-          where: { deletedAt: null, archivedAt: null, isRented: true },
-          select: { id: true, label: true, isRented: true, archivedAt: true, rentalAgreements: LIVE_TENANCY_AGREEMENTS },
-        })
-      : [],
+  const [{ context: due, records }, contractsToReview, productsToReview] = await Promise.all([
+    loadDueRecords(),
+    prisma.contract.findMany({ where: contractRules.review.where, orderBy: { endDate: "asc" } }),
+    prisma.product.findMany({ where: productRules.review.where, orderBy: { warrantyEndDate: "asc" } }),
   ]);
-  const tenancies = properties.flatMap((property) => {
-    const tenancy = currentTenancy(property);
-    return tenancy
-      ? [
-          {
-            propertyId: property.id,
-            propertyLabel: property.label,
-            agreementId: tenancy.id,
-            tenantName: tenancy.tenantName,
-            leaseEnd: tenancy.leaseEnd,
-            reminderDaysBefore: tenancy.reminderDaysBefore,
-            contract: tenancy.contract,
-          },
-        ]
-      : [];
-  });
   const attention = groupAttentionItems([
-    ...buildContractAttentionItems(contracts, due),
-    ...buildWarrantyAttentionItems(products, due),
-    ...buildVehicleAttentionItems(vehicles, due),
-    ...buildTenancyAttentionItems(tenancies, due),
-    ...buildExtractionReviewItems(contracts, products),
+    ...buildDueEntryItems(attentionRows(records), due),
+    ...buildExtractionReviewItems(contractsToReview, productsToReview),
   ]);
 
   return NextResponse.json(
