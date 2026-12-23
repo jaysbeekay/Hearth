@@ -67,9 +67,9 @@ describe("IcalTokenSection without APP_URL (#760)", () => {
   });
 });
 
-// #768 review: the Compose file and .env.example default APP_URL to
-// http://localhost:3000. A calendar on the server itself can use that, so the
-// feed is still offered, with a warning that other devices can't.
+// #768 review: with APP_URL set to http://localhost:3000, a calendar on the
+// server itself can use the feed, so it is still offered, with a warning that
+// other devices can't.
 describe("IcalTokenSection with a loopback APP_URL (#768 review)", () => {
   const render = (appUrl: string) =>
     renderToStaticMarkup(createElement(IcalTokenSection, { hasToken: false, appUrl }));

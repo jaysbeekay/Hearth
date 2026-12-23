@@ -1369,11 +1369,14 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
   expect(snapshot?.scheduledNotifications.some((notification) => notification.extra?.recordId === "contract-1")).toBe(false);
+  // #787: an exact alarm would send Android people to its settings page.
+  expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 
@@ -1790,6 +1793,51 @@ test("standalone restore keeps only allowed document types", async ({ page }) =>
   expect(inserted("document-html")?.values).toContain("application/octet-stream");
   expect(inserted("document-html")?.values).not.toContain("text/html");
   expect(inserted("document-png")?.values).toContain("image/png");
+});
+
+// #734 — the other half of #712: opening a restored document never uses a type
+// uploads don't allow, even on a row restored before Restore checked types.
+test("standalone opens a restored text/html document as a plain download type", async ({ page }) => {
+  await openBackupSettings(page);
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const rows: Record<string, unknown>[] = harness.rowsByTable.documents;
+    rows.push({ ...rows[0], id: "document-html", owner_type: "contract", owner_id: "contract-1", filename: "crafted.html", mime_type: "text/html", version: 1 });
+  });
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+
+  const opened = await page.evaluateHandle(() => {
+    const blobTypes = new Map<string, string>();
+    const types: (string | undefined)[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      const url = createObjectURL(blob);
+      blobTypes.set(url, blob.type);
+      return url;
+    };
+    window.open = (url) => {
+      types.push(blobTypes.get(String(url)));
+      return null;
+    };
+    return types;
+  });
+  const openButton = documentCard(page, "crafted.html").getByRole("button", { name: "Open", exact: true });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream"]);
+
+  // The same document as an older restore left it, with the backup's type.
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const row = (harness.rowsByTable.documents as Record<string, unknown>[]).find((candidate) => candidate.id === "document-html");
+    if (!row) throw new Error("document-html was not restored");
+    row.mime_type = "text/html";
+  });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream", "application/octet-stream"]);
 });
 
 test("standalone Merge keeps a local edit that ties on version unless the backup's is later", async ({ page }) => {

@@ -205,3 +205,30 @@ test("turning push on and off from the Turn on reminders screen", async ({ page 
   await expect(device.getByRole("button", { name: "Notify this device" })).toBeVisible();
   await expect(health).not.toContainText("1 device");
 });
+
+// #819 — turning push on takes a moment (the browser, then the server), so
+// the button says so at once, and a toast confirms it as soon as it's saved.
+test("turning push on in My account says so straight away", async ({ page }) => {
+  await stubPushManager(page);
+  await page.goto("/settings#notifications");
+  const device = page.getByTestId("push-device");
+  const notify = device.getByRole("button", { name: "Notify this device" });
+  await expect(notify).toBeVisible();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/settings", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await notify.click();
+  await expect(device.getByRole("button", { name: "Turning on…" })).toBeDisabled();
+  release();
+
+  await expect(page.locator("[data-toast]")).toContainText("Reminders will show up on this device.");
+  await expect(device).toContainText("Push reminders are on for this device.");
+  await expect(page.locator("#notifications")).toContainText("1 device");
+
+  await device.getByRole("button", { name: "Turn off" }).click();
+  await expect(notify).toBeVisible();
+});

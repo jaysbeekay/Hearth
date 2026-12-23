@@ -237,3 +237,117 @@ test("the mode, paywall and connect screens have at most one filled primary butt
   await expect(page.locator("#connected-screen")).toBeVisible();
   expect(await filledPrimaryButtons(page), "connect").toEqual(["Connect"]);
 });
+
+// #791 — a store failure used to put the purchase library's own text on
+// screen. Each step says what failed in plain words, and logs the rest.
+const RAW = "There was a credentials issue. Invalid API Key appl_abcdefgh12345678.";
+
+async function failStore(page: Page, methods: string[]) {
+  await page.evaluate(
+    ([names, message]) => {
+      const { Purchases } = (window as unknown as { Capacitor: { Plugins: { Purchases: Record<string, unknown> } } }).Capacitor.Plugins;
+      const original = { ...Purchases };
+      (window as Window & { __fixStore?: () => void }).__fixStore = () => Object.assign(Purchases, original);
+      for (const name of names as string[]) {
+        Purchases[name] = async () => {
+          throw new Error(message as string);
+        };
+      }
+    },
+    [methods, RAW] as const,
+  );
+}
+
+test("the first screen says which option is paid", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await expect(page.locator("#choose-standalone")).toContainText("One-time purchase. Records stay on this device.");
+  await expect(page.locator("#choose-connected")).toContainText("Free. Use your own Hearth server.");
+});
+
+test("a price that can't load is explained, and Try again loads it", async ({ page }) => {
+  const logs: string[] = [];
+  page.on("console", (message) => logs.push(message.text()));
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await failStore(page, ["getCustomerInfo", "getOfferings"]);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+
+  const paywall = page.locator("#paywall-screen");
+  await expect(page.locator("#paywall-price")).toHaveText("Couldn't load the price. Check your internet connection and try again.");
+  await expect(paywall).not.toContainText("credentials");
+  await expect(page.getByRole("button", { name: "Buy standalone unlock" })).toBeDisabled();
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+  expect(logs.some((line) => line.includes("credentials issue"))).toBe(true);
+  expect(logs.join("\n")).not.toContain("appl_");
+
+  await page.evaluate(() => (window as Window & { __fixStore?: () => void }).__fixStore?.());
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("#paywall-price")).toContainText("$9.99");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Buy standalone unlock" })).toBeEnabled();
+});
+
+test("failed checks, purchases and restores each say so in plain words", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await failStore(page, ["getCustomerInfo", "purchasePackage", "restorePurchases"]);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+
+  const status = page.locator("#paywall-status");
+  await expect(status).toHaveText("Couldn't check whether you've already bought this. If you have, tap Restore purchases.");
+  await page.getByRole("button", { name: "Buy standalone unlock" }).click();
+  await expect(status).toHaveText("The purchase didn't finish. Try again, or tap Restore purchases if you were charged.");
+  await page.getByRole("button", { name: "Restore purchases" }).click();
+  await expect(status).toHaveText("Couldn't restore purchases. Check your internet connection and try again.");
+
+  // An old message doesn't greet the next visit.
+  await page.evaluate(() => (window as Window & { __fixStore?: () => void }).__fixStore?.());
+  await page.locator("#paywall-screen").getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#paywall-price")).toContainText("$9.99");
+  await expect(status).toBeHidden();
+});
+
+test("a purchase that works but can't open the app doesn't read as a failed payment", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await page.evaluate(() => {
+    const { Plugins } = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: Record<string, unknown> } } }).Capacitor;
+    Plugins.CapacitorSQLite.open = async () => {
+      throw new Error("database is locked");
+    };
+  });
+  await page.getByRole("button", { name: "Buy standalone unlock" }).click();
+  await expect(page.locator("#paywall-status")).toHaveText("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
+  // It's paid for: buying again would only get an "already owned" error.
+  await expect(page.getByRole("button", { name: "Buy standalone unlock" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Restore purchases" })).toBeEnabled();
+});
+
+test("Try again can't be tapped twice while it is checking", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await failStore(page, ["getOfferings"]);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  const retry = page.locator("#paywall-retry-button");
+  await expect(retry).toBeVisible();
+
+  await page.evaluate(() => {
+    const { Plugins } = (window as unknown as { Capacitor: { Plugins: { Purchases: Record<string, unknown> } } }).Capacitor;
+    Plugins.Purchases.getCustomerInfo = () =>
+      new Promise((resolve) => {
+        (window as Window & { __answerStore?: () => void }).__answerStore = () =>
+          resolve({ customerInfo: { entitlements: { active: {} } } });
+      });
+  });
+  await retry.click();
+  await expect(retry).toBeDisabled();
+  await page.evaluate(() => {
+    (window as Window & { __fixStore?: () => void }).__fixStore?.();
+    (window as Window & { __answerStore?: () => void }).__answerStore?.();
+  });
+  await expect(page.locator("#paywall-price")).toContainText("$9.99");
+  await expect(retry).toBeEnabled();
+});

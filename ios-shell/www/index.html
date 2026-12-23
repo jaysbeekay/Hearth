@@ -15,11 +15,11 @@
       <div class="choice-grid">
         <button id="choose-standalone" class="choice">
           <span>Use on this device</span>
-          <small>Private local records with no sharing.</small>
+          <small>One-time purchase. Records stay on this device.</small>
         </button>
         <button id="choose-connected" class="choice">
           <span>Connect to my server</span>
-          <small>Use your self-hosted Hearth household.</small>
+          <small>Free. Use your own Hearth server.</small>
         </button>
       </div>
       <p id="mode-status" class="status" hidden></p>
@@ -34,11 +34,12 @@
       </p>
       <p id="paywall-price" class="hint">Loading price…</p>
       <div class="choice-grid">
+        <button id="paywall-retry-button" class="secondary" hidden>Try again</button>
         <button id="paywall-buy-button" disabled>Buy standalone unlock</button>
         <button id="paywall-restore-button" class="secondary">Restore purchases</button>
       </div>
       <button data-reset-mode class="link-button">Back</button>
-      <p id="paywall-status" class="status" hidden></p>
+      <p id="paywall-status" class="status" role="status" hidden></p>
     </section>
 
     <section id="connected-screen" class="panel" role="main" hidden>

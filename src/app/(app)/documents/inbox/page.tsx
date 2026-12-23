@@ -7,6 +7,7 @@ import { findDocumentsByHashBatch, type DocumentKind } from "@/lib/documents/doc
 import { InboxReviewClient, type DuplicateMatch } from "@/components/InboxReviewClient";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
+import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -101,7 +102,7 @@ export default async function InboxPage({
             Documents saved without picking a destination yet. Classify each one, or discard it.
           </p>
         </div>
-        {canWrite && <DocumentsUploadActions />}
+        {canWrite && <DocumentsUploadActions from={DOCUMENTS_TABS.inbox.href} />}
       </div>
 
       <DocumentsTabs

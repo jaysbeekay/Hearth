@@ -7,8 +7,25 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **On a phone, Back is in the top bar** (#816). Records, forms and other
+  pages below a main page show a Back arrow where the Hearth logo was, and the
+  separate "Back to …" row under the bar is gone. Main pages keep the logo, and
+  tablets and computers look the same as before.
+
 ### Security
 
+- **Android app: the client certificate is protected by the phone's own
+  keystore** (#757). The app kept an imported client certificate (mTLS) in
+  its private storage under a password that was the same in every install. It
+  is now encrypted with a key made in the Android Keystore, which can't be
+  copied off the phone. A certificate you imported earlier is moved the first
+  time your server asks for it, and the old copy is deleted. If it can't be
+  moved, it keeps working, and the app says so and tries again next time. If
+  it can't be read, the app asks you to import it again. A newly imported
+  certificate is now used without restarting the app. The iPhone app already
+  uses the Keychain.
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
   outbound check** (#709). The check looked up the destination's name, and
   then the request looked it up again, so a name that changed its answer in
@@ -54,32 +71,58 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **Screen readers can name every control** (#837). The sort menu on Documents,
-  and the phone app's file pickers, had no name. Upcoming's 30, 60 and 90 day
-  links now say which one is on. Wide tables on Spending and the trade import
-  can be scrolled from the keyboard. Every page and every screen of the phone
-  app has one main area, and headings no longer skip a level.
+- **Clearer feedback in a few places** (#819).
+  - My account → Notifications says "Email not set up", not "Email on", when
+    the server can't send email.
+  - "Notify this device" says "Turning on…" as soon as you press it, until the
+    confirmation appears.
+  - Upload's back link returns to the page you opened it from, such as
+    Warranties.
+  - When Upcoming has nothing in the range you picked, it names the next event
+    and links to a range that shows it.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
   row broke renewing a contract, restoring or deleting a document from
   Recently deleted, the saved name and currency, and backups. A backup made
   on an iPhone before this fix can be restored again.
+- **Upcoming's calendar button no longer covers the heading on a narrow
+  phone** (#889). On phones it now sits under the text, as on other pages.
 - **The iPhone app's header no longer sits under the clock** (#783). The logo
   and Search were drawn behind the status bar, so Search couldn't be tapped.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **A locked-out admin can get back in** (#810). With no email set up and no
+  other admin, a forgotten password had no way back short of editing the
+  database. A new command, `node scripts/reset-password.mjs <email>`, run on
+  the server, prints a reset link that works once, for 30 minutes. It leaves
+  two-factor authentication on unless you add `--disable-2fa`. The sign-in
+  page now points admins to the steps in the README, "Locked out of your own
+  Hearth?". If you use the command and then go back to an older version,
+  Household settings → Security won't load there until you update again.
 - **List cards stay readable with the Assistant panel open** (#772). The
   card grids chose their columns from the window width, so with the panel
   open a 1280px window fitted three cards into about 600px and cut titles
   down to one letter. Every list (contracts, warranties, items, properties,
   vehicles, trips, wealth) now fits as many columns as the space beside the
   panel allows, keeping each card at least 18rem wide.
+- **Docker Compose no longer defaults APP_URL to localhost** (#773). The
+  default made a stock install count APP_URL as set, so reminder emails,
+  pushes and password resets carried localhost links that open nothing on
+  another device. Both Compose files and `.env.example` now leave it empty.
+  Until it's set, reminders leave their links out, password-reset emails and
+  invitations aren't sent, and Settings asks you to set it. If you use Hearth
+  only on the server itself and rely on passkeys, set APP_URL in `.env` to the
+  address you open: `http://localhost:3000`, or `https://localhost` with
+  `docker-compose.https.yml`.
 - **Trip, warranty and property cards keep their footer values apart** (#774).
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **iOS app: the privacy manifest declares UserDefaults** (#835). The app
+  keeps the saved server address there. App Store Connect can refuse an
+  upload that doesn't declare it.
 - **The calendar feed no longer hands out localhost links** (#760). Without
   APP_URL, the subscribe URL and the links in the feed's events pointed at
   http://localhost:3000, which only works on the server itself. The feed now
@@ -88,11 +131,28 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   When APP_URL is set to localhost, which is the Docker Compose default,
   Calendar feed still creates the feed but warns that only a calendar on the
   server itself can open it.
+- **Native features work in the phone app on http:// servers again** (#787).
+  Since the Capacitor 8.7.1 update, the app ignored every native call from a
+  server on plain http, so "Notify this phone" greyed out and never answered.
+  The app now accepts them from the server address you connected to. On
+  Android, a server on its own port (such as :3000) never saw the app's
+  native features at all; now it does, and reminders there no longer need the
+  "Alarms & reminders" permission. If the app doesn't respond, Hearth now
+  says so instead of waiting forever.
 - **Documents no longer show "extracting" for ever when extraction keeps
   failing** (#763). A Contract, warranty or Inbox Document whose text
   extraction failed on all three attempts, for example because its file is
   missing after a partial restore, stayed pending with nothing queued for
   it. It is now marked failed, like other Documents.
+- **Screen readers can name every control** (#837). The sort menu on Documents,
+  and the phone app's file pickers, had no name. Upcoming's 30, 60 and 90 day
+  links now say which one is on. Wide tables on Spending and the trade import
+  can be scrolled from the keyboard. Every page and every screen of the phone
+  app has one main area, and headings no longer skip a level.
+- **Android app: the Back button works on the app's own screens** (#833). On
+  Connect, the purchase screen and throughout standalone mode, Back did
+  nothing. It now does what the on-screen Back does, and leaves the app from
+  the first screen or a main tab.
 - **No Vehicle Reminders while the Vehicles module is off (#674).** Turning
   Vehicles off hid them everywhere except the Reminder scheduler, Reminder
   health and the test Reminder, which kept reminding about their rego,
@@ -101,6 +161,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The standalone phone app had the same gap in its device Reminders and now
   drops them when Vehicles is hidden. Turning Vehicles back on brings the
   Reminders back.
+- **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
+  warranty: 24 months" was read as the brand, and the printed warranty end
+  date was missed. Upload and the Inbox now also show and save the model,
+  serial number and vendor. When only a length is printed, Hearth offers the
+  end date it gives as a button. Add warranty no longer fills in an end date
+  12 months after purchase. The standalone app reads receipts the same way.
 - **Assistant: a re-opened conversation shows its past proposals as expired
   (#610).** A proposal card ("add this contract?") lived only in the page
   that received it, so reloading or switching conversations made it vanish
@@ -109,6 +175,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   there any more: if you confirmed it before it's already saved, and if not,
   ask again. An old card can't save stale details over newer edits. A
   proposal from a reply you stopped doesn't come back.
+- **The iOS app opens on iOS 27 when built with Xcode 27** (#823). It quit at
+  launch because the iOS 27 SDK requires the scene life cycle, which the app
+  now uses. If the app can't restart to use a new server address, it now says
+  so instead of doing nothing.
 - **Passkeys stay off until APP_URL is set (#628).** A passkey is tied to
   APP_URL's hostname. Without APP_URL, adding one failed with "Passkey
   registration failed", or, on localhost, saved a passkey that stopped working
@@ -120,9 +190,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   localhost without APP_URL can't be used to sign in until APP_URL is set to
   that address (sign in with your password meanwhile); they stay listed in
   Settings → Passkeys, where you can remove them.
+- **The phone app says up front what costs money** (#791). "Use on this
+  device" now says it's a one-time purchase, and "Connect to my server" that
+  it's free. If the store can't be reached, the app explains it in plain
+  words with a Try again button instead of showing the purchase library's
+  error.
 - **Fields no longer make an iPhone zoom in** (#790). iOS zooms the page when
   a field's text is smaller than 16px, and leaves it zoomed. Fields are now
   16px on touch screens; with a mouse they look the same as before.
+- **The mobile app connects to your server the first time** (#781). After
+  you entered an address, the app always said "Could not reach" on iOS, even
+  with the server up, until you closed and reopened it. Saving the address
+  reloads the app, and the reloaded page mistook the first page's attempt for
+  a failed one.
 
 ## [0.22.1] - 2026-12-20
 
@@ -245,7 +325,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a message unread brings it in once the list is fixed. If the list has an
   entry that isn't an address or `@domain`, no mail is checked (it stays
   unread) and the settings page says why. Use a mailbox kept for Hearth, not
-  a personal inbox. Empty keeps the old behaviour of accepting any sender.
+  a personal inbox. From addresses can be forged, so the list keeps out
+  strangers, not a determined attacker. An empty field falls back to
+  `EMAIL_INGEST_ALLOWED_SENDERS`; if both are empty, any sender is accepted,
+  as before.
 - **Property map popups show the property's label as text** (#711), not as
   HTML.
 - **SFTP backups can check the server's host key** (#710). Settings,
