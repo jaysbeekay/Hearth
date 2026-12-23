@@ -15,7 +15,7 @@ const emptyToUndefined = (val: unknown) =>
   val == null || (typeof val === "string" && val.trim() === "") ? undefined : val;
 
 export const vehicleSchema = z.object({
-  label: z.string().trim().min(1, "Label is required").max(200),
+  label: z.string().trim().min(1, "Name is required").max(200),
   make: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   model: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   year: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1886).max(2100).optional()),

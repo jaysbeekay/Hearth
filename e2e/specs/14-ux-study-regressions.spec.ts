@@ -32,14 +32,16 @@ test("reminder health card reports no delivery channel configured, and the test 
   // #360 — one line; the full read-out opens on click.
   await expect(page.getByText(/^Next reminder .* · thresholds 30\/14\/7\/1$/)).toBeVisible();
   // With no channel set up, the card says so once, on its own line.
-  await expect(page.getByText("Reminders can't be delivered yet — an admin needs to set up email or push.")).toBeVisible();
+  const warning = page.getByText("Reminders can't be delivered yet.");
+  await expect(warning).toBeVisible();
+  await expect(warning.getByRole("link", { name: "Turn on reminders" })).toHaveAttribute("href", "/reminders");
   await page.getByText("Details", { exact: true }).click();
   await expect(page.getByText("Enabled").locator("..").getByText("Yes")).toBeVisible();
   await expect(page.getByText("None configured")).toBeVisible();
 
   await page.getByRole("button", { name: "Send test reminder" }).click();
   await expect(
-    page.getByText("No delivery channel is configured yet — turn on push on this device, or set up email or ntfy in Settings.").first(),
+    page.getByText("There's nowhere to send a test yet. Turn on notifications on this device, or set up email.").first(),
   ).toBeVisible();
 });
 
@@ -167,6 +169,33 @@ test("copying an identifier from a detail page shows a confirmation state", asyn
   await expect(page.getByRole("button", { name: "Copied Contract number" })).toBeVisible();
 });
 
+// #820 — insurance documents print a policy number, so the label follows the
+// Category as it changes, and the record's page uses the same one.
+test("a contract's number is called Policy number for insurance, live", async ({ page }) => {
+  await page.goto("/contracts/new");
+  await openFormSections(page);
+  const number = page.locator("#contractNumber");
+  const label = page.locator('label[for="contractNumber"]');
+  await expect(label).toHaveText("Contract number");
+  await page.locator("#category").selectOption("CAR_INSURANCE");
+  await expect(label).toHaveText("Policy number");
+  await number.fill("POL-820");
+  await page.locator("#category").selectOption("UTILITY");
+  await expect(label).toHaveText("Contract number");
+  await expect(number).toHaveValue("POL-820");
+
+  await page.locator("#category").selectOption("STRATA_INSURANCE");
+  await page.locator("#title").fill("Policy Number Label Contract");
+  await page.locator("#provider").fill("Regression Provider");
+  await page.locator('form:has(#title) button[type="submit"]').click();
+  await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
+  await expect(page.getByRole("button", { name: "Copy Policy number" })).toBeVisible();
+  await expect(page.getByText("Contract number", { exact: true })).toHaveCount(0);
+
+  await page.goto(`${page.url()}/edit`);
+  await expect(label).toHaveText("Policy number");
+});
+
 test("uploading a file identical to an already-filed document is flagged as a possible duplicate in the inbox", async ({
   page,
 }) => {
@@ -197,7 +226,7 @@ test("uploading a file identical to an already-filed document is flagged as a po
   });
   await page.waitForSelector("text=duplicate-copy.pdf");
   const row = page.locator("div", { has: page.getByText("duplicate-copy.pdf") }).first();
-  await row.locator("select").selectOption("INBOX");
+  await row.getByRole("combobox", { name: /^File as/ }).selectOption("INBOX");
   // exact: true avoids matching the queue's own upload dropzone, whose
   // accessible name ("...Visible to your whole household once saved.", #285)
   // contains "saved" and would otherwise satisfy a substring match too.

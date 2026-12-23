@@ -98,6 +98,19 @@ export function formatDate(
 }
 
 /**
+ * Whether the browser writes day, month and year in the same order as
+ * `dateFormat`. A native date field always uses the browser's own order.
+ */
+export function browserWritesDatesLike(dateFormat: DateFormat, locale?: string): boolean {
+  const order = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(new Date(2026, 0, 1))
+    .filter((part) => part.type !== "literal")
+    .map((part) => part.type[0].toUpperCase())
+    .join("");
+  return order === dateFormat.replace(/[^DMY]/g, "").replace(/(.)\1+/g, "$1");
+}
+
+/**
  * The day a moment in time (uploadedAt, sentAt, createdAt...) fell on in
  * `timeZone`, the viewer's display timezone, in the user's date format. An
  * invalid or missing zone counts as UTC, so the server and the browser
@@ -214,7 +227,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   CAR_INSURANCE: "Car insurance",
   REGISTRATION: "Vehicle registration",
   HOME_INSURANCE: "Home insurance",
-  STRATA_INSURANCE: "Strata insurance (body corporate / HOA)",
+  STRATA_INSURANCE: "Strata / body corporate insurance",
   HEALTH_INSURANCE: "Health insurance",
   LIFE_INSURANCE: "Life insurance",
   UTILITY: "Utility",
@@ -224,6 +237,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
   WARRANTY: "Warranty",
   OTHER: "Other",
 };
+
+const POLICY_CATEGORIES = new Set(["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"]);
+
+/** #820 — an insurance Contract's number is the "Policy number" printed on it. */
+export function contractNumberLabel(category: string | null | undefined): string {
+  return category && POLICY_CATEGORIES.has(category) ? "Policy number" : "Contract number";
+}
 
 export const BILLING_LABELS: Record<string, string> = {
   WEEKLY: "Weekly",

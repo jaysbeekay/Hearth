@@ -14,10 +14,12 @@ import { CATEGORY_LABELS, humanFileSize } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass } from "@/lib/ui";
@@ -383,9 +385,16 @@ export function InboxReviewClient({
     updateRow(id, { ...patch, edited: true });
   }
 
+  // Counts each row's scans. Only the newest may fill the row in: an older one
+  // that answers late would overwrite what the member has typed since.
+  const scanCounts = useRef(new Map<string, number>());
+
   async function scan(id: string, type: EntityType, filename: string) {
+    const scanNumber = (scanCounts.current.get(id) ?? 0) + 1;
+    scanCounts.current.set(id, scanNumber);
     updateRow(id, { status: "scanning" });
     const { fields, source, textUnavailable } = await previewFields(id, type, filename);
+    if (scanCounts.current.get(id) !== scanNumber) return;
     const filledCount = Object.keys(fields).length;
     const scanMessage = extractionMessage(source, filledCount, textUnavailable);
     if (type === "CONTRACT") {
@@ -789,9 +798,8 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-startDate`}
-                      type="date"
                       value={row.contract.startDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -804,9 +812,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-endDate`}
-                      type="date"
+                      aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -817,6 +825,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.contractAutoFilled.endDate, rowIsAi)}
                     />
+                    {!row.contract.endDate && <EndDateNote id={`${doc.id}-endDate-note`} />}
                   </RowField>
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
@@ -855,7 +864,7 @@ export function InboxReviewClient({
                       className={fieldClass(row.productAutoFilled.description, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Manufacturer" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
+                  <RowField label="Brand" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
                     <input
                       id={`${doc.id}-manufacturer`}
                       value={row.product.manufacturer}
@@ -885,9 +894,8 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-purchaseDate`}
-                      type="date"
                       value={row.product.purchaseDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -900,9 +908,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Warranty end date" htmlFor={`${doc.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-warrantyEndDate`}
-                      type="date"
+                      aria-describedby={row.product.warrantyEndDate ? undefined : `${doc.id}-warrantyEndDate-note`}
                       value={row.product.warrantyEndDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -913,6 +921,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.productAutoFilled.warrantyEndDate, rowIsAi)}
                     />
+                    {!row.product.warrantyEndDate && <EndDateNote id={`${doc.id}-warrantyEndDate-note`} />}
                     <WarrantyLengthOffer
                       purchaseDate={row.product.purchaseDate}
                       endDate={row.product.warrantyEndDate}
@@ -1030,13 +1039,14 @@ export function InboxReviewClient({
               <p className="mt-2 text-xs text-danger">{row.error}</p>
             )}
 
-            {!isDuplicatePending && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && row.status !== "scanning" && (
               <button
                 type="button"
                 onClick={() => classify(doc)}
+                disabled={row.status === "saving"}
                 className={buttonClass("primary", {}, "mt-3")}
               >
-                Save
+                {row.status === "saving" ? "Saving…" : "Save"}
               </button>
             )}
           </Card>

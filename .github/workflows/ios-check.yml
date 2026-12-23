@@ -14,6 +14,7 @@ on:
     paths:
       - "ios/**"
       - "ios-shell/**"
+      - "tests/ios/**"
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
@@ -49,6 +50,11 @@ jobs:
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Check the Siri due summary
+        run: |
+          swiftc -parse-as-library ios/App/App/DueSummary.swift tests/ios/DueSummaryChecks.swift -o "$RUNNER_TEMP/due-summary-checks"
+          "$RUNNER_TEMP/due-summary-checks"
 
       - name: Build for the simulator (unsigned)
         run: >

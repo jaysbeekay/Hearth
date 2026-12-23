@@ -214,11 +214,8 @@ export function ContractRenewForm({
 
       <div className="space-y-2">
         <p className="text-sm font-medium">New document (optional)</p>
-        <FileDropZone
-          name="file"
-          onFileSelected={handleFileChange}
-          label="Drop in the renewal notice or new policy to fill in the dates"
-        />
+        <p className="text-sm text-muted">Add the renewal notice or new policy to fill in the dates.</p>
+        <FileDropZone name="file" onFileSelected={handleFileChange} />
         {scanning && (
           <p role="status" aria-live="polite" className="text-sm text-muted">
             Scanning document…

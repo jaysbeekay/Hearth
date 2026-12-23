@@ -106,7 +106,8 @@ export function WealthImportClient({ portfolioId }: Props) {
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-border">
+          {/* Focusable, so the arrow keys can scroll it (#837). */}
+          <div role="region" aria-label="Trades found" tabIndex={0} className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted">

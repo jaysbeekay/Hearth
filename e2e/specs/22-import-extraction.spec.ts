@@ -230,7 +230,15 @@ test.describe("bulk document import and extraction", () => {
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
     await row.getByRole("button", { name: /24 months from purchase/ }).click();
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/documents/inbox", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
     await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
     await expect(page.getByText(`Filed ${filename}`)).toBeVisible();
 
     await page.goto("/products");
@@ -253,6 +261,60 @@ test.describe("bulk document import and extraction", () => {
     });
     await page.getByRole("button", { name: /24 months from purchase/ }).click();
     await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
+  });
+
+  // #789 — a record saved with no end date gets no Reminders. The note says so
+  // before saving, after "Save all", and on the record, and never blocks.
+  test("a missing end date is pointed out before and after saving", async ({ page }) => {
+    test.setTimeout(120_000);
+    const note = "Without an end date, Hearth can't remind you.";
+    const names = [`undated-a-${Date.now()}`, `undated-b-${Date.now()}`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({
+        name: `${name}.pdf`,
+        mimeType: "application/pdf",
+        buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Serial number: FD9911", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+      })),
+    );
+    for (const name of names) {
+      await expect(page.getByRole("combobox", { name: `File as ${name}.pdf` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    }
+    await expect(page.getByText(note)).toHaveCount(2);
+    const end = page.locator('input[id$="-warrantyEndDate"]').first();
+    await end.fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(1);
+    await end.fill("");
+    await expect(page.getByText(note)).toHaveCount(2);
+
+    await page.getByRole("combobox", { name: `File as ${names[1]}.pdf` }).selectOption("CONTRACT");
+    await expect(page.getByText(note)).toHaveCount(2);
+    await page.locator('input[id$="-provider"]').first().fill("Bosch");
+
+    await page.getByRole("button", { name: /^Save all/ }).click();
+    await expect(page.getByText("2 saved without an end date. Hearth can't remind you about them.")).toBeVisible({ timeout: 30_000 });
+
+    await page.goto(`/products?q=${names[0]}`);
+    await page.getByRole("link", { name: names[0] }).first().click();
+    await page.getByRole("link", { name: "Add end date" }).click();
+    await expect(page).toHaveURL(/\/products\/[^/]+\/edit#warrantyEndDate$/);
+    await expect(page.getByText(note)).toBeVisible();
+    await page.locator("#warrantyEndDate").fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(0);
+    await page.locator("main button[type=submit]").first().click();
+    await page.waitForURL(/\/products\/(?!new$)[^/]+$/);
+    await expect(page.getByRole("link", { name: "Add end date" })).toHaveCount(0);
+  });
+
+  test("a contract that auto-renews isn't asked for an end date", async ({ page }) => {
+    const note = page.getByText("Without an end date, Hearth can't remind you.");
+    await page.goto("/contracts/new");
+    await expect(note).toBeVisible();
+    await page.locator("details:has(#renewalType)").evaluate((el) => ((el as HTMLDetailsElement).open = true));
+    await page.locator("#renewalType").selectOption("AUTO_RENEW");
+    await expect(note).toBeHidden();
+    await page.locator("#renewalType").selectOption("FIXED_TERM");
+    await expect(note).toBeVisible();
   });
 
   // #358 — "Apply to selected" sets a field on several files at once, and
@@ -384,6 +446,109 @@ test.describe("bulk document import and extraction", () => {
       const box = await page.getByText(name, { exact: true }).boundingBox();
       expect(box?.width ?? 0).toBeGreaterThan(40);
     }
+  });
+
+  // #792 — "File as" used to show Contract and then switch, Save vanished
+  // while saving, and a saved row still said to review it.
+  test("a row says what is happening while it scans, saves and is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const name = `states-${Date.now()}`;
+    let release = () => {};
+    const hold = () => new Promise<void>((resolve) => (release = resolve));
+    let held = hold();
+    await page.route("**/api/import/extract", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: `${name}.pdf`,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+    });
+    const fileAs = page.getByRole("combobox", { name: `File as ${name}.pdf` });
+    await expect(page.getByText("Scanning…")).toBeVisible();
+    await expect(page.getByText("1 file queued")).toBeVisible();
+    await expect(fileAs).toHaveCount(0);
+    release();
+    await expect(fileAs).toHaveValue("PRODUCT", { timeout: 30_000 });
+    await expect(page.getByLabel(/^Brand/)).toHaveValue("Bosch");
+    await expect(page.getByText(/before saving\.?$/).first()).toBeVisible();
+
+    held = hold();
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
+    await expect(page.getByText("1 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/queued/)).toHaveCount(0);
+    await expect(page.locator("main").getByText(/before saving/)).toHaveCount(0);
+  });
+
+  test("Save all stays, as Saving…, until every file is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const names = [`all-a-${Date.now()}.pdf`, `all-b-${Date.now()}.pdf`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({ name, mimeType: "application/pdf", buffer: pdfBytes() })),
+    );
+    for (const name of names) {
+      await page.getByRole("combobox", { name: `File as ${name}` }).selectOption("INBOX", { timeout: 30_000 });
+    }
+    let posts = 0;
+    let release = () => {};
+    let releaseFirst = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const heldFirst = new Promise<void>((resolve) => (releaseFirst = resolve));
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST") {
+        posts += 1;
+        if (posts === 1) await heldFirst;
+        if (posts === 2) await held;
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save all (2)" }).click();
+    // The row still waiting its turn can't be saved a second time by hand.
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    releaseFirst();
+    await expect(page.getByText("1 file queued · 1 saved")).toBeVisible({ timeout: 30_000 });
+    // Save all's own button, and the second row's.
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(2);
+    release();
+    await expect(page.getByText("2 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(0);
+  });
+
+  // #792 — nothing can be dragged on a phone.
+  test("the upload area suits the screen: drag on a computer, a button on a phone", async ({ page, browser }) => {
+    const drag = "Drag a file here or click to browse";
+    const choose = "Choose a photo or PDF";
+    await page.goto("/import");
+    await expect(page.getByText(drag)).toBeVisible();
+    await expect(page.getByText(choose)).toBeHidden();
+
+    const phone = await browser.newContext({
+      storageState: ADMIN_AUTH_FILE,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touch = await phone.newPage();
+    for (const path of ["/import", "/products/new"]) {
+      await touch.goto(path);
+      await expect(touch.getByText(choose).first()).toBeVisible();
+      await expect(touch.getByText(drag).first()).toBeHidden();
+    }
+    await expect(touch.getByText("Choose a photo", { exact: true })).toBeAttached();
+    await touch.goto("/import");
+    const picker = touch.waitForEvent("filechooser");
+    await touch.getByText(choose).tap();
+    expect((await picker).isMultiple()).toBe(true);
+    await phone.close();
   });
 
   test("import page is reachable from the dashboard", async ({ page }) => {
