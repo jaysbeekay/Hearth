@@ -107,15 +107,30 @@ export function PushDeviceToggle({ vapidPublicKey, devices }: { vapidPublicKey: 
       }
       return "on";
     }
-    check()
-      .then((next) => {
-        if (!cancelled) setStatus(next);
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("off");
-      });
+    function refresh() {
+      check()
+        .then((next) => {
+          if (!cancelled) setStatus(next);
+        })
+        .catch(() => {
+          if (!cancelled) setStatus("off");
+        });
+    }
+    // #898 — blocked, or allowed again, in the browser's settings while this
+    // page stayed open.
+    const permission = () => (pushSupported() ? Notification.permission : null);
+    let seen = permission();
+    function onVisible() {
+      if (document.visibilityState !== "visible" || permission() === seen) return;
+      seen = permission();
+      setState(null);
+      refresh();
+    }
+    refresh();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [vapidPublicKey]);
 
