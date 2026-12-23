@@ -123,10 +123,10 @@ body {
   }
 }
 
-/* #816 — on phones BackLink shows in the top bar instead, so a page's wrapper
+/* #816 — once BackLink shows in the phone top bar instead, a page's wrapper
    around it would only leave a gap. */
 @media (width < 48rem) {
-  div:has(> [data-back-link]:only-child) {
+  div:has(> [data-in-top-bar]:only-child) {
     display: none;
   }
 }

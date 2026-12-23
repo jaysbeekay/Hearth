@@ -62,13 +62,51 @@ test("Back in the top bar goes to the list, and the logo returns", async ({ page
   await expect(page.locator("header").getByRole("link")).toHaveCount(0);
 });
 
-test("the logo doesn't flash before Back on a record opened directly", async ({ browser }) => {
-  // Without JavaScript the page stays as the server sent it.
+test("Back works without scripts, as the row above the heading", async ({ browser }) => {
   const context = await browser.newContext({ storageState: ADMIN_AUTH_FILE, javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await page.goto("/contracts/new");
-  await expect(page.locator("header").getByText("Hearth", { exact: true })).toBeHidden();
+  await expect(page.locator("header").getByText("Hearth", { exact: true })).toBeVisible();
+  await page.locator("main").getByRole("link", { name: "Back to Contracts" }).click();
+  await expect(page).toHaveURL(/\/contracts$/);
   await context.close();
+});
+
+test("moving to a form never paints the old Back row or the logo", async ({ page }) => {
+  await openOnPhone(page, "/contracts", 390);
+  // Looks at every frame from here on: with a Back link on the page, only the
+  // top bar's may show.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seenOnPhone: seen });
+    const shown = (el: Element | null | undefined) => !!el && el.getClientRects().length > 0;
+    const look = () => {
+      const row = [...document.querySelectorAll("main a")].find((a) => a.textContent?.startsWith("Back to"));
+      const logo = [...document.querySelectorAll("header span")].find((s) => s.textContent === "Hearth");
+      if (row) seen.push(shown(row) || shown(logo) ? "old" : "bar");
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.locator('main a[href="/contracts/new"]').first().click();
+  await expect(page.locator("header").getByRole("link", { name: "Back to Contracts" })).toBeVisible();
+  await page.waitForTimeout(300);
+  const seen = await page.evaluate(() => (window as Window & { seenOnPhone?: string[] }).seenOnPhone ?? []);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen).not.toContain("old");
+});
+
+test("the top bar's Back has a 44px tap area", async ({ page }) => {
+  await openOnPhone(page, "/contracts/new", 320);
+  const back = page.locator("header").getByRole("link", { name: "Back to Contracts" });
+  await expect(back).toBeVisible();
+  // What a tap 21.5px from the centre lands on, in each corner.
+  const hits = await back.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx * 21.5, y + dy * 21.5)));
+  });
+  expect(hits).toEqual([true, true, true, true]);
 });
 
 test("on desktop Back stays above the page heading", async ({ page }) => {
