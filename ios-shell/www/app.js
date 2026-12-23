@@ -1802,6 +1802,21 @@ function updateEndDateNote(form) {
   if (note) note.hidden = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
 }
 
+// #806: an auto-renewing Contract reminds before its notice deadline, so
+// without a notice period it gets no Reminders.
+function lacksNoticePeriod(renewalType, days) {
+  return renewalType === "AUTO_RENEW" && !(Number(days) > 0);
+}
+
+// Shown while a Contract auto-renews and its notice period is empty or 0. The
+// end date note is for the Contracts that do need one.
+function updateRenewalNotes(form) {
+  const renewal = form?.elements.namedItem("renewalType")?.value;
+  if (!renewal) return;
+  form.querySelector("[data-no-notice-period]").hidden = !lacksNoticePeriod(renewal, fieldValue(form, "noticePeriodDays"));
+  if (renewal === "AUTO_RENEW") form.querySelector("[data-no-end-date]").hidden = true;
+}
+
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
 // review so reminders wait until a person has checked the guesses.
 function prefillFromScan(form, text) {
@@ -1818,6 +1833,7 @@ function prefillFromScan(form, text) {
     if (control.value === value) filled += 1;
   }
   updateEndDateNote(form);
+  updateRenewalNotes(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -2775,7 +2791,7 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
         nextReminderDate: null,
         sortDate: String(rawDate ?? "9999-12-31").slice(0, 10),
       }
-    : entryReminderHealth(entry, rawDate, thresholds, remindable);
+    : entryReminderHealth(entry, rawDate, thresholds, remindable, lacksNoticePeriod(row.renewal_type, row.notice_period_days));
   const logs = reminderLogsFor(type, row.id, field);
   return {
     type,
@@ -2795,7 +2811,6 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
 
 // Why an entry that has a date gets no Reminder.
 const QUIET_ENTRY_LABELS = {
-  later: ["Renews", "Renews automatically, so its end date needs no reminder."],
   ended: ["Ended", "Fixed term has ended; nothing to remind about."],
   lapsed: ["Lapsed", "Warranty has lapsed; nothing to remind about."],
   "needs-new-end-date": ["Needs new end date", "Renewed automatically; set the new end date."],
@@ -2806,7 +2821,7 @@ function entryDueText(entry) {
   return `${entry.field === "noticeDeadline" ? "Cancel by" : "Due"} ${readableDate(entry.date)}`;
 }
 
-function entryReminderHealth(entry, rawDate, thresholds, remindable) {
+function entryReminderHealth(entry, rawDate, thresholds, remindable, noNoticePeriod) {
   if (!entry) {
     if (!rawDate) return { enabled: false, missing: true, tone: "neutral", label: "No date", summary: "Add a target date before reminders can be planned.", nextReminderDate: null, sortDate: null };
     return { enabled: false, missing: true, tone: "neutral", label: "Invalid date", summary: "The saved date could not be read.", nextReminderDate: null, sortDate: null };
@@ -2814,11 +2829,27 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable) {
   if (thresholds.length === 0) return { enabled: false, missing: true, tone: "neutral", label: "No thresholds", summary: "Add comma-separated reminder days, for example 30,14,7,1.", nextReminderDate: null, sortDate: entry.date };
   const listed = [...thresholds].sort((a, b) => b - a);
   if (entry.state === "overdue") {
-    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}; thresholds ${listed.join(", ")} days.`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}. This date has passed.`, quiet: true, nextReminderDate: null, sortDate: entry.date };
+  }
+  // #806 — an auto-renewing Contract's end date, still ahead.
+  if (!remindable && entry.state === "later") {
+    return {
+      enabled: false,
+      missing: false,
+      quiet: true,
+      noNoticePeriod,
+      tone: noNoticePeriod ? "warning" : "neutral",
+      label: "Renews",
+      summary: noNoticePeriod
+        ? `${entry.label}. No reminders: this contract renews automatically and has no notice period.`
+        : `The notice deadline has passed. This contract renews on ${readableDate(entry.date)}.`,
+      nextReminderDate: null,
+      sortDate: entry.date,
+    };
   }
   if (!remindable) {
     const [label, summary] = QUIET_ENTRY_LABELS[entry.state] ?? ["No reminder", entry.label];
-    return { enabled: false, missing: false, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: false, missing: false, quiet: true, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
   }
   const nextThreshold = listed.find((threshold) => threshold <= entry.daysLeft);
   const nextReminderDate = nextThreshold == null ? localTermToday() : dueAddDays(entry.date, -nextThreshold);
@@ -4496,6 +4527,7 @@ function renderTradeCsvImportSection(portfolioId) {
 }
 
 function renderDetailRows(type, row) {
+  const thresholds = ["contracts", "products", "vehicles"].includes(type) ? thresholdsLine(type, row) : null;
   const rows = {
     contracts: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
@@ -4505,7 +4537,9 @@ function renderDetailRows(type, row) {
       ["Status", row.status],
       ["Start", readableDate(row.start_date)],
       ["End", readableDate(row.end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
+      ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
+      ["Reminder thresholds", thresholds],
       ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", row.billing_frequency],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
@@ -4520,7 +4554,7 @@ function renderDetailRows(type, row) {
       ["Barcode", row.barcode],
       ["Purchase", readableDate(row.purchase_date)],
       ["Warranty", readableDate(row.warranty_end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Price", money(row.price, row.currency)],
       ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
       ["Notes", row.notes],
@@ -4535,7 +4569,7 @@ function renderDetailRows(type, row) {
       ["Rego expiry", vehicleDateLine(row, "rego_expiry")],
       ["Insurance", vehicleDateLine(row, "insurance_expiry")],
       ["Next service due", readableDate(row.next_service_due)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Notes", row.notes],
     ],
     vehicleItems: [
@@ -4660,15 +4694,21 @@ function isCopyableDetail(label) {
   return ["Contract number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
 }
 
+function reminderTargetsFor(type, row) {
+  if (type === "contracts") return recordReminderTargets(type, row, "Contract");
+  return type === "products" ? recordReminderTargets(type, row, "Warranty") : vehicleReminderTargets(type, row);
+}
+
+// Left out when no Reminder can go out: the reminder card says why (#806).
+function thresholdsLine(type, row) {
+  if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
+  return row.reminder_days_before || `${householdDefaultReminderDays()} (default)`;
+}
+
 function renderRecordReminderHealth(type, row) {
   if (!["contracts", "products", "vehicles"].includes(type)) return "";
   if (isArchived(row)) return "";
-  const targets =
-    type === "contracts"
-      ? recordReminderTargets(type, row, "Contract")
-      : type === "products"
-        ? recordReminderTargets(type, row, "Warranty")
-        : vehicleReminderTargets(type, row);
+  const targets = reminderTargetsFor(type, row);
   if (targets.length === 0) return "";
   return `
     <div class="subsection">
@@ -4682,6 +4722,7 @@ function renderRecordReminderHealth(type, row) {
             </div>
             <p class="card-meta">${escapeHtml(target.health.summary)}</p>
             <p class="card-meta">${escapeHtml(reminderDeliverySummary(target.health))}</p>
+            ${target.health.noNoticePeriod ? `<div class="actions"><button class="secondary" data-form-type="contracts" data-id="${escapeAttr(row.id)}">Add notice period</button></div>` : ""}
           </article>
         `).join("")}
       </div>
@@ -5097,6 +5138,13 @@ function categoryChoices(current) {
   return current && !CONTRACT_CATEGORIES.includes(current) ? [...CONTRACT_CATEGORIES, current] : CONTRACT_CATEGORIES;
 }
 
+// As on the web (RENEWAL_LABELS in src/lib/utils.ts).
+const RENEWAL_LABELS = new Map([
+  ["AUTO_RENEW", "Auto-renews"],
+  ["MANUAL_RENEWAL", "Manual renewal"],
+  ["FIXED_TERM", "Fixed term (ends, no renewal)"],
+]);
+
 function formFields(type, row) {
   if (type === "contracts") {
     return `
@@ -5108,7 +5156,10 @@ function formFields(type, row) {
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
-        ${row?.renewal_type === "AUTO_RENEW" ? "" : `<p class="muted" data-no-end-date ${row?.end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>`}
+        <p class="muted" data-no-end-date ${row?.end_date || row?.renewal_type === "AUTO_RENEW" ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
+        <label>Renewal type<select name="renewalType">${[...RENEWAL_LABELS].map(([value, label]) => `<option value="${value}" ${value === (row?.renewal_type ?? "MANUAL_RENEWAL") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Notice period (days)<input name="noticePeriodDays" type="number" min="0" step="1" value="${escapeAttr(row?.notice_period_days ?? "")}" /></label>
+        <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.</p>
         <label>Cost<input name="cost" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -5436,17 +5487,19 @@ async function saveContract(form) {
     extractionConfirmedAt,
     // Without the select (Vehicles hidden) the saved link is kept.
     form.elements.namedItem("vehicleId") ? valueOrNull(fieldValue(form, "vehicleId")) : existing?.vehicle_id ?? null,
+    fieldValue(form, "renewalType") || "MANUAL_RENEWAL",
+    numberOrNull(fieldValue(form, "noticePeriodDays")),
     nowIso(),
   ];
   if (exists) {
     await run(
-      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, updated_at = ?, version = version + 1 WHERE id = ?",
+      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, renewal_type = ?, notice_period_days = ?, updated_at = ?, version = version + 1 WHERE id = ?",
       [...values, id],
     );
   } else {
     await run(
-      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 15), values[15], values[15]],
+      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, renewal_type, notice_period_days, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 17), values[17], values[17]],
     );
   }
   await maybeStoreFormFile(form, "contract", id);
@@ -7228,6 +7281,7 @@ mobileView.addEventListener("change", markFormDirty);
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
   updateEndDateNote(event.target.closest?.("form"));
+  updateRenewalNotes(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");

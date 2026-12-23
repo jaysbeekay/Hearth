@@ -3,18 +3,21 @@ import type { ReminderHealth } from "@/lib/notifications/health";
 
 const CHANNEL_LABELS = new Map([
   ["EMAIL", "email"],
-  ["NTFY", "ntfy"],
+  ["NTFY", "ntfy app"],
   ["WEBHOOK", "webhook"],
   ["PUSH", "push"],
 ]);
 
 export const channelLabel = (channel: string) => CHANNEL_LABELS.get(channel) ?? channel;
 
-/** "Email + ntfy", or "None configured". */
+/** "Email + ntfy app", or "None configured". */
 export function channelSummary(channels: ReminderHealth["channels"]): string {
-  const active = [channels.email && "Email", channels.ntfy && "ntfy", channels.webhook && "Webhook", channels.push && "Push"].filter(Boolean);
+  const active = [channels.email && "Email", channels.ntfy && "ntfy app", channels.webhook && "Webhook", channels.push && "Push"].filter(Boolean);
   return active.length > 0 ? active.join(" + ") : "None configured";
 }
+
+/** Where every "can't be delivered" message sends people (#809): any member can turn on push there. */
+export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders" } as const;
 
 export type ReminderTone = "neutral" | "warning" | "danger";
 
@@ -35,12 +38,22 @@ export function reminderSummary(
     const error = health.lastFailure.error ? ` — ${health.lastFailure.error}` : "";
     return { tone: "danger", text: `The last Reminder failed via ${channelLabel(health.lastFailure.channel)}${error}.` };
   }
+  // #806 — nothing to be reminded of, and why.
+  switch (health.noReminder?.kind) {
+    case "no-notice-period":
+      return { tone: "warning", text: "No reminders: this contract renews automatically and has no notice period." };
+    case "notice-deadline-passed":
+      return {
+        tone: "neutral",
+        text: `The notice deadline has passed. This contract renews on ${formatDate(health.noReminder.renewsOn, dateFormat)}.`,
+      };
+    case "date-passed":
+      return { tone: "neutral", text: "This date has passed." };
+  }
   // #516 review — these three aren't "all sent", so each says what it is.
   if (health.thresholds.length === 0) {
     return { tone: "warning", text: "No Reminder thresholds are set, so no Reminders will be sent." };
   }
-  // No Reminder entry: the date has passed, or (an auto-renewing Contract
-  // with no notice period) there is nothing to be reminded of.
   if (!health.enabled) return { tone: "neutral", text: "No Reminder is scheduled for this date." };
 
   const when =

@@ -96,10 +96,10 @@ export default async function SettingsPage() {
           >
             <p className="mb-3 text-sm text-muted">
               Reminders are sent to each device with notifications on
-              {smtpConfigured && ntfyConfigured ? ", by email and by ntfy" : smtpConfigured ? " and by email" : ntfyConfigured ? " and by ntfy" : ""}.{" "}
+              {smtpConfigured && ntfyConfigured ? ", by email and by the ntfy app" : smtpConfigured ? " and by email" : ntfyConfigured ? " and by the ntfy app" : ""}.{" "}
               {!smtpConfigured && !ntfyConfigured && (
                 <span className="text-warning">
-                  Email and ntfy aren&apos;t set up
+                  Email and ntfy, a free notification app, aren&apos;t set up
                   {user.role === "ADMIN" ? (
                     <>
                       {" "}

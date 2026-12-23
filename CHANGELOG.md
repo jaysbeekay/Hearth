@@ -59,6 +59,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Pages now keep clear of the status bar, the notch and the home indicator,
   on iPads and in landscape too. The offline message now sits below the
   header instead of over it.
+- **Hearth says why a contract gets no reminders** (#806). A contract that
+  renews by itself is reminded about before its notice deadline, so without a
+  notice period it got no reminders and nothing said so. The form now has a
+  note beside the notice period, and the record page gives the reason with an
+  "Add notice period" link. It also says when a notice deadline or a date has
+  passed. The phone app's standalone mode shows the same, and its contract form
+  now has the renewal type and notice period.
+- **"Reminders can't be delivered yet" now links to Turn on reminders** (#809),
+  and so does a test reminder that fails. Everyone gets the link, because
+  anyone can turn on notifications for their own device. ntfy is now called
+  "the ntfy app".
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in

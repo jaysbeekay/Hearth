@@ -90,7 +90,11 @@ test("the test reminder button reports no delivery channel when email/ntfy aren'
   // #360 — "Send test reminder" is in the card's details.
   await page.getByText("Details", { exact: true }).click();
   await page.getByRole("button", { name: "Send test reminder" }).click();
-  await expect(page.locator("body")).toContainText("No delivery channel is configured yet");
+  // #809 — the message and the card both lead to where it's fixed.
+  const failure = page.getByRole("alert").filter({ hasText: "There's nowhere to send a test yet." });
+  await expect(failure.getByRole("link", { name: "Turn on reminders" })).toHaveAttribute("href", "/reminders");
+  await failure.getByRole("link", { name: "Turn on reminders" }).click();
+  await expect(page.getByRole("heading", { name: "Turn on reminders", level: 1 })).toBeVisible();
 });
 
 test("the webhooks settings page lists configured endpoints", async ({ page }) => {

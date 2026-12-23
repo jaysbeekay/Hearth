@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { showToast } from "@/components/Toast";
-import { bannerClass } from "@/lib/ui";
+import { bannerClass, inlineLinkClass } from "@/lib/ui";
 import { addDescribedBy, dropDescribedBy } from "@/lib/describedBy";
 
 /**
@@ -62,6 +63,7 @@ export function FormMessage({
   success,
   field,
   attempt,
+  link,
 }: {
   error?: string | null;
   success?: string | null;
@@ -73,6 +75,8 @@ export function FormMessage({
   field?: string;
   /** The action state the message came from; a new object per submission. */
   attempt?: unknown;
+  /** Where to fix what the banner's `error` says. */
+  link?: { href: string; label: string };
 }) {
   const last = useRef<{ message: string | null; attempt: unknown }>({ message: null, attempt: undefined });
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -150,6 +154,14 @@ export function FormMessage({
       <p key={alertKey} ref={errorRef} role="alert" className={bannerClass("danger")}>
         <ErrorPrefix />
         {error}
+        {link && (
+          <>
+            {" "}
+            <Link href={link.href} className={inlineLinkClass}>
+              {link.label}
+            </Link>
+          </>
+        )}
       </p>
     );
   }

@@ -25,7 +25,7 @@ import {
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
-import { EndDateNote } from "@/components/EndDateNote";
+import { EndDateNote, lacksNoticePeriod, NoticePeriodNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -187,6 +187,20 @@ export function ContractForm({
     needsEndDate ??
     (!(effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)) &&
       (effectiveValues?.renewalType ?? contract?.renewalType) !== "AUTO_RENEW");
+
+  // #806 — an auto-renewing Contract's Reminders count back from its notice
+  // deadline, so without a notice period it gets none.
+  const noticePeriodRef = useRef<HTMLInputElement>(null);
+  const [needsNoticePeriod, setNeedsNoticePeriod] = useState<boolean>();
+  function checkNoticePeriod() {
+    setNeedsNoticePeriod(lacksNoticePeriod(renewalTypeRef.current?.value, noticePeriodRef.current?.value));
+  }
+  const showNoticePeriodNote =
+    needsNoticePeriod ??
+    lacksNoticePeriod(
+      effectiveValues?.renewalType ?? contract?.renewalType,
+      effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays,
+    );
 
   function applyExtractedFields(fields: ExtractedFields, source: "byok" | "heuristic" | "llm" | "none") {
     const highlight = isAiExtractionSource(source) ? "ai" : "heuristic";
@@ -453,7 +467,10 @@ export function ContractForm({
               <select
                 key={effectiveValues?.renewalType ?? ""}
                 ref={renewalTypeRef}
-                onChange={checkEndDate}
+                onChange={() => {
+                  checkEndDate();
+                  checkNoticePeriod();
+                }}
                 id="renewalType"
                 name="renewalType"
                 defaultValue={effectiveValues?.renewalType ?? contract?.renewalType ?? "MANUAL_RENEWAL"}
@@ -470,14 +487,18 @@ export function ContractForm({
 
           <Field label="Notice period (days)" htmlFor="noticePeriodDays">
             <input
+              ref={noticePeriodRef}
               id="noticePeriodDays"
               name="noticePeriodDays"
               type="number"
               min={0}
               defaultValue={effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays ?? ""}
               placeholder="e.g. 30"
+              onChange={checkNoticePeriod}
+              aria-describedby={showNoticePeriodNote ? "noticePeriodDays-note" : undefined}
               className={inputClass}
             />
+            {showNoticePeriodNote && <NoticePeriodNote id="noticePeriodDays-note" />}
           </Field>
 
           <LinkedToField

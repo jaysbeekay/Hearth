@@ -320,6 +320,7 @@ export default async function ContractDetailPage({
           health={reminderHealth}
           dateFormat={dateFormat}
           testTarget={{ kind: "contract", id: contract.id }}
+          noticePeriodHref={`/contracts/${contract.id}/edit#noticePeriodDays`}
         />
       )}
       {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
