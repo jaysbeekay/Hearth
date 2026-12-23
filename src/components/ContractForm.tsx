@@ -294,7 +294,9 @@ export function ContractForm({
                 required
                 defaultValue={effectiveValues?.category ?? contract?.category ?? defaultCategory ?? ""}
                 ref={categoryRef}
-                onChange={(e) => setChosenCategory(e.target.value)}
+                onChange={(e) => {
+                  setChosenCategory(e.target.value);
+                }}
                 className={selectClass}
               >
                 <option value="" disabled>
