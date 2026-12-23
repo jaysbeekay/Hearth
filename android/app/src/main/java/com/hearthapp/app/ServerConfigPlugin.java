@@ -49,6 +49,13 @@ public class ServerConfigPlugin extends Plugin {
     // Only touched on the UI thread (onBundledPage and the dialog's buttons).
     private boolean importPromptShowing = false;
 
+    // Plugins load after Capacitor's message handler exists and before the
+    // first page does, which is when it can be replaced.
+    @Override
+    public void load() {
+        PageMessageHandler.install(getBridge());
+    }
+
     // ─── Server URL ──────────────────────────────────────────────────────────
 
     @PluginMethod

@@ -25,6 +25,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **A server's pages can use only the phone features Hearth needs.** In the
+  phone app, pages from your server can now use notifications and the network
+  status, and nothing else built into the app. The app's own pages work as
+  before.
 - **Android app: the client certificate is protected by the phone's own
   keystore** (#757). The app kept an imported client certificate (mTLS) in
   its private storage under a password that was the same in every install. It
