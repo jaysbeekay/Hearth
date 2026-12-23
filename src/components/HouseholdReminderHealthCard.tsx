@@ -97,8 +97,8 @@ export function HouseholdReminderHealthCard({
         <p className={bannerClass("neutral", "flex items-start gap-2")}>
           <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
           <span>
-            Reminders can&apos;t be delivered yet. They need notifications on a device, email, the
-            ntfy app or a webhook.
+            Reminders can&apos;t be delivered yet. Turn on notifications on a device, or set up
+            email.
             {!onSetupPage && (
               <>
                 {" "}
