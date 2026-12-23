@@ -256,6 +256,13 @@ describe("purgeExpiredPasskeyChallenges (#708)", () => {
     expect(left.map((c) => c.challenge)).toEqual(["live"]);
   });
 
+  it("finds expired challenges through the expiresAt index (#743)", async () => {
+    const plan = await db.prisma.$queryRawUnsafe<{ detail: string }[]>(
+      "EXPLAIN QUERY PLAN DELETE FROM passkey_challenges WHERE expiresAt <= '2026-12-12T10:00:00.000Z'",
+    );
+    expect(plan.map((row) => row.detail).join("\n")).toContain("passkey_challenges_expiresAt_idx");
+  });
+
   it("runs on the daily scheduler tick", async () => {
     const { runExpirationCheck } = await import("@/lib/notifications/scheduler");
     await db.prisma.passkeyChallenge.create({

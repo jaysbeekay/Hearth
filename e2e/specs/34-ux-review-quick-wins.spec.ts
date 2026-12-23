@@ -64,3 +64,23 @@ test("#371: deleting a contract from its page can be undone", async ({ page }) =
   await page.waitForURL((url) => url.pathname === path);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 });
+
+// #819 — Upload's back link returns to the page it was opened from, and
+// never leaves the app.
+test("Upload's back link returns to the page you came from", async ({ page }) => {
+  const back = page.locator("main").getByRole("link", { name: /^Back to / });
+  await page.goto("/dashboard");
+  await page.locator("main").getByRole("link", { name: "Upload a document" }).first().click();
+  await expect(page.getByRole("heading", { name: "Upload documents", level: 1 })).toBeVisible();
+  await expect(back).toHaveText("Back to Dashboard");
+  await back.click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.goto("/import?from=%2Fproducts");
+  await expect(back).toHaveText("Back to Warranties");
+  await expect(back).toHaveAttribute("href", "/products");
+
+  await page.goto("/import?from=https%3A%2F%2Fevil.example%2Fproducts");
+  await expect(back).toHaveText("Back to Documents");
+  await expect(back).toHaveAttribute("href", "/documents");
+});
