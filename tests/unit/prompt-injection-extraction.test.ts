@@ -36,6 +36,9 @@ vi.mock("@/lib/ai/providers/ollama", () => ({ callOllama: vi.fn() }));
 // time a test out, so any lookup here fails the test instead.
 const dnsLookup = vi.hoisted(() => vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]));
 vi.mock("node:dns/promises", () => ({ default: { lookup: dnsLookup }, lookup: dnsLookup }));
+// Provider calls use undici's fetch, behind the outbound check (#769).
+const providerFetch = vi.hoisted(() => vi.fn());
+vi.mock("undici", async (importOriginal) => ({ ...(await importOriginal<typeof import("undici")>()), fetch: providerFetch }));
 
 // Text a hostile document might carry. Nothing in it matches a field
 // heuristic well enough, so every extractor escalates to the model.
@@ -60,7 +63,7 @@ const EXTRACTORS: { name: string; extract: Extractor; keys: string[] }[] = [
     extract: extractContractFields,
     keys: ["title", "provider", "contractNumber", "startDate", "endDate", "cost", "billingFrequency", "contactName", "contactPhone", "contactEmail"],
   },
-  { name: "invoice", extract: extractInvoiceFields, keys: ["description", "manufacturer", "model", "vendor", "serialNumber", "purchaseDate", "price"] },
+  { name: "invoice", extract: extractInvoiceFields, keys: ["description", "manufacturer", "model", "vendor", "serialNumber", "purchaseDate", "price", "warrantyEndDate"] },
   { name: "lease", extract: extractLeaseFields, keys: ["weeklyRent", "tenantName", "leaseStart", "leaseEnd", "bondAmount"] },
   {
     name: "rental statement",
@@ -112,23 +115,20 @@ beforeEach(() => {
   vi.stubEnv("BLOCK_PRIVATE_NETWORK_TARGETS", "false");
   ollamaPrompts = [];
   vi.mocked(callOllama).mockReset();
+  providerFetch.mockReset();
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   expect(dnsLookup, "a unit test looked up a hostname").not.toHaveBeenCalled();
   dnsLookup.mockClear();
 });
 
 function stubOllama(answer: Record<string, unknown>) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init: RequestInit) => {
-      ollamaPrompts.push((JSON.parse(String(init.body)) as { prompt: string }).prompt);
-      return new Response(JSON.stringify({ response: JSON.stringify(answer) }), { status: 200 });
-    }),
-  );
+  providerFetch.mockImplementation(async (_url: URL, init: RequestInit) => {
+    ollamaPrompts.push((JSON.parse(String(init.body)) as { prompt: string }).prompt);
+    return new Response(JSON.stringify({ response: JSON.stringify(answer) }), { status: 200 });
+  });
 }
 
 describe("whitelistFields", () => {
@@ -194,7 +194,7 @@ describe.each(EXTRACTORS)("$name extraction with injected document text", ({ ext
   });
 
   it("BYOK: prefixes the document notice and keeps only the domain's short fields", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("Ollama text fallback should not run"); }));
+    providerFetch.mockRejectedValue(new Error("Ollama text fallback should not run"));
     vi.mocked(callOllama).mockResolvedValue(`Of course!\n\`\`\`json\n${JSON.stringify(obeyingAnswer(keys))}\n\`\`\``);
     const byokUser: ByokUser = { aiProvider: "OLLAMA", aiApiKeyEncrypted: null, aiModel: "vision-model" };
 

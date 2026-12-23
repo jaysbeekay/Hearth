@@ -313,6 +313,8 @@ export function SaveChangesGroup({ children }: { children: React.ReactNode }) {
         <div
           role="region"
           aria-label="Unsaved changes"
+          // Toasts sit above this bar (see clearSaveBar in Toast.tsx).
+          data-save-bar=""
           className={cardClass(
             {},
             // Above the mobile bottom nav; near the bottom edge on desktop.
