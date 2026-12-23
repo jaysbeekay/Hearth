@@ -3693,7 +3693,10 @@ async function buildRestoreStatements(tables, mode) {
     // Backups made on an iPhone before #782 have the plugin's row of column
     // names at the start of each table (see query()).
     const rows = (tables[table.key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
-    if (mode === "replace") set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
+    // A backup without a profile leaves this phone's row as it is, version and
+    // dates included: they say whether it was ever saved in Settings (#818).
+    const keepsProfile = table.key === "profile" && !rows.some((row) => row?.id === "local");
+    if (mode === "replace" && !keepsProfile) set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
     // Merge: a row with a version is replaced only by a backup row that is
     // newer: a higher version, or the same version with a later updated_at.
     // On a full tie, or a tie in a table without updated_at, the phone's row
@@ -3747,19 +3750,15 @@ async function buildRestoreStatements(tables, mode) {
       restored += 1;
     }
   }
-  // A backup without a profile row leaves the phone with its own.
-  const now = nowIso();
-  set.push({
-    statement: "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    values: ["local", defaultDisplayName(), defaultCurrency(), now, now],
-  });
   return { set, restored, kept, acceptedKeys };
 }
 
-// The profile is as first launch left it, and no record was ever added, not
-// even one that is now in Recently deleted.
+// The profile is as first launch left it, and there are no records, not even in
+// Recently deleted.
 async function isUnusedPhone() {
-  if (Number(cache.profile.version) !== 1) return false;
+  // Read here, not from the cache, which can be behind a save just made in Settings.
+  const [profile] = await query("SELECT version FROM local_profile WHERE id = 'local' LIMIT 1");
+  if (Number(profile?.version) !== 1) return false;
   for (const { key, table } of BACKUP_TABLES) {
     if (key !== "profile" && (await query(`SELECT id FROM ${table} LIMIT 1`)).length > 0) return false;
   }
