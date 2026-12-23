@@ -1133,6 +1133,96 @@ test("standalone a disabled button is dimmed and not-allowed (#630)", async ({ p
   expect(look).toEqual({ opacity: "0.5", cursor: "not-allowed" });
 });
 
+test("the warranty form and page say Brand, as the server does (#792)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(view.getByLabel("Brand")).toBeVisible();
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: /Laptop/ }).first().click();
+  await expect(view.getByText("Brand", { exact: true })).toBeVisible();
+  await expect(view.getByText("Manufacturer")).toHaveCount(0);
+});
+
+test("contract and warranty forms say what a blank end date costs (#789)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const note = view.getByText("Without an end date, Hearth can't remind you.");
+  for (const [tab, field] of [["Contracts", "endDate"], ["Warranties", "warrantyEndDate"]] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(note, tab).toBeVisible();
+    await view.locator(`[name="${field}"]`).fill("2030-01-31");
+    await expect(note, tab).toBeHidden();
+    await view.locator(`[name="${field}"]`).fill("");
+    await expect(note, tab).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+  }
+});
+
+// #789, #806 — a Contract that renews by itself needs a notice period to be
+// reminded of, not an end date.
+test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2099-09-06T12:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const endNote = view.getByText("Without an end date, Hearth can't remind you.");
+  const noticeNote = view.getByText(
+    "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.",
+  );
+  const bothNote = view.getByText("Add an end date and a notice period to get reminders.");
+  const renewal = view.getByLabel("Renewal type");
+  const notice = view.getByLabel("Notice period (days)");
+  const endDate = view.locator('input[name="endDate"]');
+  await expect(endNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await renewal.selectOption({ label: "Auto-renews" });
+  // Both are missing, so the note names both; then only the one that is.
+  await expect(endNote).toBeHidden();
+  await expect(bothNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("30");
+  await expect(bothNote).toBeHidden();
+  await expect(endNote).toBeVisible();
+  await endDate.fill("2099-10-16");
+  await expect(endNote).toBeHidden();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("0");
+  await expect(noticeNote).toBeVisible();
+  await renewal.selectOption({ label: "Manual renewal" });
+  await expect(noticeNote).toBeHidden();
+  await endDate.fill("");
+  await expect(endNote).toBeVisible();
+  await renewal.selectOption({ label: "Auto-renews" });
+  await expect(bothNote).toBeVisible();
+
+  // It still saves, and the record gives the reason with a way to fix it.
+  await view.locator('input[name="title"]').fill("Quiet Cover");
+  await view.locator('input[name="provider"]').fill("Insurer");
+  await endDate.fill("2099-10-16");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("No reminders: this contract renews automatically and has no notice period.");
+  await expect(view).not.toContainText("Reminder thresholds");
+
+  await view.getByRole("button", { name: "Add notice period" }).click();
+  await expect(renewal).toHaveValue("AUTO_RENEW");
+  await notice.fill("30");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view).toContainText("Cancel by");
+  await expect(view).toContainText("Reminder thresholds");
+  await expect(view).not.toContainText("No reminders:");
+
+  // Past the notice deadline it says when the contract renews, then that its date has gone.
+  await page.clock.setFixedTime(new Date("2099-09-17T12:00:00"));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("The notice deadline has passed. This contract renews on 2099-10-16.");
+  await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
+});
+
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");

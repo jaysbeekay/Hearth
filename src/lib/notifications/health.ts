@@ -4,6 +4,8 @@ import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/lo
 import {
   dayToDate,
   liveFailures,
+  noReminderReason,
+  type NoReminderReason,
   REMINDER_CHANNELS,
   type ReminderChannel,
   reminderPlan,
@@ -29,6 +31,8 @@ export type NextReminder = ({ kind: "next-check" } | { kind: "on"; date: Date })
 export interface ReminderHealth {
   /** True when a Reminder can still go out for this record: it has a Reminder entry and thresholds, and isn't on hold. */
   enabled: boolean;
+  /** #806 — why this record has nothing to be reminded of; null when it has, or has no date. */
+  noReminder: NoReminderReason | null;
   /** The record Needs review: its Reminders are held until someone confirms it. */
   onHold: boolean;
   /** #354 — the day a Snoozed record's Reminders resume, while it's Snoozed. */
@@ -61,7 +65,7 @@ function summarize(
   logs: NotificationLog[],
   channels: Channels,
   householdChannels: Channels = channels,
-): ReminderHealth {
+): Omit<ReminderHealth, "noReminder"> {
   const planned = field ? plan.entries.find((e) => e.entry.field === field) : plan.entries[0];
   // A Vehicle's card covers one date; a Contract's history spans its notice
   // deadline and end date.
@@ -156,7 +160,11 @@ export async function getReminderHealth(params: {
   ]);
   const logs = logsByOwner.get(params.ownerId) ?? [];
   const plan = reminderPlan(params.record, ctx, logs.map(toSentLogRow));
-  return { ...summarize(plan, params.field, logs, reach.channels, channels), memberState: reach.state };
+  return {
+    ...summarize(plan, params.field, logs, reach.channels, channels),
+    noReminder: noReminderReason(params.record, ctx, params.field),
+    memberState: reach.state,
+  };
 }
 
 export interface UncoveredRecord {

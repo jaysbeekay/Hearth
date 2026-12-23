@@ -26,6 +26,7 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
@@ -321,7 +322,11 @@ export default async function ContractDetailPage({
           health={reminderHealth}
           dateFormat={dateFormat}
           testTarget={{ kind: "contract", id: contract.id }}
+          noticePeriodHref={`/contracts/${contract.id}/edit#noticePeriodDays`}
         />
+      )}
+      {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
+        <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (

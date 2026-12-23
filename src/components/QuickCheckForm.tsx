@@ -29,7 +29,7 @@ const FIELD_LABELS = new Map([
   ["startDate", "Start date"],
   ["endDate", "End date"],
   ["description", "Description"],
-  ["manufacturer", "Manufacturer"],
+  ["manufacturer", "Brand"],
   ["price", "Price"],
   ["purchaseDate", "Purchase date"],
   ["warrantyEndDate", "Warranty end date"],
