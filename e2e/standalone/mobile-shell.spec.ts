@@ -1173,6 +1173,42 @@ test("axe finds nothing on the standalone screens (#837)", async ({ page }) => {
   }
 });
 
+// iOS's own date field sticks out of its card. Chromium's doesn't, so the fit
+// passes here either way: what this pins is `appearance: none`, the rule that
+// fixes it on iOS. The fit itself has to be checked on a simulator or phone.
+test("standalone date fields give up the browser's own look, on every form", async ({ page }) => {
+  const dateFields = (form: string) =>
+    page.locator('#mobile-view .form-card input[type="date"]').evaluateAll(
+      (inputs, form) =>
+        inputs.map((input) => {
+          const { appearance } = getComputedStyle(input);
+          const fits = input.getBoundingClientRect().right <= input.closest(".form-card")!.getBoundingClientRect().right;
+          return { field: `${form} ${(input as HTMLInputElement).name}`, appearance, fits };
+        }),
+      form,
+    );
+
+  const found: Awaited<ReturnType<typeof dateFields>> = [];
+  for (const form of [
+    "contracts", "products", "vehicles", "vehicleItems", "homeItems", "rentalAgreements",
+    "rentalStatements", "inventoryItems", "trips", "tripSegments", "trades",
+  ]) {
+    // The shell is a classic script, so its functions are globals.
+    await page.evaluate(`openForm("${form}")`);
+    await expect(page.locator(`form[data-save-type="${form}"]`)).toBeVisible();
+    found.push(...(await dateFields(form)));
+  }
+  await openBroadbandRenewal(page);
+  found.push(...(await dateFields("contractRenewal")));
+
+  // Every date field in the shell's source, so a new form can't be missed.
+  const written = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8").match(/type="date"/g)!.length;
+  // The Vehicle form uses the one in vehicleDateField() twice.
+  expect(found).toHaveLength(written + 1);
+
+  expect(found.filter(({ appearance, fits }) => appearance !== "none" || !fits)).toEqual([]);
+});
+
 test("standalone Contract detail that needs review has one filled primary button, Confirm details (#630)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
