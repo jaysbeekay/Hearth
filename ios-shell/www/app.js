@@ -6957,18 +6957,6 @@ document.querySelectorAll(".nav-item").forEach((button) => {
   });
 });
 
-// #814: Android's font size setting enlarges the tab labels too, and on a
-// narrow phone all five then don't fit. Take off just enough that they do.
-const bottomNav = document.querySelector(".bottom-nav");
-function fitNavLabels() {
-  for (let size = 12; size >= 4; size -= 0.5) {
-    bottomNav.style.setProperty("--nav-label-size", `${size}px`);
-    if (bottomNav.scrollWidth <= bottomNav.clientWidth) return;
-  }
-}
-// Runs when the bar first shows, and when its width or its text size changes.
-new ResizeObserver(fitNavLabels).observe(bottomNav);
-
 // The backup password field: shown while focused, masked otherwise and
 // whenever Hearth goes to the background (before the app-switcher snapshot).
 mobileView.addEventListener("focusin", (event) => {

@@ -917,16 +917,17 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
       const icon = tab.locator("svg");
       await expect(icon).toBeVisible();
       await expect(icon).toHaveAttribute("aria-hidden", "true");
-      const { button, svg, label, stroke, color } = await tab.evaluate((el) => {
+      const { button, svg, label, holder, stroke, color } = await tab.evaluate((el) => {
         const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-        const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
         const range = document.createRange();
-        range.selectNodeContents(text!);
+        range.selectNodeContents(text);
         const drawing = el.querySelector("svg")!;
         return {
           button: box(el.getBoundingClientRect()),
           svg: box(drawing.getBoundingClientRect()),
           label: box(range.getBoundingClientRect()),
+          holder: box(text.parentElement!.getBoundingClientRect()),
           stroke: getComputedStyle(drawing).stroke,
           color: getComputedStyle(el).color,
         };
@@ -936,6 +937,8 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
       expect(label.left, name).toBeGreaterThanOrEqual(button.left);
       expect(label.right, name).toBeLessThanOrEqual(button.right);
       expect(label.bottom, name).toBeLessThanOrEqual(button.bottom);
+      // The whole label shows, none of it cut short.
+      expect(label.right - label.left, name).toBeLessThanOrEqual(holder.right - holder.left + 0.1);
       expect(label.left - previousLabelEnd, `${name} runs into the tab before it`).toBeGreaterThanOrEqual(4);
       previousLabelEnd = label.right;
       expect(button.right - button.left, name).toBeGreaterThanOrEqual(44);
@@ -951,34 +954,43 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
   expect(barHeight).toBeLessThanOrEqual(room);
 });
 
-// Android's font size setting enlarges the WebView's text, whatever its CSS
-// size. No browser setting does that here, so the test multiplies the label
-// size the app asks for, which is what Android does.
-for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3]] as const) {
-  test(`standalone tab labels don't overlap or clip with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
+// Android's font size setting multiplies the WebView's text after the page has
+// chosen a size, and after a minimum of 8px, so the page can't undo it. No
+// browser setting does that here, so the test forces the enlarged size.
+for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
+  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
-    await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: calc(var(--nav-label-size, 12px) * ${scale}); }` });
-    const measure = () => page.locator(".bottom-nav .nav-item").evaluateAll((tabs) =>
-      tabs.map((el) => {
-        const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    const nav = page.locator(".bottom-nav");
+    await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: ${12 * scale}px; }` });
+    // Two frames, for anything that reacts to the new size.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+    const tabs = await nav.locator(".nav-item").evaluateAll((items) =>
+      items.map((el) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
         const range = document.createRange();
-        range.selectNodeContents(text!);
-        const [tab, label] = [el.getBoundingClientRect(), range.getBoundingClientRect()];
-        return { left: label.left, right: label.right, tabLeft: tab.left, tabRight: tab.right, tabHeight: tab.height, size: parseFloat(getComputedStyle(el).fontSize) };
+        range.selectNodeContents(text);
+        const [tab, label, holder] = [el.getBoundingClientRect(), range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()];
+        // What shows of the label, which may be cut short.
+        return { tab: { left: tab.left, right: tab.right, top: tab.top, height: tab.height }, left: Math.max(label.left, holder.left), right: Math.min(label.right, holder.right) };
       }),
     );
-    await expect.poll(async () => (await measure()).at(-1)!.tabRight).toBeLessThanOrEqual(width + 0.5);
     let previousRight = 0;
-    for (const tab of await measure()) {
-      expect(tab.left).toBeGreaterThanOrEqual(tab.tabLeft);
-      expect(tab.right).toBeLessThanOrEqual(tab.tabRight);
-      expect(tab.left - previousRight).toBeGreaterThanOrEqual(previousRight === 0 ? 0 : 4);
-      previousRight = tab.right;
-      expect(tab.tabRight - tab.tabLeft).toBeGreaterThanOrEqual(44);
-      expect(tab.tabHeight).toBeGreaterThanOrEqual(44);
-      // Labels give up only the enlargement there is no room for.
-      expect(tab.size).toBeGreaterThanOrEqual(11);
+    for (const { tab, left, right } of tabs) {
+      expect(tab.right).toBeLessThanOrEqual(width + 0.5);
+      expect(tab.right - tab.left).toBeGreaterThanOrEqual(43.9);
+      expect(tab.height).toBeGreaterThanOrEqual(44);
+      expect(left - previousRight).toBeGreaterThanOrEqual(previousRight === 0 ? 2 : 4);
+      previousRight = right;
     }
+    expect(previousRight).toBeLessThanOrEqual(width);
+    // A label that is cut short is still the tab's whole name.
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    // A real click, near More's outer edge.
+    await page.mouse.click(tabs[4].tab.right - 4, tabs[4].tab.top + 24);
+    await expect(page.locator("#view-title")).toHaveText("More");
   });
 }
 

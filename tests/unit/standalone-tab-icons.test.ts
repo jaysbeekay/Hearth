@@ -25,7 +25,7 @@ function drawing(svg: string) {
 }
 
 const shellIcons = new Map(
-  [...html.matchAll(/<button class="nav-item"[^>]*>\s*(<svg[\s\S]*?<\/svg>)\s*(\w+)\s*<\/button>/g)].map(([, svg, label]) => [label, svg]),
+  [...html.matchAll(/<button class="nav-item"[^>]*>\s*(<svg[\s\S]*?<\/svg>)\s*<span>(\w+)<\/span>\s*<\/button>/g)].map(([, svg, label]) => [label, svg]),
 );
 
 describe("standalone tab icons", () => {

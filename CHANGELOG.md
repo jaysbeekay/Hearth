@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **The phone app's standalone mode has icons on its bottom tabs** (#814).
   Dashboard, Contracts, Warranties, Documents and More each show the same
   icon as the web version's bottom bar, above the label.
+  If Android's font size setting makes the labels too big to fit, they are cut
+  short with "…" and every tab stays on the screen.
 
 ### Security
 

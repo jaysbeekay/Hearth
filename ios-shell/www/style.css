@@ -325,9 +325,10 @@ button:disabled {
   bottom: 0;
   left: 0;
   display: grid;
-  /* Equal columns, until a narrow phone needs the longer labels' room.
-     More, the shortest, keeps a 44px tap area. */
-  grid-template-columns: repeat(4, 1fr) minmax(44px, 1fr);
+  /* Each tab gets its label's width and an equal share of what's left. If
+     Android's font size setting makes the labels wider than the screen, they
+     are cut short instead, and More keeps a 44px tap area. */
+  grid-template-columns: repeat(4, minmax(0, auto)) minmax(44px, auto);
   padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -341,8 +342,14 @@ button:disabled {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  /* app.js lowers this when enlarged text wouldn't fit. */
-  font-size: var(--nav-label-size, 12px);
+  font-size: 12px;
+}
+
+.nav-item span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav-item svg {
