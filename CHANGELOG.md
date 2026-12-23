@@ -71,6 +71,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **One member's notifications no longer count for everyone** (#800). When one
+  member turned on push, Hearth treated reminders as set up for the whole
+  household and warned nobody else. Push now counts only for the member who has
+  it, and so do reminder emails. ntfy and webhooks reach the household, so they
+  still count for everyone, on the dashboard too. If others get reminders and
+  you don't, record pages, "Turn on reminders" and the dashboard's row for
+  admins say so.
 - **Clearer feedback in a few places** (#819).
   - My account → Notifications says "Email not set up", not "Email on", when
     the server can't send email.

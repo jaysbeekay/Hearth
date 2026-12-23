@@ -82,7 +82,8 @@ export default async function PropertyDetailPage({
   await requireModuleEnabled("HOME");
 
   const { id } = await params;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [property, { dateFormat, preferredCurrency, region }, linkedContracts, linkedProducts, memberCount, due] =
     await Promise.all([
       prisma.property.findUnique({
@@ -116,7 +117,7 @@ export default async function PropertyDetailPage({
   // #457 — a lease end its linked Contract Covers is the Contract's to remind about.
   const leaseCoveredBy = tenancy && isCoveringTenancy(tenancy.contract, tenancy.leaseEnd) ? tenancy.contract : null;
   const leaseReminderHealth = tenancy?.leaseEnd && !leaseCoveredBy
-    ? await getReminderHealth({ ownerType: "TENANCY", ownerId: tenancy.id, record: tenancyDueRecord(tenancy) })
+    ? await getReminderHealth({ ownerType: "TENANCY", ownerId: tenancy.id, record: tenancyDueRecord(tenancy), userId: session?.user.id })
     : null;
 
   const latestValuation = property.valuations[0] ?? null;

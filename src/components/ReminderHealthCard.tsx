@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BellOff, BellRing, AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 import { Timestamp } from "@/components/Timestamp";
@@ -12,7 +13,7 @@ import {
   reminderSummary,
   type ReminderTone,
 } from "@/lib/notifications/reminderSummary";
-import { sectionHeadingClass } from "@/lib/ui";
+import { inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
 
 /** One dated thing a card reports on: a record's single date, or one of a Vehicle's three. */
 export interface ReminderHealthEntry {
@@ -110,8 +111,8 @@ export function ReminderHealthCard({
 }) {
   const entries = givenEntries ?? (health ? [{ health, testTarget }] : []);
   if (entries.length === 0) return null;
-  // Delivery is household-wide: every entry shares the same channels.
-  const { channels, deliveryReady } = entries[0].health;
+  // Every entry shares the same channels: those that reach this member (#800).
+  const { channels, deliveryReady, onlyOthers } = entries[0].health;
   const anyEnabled = entries.some((e) => e.health.enabled);
 
   return (
@@ -130,7 +131,16 @@ export function ReminderHealthCard({
         {!deliveryReady && (
           <p className="flex items-center gap-1.5 text-sm text-warning">
             <AlertTriangle size={16} className="shrink-0" aria-hidden />
-            Reminders can&apos;t be delivered yet — an admin needs to set up email or push.
+            {onlyOthers ? (
+              <span>
+                Other members get reminders, but you don&apos;t yet.{" "}
+                <Link href="/reminders" className={inlineLinkClass}>
+                  Turn on reminders
+                </Link>
+              </span>
+            ) : (
+              <>Reminders can&apos;t be delivered yet — an admin needs to set up email or push.</>
+            )}
           </p>
         )}
         <ul className="space-y-0.5">
@@ -155,7 +165,7 @@ export function ReminderHealthCard({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery channel</dt>
-              <dd className="text-sm font-medium">{channelSummary(channels)}</dd>
+              <dd className="text-sm font-medium">{onlyOthers ? "None for you" : channelSummary(channels)}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery status</dt>
@@ -168,7 +178,7 @@ export function ReminderHealthCard({
                 ) : (
                   <>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />
-                    Not configured
+                    {onlyOthers ? "Not set up for you" : "Not configured"}
                   </>
                 )}
               </dd>

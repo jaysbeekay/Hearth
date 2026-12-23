@@ -77,7 +77,7 @@ export default async function TurnOnRemindersPage() {
     getNtfyConfig(),
     getVapidPublicKey(),
     ownPushDevices(session.user.id),
-    getHouseholdReminderHealth(),
+    getHouseholdReminderHealth(session.user.id),
   ]);
   if (!user) redirect("/login");
   const isAdmin = session.user.role === "ADMIN";

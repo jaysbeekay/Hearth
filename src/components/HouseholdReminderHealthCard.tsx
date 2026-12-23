@@ -90,6 +90,14 @@ export function HouseholdReminderHealthCard({
         </p>
       )}
 
+      {health.onlyOthers && (
+        <p className={bannerClass("neutral", "flex items-start gap-2")}>
+          <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
+          Other members get reminders, but you don&apos;t yet. Turn on notifications on this device,
+          or reminder emails if email is set up.
+        </p>
+      )}
+
       {!health.deliveryReady ? (
         <p className={bannerClass("neutral", "flex items-start gap-2")}>
           <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />

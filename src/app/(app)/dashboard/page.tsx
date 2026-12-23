@@ -11,7 +11,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { auth } from "@/lib/auth";
-import { isSmtpConfigured, isNtfyConfigured } from "@/lib/appSettings";
+import { activeChannels, channelList, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
@@ -37,17 +37,16 @@ import { uploadHref } from "@/lib/uploadOrigin";
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const [enabledModules, { preferredCurrency, region }, session, smtpConfigured, ntfyConfigured, pushDevices] =
+  const [enabledModules, { preferredCurrency, region }, session, activeReminderChannels] =
     await Promise.all([
       getEnabledModuleKeys(),
       getUserPreferences(),
       auth(),
-      isSmtpConfigured(),
-      isNtfyConfigured(),
-      // #375 — a device with Web Push on is a delivery channel too.
-      prisma.pushSubscription.count(),
+      activeChannels(),
     ]);
-  const remindersConfigured = smtpConfigured || ntfyConfigured || pushDevices > 0;
+  // #800 — whether Reminders reach this member, as the health cards say.
+  const reminderReach = await memberReach(activeReminderChannels, session?.user.id);
+  const remindersConfigured = channelList(reminderReach.channels).length > 0;
 
   const [{ context: due, records: dueRecords }, contracts, products, vehiclesMissingDetails, trips, memberCount, documentStats] =
     await Promise.all([
@@ -128,7 +127,7 @@ export default async function DashboardPage() {
     ...buildInboxItem(documentStats.inboxCount),
     ...buildMissingDetailsItems(missingDetails),
     ...(session?.user.role === "ADMIN" && !remindersConfigured
-      ? [buildReminderNudgeItem()]
+      ? [buildReminderNudgeItem(reminderReach)]
       : []),
   ]);
 
