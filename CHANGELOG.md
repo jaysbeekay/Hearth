@@ -123,6 +123,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The standalone phone app had the same gap in its device Reminders and now
   drops them when Vehicles is hidden. Turning Vehicles back on brings the
   Reminders back.
+- **Scanning a receipt keeps its warranty details** (#788). "Manufacturer
+  warranty: 24 months" was read as the brand, and the printed warranty end
+  date was missed. Upload and the Inbox now also show and save the model,
+  serial number and vendor. When only a length is printed, Hearth offers the
+  end date it gives as a button. Add warranty no longer fills in an end date
+  12 months after purchase. The standalone app reads receipts the same way.
 - **Assistant: a re-opened conversation shows its past proposals as expired
   (#610).** A proposal card ("add this contract?") lived only in the page
   that received it, so reloading or switching conversations made it vanish
