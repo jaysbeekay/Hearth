@@ -20,14 +20,10 @@ import com.getcapacitor.BridgeWebViewClient;
  */
 public class MtlsWebViewClient extends BridgeWebViewClient {
     private final Context context;
-    private final Activity activity;
-    // One notice per screen: a page load can ask for the certificate many times.
-    private boolean reimportNoticeShown = false;
 
     public MtlsWebViewClient(Bridge bridge) {
         super(bridge);
         this.context = bridge.getContext();
-        this.activity = bridge.getActivity();
     }
 
     @Override
@@ -49,11 +45,15 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         } else {
             request.cancel();
             // #757: there is a certificate, but it can't be used.
-            if (ClientCertManager.hasCredential(context)) activity.runOnUiThread(this::showReimportNotice);
+            if (ClientCertManager.hasCredential(context)) view.post(this::showReimportNotice);
         }
     }
 
+    // One notice per screen: a page load can ask for the certificate many times.
+    private boolean reimportNoticeShown = false;
+
     private void showReimportNotice() {
+        Activity activity = (Activity) context; // the bridge's context is its activity
         if (reimportNoticeShown || activity.isFinishing() || activity.isDestroyed()) return;
         reimportNoticeShown = true;
         new AlertDialog.Builder(activity)
