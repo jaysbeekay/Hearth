@@ -2,8 +2,10 @@ import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE } from "../env";
 import { textPdfBytes } from "../textPdf";
 
-// The member, not the admin: scans are limited per person, and in a full run
-// the upload specs before this one use up the admin's allowance.
+// These run as the member: document extraction is rate limited per user
+// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
+// run the admin has used up most of its five-minute budget in earlier specs,
+// so a scan here could get a 429 and fill nothing in.
 test.use({ storageState: MEMBER_AUTH_FILE, viewport: { width: 375, height: 812 } });
 
 // #327 — camera capture saves straight to the Inbox (not routed through a
@@ -116,20 +118,14 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(page.getByText("Confirm reviewed details")).toHaveCount(0);
   // Who confirmed it is admin audit detail, not shown on the record page.
   await expect(page.getByText(/Auto-filled details confirmed/)).toHaveCount(0);
-  const admin = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
-  const adminPage = await admin.newPage();
+  const adminContext = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
+  const adminPage = await adminContext.newPage();
   await adminPage.goto("/settings/security");
   await expect(adminPage.locator("main")).toContainText(`Contract "${policyTitle}"`);
-  await admin.close();
+  await adminContext.close();
 });
 
-// These run as the member: document extraction is rate limited per user
-// (documentExtraction in src/lib/rateLimit.ts), and by this point in a full
-// run the admin has used up most of its five-minute budget in earlier specs,
-// so a scan here could get a 429 and fill nothing in.
 test.describe("scanning on the contract form", () => {
-  test.use({ storageState: MEMBER_AUTH_FILE });
-
   // #359 — on the contract form, pressing Save after a scan is the review:
   // the record saves confirmed. "Save for later review" keeps the old path,
   // Needs review with the per-field review panel (#331).
