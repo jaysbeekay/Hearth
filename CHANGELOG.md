@@ -133,6 +133,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   On narrower cards a trip's date range ran into its segment count, and a
   warranty's end date into its price, or they wrapped mid-value. The two now
   keep a gap and, when there isn't room, sit on separate lines.
+- **Phone app, on-device mode: three fixes to match the web app** (#676).
+  Needs attention lists a Contract or Warranty that Needs review and is also
+  Due under both, where it used to hide that it was Due. "Missing key
+  details" finds Items with no serial number in the Inventory list. During
+  New Zealand daylight time (UTC+13) and further east, device reminders no
+  longer go out a day early.
 - **iOS app: the privacy manifest declares UserDefaults** (#835). The app
   keeps the saved server address there. App Store Connect can refuse an
   upload that doesn't declare it.

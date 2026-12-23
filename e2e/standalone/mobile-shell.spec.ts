@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { colourLook, filledPrimaryButtons } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
@@ -2872,30 +2872,102 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   }
 });
 
-// #386 — the shell's hand-ported Due policy runs the same shared cases as
-// the web's (tests/unit/duePolicy.test.ts), so a rule changed on one side
-// only fails one of the two suites.
-test("standalone Due policy port gives every shared case's entries (#386)", async ({ page }) => {
-  const fixture = JSON.parse(readFileSync(`${process.cwd()}/tests/fixtures/due-policy-cases.json`, "utf8")) as {
-    defaults: { now: string; timezone: string; defaultReminderDays: string };
-    cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; record: Record<string, unknown>; expected: unknown[] }[];
-  };
-  expect(fixture.cases.length).toBeGreaterThan(0);
-  const results = await page.evaluate((input) => {
-    const shell = window as unknown as {
-      dueHouseholdDay: (now: Date, timeZone: string) => string;
-      dueEntries: (record: unknown, ctx: { today: string; defaultReminderDays: string }) => { field: string; date: string; daysLeft: number; state: string; label: string }[];
-    };
-    return input.cases.map((c) => {
-      const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
-      const today = shell.dueHouseholdDay(new Date(now), timezone);
-      const entries = shell.dueEntries(c.record, { today, defaultReminderDays });
-      return { name: c.name, entries: entries.map(({ field, date, daysLeft, state, label }) => ({ field, date, daysLeft, state, label })) };
+// #386, #676 — the shell's hand-ported rules run the same case files as the
+// web's (tests/unit), so a rule changed on one side only fails one of the two
+// suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
+// function, called with (input, { today, defaultReminderDays }).
+type RuleCases = {
+  shell?: string;
+  notInShell?: string;
+  defaults: { now: string; timezone: string; defaultReminderDays: string };
+  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
+};
+const fixturesDir = `${process.cwd()}/tests/fixtures`;
+// Runs against both copies in tests/unit/invoice-scan-cases.test.ts instead (#788).
+const RUN_ELSEWHERE = ["invoice-scan-cases.json"];
+// The names of the shell's functions, methods and arrow functions, nested ones
+// included. Each has to start its line, so comments and copy don't count.
+function shellFunctionNames(): string[] {
+  const source = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8");
+  const declared = /^[ \t]*(?:async[ \t]+)?function[ \t]*\*?[ \t]*([\w$]+)/gm;
+  const assigned = /^[ \t]*(?:(?:const|let|var)[ \t]+)?(?:[\w$]+\.)*([\w$]+)[ \t]*[=:][ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[\w$]+[ \t]*=>)/gm;
+  const methods = /^[ \t]*(?:async[ \t]+)?([\w$]+)[ \t]*\([^()]*\)[ \t]*\{/gm;
+  return [declared, assigned, methods].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
+}
+for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
+  test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
+    const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    if (fixture.notInShell) {
+      const word = fixture.notInShell.toLowerCase();
+      expect(shellFunctionNames().filter((name) => name.toLowerCase().includes(word)), "now in the shell: name it in `shell`").toEqual([]);
+      return;
+    }
+    const results = await page.evaluate((input) => {
+      const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return input.cases.map((c) => {
+        const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
+        const today = shell.dueHouseholdDay(new Date(now), timezone);
+        return { name: c.name, result: shell[input.shell!](c.input ?? c.record, { today, defaultReminderDays }) };
+      });
+    }, fixture);
+    expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
+  });
+}
+
+// #676 — where the shared cases showed the shell's screens differed from the web.
+test("standalone Needs attention and Missing key details follow the shared rules (#676)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    rows.contracts = [{ id: "held-due", title: "Held Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-06-05", extraction_pending: 1, updated_at }];
+    rows.products = [];
+    rows.vehicles = [
+      { id: "blank", label: "Blank Ute", vin: "", license_plate: "", updated_at },
+      { id: "plated", label: "Plated Ute", vin: "", license_plate: "ABC123", updated_at },
+    ];
+    rows.inventory_items = [
+      { id: "no-serial", label: "Old Bike", serial_number: null, updated_at },
+      { id: "serial", label: "New Bike", serial_number: "S1", updated_at },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+
+  // A record that Needs review and is Due has a row for each, Due first.
+  const rows = page.locator("#mobile-view .record-card").filter({ hasText: "Held Plan" });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Due soon");
+  await expect(rows.nth(1)).toContainText("Needs review");
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const results = page.locator("#record-results .record-card");
+  // Its own card still has the one badge.
+  await expect(results).toContainText(["Needs review"]);
+  await expect(results).not.toContainText(["Due soon"]);
+  await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Blank Ute/]);
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Old Bike/]);
+});
+
+test.describe("east of UTC+12", () => {
+  test.use({ timezoneId: "Pacific/Auckland" });
+  test("standalone Reminders go out on the threshold's own day (#676)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+      rows.contracts = [{ id: "nz", title: "NZ Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-01-20", reminder_days_before: "7", updated_at: "2099-01-01T00:00:00.000Z" }];
     });
-  }, fixture);
-  for (const [index, c] of fixture.cases.entries()) {
-    expect(results[index], c.name).toEqual({ name: c.name, entries: c.expected });
-  }
+    await page.clock.setFixedTime(new Date("2099-01-01T00:00:00.000Z"));
+    await reloadStandalone(page);
+    const days = await page.evaluate(() => {
+      const shell = window as unknown as { reminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
+      return shell.reminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
+    });
+    expect(days).toEqual([13]);
+  });
 });
 
 // #536 — the household default Reminder thresholds are a device setting:
