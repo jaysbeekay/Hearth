@@ -9,9 +9,15 @@ const HIDDEN = "2099-01-01T00:00:00.000+00:00";
 const TASKS = ["Track car insurance", "Track a warranty", "Track a contract"];
 
 let db: Client;
+let memberRole: string;
+let vehiclesEnabled: number;
 
 test.beforeAll(async () => {
   db = createClient({ url: DATABASE_URL });
+  const member = await db.execute({ sql: "SELECT role FROM users WHERE email = ?", args: [MEMBER_EMAIL] });
+  memberRole = String(member.rows[0].role);
+  const vehicles = await db.execute("SELECT enabled FROM module_enablements WHERE key = 'VEHICLES'");
+  vehiclesEnabled = Number(vehicles.rows[0].enabled);
   for (const table of ["contracts", "products"]) {
     await db.execute({ sql: `UPDATE ${table} SET deletedAt = ? WHERE deletedAt IS NULL`, args: [HIDDEN] });
   }
@@ -21,8 +27,8 @@ test.afterAll(async () => {
   for (const table of ["contracts", "products"]) {
     await db.execute({ sql: `UPDATE ${table} SET deletedAt = NULL WHERE deletedAt = ?`, args: [HIDDEN] });
   }
-  await db.execute({ sql: "UPDATE users SET role = 'MEMBER' WHERE email = ?", args: [MEMBER_EMAIL] });
-  await db.execute("UPDATE module_enablements SET enabled = 1 WHERE key = 'VEHICLES'");
+  await db.execute({ sql: "UPDATE users SET role = ? WHERE email = ?", args: [memberRole, MEMBER_EMAIL] });
+  await db.execute({ sql: "UPDATE module_enablements SET enabled = ? WHERE key = 'VEHICLES'", args: [vehiclesEnabled] });
   db.close();
 });
 
