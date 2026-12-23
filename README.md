@@ -119,7 +119,7 @@ security notes.
 - Track cars with make, model, year, licence plate, VIN, and registration/insurance expiry dates
 - Log service history, repairs, registration, roadworthy checks, and modifications against each vehicle
 - Attach receipts/invoices to any record
-- Configurable reminders before rego or insurance lapses — same threshold/channel system as contracts
+- Configurable reminders before registration or insurance lapses — same threshold/channel system as contracts
 - AI extraction pre-fills service record details when you upload a receipt or invoice
 
 **Passkeys**
@@ -584,7 +584,7 @@ its tool disappears on the next connection.
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
 | `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with rego/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration/insurance expiry, optionally only ones needing attention. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |
@@ -863,7 +863,9 @@ Set `AI_EGRESS_PROXY_URL` to an HTTP forward proxy, e.g.
 firewall, and every provider call (Anthropic, Gemini, OpenAI, OpenRouter and
 Ollama, for extraction and the Assistant) goes out through it. Nothing else
 Hearth sends uses it. Leave it unset to call providers directly; this is off
-by default.
+by default. Direct calls ignore `HTTP_PROXY`, `HTTPS_PROXY` and
+`NODE_USE_ENV_PROXY`, so if Hearth can only reach the internet through a proxy,
+set that proxy here.
 
 How much the proxy sees depends on TLS interception:
 
@@ -1300,21 +1302,35 @@ where the public SDK keys go, sandbox testing and key rotation are covered in
 
 ## Mobile app: Siri and Shortcuts (iOS)
 
-The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the
+The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the
 Shortcuts app and work from Siri as soon as the app is installed:
 
 | Say | Connected mode opens | Standalone mode opens |
 |---|---|---|
 | "Add a contract in Hearth" | `/contracts/new` | the add-contract form |
 | "Add a product in Hearth" | `/products/new` | the add-warranty form |
-| "What's due in Hearth" / "Show what's due in Hearth" | `/dashboard` | the dashboard |
+| "Show what's due in Hearth" | `/dashboard` | the dashboard |
 
-English only. A shortcut only opens a screen: it never reads, says or saves
-household data. If the app isn't ready for it (still on the mode picker,
+**"What's due in Hearth"** answers without opening the app, in standalone
+mode: what's overdue, then what's due in the next 30 days, up to five by name.
+The phone has to be unlocked. In connected mode it says to ask for "Show
+what's due in Hearth" instead.
+
+The answer comes from a small file the app writes whenever it opens or a
+record changes, with one answer per day for the next month. A day or more
+after that, the answer says when it was last updated; after a month it asks
+you to open Hearth. The file holds record titles and dates outside the
+encrypted database, so iOS keeps it encrypted while the phone is locked, it is
+left out of iPhone backups, and it is deleted when you leave standalone mode
+or restore a backup. It stays in the app's own storage: no App Group is needed.
+
+English only. The other shortcuts only open a screen: they never read, say or
+save household data. If the app isn't ready for it (still on the mode picker,
 standalone not purchased, the server can't be reached, or a form with unsaved
 input is open), it just opens the app. They need no SiriKit entitlement, so
 they also work in builds signed with a free Apple Personal Team. The code is
-in `ios/App/App/HearthIntents.swift` and `IntentsPlugin.swift`.
+in `ios/App/App/HearthIntents.swift`, `IntentsPlugin.swift` and
+`DueSummary.swift`.
 
 ## Releasing
 

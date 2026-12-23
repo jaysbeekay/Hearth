@@ -20,6 +20,7 @@ import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { currencyLabel, currencyOptions } from "@/components/CurrencySelect";
@@ -859,9 +860,8 @@ export function InboxReviewClient({
                     </select>
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-startDate`}
-                      type="date"
                       value={row.contract.startDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -874,10 +874,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-endDate`}
                       aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
-                      type="date"
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -975,9 +974,8 @@ export function InboxReviewClient({
                     </select>
                   </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-purchaseDate`}
-                      type="date"
                       value={row.product.purchaseDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -990,10 +988,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Warranty end date" htmlFor={`${doc.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-warrantyEndDate`}
                       aria-describedby={row.product.warrantyEndDate ? undefined : `${doc.id}-warrantyEndDate-note`}
-                      type="date"
                       value={row.product.warrantyEndDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {

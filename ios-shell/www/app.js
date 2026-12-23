@@ -457,6 +457,7 @@ const modeScreen = $("mode-screen");
 const connectedScreen = $("connected-screen");
 const standaloneScreen = $("standalone-screen");
 const paywallScreen = $("paywall-screen");
+const currencyScreen = $("currency-screen");
 const connectedStatus = $("connected-status");
 const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
@@ -643,6 +644,7 @@ function show(screen) {
   connectedScreen.hidden = screen !== "connected";
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
+  currencyScreen.hidden = screen !== "currency";
   $("mode-status").hidden = true;
 }
 
@@ -666,14 +668,41 @@ function allowsCleartext(hostname) {
   return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// iOS 16 has no URL.canParse.
+function parseUrl(text) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
+// #794: an address with no prefix gets https://, never http://.
 function normalizeUrl(raw) {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) throw new Error("Address must start with http:// or https://");
-  const parsed = new URL(trimmed);
+  const typed = raw.trim().replace(/\/+$/, "");
+  const trimmed = /^(https?:|[a-z][a-z0-9+.-]*:(\/\/|$))/i.test(typed) ? typed : `https://${typed}`;
+  const parsed = /^https?:\/\/[^\s/]\S*$/i.test(trimmed) ? parseUrl(trimmed) : null;
+  if (!parsed || parsed.username || parsed.password) {
+    throw new Error("That isn't a server address. Try one like hearth.example.com.");
+  }
   if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
-    throw new Error(`Plain HTTP is not allowed for ${parsed.hostname}. Use https:// or a trusted local hostname.`);
+    throw new Error(
+      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+    );
   }
   return trimmed;
+}
+
+/** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
+function isIpAddress(hostname) {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.startsWith("[");
+}
+
+/** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
+function httpAlternative(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  return url.replace(/^https:/i, "http:");
 }
 
 function recordAttempt(url) {
@@ -695,9 +724,6 @@ function navigateToConnectedServer(rawUrl, path = "") {
     destination.pathname = destination.pathname.replace(/\/+$/, "") + path;
     destination.search = "";
     destination.hash = "";
-  }
-  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
-    throw new Error("Address must start with http:// or https://");
   }
   const testHook = window.__hearthStandaloneTest?.onConnectedNavigate;
   if (typeof testHook === "function") {
@@ -739,11 +765,6 @@ async function initDb() {
   await SQLite.open({ database: DB, readonly: false });
   await SQLite.execute({ database: DB, statements: schema, transaction: true });
   await ensureStandaloneSchema();
-  const now = new Date().toISOString();
-  await run(
-    "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    ["local", "Hearth standalone", "AUD", now, now],
-  );
 }
 
 async function ensureStandaloneSchema() {
@@ -1008,6 +1029,74 @@ function daysUntil(value) {
   if (Number.isNaN(target)) return null;
   const today = new Date();
   return Math.round((target - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+}
+
+// The web app's list: POPULAR_CURRENCIES (src/lib/currencyCodes.ts) with the
+// names from CurrencySelect. tests/unit/shell-currencies.test.ts compares them.
+const CURRENCIES = {
+  AUD: "AUD — Australian Dollar",
+  USD: "USD — US Dollar",
+  EUR: "EUR — Euro",
+  GBP: "GBP — British Pound",
+  CAD: "CAD — Canadian Dollar",
+  NZD: "NZD — New Zealand Dollar",
+  JPY: "JPY — Japanese Yen",
+  CHF: "CHF — Swiss Franc",
+  CNY: "CNY — Chinese Yuan",
+  HKD: "HKD — Hong Kong Dollar",
+  SGD: "SGD — Singapore Dollar",
+  INR: "INR — Indian Rupee",
+  MXN: "MXN — Mexican Peso",
+  BRL: "BRL — Brazilian Real",
+  ZAR: "ZAR — South African Rand",
+  SEK: "SEK — Swedish Krona",
+  NOK: "NOK — Norwegian Krone",
+  DKK: "DKK — Danish Krone",
+  KRW: "KRW — South Korean Won",
+  THB: "THB — Thai Baht",
+};
+
+// The regions whose own currency each one is.
+const CURRENCY_REGIONS = {
+  AUD: "AU",
+  USD: "US",
+  EUR: "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK",
+  GBP: "GB",
+  CAD: "CA",
+  NZD: "NZ",
+  JPY: "JP",
+  CHF: "CH LI",
+  CNY: "CN",
+  HKD: "HK",
+  SGD: "SG",
+  INR: "IN",
+  MXN: "MX",
+  BRL: "BR",
+  ZAR: "ZA",
+  SEK: "SE",
+  NOK: "NO",
+  DKK: "DK",
+  KRW: "KR",
+  THB: "TH",
+};
+
+// The currency of the phone's region ("en-ZA" gives ZAR), or "" when there is
+// no clear match.
+function currencyForLocale(locale) {
+  let region;
+  try {
+    region = new Intl.Locale(locale).region;
+  } catch {
+    return "";
+  }
+  return Object.keys(CURRENCY_REGIONS).find((code) => CURRENCY_REGIONS[code].split(" ").includes(region)) ?? "";
+}
+
+// The listed currencies, plus the saved one when it isn't listed.
+function currencyOptions(selected) {
+  const codes = Object.keys(CURRENCIES);
+  if (selected && !CURRENCIES[selected]) codes.unshift(selected);
+  return codes.map((code) => `<option value="${escapeAttr(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(CURRENCIES[code] ?? code)}</option>`).join("");
 }
 
 function money(amount, currency = "AUD") {
@@ -1297,7 +1386,7 @@ const DUE_VERBS = {
   renews: "Renews",
   expires: "Expires",
   ends: "Ends",
-  regoDue: "Rego due",
+  regoDue: "Registration due",
   insuranceDue: "Insurance due",
   serviceDue: "Service due",
   leaseEnds: "Lease ends",
@@ -1311,7 +1400,7 @@ function dueLabelText(label) {
     case "expiredAgo":
       return `Expired ${ago(label.days)}`;
     case "regoExpiredAgo":
-      return `Rego expired ${ago(label.days)}`;
+      return `Registration expired ${ago(label.days)}`;
     case "insuranceExpiredAgo":
       return `Insurance expired ${ago(label.days)}`;
     case "serviceOverdue":
@@ -1465,6 +1554,22 @@ function dueReminderEntries(record, ctx) {
   );
 }
 
+// Which Reminders a record gets, as the web's phone reminders
+// (upcomingReminderDays in src/lib/notifications/deviceReminders.ts): one per
+// threshold whose day is today or ahead, and none while it Needs review. Like
+// those, it has no catch-up for a threshold already passed.
+// tests/fixtures/reminder-plan-cases.json pins both copies.
+function reminderPlan(record, ctx) {
+  const held = record.extractionPending === true;
+  const thresholds = dueThresholds(record.reminderDaysBefore, ctx.defaultReminderDays);
+  const reminders = (held ? [] : dueReminderEntries(record, ctx)).flatMap((entry) =>
+    thresholds
+      .filter((threshold) => threshold <= entry.daysLeft)
+      .map((threshold) => ({ field: entry.field, date: entry.date, threshold, day: dueAddDays(entry.date, -threshold) })),
+  );
+  return { held, thresholds, reminders };
+}
+
 // ─── Local rows as Due records ────────────────────────────────────────────────
 
 // A local row's date for the policy, under the web's input contract: the
@@ -1483,17 +1588,23 @@ function contractDueRecord(row) {
     renewalType: row.renewal_type ?? "MANUAL_RENEWAL",
     status: row.status ?? "ACTIVE",
     reminderDaysBefore: row.reminder_days_before,
+    extractionPending: Number(row.extraction_pending ?? 0) === 1,
   };
 }
 
 function warrantyDueRecord(row) {
-  return { kind: "warranty", warrantyEndDate: rowDueDate(row.warranty_end_date), reminderDaysBefore: row.reminder_days_before };
+  return {
+    kind: "warranty",
+    warrantyEndDate: rowDueDate(row.warranty_end_date),
+    reminderDaysBefore: row.reminder_days_before,
+    extractionPending: Number(row.extraction_pending ?? 0) === 1,
+  };
 }
 
 // A Covered rego/insurance date goes through vehicleOwnDates (#456/#487): null
 // while the Contract Covers it, or the fixed-term Contract's end once ended.
-function vehicleDueRecordFor(row) {
-  const own = vehicleOwnDates(row);
+function vehicleDueRecordFor(row, today = localTermToday()) {
+  const own = vehicleOwnDates(row, today);
   return {
     kind: "vehicle",
     regoExpiry: rowDueDate(own.rego_expiry),
@@ -1545,9 +1656,14 @@ function dueEntriesFor(type, row, ctx = dueContext()) {
 // and with an end date, supplies the Vehicle's rego or insurance date. With several, the one
 // ending last wins, then the one entered last. The Vehicle's own dates are
 // never changed, so cancelling the Contract brings the manual date back.
+// tests/fixtures/covers-cases.json pins both copies.
 const COVERED_VEHICLE_FIELDS = new Map([
-  ["CAR_INSURANCE", "insurance_expiry"],
-  ["REGISTRATION", "rego_expiry"],
+  ["CAR_INSURANCE", "insuranceExpiry"],
+  ["REGISTRATION", "regoExpiry"],
+]);
+const COVERED_VEHICLE_COLUMNS = new Map([
+  ["insuranceExpiry", "insurance_expiry"],
+  ["regoExpiry", "rego_expiry"],
 ]);
 
 // A stored date or timestamp as milliseconds; missing or unreadable sorts first.
@@ -1556,35 +1672,54 @@ function timeOf(value) {
   return Number.isNaN(time) ? 0 : time;
 }
 
-function vehicleCovers(vehicleId) {
+// Which of a Vehicle's linked Contracts Covers each date, at most one per date.
+function vehicleCovers(contracts) {
   const winners = new Map();
-  for (const contract of cache.contracts) {
+  for (const contract of contracts) {
     const field = COVERED_VEHICLE_FIELDS.get(contract.category);
-    if (contract.vehicle_id !== vehicleId || !field || contract.deleted_at || contract.status === "CANCELLED" || Number(contract.extraction_pending ?? 0) === 1 || !contract.end_date) continue;
+    if (!field || contract.deletedAt || contract.status === "CANCELLED" || contract.extractionPending || !contract.endDate) continue;
     const current = winners.get(field);
     // Same order as the web's compareCovers: later end (full timestamp), then
     // entered later, then id.
     const order = current
-      ? timeOf(contract.end_date) - timeOf(current.end_date) ||
-        timeOf(contract.created_at) - timeOf(current.created_at) ||
+      ? timeOf(contract.endDate) - timeOf(current.endDate) ||
+        timeOf(contract.createdAt) - timeOf(current.createdAt) ||
         String(contract.id).localeCompare(String(current.id))
       : 1;
     if (order > 0) winners.set(field, contract);
   }
-  return winners;
+  return [...winners].map(([field, contract]) => ({ field, contractId: contract.id, fixedTerm: contract.renewalType === "FIXED_TERM" }));
+}
+
+// The Covering Contract rows of a stored Vehicle, by the column they Cover.
+function vehicleCoverRows(vehicleId) {
+  const rows = cache.contracts.filter((row) => row.vehicle_id === vehicleId);
+  const covers = vehicleCovers(
+    rows.map((row) => ({
+      id: row.id,
+      category: row.category,
+      status: row.status,
+      renewalType: row.renewal_type,
+      extractionPending: Number(row.extraction_pending ?? 0) === 1,
+      endDate: row.end_date,
+      createdAt: row.created_at,
+      deletedAt: row.deleted_at,
+    })),
+  );
+  return new Map(covers.map((cover) => [COVERED_VEHICLE_COLUMNS.get(cover.field), rows.find((row) => row.id === cover.contractId)]));
 }
 
 // The Vehicle's own dates with the Covered ones left out: those are the
 // Contract's to remind about, so the Vehicle has no Due entry for them.
 // The date the Vehicle shows for a field: the Covering Contract's end date, else its own.
 function vehicleDerivedDate(row, field) {
-  return vehicleCovers(row.id).get(field)?.end_date ?? row[field];
+  return vehicleCoverRows(row.id).get(field)?.end_date ?? row[field];
 }
 
 // A detail line for a rego or insurance date: where a Covered date comes from,
 // or the hint to add the policy as a Contract when it was typed in by hand.
 function vehicleDateLine(row, field) {
-  const cover = vehicleCovers(row.id).get(field);
+  const cover = vehicleCoverRows(row.id).get(field);
   const date = readableDate(vehicleDerivedDate(row, field));
   if (cover) return `${date} · From ${cover.title}`;
   const thing = field === "rego_expiry" ? "registration" : "policy";
@@ -1594,43 +1729,68 @@ function vehicleDateLine(row, field) {
 // #487 review — a fixed-term Covering Contract just ends (never Due), so once
 // its end date has passed the Vehicle is uncovered and its date is Overdue
 // from that day, as in the web's Due policy (fixedTermCoverEnds).
-function coverEnded(cover) {
+function coverEnded(cover, today) {
   if (!cover || cover.renewal_type !== "FIXED_TERM") return false;
-  const days = daysUntil(cover.end_date);
-  return days != null && days < 0;
+  const end = rowDueDate(cover.end_date);
+  return end != null && end < today;
 }
 
-function vehicleOwnDates(row) {
+function vehicleOwnDates(row, today) {
   const own = { ...row };
-  for (const [field, cover] of vehicleCovers(row.id)) own[field] = coverEnded(cover) ? cover.end_date : null;
+  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover, today) ? cover.end_date : null;
   return own;
 }
 
-// #386 — whether a record needs attention, from the Due policy as on the
-// web's Needs attention: its Due entries (due soon or overdue) first, else
-// the Housekeeping of a record waiting on its new end date. Ended Contracts
-// and Lapsed Warranties leave the queue. Needs review comes first (#412).
-function attentionForRecord(type, row) {
-  if (["contracts", "products"].includes(type) && Number(row.extraction_pending ?? 0) === 1) {
-    // #412 — Needs review is Housekeeping: a neutral badge, as in the web app.
-    return { tone: "neutral", label: "Needs review", meta: "Confirm details before reminders run", daysLeft: null };
-  }
+// Why a record is in Needs attention, split into Due and Housekeeping as on
+// the web (src/lib/needsAttention.ts): the fields of its Due entries, and
+// what needs tidying. Ended Contracts and Lapsed Warranties give neither.
+// tests/fixtures/attention-group-cases.json pins both copies.
+function attentionGroups(record, ctx) {
+  const entries = dueEntries(record, ctx);
+  return {
+    due: entries.filter(isDueEntry).map((entry) => entry.field),
+    housekeeping: [
+      ...(record.extractionPending ? ["needs-review"] : []),
+      ...(entries.some((entry) => entry.state === "needs-new-end-date") ? ["needs-new-end-date"] : []),
+    ],
+  };
+}
+
+// #386 — a record's rows in Needs attention. One that Needs review and is Due
+// has a row for each, as on the web.
+function attentionRowsFor(type, row) {
   // Only a rented Property's current Tenancy has a Due lease end (#388, #355).
-  if (type === "rentalAgreements" && !isCurrentTenancy(row)) return null;
-  const entries = dueEntriesFor(type, row);
-  const due = entries.filter(isDueEntry);
-  if (due.length > 0) {
+  if (type === "rentalAgreements" && !isCurrentTenancy(row)) return [];
+  const ctx = dueContext();
+  const record = dueRecordFor(type, row);
+  if (!record) return [];
+  const groups = attentionGroups(record, ctx);
+  const entries = dueEntries(record, ctx);
+  const rows = [];
+  if (groups.housekeeping.includes("needs-review")) {
+    // #412 — Needs review is Housekeeping: a neutral badge, as in the web app.
+    rows.push({ tone: "neutral", label: "Needs review", meta: "Confirm details before reminders run", daysLeft: null });
+  }
+  if (groups.due.length > 0) {
+    const due = entries.filter((entry) => groups.due.includes(entry.field));
     const overdue = due.some((entry) => entry.state === "overdue");
-    return {
+    rows.push({
       tone: overdue ? "danger" : "warning",
       label: overdue ? "Overdue" : "Due soon",
       meta: due.map((entry) => entry.label).join(" · "),
       daysLeft: due[0].daysLeft,
-    };
+    });
   }
-  const tidy = entries.find((entry) => entry.state === "needs-new-end-date");
-  if (tidy) return { tone: "neutral", label: "Needs new end date", meta: tidy.label, daysLeft: tidy.daysLeft };
-  return null;
+  if (groups.housekeeping.includes("needs-new-end-date")) {
+    const tidy = entries.find((entry) => entry.state === "needs-new-end-date");
+    rows.push({ tone: "neutral", label: "Needs new end date", meta: tidy.label, daysLeft: tidy.daysLeft });
+  }
+  return rows;
+}
+
+// The one badge a record's own card shows: Needs review comes first (#412).
+function attentionForRecord(type, row) {
+  return attentionRowsFor(type, row)[0] ?? null;
 }
 
 // A Tenancy whose lease end can be Due: its Property is rented, not
@@ -1652,8 +1812,7 @@ function buildAttentionItems() {
   ];
   // Due first (overdue, then due soon), then Housekeeping; soonest first in each.
   return rows
-    .map((item) => ({ ...item, attention: attentionForRecord(item.type, item.row) }))
-    .filter((item) => item.attention)
+    .flatMap((item) => attentionRowsFor(item.type, item.row).map((attention) => ({ ...item, attention })))
     .sort((a, b) =>
       ATTENTION_TONE_ORDER[a.attention.tone] - ATTENTION_TONE_ORDER[b.attention.tone] ||
       (a.attention.daysLeft ?? 0) - (b.attention.daysLeft ?? 0) ||
@@ -1754,7 +1913,7 @@ function withTimeout(promise, ms, message) {
 }
 
 function documentFileInput(required = false) {
-  const input = `<input name="file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}/>`;
+  const input = `<label>Document file<input name="file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}/></label>`;
   if (!HearthScan || !scannerAvailable) return input;
   return `${input}
       <button type="button" class="secondary" data-scan-document>Scan with camera</button>
@@ -1815,10 +1974,31 @@ async function scanIntoForm(form) {
   );
 }
 
-// #789: shown while a Contract's or Warranty's end date is blank.
-function updateEndDateNote(form) {
-  const note = form?.querySelector("[data-no-end-date]");
-  if (note) note.hidden = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+// #806: an auto-renewing Contract reminds before its notice deadline, so
+// without a notice period it gets no Reminders.
+function lacksNoticePeriod(renewalType, days) {
+  return renewalType === "AUTO_RENEW" && !(Number(days) > 0);
+}
+
+// #806: the notice deadline counts back from the end date, so with both
+// missing the note asks for both, in place of the end date note.
+function noticePeriodNote(hasEndDate) {
+  return `This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add ${hasEndDate ? "a notice period" : "an end date and a notice period"} to get reminders.`;
+}
+
+// #789, #806: the notes for what a Contract or Warranty still needs before it
+// can be reminded about, kept up to date as the fields change.
+function updateReminderNotes(form) {
+  const endNote = form?.querySelector("[data-no-end-date]");
+  if (!endNote) return;
+  const hasEndDate = Boolean(form.querySelector('[name="endDate"], [name="warrantyEndDate"]')?.value);
+  const noticeNote = form.querySelector("[data-no-notice-period]");
+  const needsNotice = Boolean(noticeNote) && lacksNoticePeriod(form.elements.namedItem("renewalType").value, fieldValue(form, "noticePeriodDays"));
+  if (noticeNote) {
+    noticeNote.hidden = !needsNotice;
+    noticeNote.textContent = noticePeriodNote(hasEndDate);
+  }
+  endNote.hidden = hasEndDate || needsNotice;
 }
 
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
@@ -1836,7 +2016,7 @@ function prefillFromScan(form, text) {
     control.value = value;
     if (control.value === value) filled += 1;
   }
-  updateEndDateNote(form);
+  updateReminderNotes(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -2203,6 +2383,10 @@ async function openStandalone() {
     await enterStandaloneApp();
     return;
   }
+  // A check that failed doesn't mean it isn't bought, so Siri keeps its answers.
+  if (!checkFailed) {
+    await writeDueSummary({}, "Standalone mode isn't unlocked on this phone. Open Hearth to unlock it.");
+  }
   await showPaywall({ checkFailed });
 }
 
@@ -2246,6 +2430,31 @@ async function enterStandaloneApp() {
   await prefSet(MODE_KEY, "standalone");
   await initDb();
   await recoverInterruptedRestore().catch(() => undefined);
+  // #818: only a new install has no profile yet; it gets one with its currency.
+  if ((await query("SELECT id FROM local_profile WHERE id = 'local' LIMIT 1")).length === 0) {
+    askForCurrency();
+    return;
+  }
+  await openStandaloneRecords();
+}
+
+function askForCurrency() {
+  const suggested = currencyForLocale(navigator.language);
+  $("first-currency").innerHTML = `<option value="">Choose a currency</option>${currencyOptions(suggested)}`;
+  show("currency");
+}
+
+async function saveFirstCurrency() {
+  const now = nowIso();
+  await run(
+    "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
+    ["local", "Hearth standalone", $("first-currency").value, now, now],
+  );
+  show("standalone");
+  await openStandaloneRecords();
+}
+
+async function openStandaloneRecords() {
   // A failure leaves the Trash as it was; the next launch tries again.
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
@@ -2256,6 +2465,8 @@ async function enterStandaloneApp() {
 
 async function openConnected() {
   show("connected");
+  // #543 covers answering from the server.
+  await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
   if (!ServerConfig) {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
@@ -2277,7 +2488,15 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     forgetAttempt();
-    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
+    const http = httpAlternative(normalizedUrl);
+    let help = "";
+    if (http) {
+      help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
+    } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
+      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+    }
+    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
+    $("try-http-btn").hidden = !http;
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
@@ -2332,6 +2551,74 @@ function onIntentWake() {
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
 
+// What Siri answers to "What's due in Hearth" (#542). The Due rules stay
+// here: this writes one ready-made answer per day for the next month, and
+// DueSummary.swift only looks up the phone's date, so an answer asked for
+// after midnight is still right. `otherwise` is what it says on any other
+// day. Only the iPhone app's plugin has these methods.
+const DUE_SUMMARY_VERSION = 1;
+const DUE_SUMMARY_DAYS = 30;
+const DUE_SUMMARY_ITEMS = 5;
+// Whether `cache` holds the records as they are now.
+let dueSummaryReady = false;
+// What the saved summary was worked out from, so moving between screens
+// doesn't work it out again.
+let dueSummaryInput = null;
+
+function dueSummaryText(day, writtenOn) {
+  const due = reminderTargets({ ...dueContext(), today: day })
+    .filter((target) => target.health.enabled && target.entry && target.entry.daysLeft <= DUE_SUMMARY_DAYS)
+    .sort((a, b) => a.entry.daysLeft - b.entry.daysLeft);
+  const overdue = due.filter((target) => target.entry.state === "overdue").length;
+  const counts = [
+    overdue > 0 ? `${overdue} overdue` : "",
+    due.length > overdue ? `${due.length - overdue} due in the next ${DUE_SUMMARY_DAYS} days` : "",
+  ].filter(Boolean);
+  const parts = [due.length === 0 ? `Nothing is due in the next ${DUE_SUMMARY_DAYS} days.` : `${counts.join(" and ")}.`];
+  for (const target of due.slice(0, DUE_SUMMARY_ITEMS)) {
+    const label = target.entry.label.charAt(0).toLowerCase() + target.entry.label.slice(1);
+    parts.push(`${target.title ?? recordTitle(target.type, target.row)}, ${target.kind === "Warranty" ? "warranty " : ""}${label}.`);
+  }
+  if (due.length > DUE_SUMMARY_ITEMS) parts.push(`And ${due.length - DUE_SUMMARY_ITEMS} more.`);
+  const age = dueDaysBetween(writtenOn, day);
+  if (age > 0) parts.push(`Last updated ${age === 1 ? "yesterday" : dueDateText(writtenOn, day)}.`);
+  return parts.join(" ");
+}
+
+async function writeDueSummary(answers, otherwise) {
+  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
+  // The native side deletes the old summary when it can't save the new one,
+  // so Siri then asks to open Hearth rather than giving an old answer.
+  await Intents?.setDueSummary?.({ summary })?.catch((error) => {
+    dueSummaryInput = null;
+    console.warn("Siri summary not saved:", error?.message);
+  });
+}
+
+function refreshDueSummary() {
+  if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
+  const today = localTermToday();
+  const { contracts, products, vehicles, properties, rentalAgreements } = cache;
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  if (input === dueSummaryInput) return;
+  dueSummaryInput = input;
+  const answers = {};
+  for (let offset = 0; offset <= DUE_SUMMARY_DAYS; offset += 1) {
+    const day = dueAddDays(today, offset);
+    answers[day] = dueSummaryText(day, today);
+  }
+  // With no "today" to compare to, dueDateText always gives the year.
+  void writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+}
+
+async function clearDueSummary() {
+  dueSummaryReady = false;
+  dueSummaryInput = null;
+  await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
+}
+
+AppLifecycle?.addListener?.("resume", refreshDueSummary);
+
 async function render() {
   // The backup password is only ever on the Settings screen.
   if (state.route !== "settings" && !state.backupExportRunning) clearPendingBackupPassword();
@@ -2340,6 +2627,8 @@ async function render() {
     state.recordType = "contracts";
     state.recordFilter = "all";
   }
+  dueSummaryReady = true;
+  refreshDueSummary();
   const route = state.route;
   const titleMap = {
     dashboard: "Dashboard",
@@ -2445,7 +2734,7 @@ function renderDashboard() {
         <button class="subtle-button" data-nav="records">View records</button>
       </div>
       <div class="list">
-        ${attention.length === 0 ? empty("Nothing due", "Contracts, warranties, rego and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+        ${attention.length === 0 ? empty("Nothing due", "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
       </div>
     </section>
 
@@ -2571,7 +2860,7 @@ function renderCalendar() {
     <section class="hero-card">
       <p class="kicker">Upcoming</p>
       <h2>${all.length} date${all.length === 1 ? "" : "s"} on the radar</h2>
-      <p>Renewals, warranties, rego, insurance, trips and bookings from local records.</p>
+      <p>Renewals, warranties, registration, insurance, trips and bookings from local records.</p>
     </section>
     <section class="list">
       ${events.length === 0 ? empty("No upcoming dates", "Add end dates, warranty dates, trip dates or vehicle expiry dates to see them here.") : events.map(renderCalendarEvent).join("")}
@@ -2585,8 +2874,8 @@ const UPCOMING_LABELS = {
   noticeDeadline: "Notice deadline",
   endDate: "Contract ends",
   warrantyEndDate: "Warranty ends",
-  regoExpiry: "Rego expiry",
-  insuranceExpiry: "Insurance expiry",
+  regoExpiry: "Registration expires",
+  insuranceExpiry: "Insurance expires",
   nextServiceDue: "Service due",
   leaseEnd: "Lease end",
 };
@@ -2732,8 +3021,7 @@ function renderReminderCard(target) {
 // it's ahead, then its end date unless it auto-renews; nothing reminds once
 // its date has passed; a Cancelled Contract has none. A Covered date (#456,
 // #457) is the Covering Contract's to remind about.
-function reminderTargets() {
-  const ctx = dueContext();
+function reminderTargets(ctx = dueContext()) {
   return [
     ...cache.contracts.flatMap((row) => recordReminderTargets("contracts", row, "Contract", ctx)),
     ...cache.products.flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
@@ -2785,10 +3073,10 @@ function currentTenancyFor(propertyId) {
 // Once a fixed-term Covering Contract has ended, the Vehicle reminds from
 // its end date again (vehicleOwnDates, #487).
 function vehicleReminderTargets(type, row, ctx = dueContext()) {
-  const record = vehicleDueRecordFor(row);
+  const record = vehicleDueRecordFor(row, ctx.today);
   const entries = dueEntries(record, ctx);
   const remindable = dueReminderEntries(record, ctx);
-  const covered = vehicleCovers(row.id);
+  const covered = vehicleCoverRows(row.id);
   const target = (field, dueField, kind) => {
     const entry = entries.find((candidate) => candidate.field === dueField);
     if (entry) return reminderTarget(type, row, kind, entry, row[field], remindable.some((candidate) => candidate.field === entry.field));
@@ -2796,7 +3084,7 @@ function vehicleReminderTargets(type, row, ctx = dueContext()) {
     return reminderTarget(type, row, kind, null, row[field]);
   };
   return [
-    target("rego_expiry", "regoExpiry", "Rego"),
+    target("rego_expiry", "regoExpiry", "Registration"),
     target("insurance_expiry", "insuranceExpiry", "Insurance"),
     target("next_service_due", "nextServiceDue", "Service"),
   ].filter(Boolean);
@@ -2848,7 +3136,7 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
         nextReminderDate: null,
         sortDate: String(rawDate ?? "9999-12-31").slice(0, 10),
       }
-    : entryReminderHealth(entry, rawDate, thresholds, remindable);
+    : entryReminderHealth(entry, rawDate, thresholds, remindable, lacksNoticePeriod(row.renewal_type, row.notice_period_days));
   const logs = reminderLogsFor(type, row.id, field);
   return {
     type,
@@ -2868,7 +3156,6 @@ function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
 
 // Why an entry that has a date gets no Reminder.
 const QUIET_ENTRY_LABELS = {
-  later: ["Renews", "Renews automatically, so its end date needs no reminder."],
   ended: ["Ended", "Fixed term has ended; nothing to remind about."],
   lapsed: ["Lapsed", "Warranty has lapsed; nothing to remind about."],
   "needs-new-end-date": ["Needs new end date", "Renewed automatically; set the new end date."],
@@ -2879,7 +3166,7 @@ function entryDueText(entry) {
   return `${entry.field === "noticeDeadline" ? "Cancel by" : "Due"} ${readableDate(entry.date)}`;
 }
 
-function entryReminderHealth(entry, rawDate, thresholds, remindable) {
+function entryReminderHealth(entry, rawDate, thresholds, remindable, noNoticePeriod) {
   if (!entry) {
     if (!rawDate) return { enabled: false, missing: true, tone: "neutral", label: "No date", summary: "Add a target date before reminders can be planned.", nextReminderDate: null, sortDate: null };
     return { enabled: false, missing: true, tone: "neutral", label: "Invalid date", summary: "The saved date could not be read.", nextReminderDate: null, sortDate: null };
@@ -2887,11 +3174,27 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable) {
   if (thresholds.length === 0) return { enabled: false, missing: true, tone: "neutral", label: "No thresholds", summary: "Add comma-separated reminder days, for example 30,14,7,1.", nextReminderDate: null, sortDate: entry.date };
   const listed = [...thresholds].sort((a, b) => b - a);
   if (entry.state === "overdue") {
-    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}; thresholds ${listed.join(", ")} days.`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: true, missing: false, tone: "danger", label: "Overdue", summary: `${entryDueText(entry)}. This date has passed.`, quiet: true, nextReminderDate: null, sortDate: entry.date };
+  }
+  // #806 — an auto-renewing Contract's end date, still ahead.
+  if (!remindable && entry.state === "later") {
+    return {
+      enabled: false,
+      missing: false,
+      quiet: true,
+      noNoticePeriod,
+      tone: noNoticePeriod ? "warning" : "neutral",
+      label: "Renews",
+      summary: noNoticePeriod
+        ? `${entry.label}. No reminders: this contract renews automatically and has no notice period.`
+        : `The notice deadline has passed. This contract renews on ${readableDate(entry.date)}.`,
+      nextReminderDate: null,
+      sortDate: entry.date,
+    };
   }
   if (!remindable) {
     const [label, summary] = QUIET_ENTRY_LABELS[entry.state] ?? ["No reminder", entry.label];
-    return { enabled: false, missing: false, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
+    return { enabled: false, missing: false, quiet: true, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
   }
   const nextThreshold = listed.find((threshold) => threshold <= entry.daysLeft);
   const nextReminderDate = nextThreshold == null ? localTermToday() : dueAddDays(entry.date, -nextThreshold);
@@ -2911,7 +3214,7 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable) {
 }
 
 function reminderFieldForKind(kind) {
-  if (kind === "Rego") return "regoExpiry";
+  if (kind === "Registration") return "regoExpiry";
   if (kind === "Insurance") return "insuranceExpiry";
   if (kind === "Service") return "nextServiceDue";
   if (kind === "Lease") return "leaseEnd";
@@ -2955,13 +3258,6 @@ function parseReminderDays(value) {
     .sort((a, b) => b - a);
 }
 
-function addDaysIso(value, offset) {
-  const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return null;
-  date.setDate(date.getDate() + offset);
-  return date.toISOString().slice(0, 10);
-}
-
 function reminderNotifications() {
   return reminderTargets()
     .flatMap((target) => reminderNotificationPlans(target))
@@ -2969,11 +3265,11 @@ function reminderNotifications() {
 }
 
 function reminderNotificationPlans(target) {
-  if (!target.health.enabled || !target.dueDate || target.entry?.state === "overdue") return [];
+  if (!target.health.enabled || !target.dueDate) return [];
   const title = target.title ?? recordTitle(target.type, target.row);
-  return target.thresholds
-    .map((threshold) => {
-      const reminderDate = addDaysIso(target.dueDate, -threshold);
+  return reminderPlan(dueRecordFor(target.type, target.row), dueContext())
+    .reminders.filter((reminder) => reminder.field === target.entry.field)
+    .map(({ threshold, day: reminderDate }) => {
       const at = notificationDate(reminderDate);
       if (!at) return null;
       return {
@@ -3168,7 +3464,7 @@ function renderAssistant() {
       <p>This standalone assistant does local lookup only. Streaming AI chat and proposed actions remain connected-mode features.</p>
     </section>
     <section class="search-row">
-      <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “rego”, “portfolio”, or a provider…" />
+      <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “registration”, “portfolio”, or a provider…" />
       <button class="secondary" data-clear-assistant>Clear</button>
     </section>
     <section id="assistant-results" class="list">
@@ -3179,7 +3475,7 @@ function renderAssistant() {
 
 function renderAssistantHints() {
   const hints = [
-    ["What is due soon?", "Use Upcoming or search for warranty, rego, insurance, or contract dates."],
+    ["What is due soon?", "Use Upcoming or search for warranty, registration, insurance, or contract dates."],
     ["What documents need review?", `${cache.inboxDocuments.length} inbox document${cache.inboxDocuments.length === 1 ? "" : "s"} currently need review.`],
     ["What is my portfolio value?", `${money(cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0), defaultCurrency()) ?? `${defaultCurrency()} 0`} from local holdings and trade history.`],
   ];
@@ -3254,7 +3550,7 @@ function renderSettings() {
       <p class="muted">Used for standalone display and as the default currency for new local records. Existing records keep their saved currency.</p>
       <form data-save-local-profile class="field-grid">
         <label>Display name<input name="displayName" value="${escapeAttr(defaultDisplayName())}" required /></label>
-        <label>Default currency<input name="defaultCurrency" value="${escapeAttr(defaultCurrency())}" maxlength="6" autocapitalize="characters" required /></label>
+        <label>Default currency<select name="defaultCurrency">${currencyOptions(defaultCurrency())}</select></label>
         <button type="submit">Save profile</button>
       </form>
     </section>
@@ -3703,13 +3999,19 @@ async function buildRestoreStatements(tables, mode) {
     if (!owners || owners.has(`${table.table}:${row.id}`)) return true;
     return [...owners].every((owner) => backupKeys.get(owner) === row.storage_key);
   };
+  // #818: Merge into a phone that has never been used takes the backup's
+  // profile, so its currency wins over the one just picked at first launch.
+  const takeProfile = mode === "merge" && (await isUnusedPhone());
   for (const table of BACKUP_TABLES) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
     // Backups made on an iPhone before #782 have the plugin's row of column
     // names at the start of each table (see query()).
     const rows = (tables[table.key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
-    if (mode === "replace") set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
+    // A backup without a profile leaves this phone's row as it is, version and
+    // dates included: they say whether it was ever saved in Settings (#818).
+    const keepsProfile = table.key === "profile" && !rows.some((row) => row?.id === "local");
+    if (mode === "replace" && !keepsProfile) set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
     // Merge: a row with a version is replaced only by a backup row that is
     // newer: a higher version, or the same version with a later updated_at.
     // On a full tie, or a tie in a table without updated_at, the phone's row
@@ -3725,6 +4027,7 @@ async function buildRestoreStatements(tables, mode) {
     }
     const keepLocal = (row) => {
       if (!localRows.has(row.id)) return false;
+      if (table.key === "profile" && takeProfile) return false;
       if (!versioned) return true;
       const local = localRows.get(row.id);
       const localVersion = Number(local.version) || 0;
@@ -3762,13 +4065,19 @@ async function buildRestoreStatements(tables, mode) {
       restored += 1;
     }
   }
-  // A backup without a profile row still leaves the phone with one.
-  const now = nowIso();
-  set.push({
-    statement: "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    values: ["local", "Hearth standalone", "AUD", now, now],
-  });
   return { set, restored, kept, acceptedKeys };
+}
+
+// The profile is as first launch left it, and there are no records, not even in
+// Recently deleted.
+async function isUnusedPhone() {
+  // Read here, not from the cache, which can be behind a save just made in Settings.
+  const [profile] = await query("SELECT version FROM local_profile WHERE id = 'local' LIMIT 1");
+  if (Number(profile?.version) !== 1) return false;
+  for (const { key, table } of BACKUP_TABLES) {
+    if (key !== "profile" && (await query(`SELECT id FROM ${table} LIMIT 1`)).length > 0) return false;
+  }
+  return true;
 }
 
 async function fileExists(path) {
@@ -3965,7 +4274,7 @@ async function clearUnreadableRestoreJournal() {
 // overwritten by it (#226 review). Nothing inside may call run()/runSet()
 // (they wait on the same gate): the commit is a direct executeSet.
 async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = false }) {
-  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode }));
+  const { restored, kept, missingFiles, undeletedFiles } = await withExclusiveDb(() => applyRestoreLocked({ tables, stagedKeys, mode })).finally(clearDueSummary);
   // From here on the records and files are already restored and committed.
   // Nothing below may throw as if the restore had failed, or the user would
   // be told the phone was left as it was and might restore again.
@@ -4134,7 +4443,7 @@ function renderBackupSettings() {
       <h2>Restore from a file</h2>
       <p class="muted">Choose a .hearthbackup file (or an older Hearth JSON backup) from Files, iCloud Drive or Google Drive.</p>
       <form data-import-standalone-backup-form class="field-grid">
-        <input name="file" type="file" required />
+        <label>Backup file<input name="file" type="file" required /></label>
         <label>Backup password<input name="password" type="password" autocomplete="current-password" /></label>
         ${renderRestoreModeFields()}
         <button type="submit" class="secondary">Restore backup</button>
@@ -4317,6 +4626,7 @@ function renderRecords() {
       ${filterChip("missing-info", "Missing key details")}
       ${canArchive(state.recordType) ? filterChip("archived", "Archived") : ""}
     </section>
+    <h2 class="sr-only">Records</h2>
     <section id="record-results" class="list">
       ${rows.length === 0 ? empty("No matching records", "Add a record or adjust the search/filter.") : rows.map((row) => renderRecordCard(state.recordType, row)).join("")}
     </section>
@@ -4354,19 +4664,55 @@ function filteredRecords() {
 // Mirrors the main app's Missing key details rules (src/lib/recordFilters.ts,
 // #395): a Contract with no end date (unless it auto-renews) or a cost with
 // no billing frequency; a Warranty with no end date or neither serial nor
-// barcode; a Vehicle with neither VIN nor plate. Cancelled Contracts are
-// never missing anything. Contract number is not a key detail.
-function missingInfo(type, row) {
-  const blank = (value) => value == null || value === "";
-  // Archived records are never missing anything (#355).
-  if (isArchived(row)) return false;
-  if (type === "contracts") {
-    if (row.status === "CANCELLED") return false;
-    return (blank(row.end_date) && row.renewal_type !== "AUTO_RENEW") || (!blank(row.cost) && blank(row.billing_frequency));
+// barcode; a Vehicle with neither VIN nor plate; an Inventory item with no
+// serial. Cancelled Contracts and Archived records (#355) are never missing
+// anything. Contract number is not a key detail.
+// tests/fixtures/missing-details-cases.json pins both copies.
+function missingParts(record) {
+  if (record.deletedAt != null || record.archivedAt != null) return [];
+  const parts = [];
+  if (record.kind === "contract" && record.status !== "CANCELLED") {
+    if (record.endDate == null && record.renewalType !== "AUTO_RENEW") parts.push("No end date");
+    if (record.cost != null && record.billingFrequency == null) parts.push("No billing frequency");
   }
-  if (type === "products") return blank(row.warranty_end_date) || (blank(row.serial_number) && blank(row.barcode));
-  if (type === "vehicles") return blank(row.vin) && blank(row.license_plate);
-  return false;
+  if (record.kind === "warranty") {
+    if (record.warrantyEndDate == null) parts.push("No warranty end date");
+    if (record.serialNumber == null && record.barcode == null) parts.push("No serial number or barcode");
+  }
+  if (record.kind === "vehicle" && record.vin == null && record.licensePlate == null) parts.push("No VIN or plate");
+  if (record.kind === "inventory" && record.serialNumber == null) parts.push("No serial number");
+  return parts;
+}
+
+const MISSING_DETAILS_KINDS = new Map([
+  ["contracts", "contract"],
+  ["products", "warranty"],
+  ["vehicles", "vehicle"],
+  ["inventoryItems", "inventory"],
+]);
+
+function missingInfo(type, row) {
+  const kind = MISSING_DETAILS_KINDS.get(type);
+  if (!kind) return false;
+  // Blank text is no value, as the web's forms save it.
+  const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
+  return (
+    missingParts({
+      kind,
+      deletedAt: value("deleted_at"),
+      archivedAt: value("archived_at"),
+      status: row.status,
+      endDate: value("end_date"),
+      renewalType: row.renewal_type,
+      cost: value("cost"),
+      billingFrequency: value("billing_frequency"),
+      warrantyEndDate: value("warranty_end_date"),
+      serialNumber: value("serial_number"),
+      barcode: value("barcode"),
+      vin: value("vin"),
+      licensePlate: value("license_plate"),
+    }).length > 0
+  );
 }
 
 function recordSearchText(type, row) {
@@ -4412,7 +4758,7 @@ function recordMeta(type, row) {
     return [row.manufacturer, row.model, row.warranty_end_date ? `Warranty ${readableDate(row.warranty_end_date)}` : null, money(row.price, row.currency)].filter(Boolean).join(" · ");
   }
   if (type === "vehicles") {
-    return [[row.make, row.model].filter(Boolean).join(" "), row.license_plate, vehicleDerivedDate(row, "rego_expiry") ? `Rego ${readableDate(vehicleDerivedDate(row, "rego_expiry"))}` : null].filter(Boolean).join(" · ");
+    return [[row.make, row.model].filter(Boolean).join(" "), row.license_plate, vehicleDerivedDate(row, "rego_expiry") ? `Registration ${readableDate(vehicleDerivedDate(row, "rego_expiry"))}` : null].filter(Boolean).join(" · ");
   }
   if (type === "vehicleItems") {
     return [row.type, row.provider, readableDate(row.date), money(row.cost, row.currency)].filter(Boolean).join(" · ");
@@ -4566,7 +4912,7 @@ function renderTradeCsvImportSection(portfolioId) {
       </div>
       <p class="muted">Import CommSec, SelfWealth, Stake or generic CSV files with Date, Ticker, Type, Units, Price, Fees and Currency columns.</p>
       <form data-import-trades-portfolio-id="${escapeAttr(portfolioId)}" class="field-grid">
-        <input name="file" type="file" accept=".csv,text/csv" required />
+        <label>CSV file<input name="file" type="file" accept=".csv,text/csv" required /></label>
         <button type="submit" class="secondary">Import CSV trades</button>
       </form>
     </section>
@@ -4574,16 +4920,19 @@ function renderTradeCsvImportSection(portfolioId) {
 }
 
 function renderDetailRows(type, row) {
+  const thresholds = ["contracts", "products", "vehicles"].includes(type) ? thresholdsLine(type, row) : null;
   const rows = {
     contracts: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
       ["Provider", row.provider],
-      ["Contract number", row.contract_number],
+      [contractNumberLabel(row.category), row.contract_number],
       ["Category", row.category],
       ["Status", row.status],
       ["Start", readableDate(row.start_date)],
       ["End", readableDate(row.end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
+      ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
+      ["Reminder thresholds", thresholds],
       ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", row.billing_frequency],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
@@ -4598,7 +4947,7 @@ function renderDetailRows(type, row) {
       ["Barcode", row.barcode],
       ["Purchase", readableDate(row.purchase_date)],
       ["Warranty", readableDate(row.warranty_end_date)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Price", money(row.price, row.currency)],
       ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
       ["Notes", row.notes],
@@ -4610,10 +4959,10 @@ function renderDetailRows(type, row) {
       ["Colour", row.colour],
       ["Plate", row.license_plate],
       ["VIN", row.vin],
-      ["Rego expiry", vehicleDateLine(row, "rego_expiry")],
-      ["Insurance", vehicleDateLine(row, "insurance_expiry")],
+      ["Registration expires", vehicleDateLine(row, "rego_expiry")],
+      ["Insurance expires", vehicleDateLine(row, "insurance_expiry")],
       ["Next service due", readableDate(row.next_service_due)],
-      ["Reminder thresholds", row.reminder_days_before || `${householdDefaultReminderDays()} (default)`],
+      ["Reminder thresholds", thresholds],
       ["Notes", row.notes],
     ],
     vehicleItems: [
@@ -4735,18 +5084,24 @@ function renderDetailRow(label, value) {
 }
 
 function isCopyableDetail(label) {
-  return ["Contract number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
+  return ["Contract number", "Policy number", "Serial", "Barcode", "Plate", "VIN", "Confirmation", "Ticker"].includes(label);
+}
+
+function reminderTargetsFor(type, row) {
+  if (type === "contracts") return recordReminderTargets(type, row, "Contract");
+  return type === "products" ? recordReminderTargets(type, row, "Warranty") : vehicleReminderTargets(type, row);
+}
+
+// Left out when no Reminder can go out: the reminder card says why (#806).
+function thresholdsLine(type, row) {
+  if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
+  return row.reminder_days_before || `${householdDefaultReminderDays()} (default)`;
 }
 
 function renderRecordReminderHealth(type, row) {
   if (!["contracts", "products", "vehicles"].includes(type)) return "";
   if (isArchived(row)) return "";
-  const targets =
-    type === "contracts"
-      ? recordReminderTargets(type, row, "Contract")
-      : type === "products"
-        ? recordReminderTargets(type, row, "Warranty")
-        : vehicleReminderTargets(type, row);
+  const targets = reminderTargetsFor(type, row);
   if (targets.length === 0) return "";
   return `
     <div class="subsection">
@@ -4760,6 +5115,7 @@ function renderRecordReminderHealth(type, row) {
             </div>
             <p class="card-meta">${escapeHtml(target.health.summary)}</p>
             <p class="card-meta">${escapeHtml(reminderDeliverySummary(target.health))}</p>
+            ${target.health.noNoticePeriod ? `<div class="actions"><button class="secondary" data-form-type="contracts" data-id="${escapeAttr(row.id)}">Add notice period</button></div>` : ""}
           </article>
         `).join("")}
       </div>
@@ -4788,7 +5144,7 @@ function renderLinkedInventoryItems(productId) {
 // #456 - the Vehicle's linked Contracts, with shortcuts that open the Contract
 // form linked to it. A shortcut goes once a Covering Contract is in place.
 function renderVehicleContracts(vehicle) {
-  const covered = vehicleCovers(vehicle.id);
+  const covered = vehicleCoverRows(vehicle.id);
   const linked = cache.contracts.filter((contract) => contract.vehicle_id === vehicle.id);
   const shortcut = (label, category) =>
     `<button class="secondary" data-form-type="contracts" data-parent-id="${escapeAttr(vehicle.id)}" data-default-category="${escapeAttr(category)}">${escapeHtml(label)}</button>`;
@@ -5097,10 +5453,22 @@ function renderSearch() {
       <input id="global-search" value="${escapeAttr(state.searchQuery)}" placeholder="Search records and documents…" />
       <button class="secondary" data-clear-search>Clear</button>
     </section>
+    <h2 class="sr-only">Results</h2>
     <section id="search-results" class="list">
       ${state.searchQuery.trim() === "" ? empty("Search Hearth", "Find contracts, products, vehicles, vehicle records and documents stored on this phone.") : results.length === 0 ? empty("Nothing found", "Try another title, provider, serial, plate, filename or note.") : results.map(renderSearchResult).join("")}
     </section>
   `;
+}
+
+// #877 — the words for what a record is, which its own text needn't say:
+// "warranty" finds every Warranty, and "rego", "registration" or "insurance"
+// a Vehicle with that date or the Contract it comes from.
+function recordKindWords(type, row) {
+  const words = [typeLabel(type), typeLabel(ownerTypeForRecordType(type))];
+  if (type === "contracts" && row.category === "REGISTRATION") words.push("Rego");
+  if (type === "vehicles" && vehicleDerivedDate(row, "rego_expiry")) words.push("Registration", "Rego");
+  if (type === "vehicles" && vehicleDerivedDate(row, "insurance_expiry")) words.push("Insurance");
+  return words.map((word) => word.toLowerCase());
 }
 
 function searchResults() {
@@ -5121,14 +5489,19 @@ function searchResults() {
     ...(moduleEnabled("portfolios") ? cache.portfolios.map((row) => ({ kind: "record", type: "portfolios", row })) : []),
     ...(moduleEnabled("portfolios") ? cache.holdings.map((row) => ({ kind: "record", type: "holdings", row })) : []),
     ...(moduleEnabled("portfolios") ? cache.trades.map((row) => ({ kind: "record", type: "trades", row })) : []),
-  ].filter((item) => recordTypeEnabled(item.type) && recordSearchText(item.type, item.row).includes(text));
+  ].filter((item) => recordTypeEnabled(item.type));
+  const matches = new Set(records.filter((item) => recordSearchText(item.type, item.row).includes(text)));
+  // From three letters, so a word being typed doesn't bring in every record.
+  const ofKind = text.length < 3 ? [] : records.filter((item) => !matches.has(item) && recordKindWords(item.type, item.row).some((word) => word.startsWith(text)));
   const documents = cache.documents
     .filter((doc) => [doc.filename, ownerLabel(doc), doc.extracted_text].join(" ").toLowerCase().includes(text))
     .map((doc) => ({ kind: "document", doc }));
   const inbox = cache.inboxDocuments
     .filter((doc) => [doc.filename, doc.extracted_text, doc.status].join(" ").toLowerCase().includes(text))
     .map((doc) => ({ kind: "inbox", doc }));
-  return [...records, ...documents, ...inbox].slice(0, 60);
+  // Kind matches come last, so the limit never drops a record or file that has
+  // the word itself, and Archived ones last among them.
+  return [...matches, ...documents, ...inbox, ...ofKind.filter((item) => !isArchived(item.row)), ...ofKind.filter((item) => isArchived(item.row))].slice(0, 60);
 }
 
 function renderSearchResult(result) {
@@ -5161,10 +5534,17 @@ function renderForm() {
 // and REGISTRATION Cover a linked Vehicle's insurance and rego dates (#456).
 const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "WARRANTY", "OTHER"];
 
+// As on the web (contractNumberLabel in src/lib/utils.ts, #820).
+const POLICY_CATEGORIES = ["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"];
+
+function contractNumberLabel(category) {
+  return POLICY_CATEGORIES.includes(category) ? "Policy number" : "Contract number";
+}
+
 // A Covered date shows read-only with its Contract; the manual date still
 // rides along in a hidden field so saving keeps it for when the Contract stops Covering.
 function vehicleDateField(label, name, column, row) {
-  const cover = row ? vehicleCovers(row.id).get(column) : null;
+  const cover = row ? vehicleCoverRows(row.id).get(column) : null;
   if (!cover) return `<label>${escapeHtml(label)}<input name="${name}" type="date" value="${escapeAttr(dateInputValue(row?.[column]))}" /></label>`;
   return `<div><span>${escapeHtml(label)}</span><input name="${name}" type="hidden" value="${escapeAttr(dateInputValue(row[column]))}" /><p class="muted">${escapeHtml(readableDate(cover.end_date))} · From ${escapeHtml(cover.title)}</p></div>`;
 }
@@ -5175,18 +5555,28 @@ function categoryChoices(current) {
   return current && !CONTRACT_CATEGORIES.includes(current) ? [...CONTRACT_CATEGORIES, current] : CONTRACT_CATEGORIES;
 }
 
+// As on the web (RENEWAL_LABELS in src/lib/utils.ts).
+const RENEWAL_LABELS = new Map([
+  ["AUTO_RENEW", "Auto-renews"],
+  ["MANUAL_RENEWAL", "Manual renewal"],
+  ["FIXED_TERM", "Fixed term (ends, no renewal)"],
+]);
+
 function formFields(type, row) {
   if (type === "contracts") {
     return `
       <div class="field-grid">
         <label>Title<input name="title" value="${escapeAttr(row?.title)}" required /></label>
         <label>Provider<input name="provider" value="${escapeAttr(row?.provider)}" required /></label>
-        <label>Contract number<input name="contractNumber" value="${escapeAttr(row?.contract_number)}" /></label>
+        <label><span data-contract-number-label>${contractNumberLabel(row?.category ?? state.form?.defaultCategory)}</span><input name="contractNumber" value="${escapeAttr(row?.contract_number)}" /></label>
         <label>Category<select name="category">${options(categoryChoices(row?.category), row?.category ?? state.form?.defaultCategory ?? "OTHER")}</select></label>
         <label>Status<select name="status">${options(["ACTIVE", "CANCELLED", "EXPIRED"], row?.status ?? "ACTIVE")}</select></label>
         <label>Start date<input name="startDate" type="date" value="${escapeAttr(dateInputValue(row?.start_date))}" /></label>
         <label>End date<input name="endDate" type="date" value="${escapeAttr(dateInputValue(row?.end_date))}" /></label>
-        ${row?.renewal_type === "AUTO_RENEW" ? "" : `<p class="muted" data-no-end-date ${row?.end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>`}
+        <p class="muted" data-no-end-date ${row?.end_date || lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
+        <label>Renewal type<select name="renewalType">${[...RENEWAL_LABELS].map(([value, label]) => `<option value="${value}" ${value === (row?.renewal_type ?? "MANUAL_RENEWAL") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Notice period (days)<input name="noticePeriodDays" type="number" min="0" step="1" value="${escapeAttr(row?.notice_period_days ?? "")}" /></label>
+        <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>${noticePeriodNote(Boolean(row?.end_date))}</p>
         <label>Cost<input name="cost" type="number" min="0" step="0.01" value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
@@ -5221,15 +5611,15 @@ function formFields(type, row) {
   if (type === "vehicles") {
     return `
       <div class="field-grid">
-        <label>Label<input name="label" value="${escapeAttr(row?.label)}" required /></label>
+        <label>Name<input name="label" value="${escapeAttr(row?.label)}" required /></label>
         <label>Make<input name="make" value="${escapeAttr(row?.make)}" /></label>
         <label>Model<input name="model" value="${escapeAttr(row?.model)}" /></label>
         <label>Year<input name="year" type="number" min="1900" max="2100" value="${escapeAttr(row?.year ?? "")}" /></label>
         <label>Colour<input name="colour" value="${escapeAttr(row?.colour)}" /></label>
         <label>Plate<input name="licensePlate" value="${escapeAttr(row?.license_plate)}" /></label>
         <label>VIN<input name="vin" value="${escapeAttr(row?.vin)}" /></label>
-        ${vehicleDateField("Rego expiry", "regoExpiry", "rego_expiry", row)}
-        ${vehicleDateField("Insurance expiry", "insuranceExpiry", "insurance_expiry", row)}
+        ${vehicleDateField("Registration expires", "regoExpiry", "rego_expiry", row)}
+        ${vehicleDateField("Insurance expires", "insuranceExpiry", "insurance_expiry", row)}
         <label>Next service due<input name="nextServiceDue" type="date" value="${escapeAttr(dateInputValue(row?.next_service_due))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
@@ -5514,17 +5904,19 @@ async function saveContract(form) {
     extractionConfirmedAt,
     // Without the select (Vehicles hidden) the saved link is kept.
     form.elements.namedItem("vehicleId") ? valueOrNull(fieldValue(form, "vehicleId")) : existing?.vehicle_id ?? null,
+    fieldValue(form, "renewalType") || "MANUAL_RENEWAL",
+    numberOrNull(fieldValue(form, "noticePeriodDays")),
     nowIso(),
   ];
   if (exists) {
     await run(
-      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, updated_at = ?, version = version + 1 WHERE id = ?",
+      "UPDATE contracts SET title = ?, category = ?, provider = ?, contract_number = ?, start_date = ?, end_date = ?, cost = ?, billing_frequency = ?, status = ?, contact_email = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, vehicle_id = ?, renewal_type = ?, notice_period_days = ?, updated_at = ?, version = version + 1 WHERE id = ?",
       [...values, id],
     );
   } else {
     await run(
-      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 15), values[15], values[15]],
+      "INSERT INTO contracts (id, title, category, provider, contract_number, start_date, end_date, cost, currency, billing_frequency, status, contact_email, notes, reminder_days_before, extraction_pending, extraction_confirmed_at, vehicle_id, renewal_type, notice_period_days, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      [id, ...values.slice(0, 7), defaultCurrency(), ...values.slice(7, 17), values[17], values[17]],
     );
   }
   await maybeStoreFormFile(form, "contract", id);
@@ -6314,6 +6706,7 @@ function renderTrash(trashed) {
     <section>
       <p class="muted">Deleted Documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
     </section>
+    <h2 class="sr-only">Documents</h2>
     <section class="list" aria-label="Recently deleted documents">
       ${docs.length === 0 ? empty("Nothing recently deleted", `Documents you delete are kept here for ${TRASH_RETENTION_DAYS} days.`) : docs.map(renderTrashedDocument).join("")}
     </section>
@@ -6966,6 +7359,19 @@ $("choose-standalone").addEventListener("click", async () => {
   }
 });
 
+$("currency-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await saveFirstCurrency();
+  } catch (error) {
+    showStatus(currencyScreen.hidden ? standaloneStatus : $("currency-status"), error.message || "Could not save the currency.");
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("choose-connected").addEventListener("click", async () => {
   await openConnected();
 });
@@ -7004,6 +7410,7 @@ switchModeButton.addEventListener("click", async () => {
   await prefRemove(MODE_KEY);
   state.route = "dashboard";
   show("mode");
+  await clearDueSummary();
 });
 
 backButton.addEventListener("click", goBack);
@@ -7011,6 +7418,7 @@ backButton.addEventListener("click", goBack);
 async function backToModeScreen() {
   await prefRemove(MODE_KEY);
   show("mode");
+  await clearDueSummary();
 }
 
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
@@ -7022,7 +7430,7 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 // plugin ignores Back here, as these screens add no web history. iOS never
 // sends this, and a connected server's pages keep their own history.
 AppLifecycle?.addListener?.("backButton", () => {
-  if (!connectedScreen.hidden || !paywallScreen.hidden) {
+  if (!connectedScreen.hidden || !paywallScreen.hidden || !currencyScreen.hidden) {
     backToModeScreen().catch(() => undefined);
   } else if (!standaloneScreen.hidden && hasBack(state.route)) {
     goBack();
@@ -7039,6 +7447,7 @@ function isNativeCancel(error) {
 
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
+	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
@@ -7058,6 +7467,16 @@ function isNativeCancel(error) {
 	    showStatus(connectedStatus, error.message || "Could not connect.");
 	  }
 	});
+
+$("try-http-btn").addEventListener("click", () => {
+  const http = httpAlternative(normalizeUrl($("server-url").value));
+  if (http) $("server-url").value = http;
+  $("connect-form").requestSubmit();
+});
+// The offer is for the address that failed, not for one typed since.
+$("server-url").addEventListener("input", () => {
+  $("try-http-btn").hidden = true;
+});
 
 $("import-cert-btn").addEventListener("click", async () => {
   if (!ServerConfig) return;
@@ -7286,6 +7705,7 @@ mobileView.addEventListener("click", async (event) => {
   if (button.dataset.switchRuntimeMode !== undefined) {
     await prefRemove(MODE_KEY);
     show("mode");
+    await clearDueSummary();
     return;
   }
   if (button.dataset.enableLocalReminders !== undefined) {
@@ -7312,11 +7732,16 @@ mobileView.addEventListener("click", async (event) => {
 function markFormDirty(event) {
   if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
 }
-mobileView.addEventListener("change", markFormDirty);
+mobileView.addEventListener("change", (event) => {
+  markFormDirty(event);
+  // #820 — a Contract's number is its Policy number for insurance.
+  const numberLabel = event.target.name === "category" && event.target.closest("form")?.querySelector("[data-contract-number-label]");
+  if (numberLabel) numberLabel.textContent = contractNumberLabel(event.target.value);
+});
 
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
-  updateEndDateNote(event.target.closest?.("form"));
+  updateReminderNotes(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");

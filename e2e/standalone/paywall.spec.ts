@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { filledPrimaryButtons } from "./buttons";
+import { axeViolations } from "../axe";
 import { tooSmallHitAreas } from "./hitArea";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
@@ -83,7 +84,7 @@ async function mockCapacitor(page: Page, { entitled }: { entitled: boolean }) {
           open: async () => ({}),
           execute: async () => ({ changes: { changes: 0 } }),
           run: async () => ({ changes: { changes: 1 } }),
-          query: async () => ({ values: [] }),
+          query: async ({ statement }: { statement: string }) => ({ values: /FROM local_profile/.test(statement) ? [{ id: "local", default_currency: "AUD" }] : [] }),
           isSecretStored: async () => ({ result: true }),
           setEncryptionSecret: async () => ({}),
           isDatabase: async () => ({ result: true }),
@@ -203,6 +204,22 @@ test("the mode, paywall and connect screens have 44px hit areas (#616)", async (
   await page.getByRole("button", { name: "Connect to my server" }).click();
   await expect(page.locator("#connected-screen")).toBeVisible();
   expect(await tooSmallHitAreas(page), "connect").toEqual([]);
+});
+
+test("axe finds nothing on the mode, paywall and connect screens (#837)", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  await expect(page.locator("#mode-screen")).toBeVisible();
+  expect.soft(await axeViolations(page), "mode").toEqual([]);
+
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#paywall-screen")).toBeVisible();
+  expect.soft(await axeViolations(page), "paywall").toEqual([]);
+
+  await page.locator("#paywall-screen").getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Connect to my server" }).click();
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  expect.soft(await axeViolations(page), "connect").toEqual([]);
 });
 
 test("the mode, paywall and connect screens have at most one filled primary button (#630)", async ({ page }) => {

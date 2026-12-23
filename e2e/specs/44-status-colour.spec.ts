@@ -113,7 +113,7 @@ test("only Overdue and Due soon are coloured, in light and dark", async ({ page 
 
       // A Vehicle's due pill takes the same tone.
       await page.goto("/vehicles");
-      expect(await style(page.locator("a", { hasText: vehicle }).getByText(/^Rego due /))).toEqual(warning);
+      expect(await style(page.locator("a", { hasText: vehicle }).getByText(/^Registration due /))).toEqual(warning);
 
       // Needs attention: the Overdue entry reads the same, and Housekeeping
       // (Needs review, Not configured) is a neutral pill.

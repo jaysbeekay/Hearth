@@ -9,7 +9,10 @@ import { CONTRACT_DUE_SELECT, contractDueFilter } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 import type { DueContext } from "@/lib/duePolicy";
 import {
+  bothMatch,
+  CONTRACT_MISSING_SELECT,
   contractFilterWheres,
+  contractRules,
   filtersForChip,
   legacyListRedirect,
   parseListFilters,
@@ -40,8 +43,9 @@ interface ContractQuery {
   status?: ContractStatus;
 }
 
-// The list's query for a set of filters: what Prisma narrows, and the Due
-// policy's final say when a due chip is on (ADR 0002).
+// The list's query for a set of filters: what Prisma narrows, and what still
+// decides in memory when a due chip (ADR 0002) or Missing key details
+// (ADR 0007) is on. Null `matches` means the query is exact.
 function contractListQuery({ q, category, status }: ContractQuery, filters: ListFilters, due: DueContext) {
   const and: Prisma.ContractWhereInput[] = [];
   if (category) and.push({ category });
@@ -54,7 +58,8 @@ function contractListQuery({ q, category, status }: ContractQuery, filters: List
   const dueFilter = filters.due ? contractDueFilter(filters.due, due) : null;
   if (dueFilter) and.push(dueFilter.where);
   and.push(...contractFilterWheres(filters));
-  return { where: { deletedAt: null, AND: and } satisfies Prisma.ContractWhereInput, dueFilter };
+  const matches = bothMatch(dueFilter?.matches, filters.missingDetails && contractRules.missingDetails.matches);
+  return { where: { deletedAt: null, AND: and } satisfies Prisma.ContractWhereInput, matches };
 }
 
 // #517 review — each chip's count is the length of the list it opens from
@@ -63,9 +68,9 @@ function contractListQuery({ q, category, status }: ContractQuery, filters: List
 async function contractCounts(query: ContractQuery, filters: ListFilters, due: DueContext): Promise<ListFilterCounts> {
   const entries = await Promise.all(
     CONTRACT_CHIPS.map(async (chip) => {
-      const { where, dueFilter } = contractListQuery(query, filtersForChip(filters, chip), due);
-      const count = dueFilter
-        ? (await prisma.contract.findMany({ where, select: CONTRACT_DUE_SELECT })).filter(dueFilter.matches).length
+      const { where, matches } = contractListQuery(query, filtersForChip(filters, chip), due);
+      const count = matches
+        ? (await prisma.contract.findMany({ where, select: { ...CONTRACT_DUE_SELECT, ...CONTRACT_MISSING_SELECT } })).filter(matches).length
         : await prisma.contract.count({ where });
       return [chip, count] as const;
     }),
@@ -94,7 +99,7 @@ export default async function ContractsPage({
   const due = await getDueContext(now);
 
   const query = { q, category, status };
-  const { where, dueFilter } = contractListQuery(query, filters, due);
+  const { where, matches } = contractListQuery(query, filters, due);
 
   const [allContracts, counts, { dateFormat, region }, session, trashCount] = await Promise.all([
     prisma.contract.findMany({
@@ -111,7 +116,7 @@ export default async function ContractsPage({
     // #514 review — an empty list says how many are in Trash.
     prisma.contract.count({ where: restorableFromTrash() }),
   ]);
-  const contracts = dueFilter ? allContracts.filter(dueFilter.matches) : allContracts;
+  const contracts = matches ? allContracts.filter(matches) : allContracts;
 
   return (
     <ContractListClient
