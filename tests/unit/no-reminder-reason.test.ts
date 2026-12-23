@@ -147,10 +147,10 @@ describe("what the record page says (#806)", () => {
   it("leaves Enabled and Thresholds out of Details when no Reminder can go out", () => {
     const quiet = card({ noReminder: { kind: "no-notice-period" } });
     expect(quiet).not.toContain("Enabled");
-    expect(quiet).not.toContain("Thresholds");
+    expect(quiet).not.toContain("Reminds you");
     for (const over of [{ enabled: true }, { onHold: true }, { snoozedUntil: new Date("2027-01-01") }]) {
       expect(card(over)).toContain("Enabled");
-      expect(card(over)).toContain("Thresholds");
+      expect(card(over)).toContain("Reminds you");
     }
   });
 });

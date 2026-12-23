@@ -86,7 +86,7 @@ test("the test reminder button reports no delivery channel when email/ntfy aren'
   await page.locator("main button[type=submit]").click();
   await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
 
-  await expect(page.getByRole("heading", { name: "Reminder health", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
   // #360 — "Send test reminder" is in the card's details.
   await page.getByText("Details", { exact: true }).click();
   await page.getByRole("button", { name: "Send test reminder" }).click();
@@ -173,7 +173,7 @@ test("a tenancy's lease end delivers a tenancy.expiring webhook and shows on the
     await page.goto(propertyUrl);
     const card = page.locator("div.rounded-lg", { has: page.getByRole("heading", { name: "Lease reminders" }) });
     await expect(card).toBeVisible();
-    await expect(card).toContainText("1d, 7d, 14d, 30d");
+    await expect(card).toContainText("30, 14, 7 and 1 days before");
     // The delivery attempt is on the card. (The first test's endpoint is
     // gone, so the webhook channel reports a failure alongside this send.)
     await expect(card).toContainText(/\(webhook\)|via webhook/);
@@ -200,7 +200,7 @@ test("turning push on and off from the Turn on reminders screen", async ({ page 
   // Saved on the server: still on after a reload, and counted in the health card.
   await page.reload();
   await expect(device).toContainText("Push reminders are on for this device.");
-  const health = page.locator("section", { has: page.getByRole("heading", { name: "Reminder delivery health" }) });
+  const health = page.locator("section", { has: page.getByRole("heading", { name: "Reminders", exact: true }) });
   await expect(health).toContainText("1 device");
 
   await device.getByRole("button", { name: "Turn off" }).click();

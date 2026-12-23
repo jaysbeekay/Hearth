@@ -29,7 +29,7 @@ import {
   buildMissingDetailsItems,
   groupAttentionItems,
 } from "@/lib/needsAttention";
-import { contractRules, productRules, vehicleRules } from "@/lib/recordFilters";
+import { contractMissingParts, contractRules, productMissingParts, productRules, vehicleRules } from "@/lib/recordFilters";
 import { NeedsAttentionQueue } from "@/components/NeedsAttentionQueue";
 import { TakePhotoButton } from "@/components/TakePhotoButton";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
@@ -166,10 +166,12 @@ export default async function DashboardPage() {
     ...buildReminderFailureItems(currentFailedReminderLogs, contracts, products, vehicles, tenancies),
     ...buildExtractionReviewItems(contracts, products),
     ...buildInboxItem(documentStats.inboxCount),
-    ...buildMissingDetailsItems(missingDetails),
-    ...(session?.user.role === "ADMIN" && !remindersConfigured
-      ? [buildReminderNudgeItem()]
-      : []),
+    ...buildMissingDetailsItems(missingDetails, {
+      contracts: contracts.flatMap(contractMissingParts),
+      warranties: products.flatMap(productMissingParts),
+    }),
+    // #793 — every member: anyone can turn on notifications for their own device.
+    ...(remindersConfigured ? [] : [buildReminderNudgeItem()]),
   ]);
 
   // Trips are never Due: this is the next 30 days of the household's calendar.

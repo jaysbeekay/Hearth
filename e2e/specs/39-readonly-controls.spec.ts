@@ -345,9 +345,9 @@ test.describe("read-only member (#400)", () => {
     }
 
     await expectNoWriteControls(page, `/contracts/${ids.contract}`);
-    // Due status, Reminder health, unconfirmed details and the Document
+    // Due status, the Reminders card, unconfirmed details and the Document
     // all still show.
-    await expect(main).toContainText("Reminder health");
+    await expect(main.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
     await expect(main).toContainText("Needs review");
     await expect(main).toContainText("Reminders are on hold until a household member confirms them.");
     await expect(main.getByRole("link", { name: new RegExp(`ro-contract-${stamp}`) })).toBeVisible();
@@ -422,6 +422,8 @@ test.describe("read-only member (#400)", () => {
       const main = page.locator("main");
       await expect(main.getByRole("heading", { name: "Turn on reminders", level: 1 })).toBeVisible();
       if (seeded) await expect(main).toContainText(topic);
+      // #793 — email isn't set up here, and this member can't do it.
+      await expect(main).toContainText("Email isn't set up for the household. An admin can set it up.");
       await expect(main.getByRole("button", { name: /^Send test/ })).toHaveCount(0);
 
       const device = page.getByTestId("push-device");
