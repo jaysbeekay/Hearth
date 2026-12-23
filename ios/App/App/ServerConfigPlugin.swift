@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Capacitor
+import WebKit
 
 @objc(ServerConfigPlugin)
 public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -16,8 +17,31 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // be changed from iOS Settings > Hearth, not just the in-app form.
     static let serverUrlDefaultsKey = "server_url"
 
+    // #781: whether a page of the saved server has loaded since getServerUrl
+    // was last called. Main thread only.
+    private var serverOpened = false
+
+    // Reports each loaded page from an isolated script world, which the pages
+    // themselves can't reach. A page that fails part way never gets there.
+    public override func load() {
+        guard let content = bridge?.webView?.configuration.userContentController else { return }
+        content.add(self, contentWorld: .defaultClient, name: Self.pageLoadedHandler)
+        content.addUserScript(WKUserScript(
+            source: "addEventListener('load', () => webkit.messageHandlers.\(Self.pageLoadedHandler).postMessage(null))",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
+
+    private static let pageLoadedHandler = "hearthPageLoaded"
+
     @objc func getServerUrl(_ call: CAPPluginCall) {
-        call.resolve(["url": UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey) ?? ""])
+        DispatchQueue.main.async {
+            let opened = self.serverOpened
+            self.serverOpened = false
+            call.resolve([
+                "url": UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey) ?? "",
+                "opened": opened
+            ])
+        }
     }
 
     @objc func setServerUrl(_ call: CAPPluginCall) {
@@ -33,13 +57,18 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         onBundledPage(call) { [weak self] in
             let save = {
+                // Checked before saving, so a failure leaves nothing half done.
+                guard let window = self?.bridge?.viewController?.view.window else {
+                    call.reject("Hearth couldn't open this server just now. Please try again.")
+                    return
+                }
                 UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)
                 call.resolve()
                 // Restart so the new host is added to the bridge's
                 // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
                 // Without this, navigating the WebView straight to `url` would get
                 // bounced out to Safari instead of loading in-app.
-                MainViewController.reloadForUpdatedServerUrl()
+                MainViewController.reloadForUpdatedServerUrl(in: window)
             }
             // #712 review: the page check runs when the call is handled, not
             // when it was sent, so a server page could race it by navigating
@@ -183,6 +212,22 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         return "\(scheme)://\(host):\(port)"
     }
 
+    // #787: the scheme, host and port of the saved server when it is plain
+    // http to a local host, for MainViewController to make the bridge trust;
+    // nil otherwise. The saved address is checked again because it can also be
+    // typed in iOS Settings, which checks nothing.
+    static func cleartextOrigin(_ saved: String?) -> String? {
+        guard let saved, let valid = validServerUrl(saved),
+              let url = URL(string: valid), url.scheme?.lowercased() == "http",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.string
+    }
+
     static func normalise(host: String) -> String? {
         var h = host.lowercased()
         if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
@@ -225,5 +270,16 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         let credential = URLCredential(identity: identity, certificates: certificates, persistence: .forSession)
         completionHandler(.useCredential, credential)
         return true
+    }
+}
+
+extension ServerConfigPlugin: WKScriptMessageHandler {
+    // #781: tells the app's own page that the server did open, so that a page
+    // failing later isn't taken for a server that can't be reached.
+    public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let saved = Self.normalisedOrigin(UserDefaults.standard.string(forKey: Self.serverUrlDefaultsKey))
+        if let saved, Self.normalisedOrigin(message.frameInfo.request.url?.absoluteString) == saved {
+            serverOpened = true
+        }
     }
 }

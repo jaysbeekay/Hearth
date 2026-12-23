@@ -538,6 +538,11 @@ function navCurrentFor(button, route) {
   return null;
 }
 
+// The standalone screens with an on-screen Back.
+function hasBack(route) {
+  return ["detail", "form"].includes(route) || isSecondaryRoute(route);
+}
+
 function isSecondaryRoute(route) {
   return ["more", "search", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
 }
@@ -729,7 +734,12 @@ function navigateToConnectedServer(rawUrl, path = "") {
 function recentFailedAttempt() {
   // #781: session storage lasts as long as this web view. If it holds an
   // attempt, that load failed and the native side came back here, however long
+<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
+  // that took. A new launch or a newly saved address starts without one, and
+  // openConnected() drops one whose server did open.
+=======
   // that took. A new launch or a newly saved address starts without one.
+>>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
   const tried = sessionStorage.getItem(LAST_ATTEMPT_KEY);
   if (tried) return tried;
   try {
@@ -853,7 +863,9 @@ async function run(statement, values = []) {
 
 async function query(statement, values = []) {
   const result = await SQLite.query({ database: DB, statement, values });
-  return (result.values ?? []).filter((row) => Object.keys(row).length > 0);
+  // #782: on iOS the plugin puts a row of column names ({ ios_columns: [...] })
+  // before any results. Its own JS wrapper removes it; this calls the plugin directly.
+  return (result.values ?? []).filter((row) => Object.keys(row).length > 0 && !("ios_columns" in row));
 }
 
 async function loadData() {
@@ -2032,16 +2044,44 @@ function contractFieldsFromText(text) {
   };
 }
 
+// "Manufacturer warranty: 24 months" and "Brand new" aren't brands (#788).
+// tests/fixtures/invoice-scan-cases.json runs against this and the server.
+const SCAN_MANUFACTURER =
+  /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
+const SCAN_WARRANTY_END =
+  /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
+
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't an end date.
+const SCAN_LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
+
+// The date after the label, or alone at the start of the next line.
+function scanWarrantyEndDate(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const label = SCAN_WARRANTY_END.exec(lines[i]);
+    if (!label) continue;
+    const rest = lines[i].slice(label.index + label[0].length);
+    const next = lines[i + 1] ?? "";
+    const date = SCAN_LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
+    const iso = date ? scanMatchDate(date[1]) : undefined;
+    if (iso) return iso;
+  }
+  return undefined;
+}
+
 // Keys are the warranty form's input names.
 function productFieldsFromText(text) {
   return {
     vendor: scanCompanyLine(text),
-    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, /[:#]?\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/),
+    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, SCAN_MANUFACTURER),
     model: scanLabeledValue(text, /model\s*(no\.?|number)?\s*[:#]/i, /[:#]\s*([A-Za-z0-9-/]{2,40})\s*$/),
     description: scanLabeledValue(text, /(product|item)\s*(name|description)?\s*[:#]/i, /[:#]\s*(.{3,100})\s*$/),
     serialNumber: scanLabeledValue(text, /(serial\s*(no\.?|number)?|s\/n|imei)/i, /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/),
     purchaseDate: scanLabeledDate(text, /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i),
     price: scanCost(text),
+    warrantyEndDate: scanWarrantyEndDate(text),
   };
 }
 // ---------------------------------------------------------------------------
@@ -2242,7 +2282,10 @@ async function openConnected() {
     showStatus(connectedStatus, "Native bridge unavailable. Open this build on a device or simulator.");
     return;
   }
-  const { url } = await ServerConfig.getServerUrl();
+  // `opened`: the server's page has loaded since the last time this was asked,
+  // so it was a later page that failed. Connect again, as on a new launch.
+  const { url, opened } = await ServerConfig.getServerUrl();
+  if (opened) forgetAttempt();
   if (url) $("server-url").value = url;
 }
 
@@ -2255,6 +2298,9 @@ async function autoConnectIfSaved() {
   const failedUrl = recentFailedAttempt();
   if (failedUrl === normalizedUrl) {
     forgetAttempt();
+<<<<<<< 2540600c36234ea70a9a95587334f12e655eddb0
+    showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.`);
+=======
     const http = httpAlternative(normalizedUrl);
     let help = "";
     if (http) {
@@ -2264,6 +2310,7 @@ async function autoConnectIfSaved() {
     }
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
+>>>>>>> 96e202f16b14ff22c63212b97fcb2f7c4edcdf9e
     return;
   }
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
@@ -2346,7 +2393,7 @@ async function render() {
   };
   viewTitle.textContent = titleMap[route] ?? "Hearth";
   viewKicker.textContent = route === "dashboard" ? "Standalone" : "Private local records";
-  const canGoBack = ["detail", "form", "search", "more", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
+  const canGoBack = hasBack(route);
   backButton.classList.toggle("is-hidden", !canGoBack);
   backButton.toggleAttribute("aria-hidden", !canGoBack);
   backButton.disabled = !canGoBack;
@@ -2972,6 +3019,9 @@ function reminderNotificationPlans(target) {
               ? `Cancel by ${readableDate(target.dueDate)} or it renews (${threshold} days to go).`
               : `${target.kind} is due ${readableDate(target.dueDate)} (${threshold} days to go).`,
         schedule: { at },
+        // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
+        // open its settings to ask for one.
+        isExactNotification: false,
         channelId: REMINDER_CHANNEL_ID,
         extra: {
           source: "hearth-standalone",
@@ -3689,7 +3739,9 @@ async function buildRestoreStatements(tables, mode) {
   for (const table of BACKUP_TABLES) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
-    const rows = tables[table.key] ?? [];
+    // Backups made on an iPhone before #782 have the plugin's row of column
+    // names at the start of each table (see query()).
+    const rows = (tables[table.key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
     if (mode === "replace") set.push({ statement: `DELETE FROM ${table.table}`, values: [] });
     // Merge: a row with a version is replaced only by a backup row that is
     // newer: a higher version, or the same version with a later updated_at.
@@ -6987,11 +7039,27 @@ switchModeButton.addEventListener("click", async () => {
 
 backButton.addEventListener("click", goBack);
 
+async function backToModeScreen() {
+  await prefRemove(MODE_KEY);
+  show("mode");
+}
+
 document.querySelectorAll("[data-reset-mode]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    await prefRemove(MODE_KEY);
-    show("mode");
-  });
+  button.addEventListener("click", backToModeScreen);
+});
+
+// #833: Android's Back button or gesture does what the on-screen Back does,
+// and leaves the app from a screen without one. Without a listener the App
+// plugin ignores Back here, as these screens add no web history. iOS never
+// sends this, and a connected server's pages keep their own history.
+AppLifecycle?.addListener?.("backButton", () => {
+  if (!connectedScreen.hidden || !paywallScreen.hidden) {
+    backToModeScreen().catch(() => undefined);
+  } else if (!standaloneScreen.hidden && hasBack(state.route)) {
+    goBack();
+  } else {
+    AppLifecycle.minimizeApp().catch(() => undefined);
+  }
 });
 
 // #733: the native ServerConfig plugin rejects with exactly "Cancelled" when

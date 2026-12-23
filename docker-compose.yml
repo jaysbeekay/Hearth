@@ -7,7 +7,7 @@ services:
       DATABASE_URL: file:./data/app.db
       UPLOADS_DIR: ./data/uploads
       AUTH_SECRET: ${AUTH_SECRET}
-      APP_URL: ${APP_URL:-http://localhost:3000}
+      APP_URL: ${APP_URL:-}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       # Set to true only behind a reverse proxy that sets X-Forwarded-For.
       # Port 3000 here is reached directly, so leave it unset. See .env.example.
