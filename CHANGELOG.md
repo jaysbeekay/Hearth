@@ -169,6 +169,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   test says it can't check that. Everyone gets the link, because
   anyone can turn on notifications for their own device. ntfy is now called
   "the ntfy app".
+- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
+  the Inbox and the Item form now have a Currency field, starting on your
+  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
+  that name no currency use the household's, and the Assistant uses yours.
+  Records already saved aren't changed: if you don't use AUD, check the ones you
+  uploaded, and your Items.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

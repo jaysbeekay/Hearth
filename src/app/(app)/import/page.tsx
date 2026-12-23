@@ -6,6 +6,7 @@ import { ImportClient } from "@/components/ImportClient";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { BackLink } from "@/components/BackLink";
 import { uploadBackLink } from "@/lib/uploadOrigin";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Upload documents" };
@@ -16,7 +17,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   redirectIfReadOnly(await auth(), "/documents");
 
   const { from } = await searchParams;
-  const enabledModules = await getEnabledModuleKeys();
+  const [enabledModules, { preferredCurrency }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
 
   const [properties, vehicles] = await Promise.all([
     enabledModules.has("HOME")
@@ -41,7 +42,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
           Hearth scans each one, you confirm what it is, review the details, and save.
         </p>
       </div>
-      <ImportClient enabledModules={[...enabledModules]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
+      <ImportClient defaultCurrency={preferredCurrency} enabledModules={[...enabledModules]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
     </PageShell>
   );
 }
