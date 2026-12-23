@@ -13,7 +13,7 @@ export function CalendarSubscribeButton({ hasToken, appUrl }: { hasToken: boolea
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`shrink-0 ${buttonClass("secondary")}`}>
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass("secondary", {}, "w-full whitespace-nowrap md:w-auto")}>
         Subscribe in your calendar
       </button>
       <Dialog

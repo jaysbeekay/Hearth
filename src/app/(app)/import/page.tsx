@@ -5,16 +5,18 @@ import { prisma } from "@/lib/prisma";
 import { ImportClient } from "@/components/ImportClient";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { BackLink } from "@/components/BackLink";
+import { uploadBackLink } from "@/lib/uploadOrigin";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Upload documents" };
 
-export default async function ImportPage() {
+export default async function ImportPage({ searchParams }: { searchParams: Promise<{ from?: string | string[] }> }) {
   // Read-only members can't save documents (the save actions reject them),
   // so send them to Documents instead of a queue that can only fail.
   redirectIfReadOnly(await auth(), "/documents");
 
+  const { from } = await searchParams;
   const [enabledModules, { preferredCurrency }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
 
   const [properties, vehicles] = await Promise.all([
@@ -32,7 +34,7 @@ export default async function ImportPage() {
 
   return (
     <PageShell width="detail">
-      <BackLink href="/documents" label="Documents" />
+      <BackLink {...uploadBackLink(from)} />
       <div>
         <h1 className="text-2xl font-medium">Upload documents</h1>
         <p className="text-sm text-muted">

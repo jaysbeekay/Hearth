@@ -23,13 +23,25 @@ const PRIMARY_CONFIRMATION = "yes-i-have-a-fresh-backup";
 const COPY_CONFIRMATION = "yes-this-is-a-scratch-copy";
 const DEFAULT_LIVE = ["./data/app.db", "./data/uploads", "/app/data/app.db", "/app/data/uploads"];
 
+/**
+ * Where the file system would take this path (#847): each symlink is followed
+ * before a `..` after it, and a part that doesn't exist yet is kept as given.
+ */
 function real(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
+  const absolute = path.isAbsolute(p) ? p : `${process.cwd()}${path.sep}${p}`;
+  return absolute.split(path.sep).reduce((at, part) => {
+    if (part === "..") return path.dirname(at);
+    const next = path.join(at, part);
+    try {
+      return realpathSync(next);
+    } catch {
+      return next;
+    }
+  }, path.parse(absolute).root);
 }
+
+/** Both readings of a path with `..` in it: the file system's, and path.join's, which drops `link/..`. */
+const readings = (p: string) => [real(p), real(path.resolve(p))];
 
 type Env = Record<string, string | undefined>;
 
@@ -39,7 +51,7 @@ const fromUrl = (url: string | undefined) =>
   url?.startsWith("file:") ? url.slice("file:".length).split("?")[0] : undefined;
 
 function resolveAll(paths: (string | undefined)[], cwd: string): string[] {
-  return paths.filter((p): p is string => Boolean(p)).map((p) => real(path.resolve(cwd, p)));
+  return paths.filter((p): p is string => Boolean(p)).map((p) => (path.isAbsolute(p) ? p : `${cwd}${path.sep}${p}`));
 }
 
 /** What this shell's own DATABASE_URL / UPLOADS_DIR point at. */
@@ -53,8 +65,8 @@ export function livePaths(env: Env = process.env, cwd = process.cwd()): string[]
 
 /** Whether `target` is, or is inside, one of `live`. */
 export function touchesLive(target: string, live: string[]): boolean {
-  const t = real(target);
-  return live.some((l) => t === l || t.startsWith(l + path.sep) || l.startsWith(t + path.sep));
+  const roots = live.flatMap(readings);
+  return readings(target).some((t) => roots.some((l) => t === l || t.startsWith(l + path.sep) || l.startsWith(t + path.sep)));
 }
 
 export function assertDisposableTargets(targets: string[], env: Env = process.env) {

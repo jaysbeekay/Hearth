@@ -449,11 +449,14 @@ export function InboxReviewClient({
   const canWrite = useCanWrite();
   // The pre-fill scan runs once, on mount, with the first render's values:
   // re-running when `docs` or `scan` change identity would rescan every row
-  // and overwrite what the member has typed. A ref makes that explicit.
-  const initialScan = useRef({ docs, canWrite, scan });
+  // and overwrite what the member has typed. The ref is emptied once used,
+  // because React's development mode runs the effect twice.
+  const initialScan = useRef<{ docs: typeof docs; canWrite: boolean; scan: typeof scan } | null>({ docs, canWrite, scan });
 
   useEffect(() => {
+    if (!initialScan.current) return;
     const { docs, canWrite, scan } = initialScan.current;
+    initialScan.current = null;
     // A read-only member can't file anything, so there's nothing to pre-fill.
     if (!canWrite) return;
     // Deferred one tick so the initial scan (which sets state) isn't a
