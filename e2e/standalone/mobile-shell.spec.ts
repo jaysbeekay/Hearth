@@ -906,6 +906,51 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
 });
 
+test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    let previousLabelEnd = -Infinity;
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      // The exact name also shows that the icon adds nothing to it.
+      const tab = page.locator(".bottom-nav").getByRole("button", { name, exact: true });
+      const icon = tab.locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      const { button, svg, label, stroke, color } = await tab.evaluate((el) => {
+        const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+        const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+        const range = document.createRange();
+        range.selectNodeContents(text!);
+        const drawing = el.querySelector("svg")!;
+        return {
+          button: box(el.getBoundingClientRect()),
+          svg: box(drawing.getBoundingClientRect()),
+          label: box(range.getBoundingClientRect()),
+          stroke: getComputedStyle(drawing).stroke,
+          color: getComputedStyle(el).color,
+        };
+      });
+      expect(svg.bottom, name).toBeLessThanOrEqual(label.top);
+      expect(stroke, name).toBe(color);
+      expect(label.left, name).toBeGreaterThanOrEqual(button.left);
+      expect(label.right, name).toBeLessThanOrEqual(button.right);
+      expect(label.bottom, name).toBeLessThanOrEqual(button.bottom);
+      expect(label.left - previousLabelEnd, `${name} runs into the tab before it`).toBeGreaterThanOrEqual(4);
+      previousLabelEnd = label.right;
+      expect(button.right - button.left, name).toBeGreaterThanOrEqual(44);
+      expect(button.bottom - button.top, name).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  // The page leaves room for the bar, so its last card isn't covered.
+  const [barHeight, room] = await page.evaluate(() => [
+    document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+    parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+  ]);
+  expect(barHeight).toBeLessThanOrEqual(room);
+});
+
 test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.

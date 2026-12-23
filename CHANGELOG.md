@@ -7,6 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The phone app's standalone mode has icons on its bottom tabs** (#814).
+  Dashboard, Contracts, Warranties, Documents and More each show the same
+  icon as the web version's bottom bar, above the label.
+
 ### Security
 
 - **Webhooks, ntfy and Web Push connect only to an address that passed the
