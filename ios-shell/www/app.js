@@ -3684,9 +3684,9 @@ async function buildRestoreStatements(tables, mode) {
     if (!owners || owners.has(`${table.table}:${row.id}`)) return true;
     return [...owners].every((owner) => backupKeys.get(owner) === row.storage_key);
   };
-  // #818: Merge into a phone with no records yet takes the backup's profile, so
-  // its currency wins over the one just picked at first launch.
-  const takeProfile = !hasStandaloneData();
+  // #818: Merge into a phone that has never been used takes the backup's
+  // profile, so its currency wins over the one just picked at first launch.
+  const takeProfile = mode === "merge" && (await isUnusedPhone());
   for (const table of BACKUP_TABLES) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
@@ -3747,13 +3747,23 @@ async function buildRestoreStatements(tables, mode) {
       restored += 1;
     }
   }
-  // A backup without a profile row still leaves the phone with one, in its own currency.
+  // A backup without a profile row leaves the phone with its own.
   const now = nowIso();
   set.push({
     statement: "INSERT OR IGNORE INTO local_profile (id, display_name, default_currency, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)",
-    values: ["local", "Hearth standalone", defaultCurrency(), now, now],
+    values: ["local", defaultDisplayName(), defaultCurrency(), now, now],
   });
   return { set, restored, kept, acceptedKeys };
+}
+
+// The profile is as first launch left it, and no record was ever added, not
+// even one that is now in Recently deleted.
+async function isUnusedPhone() {
+  if (Number(cache.profile.version) !== 1) return false;
+  for (const { key, table } of BACKUP_TABLES) {
+    if (key !== "profile" && (await query(`SELECT id FROM ${table} LIMIT 1`)).length > 0) return false;
+  }
+  return true;
 }
 
 async function fileExists(path) {
@@ -6951,10 +6961,14 @@ $("choose-standalone").addEventListener("click", async () => {
 
 $("currency-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
   try {
     await saveFirstCurrency();
   } catch (error) {
     showStatus(currencyScreen.hidden ? standaloneStatus : $("currency-status"), error.message || "Could not save the currency.");
+  } finally {
+    button.disabled = false;
   }
 });
 

@@ -533,7 +533,7 @@ test.beforeEach(async ({ page }) => {
             default_currency: String(values[2] ?? "AUD"),
             created_at: "2099-01-01T00:00:00.000Z",
             updated_at: "2099-01-02T00:00:00.000Z",
-            version: 2,
+            version: /OR IGNORE/i.test(statement) ? 1 : 2,
           },
         ];
       }
@@ -4099,13 +4099,47 @@ test.describe("standalone first launch on a South African phone (#818)", () => {
     });
   }
 
-  test("a backup without a profile leaves the phone's currency alone", async ({ page }) => {
+  // Merge takes the backup's profile only on a phone that has never been used.
+  const oldProfile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  const mergeOldProfile = (page: ShellPage) => restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [oldProfile] } }), { mode: "merge", name: "hearth-backup.json" });
+
+  test("Merge keeps the currency of a phone whose only record is in Recently deleted", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      (rowsByTable.documents as unknown[]).push({ id: "deleted-1", filename: "old.pdf", uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z", version: 1 });
+    });
+    await openBackupSettings(page);
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+  });
+
+  test("Merge keeps a currency saved in Settings, even before the first record", async ({ page }) => {
     await openNewInstall(page);
     await page.getByRole("button", { name: "Continue" }).click();
     await openBackupSettings(page);
+    await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  test("a backup without a profile leaves the phone's profile alone", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("The Beach House");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
     await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { contracts: [] } }), { mode: "replace", name: "hearth-backup.json" });
     await expect(page.locator("#standalone-status")).toContainText("Restored 0 records");
     expect(await savedCurrency(page)).toEqual(["ZAR"]);
+    const { rowsByTable } = await backupHarness(page);
+    expect(rowsByTable.local_profile).toMatchObject([{ display_name: "The Beach House" }]);
   });
 });
 
