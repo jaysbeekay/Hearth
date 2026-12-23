@@ -87,7 +87,7 @@ describe("the iCal feed", () => {
       "contract-ute-rego | 20261020–20261021 | Ute registration (ends) | Provider | /contracts/ute-rego",
       "homeitem-unit-gutters | 20261113–20261114 | Gutters (Unit) |  | /home/unit",
       "homeitem-unit-past | 20260801–20260802 | Paint (Unit) |  | /home/unit",
-      "lease-flat-tenancy | 20261125–20261126 | Flat lease ends | Ann | /home/flat/rental",
+      // No event for the Flat's own lease end: its Contract Covers it.
       "lease-house-tenancy | 20261010–20261011 | House lease ends | Kim | /home/house/rental",
       "lease-unit-tenancy | 20261128–20261129 | Unit lease ends | Sam | /home/unit/rental",
       "product-fridge | 20261120–20261121 | Fridge warranty ends | Bosch | /products/fridge",
@@ -97,6 +97,19 @@ describe("the iCal feed", () => {
       "segment-stay | 20261030T000000Z–20261102T000000Z | Hotel (Hobart) |  | /travel/trip",
       "vehicle-rego-car | 20261030–20261031 | Car rego expires |  | /vehicles/car",
       "vehicle-service-car | 20261225–20261226 | Car service due |  | /vehicles/car",
+      "vehicleitem-car-past | 20260901–20260902 | Oil change (Car) |  | /vehicles/car",
+      "vehicleitem-car-tyres | 20261109–20261110 | New tyres (Car) |  | /vehicles/car",
     ]);
+  });
+
+  it("has every event Upcoming has, on the same day", async () => {
+    const ctx = await getDueContext();
+    const upcoming = await getCalendarEvents(await getEnabledModuleKeys(), ctx, "2027-12-31");
+    const inFeed = new Set((await feed()).map((line) => line.split(" | ").slice(0, 2).join(" ").slice(0, -9)));
+    const day = (d: string) => d.replaceAll("-", "");
+    // A stay already under way starts on its real first day in the feed, and today on Upcoming.
+    const missing = upcoming.filter((e) => e.kind !== "trip" && !inFeed.has(`${e.id} ${day(e.date)}`));
+    expect(missing.map((e) => e.id)).toEqual([]);
+    expect(upcoming.length).toBeGreaterThan(10);
   });
 });

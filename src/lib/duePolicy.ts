@@ -314,13 +314,28 @@ function makeEntry(field: DueField, date: CalendarDay, daysLeft: number, state: 
 // ─── Rules ────────────────────────────────────────────────────────────────────
 
 /** A notice deadline needs a positive, whole-day notice period on a Contract that can renew. */
-export function noticeApplies(input: { noticePeriodDays: number | null; renewalType: string }): boolean {
+function noticeApplies(input: { noticePeriodDays: number | null; renewalType: string }): boolean {
   return (
     input.renewalType !== "FIXED_TERM" &&
     input.noticePeriodDays != null &&
     Number.isInteger(input.noticePeriodDays) &&
     input.noticePeriodDays > 0
   );
+}
+
+/**
+ * The last day to give notice, ahead or passed: the end date minus the
+ * notice period. Null when the Contract has no end date or no notice
+ * deadline. The only place this is worked out (#674); while it's ahead it is
+ * also the Contract's Due entry.
+ */
+export function noticeDeadline(input: {
+  endDate: DateInput;
+  noticePeriodDays: number | null;
+  renewalType: string;
+}): CalendarDay | null {
+  const end = toDay(input.endDate);
+  return end && noticeApplies(input) ? addDays(end, -input.noticePeriodDays!) : null;
 }
 
 // Whole-day thresholds only; garbage, negative and fractional entries drop out.
@@ -362,8 +377,8 @@ function contractEntries(record: Extract<DueRecord, { kind: "contract" }>, ctx: 
   const window = dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays);
 
   // The notice deadline while it's today or still ahead, then the end date.
-  if (noticeApplies(record)) {
-    const deadline = addDays(end, -record.noticePeriodDays!);
+  const deadline = noticeDeadline(record);
+  if (deadline) {
     const days = daysBetween(today, deadline);
     if (days >= 0) return [upcoming("noticeDeadline", deadline, days, window, "cancelBy", today)];
   }
