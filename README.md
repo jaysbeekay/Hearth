@@ -1302,21 +1302,35 @@ where the public SDK keys go, sandbox testing and key rotation are covered in
 
 ## Mobile app: Siri and Shortcuts (iOS)
 
-The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the
+The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the
 Shortcuts app and work from Siri as soon as the app is installed:
 
 | Say | Connected mode opens | Standalone mode opens |
 |---|---|---|
 | "Add a contract in Hearth" | `/contracts/new` | the add-contract form |
 | "Add a product in Hearth" | `/products/new` | the add-warranty form |
-| "What's due in Hearth" / "Show what's due in Hearth" | `/dashboard` | the dashboard |
+| "Show what's due in Hearth" | `/dashboard` | the dashboard |
 
-English only. A shortcut only opens a screen: it never reads, says or saves
-household data. If the app isn't ready for it (still on the mode picker,
+**"What's due in Hearth"** answers without opening the app, in standalone
+mode: what's overdue, then what's due in the next 30 days, up to five by name.
+The phone has to be unlocked. In connected mode it says to ask for "Show
+what's due in Hearth" instead.
+
+The answer comes from a small file the app writes whenever it opens or a
+record changes, with one answer per day for the next month. A day or more
+after that, the answer says when it was last updated; after a month it asks
+you to open Hearth. The file holds record titles and dates outside the
+encrypted database, so iOS keeps it encrypted while the phone is locked, it is
+left out of iPhone backups, and it is deleted when you leave standalone mode
+or restore a backup. It stays in the app's own storage: no App Group is needed.
+
+English only. The other shortcuts only open a screen: they never read, say or
+save household data. If the app isn't ready for it (still on the mode picker,
 standalone not purchased, the server can't be reached, or a form with unsaved
 input is open), it just opens the app. They need no SiriKit entitlement, so
 they also work in builds signed with a free Apple Personal Team. The code is
-in `ios/App/App/HearthIntents.swift` and `IntentsPlugin.swift`.
+in `ios/App/App/HearthIntents.swift`, `IntentsPlugin.swift` and
+`DueSummary.swift`.
 
 ## Releasing
 
