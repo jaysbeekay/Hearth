@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
 ### Added
 
 - **Snooze in the phone app without a server** (#914), as on the web. A
@@ -126,74 +128,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
   with that category chosen, whether or not Vehicles is on.
-
-### Security
-
-- **A server's pages can use only the phone features Hearth needs.** In the
-  phone app, pages from your server can now use notifications and the network
-  status, and nothing else built into the app. The app's own pages work as
-  before.
-- **Android app: the client certificate is protected by the phone's own
-  keystore** (#757). The app kept an imported client certificate (mTLS) in
-  its private storage under a password that was the same in every install. It
-  is now encrypted with a key made in the Android Keystore, which can't be
-  copied off the phone. A certificate you imported earlier is moved the first
-  time your server asks for it, and the old copy is deleted. If it can't be
-  moved, it keeps working, and the app says so and tries again next time. If
-  it can't be read, the app asks you to import it again. A newly imported
-  certificate is now used without restarting the app. The iPhone app already
-  uses the Keychain.
-- **Webhooks, ntfy and Web Push connect only to an address that passed the
-  outbound check** (#709). The check looked up the destination's name, and
-  then the request looked it up again, so a name that changed its answer in
-  between (DNS rebinding) could reach a cloud metadata address, or a local
-  one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
-  check itself, and the delivery log says "Refused to deliver" with the
-  reason. These requests now connect directly, so an HTTP(S)_PROXY or
-  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
-  address among its answers is refused.
-
-- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
-  provider calls (including Ollama) checked the configured URL but then
-  followed any redirect, so an endpoint could bounce the request, body and
-  signature included, to a cloud metadata or LAN address the check refuses.
-  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
-  connection test say "HTTP 302: redirects aren't followed", and AI
-  extraction falls back as for any other error. If one of your URLs relied
-  on a redirect, such as http to https, save the final URL instead. Webhook
-  and ntfy requests now time out after 10 seconds and read at most 64 KB of
-  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
-  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
-  (64:ff9b:1::/48) counts as a local address.
-- **AI provider calls, including Ollama, connect only to an address that
-  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
-  (#709). A refused address is now given as the reason in the Ollama
-  connection test. An Ollama on your own network works as before, unless
-  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
-  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
-  no longer applies to them. If Hearth can only reach the internet through a
-  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
-  changes.
-- **Mobile app: a server's pages can no longer reset the app, and need your
-  yes to start a certificate import (#732).** The connected server's pages
-  could reach the native ServerConfig plugin and, by moving to the app's own
-  setup page at the right moment, pass its setup-screen check. The unused
-  "forget the saved server" call is gone. Importing a client certificate now
-  asks first in a native dialog, one at a time, as switching servers already
-  does. A page can still make that question appear, so only answer it if you
-  chose Import certificate yourself.
-- **Mobile app: the server address is checked more strictly (#733).** Android
-  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
-  empty labels, spaces, other stray characters and malformed IPv6 addresses
-  in the host, and check internationalised names in the same (ASCII) form.
-  When the app refuses a server address or a certificate, it shows the
-  reason, even if the reason contains the word "cancel". Before, any such error read as
-  "Server not changed."
-- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
-  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
-  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
-  scan flags it. The `mysql2` override is now `^3.25.0` in both
-  `package.json` and `docker/migrate/package.json`.
+- **Android app: Hearth's flame in notifications and themed icons** (#839).
+  Reminders showed Android's generic "i" icon. They now show the flame, in the
+  accent colour, in both modes. On Android 13 and later the launcher icon has
+  a themed version too.
+- **Android app: the unused exact alarms permission is gone** (#840).
+  Reminders use ordinary alarms, so one may arrive a little after 9:00. In
+  connected mode, update your server before the app: with an older server,
+  Android can open its "Alarms & reminders" settings when reminders update,
+  and there's nothing to allow there.
+- **Phone app: the launcher icon is blue, like the icon inside the app** (#629).
+  The home-screen icon and the splash screens were still the old violet, on
+  both iOS and Android. The Play Store images are blue too.
 
 ### Fixed
 
@@ -462,19 +408,73 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reloads the app, and the reloaded page mistook the first page's attempt for
   a failed one.
 
-### Changed
+### Security
 
-- **Android app: Hearth's flame in notifications and themed icons** (#839).
-  Reminders showed Android's generic "i" icon. They now show the flame, in the
-  accent colour, in both modes. On Android 13 and later the launcher icon has
-  a themed version too.
-- **Android app: the unused exact alarms permission is gone** (#840).
-  Reminders use ordinary alarms, so one may arrive a little after 9:00. In connected mode, update your server before the app:
-  with an older server, Android can open its "Alarms & reminders" settings
-  when reminders update, and there's nothing to allow there.
-- **Phone app: the launcher icon is blue, like the icon inside the app** (#629).
-  The home-screen icon and the splash screens were still the old violet, on
-  both iOS and Android. The Play Store images are blue too.
+- **A server's pages can use only the phone features Hearth needs.** In the
+  phone app, pages from your server can now use notifications and the network
+  status, and nothing else built into the app. The app's own pages work as
+  before.
+- **Android app: the client certificate is protected by the phone's own
+  keystore** (#757). The app kept an imported client certificate (mTLS) in
+  its private storage under a password that was the same in every install. It
+  is now encrypted with a key made in the Android Keystore, which can't be
+  copied off the phone. A certificate you imported earlier is moved the first
+  time your server asks for it, and the old copy is deleted. If it can't be
+  moved, it keeps working, and the app says so and tries again next time. If
+  it can't be read, the app asks you to import it again. A newly imported
+  certificate is now used without restarting the app. The iPhone app already
+  uses the Keychain.
+- **Webhooks, ntfy and Web Push connect only to an address that passed the
+  outbound check** (#709). The check looked up the destination's name, and
+  then the request looked it up again, so a name that changed its answer in
+  between (DNS rebinding) could reach a cloud metadata address, or a local
+  one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
+  check itself, and the delivery log says "Refused to deliver" with the
+  reason. These requests now connect directly, so an HTTP(S)_PROXY or
+  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
+  address among its answers is refused.
+
+- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
+  provider calls (including Ollama) checked the configured URL but then
+  followed any redirect, so an endpoint could bounce the request, body and
+  signature included, to a cloud metadata or LAN address the check refuses.
+  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
+  connection test say "HTTP 302: redirects aren't followed", and AI
+  extraction falls back as for any other error. If one of your URLs relied
+  on a redirect, such as http to https, save the final URL instead. Webhook
+  and ntfy requests now time out after 10 seconds and read at most 64 KB of
+  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
+  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
+  (64:ff9b:1::/48) counts as a local address.
+- **AI provider calls, including Ollama, connect only to an address that
+  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
+  (#709). A refused address is now given as the reason in the Ollama
+  connection test. An Ollama on your own network works as before, unless
+  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
+  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
+  no longer applies to them. If Hearth can only reach the internet through a
+  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
+  changes.
+- **Mobile app: a server's pages can no longer reset the app, and need your
+  yes to start a certificate import (#732).** The connected server's pages
+  could reach the native ServerConfig plugin and, by moving to the app's own
+  setup page at the right moment, pass its setup-screen check. The unused
+  "forget the saved server" call is gone. Importing a client certificate now
+  asks first in a native dialog, one at a time, as switching servers already
+  does. A page can still make that question appear, so only answer it if you
+  chose Import certificate yourself.
+- **Mobile app: the server address is checked more strictly (#733).** Android
+  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
+  empty labels, spaces, other stray characters and malformed IPv6 addresses
+  in the host, and check internationalised names in the same (ASCII) form.
+  When the app refuses a server address or a certificate, it shows the
+  reason, even if the reason contains the word "cancel". Before, any such error read as
+  "Server not changed."
+- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
+  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
+  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
+  scan flags it. The `mysql2` override is now `^3.25.0` in both
+  `package.json` and `docker/migrate/package.json`.
 
 ## [0.22.1] - 2026-12-20
 
