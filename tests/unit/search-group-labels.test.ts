@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { getNavItems } from "@/components/nav-items";
-import { MODULE_KEYS } from "@/lib/modules/registry";
+import { MODULE_KEYS, MODULE_REGISTRY } from "@/lib/modules/registry";
 import { recordSection } from "@/lib/recordTitles";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "test-user" } })) }));
@@ -46,5 +46,7 @@ describe("Search group labels", () => {
     expect(nav.get("/vehicles")).toBe(recordSection("vehicle"));
     expect(nav.get("/home")).toBe(recordSection("property"));
     expect(nav.get("/travel")).toBe(recordSection("trip"));
+    expect(nav.get("/inventory")).toBe(MODULE_REGISTRY.INVENTORY.label);
+    expect(nav.get("/wealth")).toBe(MODULE_REGISTRY.WEALTH.label);
   });
 });
