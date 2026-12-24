@@ -115,6 +115,22 @@ describe("password reset links", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it("refuse the member's own email address or a common password, and stay usable (#944)", async () => {
+    const { email, passwordHash } = await user();
+    const reset = await link("reset-own-email", "RESET");
+    const invite = await link("invite-own-email", "INVITE");
+    const ownEmail = { error: "Your password can't be your email address." };
+
+    expect(await resetPassword(reset, null, password(email.toUpperCase()))).toEqual(ownEmail);
+    expect(await acceptInvitation(invite, null, password(` ${email} `))).toEqual(ownEmail);
+    expect((await resetPassword(reset, null, password("Password123")))?.error).toMatch(/too common/);
+    expect((await user()).passwordHash).toBe(passwordHash);
+    expect(signIn).not.toHaveBeenCalled();
+
+    // A refusal doesn't spend the link.
+    expect((await acceptInvitation(invite, null, password()))?.success).toBeTruthy();
+  });
+
   it("can't be used as an invitation, and an invitation can't be used twice", async () => {
     const reset = await link("reset-as-invite", "RESET");
     expect(await acceptInvitation(reset, null, password())).toEqual({ error: "This invitation link is invalid or has expired." });

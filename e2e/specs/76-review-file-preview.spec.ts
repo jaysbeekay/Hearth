@@ -29,6 +29,29 @@ async function noSideScroll(page: Page) {
   expect(scroll).toBeLessThanOrEqual(client);
 }
 
+// Safari leaves a framed blob: PDF blank (inlineView.ts), and a file that
+// isn't saved yet has no URL of its own to frame.
+test("in Safari a picked PDF opens in a new tab instead of a blank frame", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "vendor", { get: () => "Apple Computer, Inc." });
+  });
+  const stamp = Date.now();
+  await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
+  await page.goto("/import");
+  const name = `safari-${stamp}.pdf`;
+  await page.locator('input[type="file"]').first().setInputFiles([
+    { name, mimeType: "application/pdf", buffer: textPdfBytes(["Acme"]) },
+  ]);
+
+  await page.getByRole("button", { name: `View document: ${name}` }).click();
+  const dialog = page.getByRole("dialog", { name: `Preview of ${name}` });
+  await expect(dialog).toContainText("This browser can't show a PDF here before it's saved.");
+  await expect(dialog.locator("iframe")).toHaveCount(0);
+  const open = dialog.getByRole("link", { name: "Open in a new tab" });
+  await expect(open).toHaveAttribute("href", /^blob:/);
+  await expect(open).toHaveAttribute("target", "_blank");
+});
+
 test("Upload offers the picked photo, and the preview keeps typed edits", async ({ page }) => {
   const stamp = Date.now();
   await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
@@ -45,10 +68,12 @@ test("Upload offers the picked photo, and the preview keeps typed edits", async 
 
   const photo = page.getByRole("button", { name: `View document: slip-${stamp}.png` });
   await expect(photo).toBeVisible();
-  // A PDF that isn't stored yet could only be framed from a blob: URL, which
-  // Safari draws blank, so Upload doesn't offer it; the Inbox does (below).
-  await expect(page.getByText(`policy-${stamp}.pdf`)).toBeVisible();
-  await expect(page.getByRole("button", { name: `View document: policy-${stamp}.pdf` })).toHaveCount(0);
+  // A PDF that isn't stored yet is framed from a blob: URL, which Chrome and
+  // Firefox draw. Safari gets a new tab instead (the test after this one).
+  await page.getByRole("button", { name: `View document: policy-${stamp}.pdf` }).click();
+  const pdfDialog = page.getByRole("dialog", { name: `Preview of policy-${stamp}.pdf` });
+  await expect(pdfDialog.locator("iframe")).toHaveAttribute("src", /^blob:/);
+  await pdfDialog.getByRole("button", { name: "Close preview" }).click();
   // A Word file can't be shown: the plain icon and name, as before.
   await expect(page.getByText(`notes-${stamp}.docx`)).toBeVisible();
   await expect(page.getByRole("button", { name: `View document: notes-${stamp}.docx` })).toHaveCount(0);

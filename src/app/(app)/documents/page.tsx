@@ -442,6 +442,28 @@ export default async function DocumentsPage({
 
   const importsCount = await pendingImportCount();
 
+  // #366 — which area a Document belongs to; its Document type is the
+  // explorer's select.
+  const belongsTo = (labelId: string, className?: string) => (
+    <div role="group" aria-labelledby={labelId} className={cn("flex flex-wrap items-center gap-2", className)}>
+      <span id={labelId} className="text-sm text-muted">
+        Belongs to
+      </span>
+      <Link href={showAll ? "/documents?view=all" : "/documents"} className={chipClass(!type)}>
+        All ({showAll ? totalCount : filedCount})
+      </Link>
+      {activeSources.map((s) => (
+        <Link
+          key={s.type}
+          href={`/documents?type=${encodeURIComponent(s.type)}${showAll ? "&view=all" : ""}`}
+          className={chipClass(type === s.type)}
+        >
+          {s.type} ({countsByType.get(s.type) ?? 0})
+        </Link>
+      ))}
+    </div>
+  );
+
   return (
     <PageShell width="list">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -464,31 +486,14 @@ export default async function DocumentsPage({
         importsCount={importsCount}
       />
 
-      {totalCount > 0 && (
-        // #366 — which area a Document belongs to; its Document type is the
-        // select below.
-        <div role="group" aria-labelledby="documents-belongs-to" className="flex flex-wrap items-center gap-2">
-          <span id="documents-belongs-to" className="text-sm text-muted">
-            Belongs to
-          </span>
-          <Link href={showAll ? "/documents?view=all" : "/documents"} className={chipClass(!type)}>
-            All ({showAll ? totalCount : filedCount})
-          </Link>
-          {activeSources.map((s) => (
-            <Link
-              key={s.type}
-              href={`/documents?type=${encodeURIComponent(s.type)}${showAll ? "&view=all" : ""}`}
-              className={chipClass(type === s.type)}
-            >
-              {s.type} ({countsByType.get(s.type) ?? 0})
-            </Link>
-          ))}
-        </div>
-      )}
+      {/* #944 — below `md` the chips are in the explorer's Filters sheet. */}
+      {totalCount > 0 && belongsTo("documents-belongs-to", "hidden md:flex")}
 
       <DocumentsExplorer
         docs={docs}
         emptyMessage={emptyMessage}
+        belongsTo={totalCount > 0 ? belongsTo("documents-belongs-to-sheet") : undefined}
+        belongsToActive={Boolean(type)}
       />
 
       {(page > 0 || hasMore) && (
