@@ -5,7 +5,7 @@ import { inlineLinkClass } from "@/lib/ui";
 export function ForgotPasswordHelp() {
   return (
     <>
-      Ask an admin. If you are the admin,{" "}
+      Ask an admin. They can set a new one for you in Household settings, Members. If you are the admin,{" "}
       <a href={RECOVERY_URL} target="_blank" rel="noopener noreferrer" className={inlineLinkClass}>
         see how to reset it
       </a>
