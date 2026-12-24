@@ -19,7 +19,8 @@ export function scanFailureMessage(res?: Pick<Response, "status" | "headers">): 
  * A repeat scan's fields, with what the person typed kept over them, and not
  * marked as auto-filled. `wasAutoFilled` is true for what the last scan filled
  * in, which the new one replaces, and false for a field the person edited since,
- * which stays blank if they cleared it.
+ * which stays as they left it, even blank. Any other field counts as typed when
+ * it no longer holds its starting value.
  */
 export function keepTyped<F extends object, A extends object>(
   current: F,
@@ -30,9 +31,11 @@ export function keepTyped<F extends object, A extends object>(
 ): { values: F; autoFilled: A } {
   const before = new Map<string, unknown>(Object.entries(untouched));
   const scannedBefore = new Map<string, unknown>(Object.entries(wasAutoFilled));
-  const typed = Object.entries(current).filter(([key, value]) =>
-    value === "" ? scannedBefore.get(key) === false : value !== before.get(key) && scannedBefore.get(key) !== true,
-  );
+  const typed = Object.entries(current).filter(([key, value]) => {
+    const filledByScan = scannedBefore.get(key);
+    if (filledByScan !== undefined) return filledByScan === false;
+    return value !== "" && value !== before.get(key);
+  });
   return {
     values: { ...scanned, ...Object.fromEntries(typed) },
     autoFilled: { ...autoFilled, ...Object.fromEntries(typed.map(([key]) => [key, false])) },

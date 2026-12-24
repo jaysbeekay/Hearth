@@ -329,8 +329,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
     // Only what the scan filled in, so that false always means a person's edit.
     const autoFilled: AutoFilled = Object.fromEntries(Object.entries(found).filter(([, filled]) => filled));
     if (!failedBefore && !rescan) return { values: scanned, autoFilled };
-    // After a failed scan there was nothing to clear, so blanks are filled.
-    return keepTyped(current, before, scanned, autoFilled, failedBefore ? {} : wasAutoFilled);
+    return keepTyped(current, before, scanned, autoFilled, wasAutoFilled);
   };
   const base = {
     status: "ready" as const,
