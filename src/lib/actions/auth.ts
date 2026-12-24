@@ -325,7 +325,10 @@ export async function createUser(
     });
 
     revalidatePath("/settings/users");
-    return { success: `${parsed.data.name} was added. They'll choose their own password when they first sign in.` };
+    // #944 — no email goes out on this path, so say what to pass on.
+    return {
+      success: `${parsed.data.name} was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.`,
+    };
   }
 
   const parsed = createUserSchema.safeParse({
