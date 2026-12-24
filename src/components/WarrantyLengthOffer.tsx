@@ -13,10 +13,11 @@ function monthsText(months: number): string {
 /**
  * #788, #941 — while there's no end date yet, a "Warranty length (months)"
  * field that offers the end date it gives from the purchase date. A scanned
- * length ("24 months") starts it filled in. It is a calculator only: a text
- * field with no name and no constraints, so the length is never saved and the
- * browser never refuses a save over it. The date is only offered: saving counts as reviewing (ADR 0004), so
- * a worked-out date is never filled in for the person.
+ * length ("24 months") fills it in, but never over a typed one. It is a
+ * calculator only: a text field with no name and no constraints, so the
+ * length is never saved and the browser never refuses a save over it. The
+ * date is only offered: saving counts as reviewing (ADR 0004), so a
+ * worked-out date is never filled in for the person.
  */
 export function WarrantyLengthOffer({
   purchaseDate,
@@ -35,10 +36,11 @@ export function WarrantyLengthOffer({
   const id = useId();
   const [scanned, setScanned] = useState(months);
   const [typed, setTyped] = useState(months ?? "");
-  // A scan that lands after the form is open fills in its length.
+  // A scan that lands after the form is open fills in its length, unless
+  // the person has typed one of their own.
   if (months !== scanned) {
     setScanned(months);
-    setTyped(months ?? "");
+    if (typed === "" || typed === scanned) setTyped(months ?? "");
   }
   if (endDate) return null;
 

@@ -1,8 +1,7 @@
 // #941 — a warranty length ("24 months") worked into an end date, for the
 // "Warranty length (months)" field beside Warranty end date. Pure, so it's unit tested.
 
-import { addMonths } from "@/lib/contractTerms";
-import { isRealDay } from "@/lib/documents/aiFallback";
+import { addMonths, isRealDay } from "@/lib/contractTerms";
 
 /** Fifty years: past this, a typed length is a typo, not a warranty. */
 export const MAX_WARRANTY_MONTHS = 600;

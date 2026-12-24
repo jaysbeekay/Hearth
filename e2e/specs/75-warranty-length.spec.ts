@@ -67,6 +67,23 @@ test("the length is a calculator only: it never blocks or joins a save", async (
   await expect(page.getByText(name).first()).toBeVisible();
 });
 
+test("a later scan never replaces a length the person typed", async ({ page }) => {
+  const scans = [{ warrantyMonths: "12" }, { warrantyMonths: "36", model: "SECOND-SCAN" }];
+  await page.route("**/api/products/extract", (route) =>
+    route.fulfill({ json: { fields: scans.shift(), source: "heuristic" } }),
+  );
+  await openForm(page);
+  const file = page.locator('input[type="file"]').first();
+  const scan = (name: string) => file.setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  await scan("first.pdf");
+  await expect(length(page)).toHaveValue("12");
+  await length(page).fill("24");
+  await scan("second.pdf");
+  // The second scan has landed once its model is in.
+  await expect(page.locator("#model")).toHaveValue("SECOND-SCAN");
+  await expect(length(page)).toHaveValue("24");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
 

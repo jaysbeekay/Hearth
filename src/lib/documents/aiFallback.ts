@@ -1,4 +1,4 @@
-import { addMonths } from "@/lib/contractTerms";
+import { isRealDay } from "@/lib/contractTerms";
 import { leadingDate, MAX_LABELED_LINE_LENGTH, MAX_LABELED_LINES_TRIED, parseAmount } from "@/lib/documents/textHeuristics";
 
 // When a scan goes on from the built-in rules to the configured AI (or the
@@ -95,9 +95,7 @@ const DATE_FIELDS = new Set([
   "statementDate",
 ]);
 
-export function isRealDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
-}
+export { isRealDay };
 
 /**
  * The rules' fields with the AI's over them, except where the rules read a
