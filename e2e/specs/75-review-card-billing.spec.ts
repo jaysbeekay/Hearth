@@ -18,7 +18,7 @@ test.describe("the Contract review card asks for billing frequency and renewal t
 
   async function saved(title: string) {
     const { rows } = await db.execute({
-      sql: "SELECT id, billingFrequency, renewalType FROM contracts WHERE title = ?",
+      sql: "SELECT id, billingFrequency, renewalType, noticePeriodDays FROM contracts WHERE title = ?",
       args: [title],
     });
     return rows.map((row) => ({ ...row }));
@@ -98,6 +98,53 @@ test.describe("the Contract review card asks for billing frequency and renewal t
     await expect(page.getByRole("link", { name: "Add billing frequency" })).toHaveCount(0);
   });
 
+  // Review finding: Automatic renewal reminds before the notice deadline
+  // (#806), so the card asks for the notice period instead of an end date.
+  test("choosing Automatic renewal asks for a notice period, before and after saving", async ({ page }) => {
+    const [bare, full] = [`billing-auto-bare-${Date.now()}`, `billing-auto-full-${Date.now()}`];
+    const endNote = page.getByText("Without an end date, Hearth can't remind you.");
+    const noticeNote = page.getByText(/This contract renews automatically, so Hearth reminds you before the notice deadline/);
+    const noticeDays = async (title: string) => {
+      const { rows } = await db.execute({ sql: "SELECT noticePeriodDays, renewalType FROM contracts WHERE title = ?", args: [title] });
+      return rows.map((row) => ({ ...row }));
+    };
+    const upload = async (title: string) => {
+      await page.route("**/api/import/extract", (route) =>
+        route.fulfill({
+          json: { guessedType: "CONTRACT", textUnavailable: false, results: { CONTRACT: { source: "heuristic", fields: { title, provider: "Acme" } } } },
+        }),
+      );
+      await page.goto("/import");
+      await page.locator('input[type="file"]').first().setInputFiles(pdf(title));
+      await expect(page.getByLabel("Renewal type", { exact: true })).toHaveValue("MANUAL_RENEWAL");
+    };
+
+    await upload(bare);
+    await expect(endNote).toBeVisible();
+    await expect(page.getByLabel("Notice period (days)")).toHaveCount(0);
+    await page.getByLabel("Renewal type", { exact: true }).selectOption("AUTO_RENEW");
+    await expect(endNote).toHaveCount(0);
+    await expect(noticeNote).toContainText("Add an end date and a notice period to get reminders.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => noticeDays(bare)).toEqual([{ noticePeriodDays: null, renewalType: "AUTO_RENEW" }]);
+    await expect(page.getByRole("link", { name: "Add end date" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Add notice period" }).click();
+    await expect(page).toHaveURL(/\/contracts\/[^/]+\/edit#noticePeriodDays$/);
+
+    await upload(full);
+    await page.getByLabel("Renewal type", { exact: true }).selectOption("AUTO_RENEW");
+    await page.getByLabel("Notice period (days)").fill("30");
+    await expect(noticeNote).toHaveCount(0);
+    // With the notice period in, only the end date is still missing.
+    await expect(endNote).toBeVisible();
+    await page.locator('input[id$="-endDate"]').fill("2027-03-01");
+    await expect(endNote).toHaveCount(0);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => noticeDays(full)).toEqual([{ noticePeriodDays: 30, renewalType: "AUTO_RENEW" }]);
+    await expect(page.getByRole("link", { name: "View →" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Add (notice period|end date)/ })).toHaveCount(0);
+  });
+
   test("the Inbox review has both fields too", async ({ page }) => {
     const title = `billing-inbox-${Date.now()}`;
     await page.route("**/api/documents/inbox/*/extract", (route) =>
@@ -114,8 +161,13 @@ test.describe("the Contract review card asks for billing frequency and renewal t
     await expect(row.getByLabel("Billing frequency")).toHaveValue("ANNUALLY");
     await expect(autoBadge(row, "Billing frequency")).toBeVisible();
     await expect(row.getByLabel("Renewal type", { exact: true })).toHaveValue("MANUAL_RENEWAL");
-    await row.getByLabel("Renewal type", { exact: true }).selectOption("FIXED_TERM");
+    // Automatic renewal asks for its notice period here too.
+    await expect(row.getByLabel("Notice period (days)")).toHaveCount(0);
+    await row.getByLabel("Renewal type", { exact: true }).selectOption("AUTO_RENEW");
+    await expect(row.getByText(/Add an end date and a notice period to get reminders\./)).toBeVisible();
+    await row.getByLabel("Notice period (days)").fill("45");
+    await expect(row.getByText("Without an end date, Hearth can't remind you.")).toBeVisible();
     await row.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => saved(title)).toMatchObject([{ billingFrequency: "ANNUALLY", renewalType: "FIXED_TERM" }]);
+    await expect.poll(() => saved(title)).toMatchObject([{ billingFrequency: "ANNUALLY", renewalType: "AUTO_RENEW", noticePeriodDays: 45 }]);
   });
 });

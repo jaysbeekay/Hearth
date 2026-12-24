@@ -71,3 +71,32 @@ describe("a Contract saved from the review card", () => {
     expect(await prisma.contract.count()).toBe(0);
   });
 });
+
+// The review panel can only correct the fields it lists, so a row for any
+// other field would stay pending where nobody sees it.
+describe("the provenance kept for a scanned Contract", () => {
+  const scanned = (fieldName: string, value: string) => ({ fieldName, value, source: "heuristic", confidence: 0.7 });
+
+  it("is only for the fields the review panel can show", async () => {
+    const { id } = await importContract(
+      form({
+        ...CONTRACT,
+        billingFrequency: "MONTHLY",
+        renewalType: "MANUAL_RENEWAL",
+        extractionUsed: "1",
+        confirmExtraction: "0",
+        extractionReviewFields: JSON.stringify([
+          scanned("cost", "1245.50"),
+          scanned("billingFrequency", "MONTHLY"),
+          scanned("contractNumber", "POL-1"),
+          scanned("passwordHash", "x"),
+        ]),
+      }),
+    );
+    const rows = await prisma.extractionReviewField.findMany({ where: { ownerId: id }, select: { fieldName: true } });
+    expect(rows.map((row) => row.fieldName)).toEqual(["cost"]);
+    // The frequency itself is saved on the Contract.
+    expect(await prisma.contract.findUnique({ where: { id } })).toMatchObject({ billingFrequency: "MONTHLY", extractionPending: true });
+  });
+});
+

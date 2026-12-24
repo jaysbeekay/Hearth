@@ -13,7 +13,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   review card on Upload documents and in the Inbox now has Billing frequency
   and Renewal type. A scan pre-selects the frequency when the document says
   "monthly premium" or similar, marked Auto; Renewal type starts on Manual
-  and is yours to choose. You can still save with no frequency, and a note
+  and is yours to choose; choosing Automatic asks for the notice period, which
+  its reminders need. You can still save with no frequency, and a note
   says the cost won't be counted until one is set. A contract whose cost has
   no frequency now says so on its own page, with a button to add it.
   Contracts already saved are not changed.

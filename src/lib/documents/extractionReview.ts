@@ -58,7 +58,10 @@ export async function saveExtractionReviewFieldsFromForm(
   ownerId: string,
   formData: FormData,
 ) {
-  const fields = parseSubmittedReviewFields(formData);
+  // Only what the review panel can show: a row for any other field (a scanned
+  // billing frequency, #937) would stay pending where nobody sees it.
+  const reviewable = reviewableFieldsFor(ownerType);
+  const fields = parseSubmittedReviewFields(formData).filter((field) => reviewable.includes(field.fieldName));
   if (fields.length === 0) return;
 
   await prisma.$transaction(
@@ -102,13 +105,11 @@ export interface PendingReviewField {
   confidence: number | null;
 }
 
-// #331 — the only fields a field-level review can correct: matches exactly
-// what InboxReviewClient/ImportClient record provenance for (see
-// appendReviewFields in each). Never widen this to an arbitrary
+// #331 — the only fields a field-level review can correct, and so the only
+// ones provenance is kept for. Never widen this to an arbitrary
 // formData-supplied column name. The corrections built below name each
 // field explicitly; this list decides which pending fields the panel shows.
-// A scanned billing frequency (#937) has provenance too, as on the Contract
-// form, and is corrected on the edit form.
+// saveExtractionReviewFieldsFromForm keeps rows for these fields only.
 const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "startDate", "endDate"] as const;
 const PRODUCT_REVIEWABLE_FIELDS = [
   "description",

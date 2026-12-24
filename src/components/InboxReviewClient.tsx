@@ -15,7 +15,7 @@ import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { BillingFrequencyNote } from "@/components/BillingFrequencyNote";
-import { EndDateNote } from "@/components/EndDateNote";
+import { EndDateNote, NoticePeriodNote, lacksNoticePeriod } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
@@ -149,6 +149,8 @@ interface ContractFields {
   /** #937 — "" is Not set. */
   billingFrequency: string;
   renewalType: string;
+  /** Asked for only while the renewal type is Automatic (#806). */
+  noticePeriodDays: string;
   startDate: string;
   endDate: string;
 }
@@ -218,12 +220,17 @@ function currencyIsScanned(row: RowState): boolean {
   return row.currency === undefined && row.scannedCurrency !== undefined;
 }
 
+/** #937 — an auto-renewing Contract with no notice period gets no Reminders (#806). */
+function noticeMissing(row: RowState) {
+  return lacksNoticePeriod(row.contract.renewalType, row.contract.noticePeriodDays);
+}
+
 function emptyRowState(initialType: EntityType = "CONTRACT"): RowState {
   return {
     status: "scanning",
     type: initialType,
     failedScans: [],
-    contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", startDate: "", endDate: "" },
+    contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", noticePeriodDays: "", startDate: "", endDate: "" },
     contractPropertyId: "",
     contractVehicleId: "",
     product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
@@ -370,6 +377,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         // #937 — a scan pre-selects the frequency only; the renewal type is chosen by hand.
         billingFrequency: scannedBillingFrequency(fields.billingFrequency),
         renewalType: "MANUAL_RENEWAL",
+        noticePeriodDays: "",
         startDate: fields.startDate ?? "",
         endDate: fields.endDate ?? "",
       },
@@ -552,6 +560,7 @@ export function InboxReviewClient({
       fields.append("renewalType", row.contract.renewalType);
       fields.append("cost", row.contract.cost);
       fields.append("billingFrequency", row.contract.billingFrequency);
+      if (row.contract.renewalType === "AUTO_RENEW") fields.append("noticePeriodDays", row.contract.noticePeriodDays);
       fields.append("startDate", row.contract.startDate);
       fields.append("endDate", row.contract.endDate);
       if (row.contractPropertyId) fields.append("propertyId", row.contractPropertyId);
@@ -924,23 +933,6 @@ export function InboxReviewClient({
                     </select>
                     {costNotCounted && <BillingFrequencyNote id={`${doc.id}-billingFrequency-note`} />}
                   </RowField>
-                  <RowField label="Renewal type" htmlFor={`${doc.id}-renewalType`}>
-                    <select
-                      id={`${doc.id}-renewalType`}
-                      value={row.contract.renewalType}
-                      disabled={row.status === "saving"}
-                      onChange={(e) => {
-                        editRow(doc.id, { contract: { ...row.contract, renewalType: e.target.value } });
-                      }}
-                      className={fieldClass(false)}
-                    >
-                      {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
                     <DateInput
                       id={`${doc.id}-startDate`}
@@ -958,7 +950,7 @@ export function InboxReviewClient({
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
                     <DateInput
                       id={`${doc.id}-endDate`}
-                      aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
+                      aria-describedby={row.contract.endDate || noticeMissing(row) ? undefined : `${doc.id}-endDate-note`}
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -969,8 +961,44 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.contractAutoFilled.endDate, rowIsAi)}
                     />
-                    {!row.contract.endDate && <EndDateNote id={`${doc.id}-endDate-note`} />}
+                    {!row.contract.endDate && !noticeMissing(row) && <EndDateNote id={`${doc.id}-endDate-note`} />}
                   </RowField>
+                  <RowField label="Renewal type" htmlFor={`${doc.id}-renewalType`}>
+                    <select
+                      id={`${doc.id}-renewalType`}
+                      value={row.contract.renewalType}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => {
+                        editRow(doc.id, { contract: { ...row.contract, renewalType: e.target.value } });
+                      }}
+                      className={fieldClass(false)}
+                    >
+                      {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </RowField>
+                  {row.contract.renewalType === "AUTO_RENEW" && (
+                    <RowField label="Notice period (days)" htmlFor={`${doc.id}-noticePeriodDays`}>
+                      <input
+                        id={`${doc.id}-noticePeriodDays`}
+                        type="number"
+                        min={0}
+                        aria-describedby={noticeMissing(row) ? `${doc.id}-noticePeriodDays-note` : undefined}
+                        value={row.contract.noticePeriodDays}
+                        disabled={row.status === "saving"}
+                        onChange={(e) => {
+                          editRow(doc.id, { contract: { ...row.contract, noticePeriodDays: e.target.value } });
+                        }}
+                        className={fieldClass(false)}
+                      />
+                      {noticeMissing(row) && (
+                        <NoticePeriodNote id={`${doc.id}-noticePeriodDays-note`} needsEndDate={!row.contract.endDate} />
+                      )}
+                    </RowField>
+                  )}
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
                     defaultValue={{ propertyId: row.contractPropertyId, vehicleId: row.contractVehicleId }}

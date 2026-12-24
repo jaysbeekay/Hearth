@@ -8,7 +8,7 @@ import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { BillingFrequencyNote } from "@/components/BillingFrequencyNote";
-import { EndDateNote } from "@/components/EndDateNote";
+import { EndDateNote, NoticePeriodNote, lacksNoticePeriod } from "@/components/EndDateNote";
 import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
@@ -46,6 +46,8 @@ interface ContractFields {
   /** #937 — "" is Not set. */
   billingFrequency: string;
   renewalType: string;
+  /** Asked for only while the renewal type is Automatic (#806). */
+  noticePeriodDays: string;
   startDate: string;
   endDate: string;
 }
@@ -139,7 +141,7 @@ interface Row {
 let nextId = 0;
 
 const EMPTY_FIELDS: Pick<Row, "contract" | "product" | "inventory"> = {
-  contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", startDate: "", endDate: "" },
+  contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", noticePeriodDays: "", startDate: "", endDate: "" },
   product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
   inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
 };
@@ -215,7 +217,17 @@ function withType(row: Row, type: UploadRowType): Row {
 
 /** #789 — whether the row files a record with no end date, which gets no Reminders. */
 function lacksEndDate(row: Row) {
-  return (row.type === "CONTRACT" && !row.contract.endDate) || (row.type === "PRODUCT" && !row.product.warrantyEndDate);
+  if (row.type === "CONTRACT") return !row.contract.endDate && !noticeMissing(row);
+  return row.type === "PRODUCT" && !row.product.warrantyEndDate;
+}
+
+/**
+ * #937 — whether the row files an auto-renewing Contract with no notice
+ * period, which gets no Reminders (#806). Said in place of the end date's
+ * note, as on the Contract form.
+ */
+function noticeMissing(row: Row) {
+  return row.type === "CONTRACT" && lacksNoticePeriod(row.contract.renewalType, row.contract.noticePeriodDays);
 }
 
 /** #937 — whether the row files a Contract whose cost has no billing frequency, which Spending leaves out. */
@@ -341,6 +353,7 @@ export function ImportClient({
             // #937 — a scan pre-selects the frequency only; the renewal type is chosen by hand.
             billingFrequency: scannedBillingFrequency(c.fields.billingFrequency),
             renewalType: "MANUAL_RENEWAL",
+            noticePeriodDays: "",
             startDate: c.fields.startDate ?? "",
             endDate: c.fields.endDate ?? "",
           },
@@ -454,6 +467,7 @@ export function ImportClient({
       formData.append("renewalType", row.contract.renewalType);
       formData.append("cost", row.contract.cost);
       formData.append("billingFrequency", row.contract.billingFrequency);
+      if (row.contract.renewalType === "AUTO_RENEW") formData.append("noticePeriodDays", row.contract.noticePeriodDays);
       formData.append("startDate", row.contract.startDate);
       formData.append("endDate", row.contract.endDate);
       if (row.contractPropertyId) formData.append("propertyId", row.contractPropertyId);
@@ -926,23 +940,6 @@ export function ImportClient({
                           </select>
                           {costNotCounted(row) && <BillingFrequencyNote id={`${row.id}-billingFrequency-note`} />}
                         </RowField>
-                        <RowField label="Renewal type" htmlFor={`${row.id}-renewalType`}>
-                          <select
-                            id={`${row.id}-renewalType`}
-                            value={row.contract.renewalType}
-                            disabled={row.status === "saving"}
-                            onChange={(e) => {
-                              editRow(row.id, { contract: { ...row.contract, renewalType: e.target.value } });
-                            }}
-                            className={fieldClass(false)}
-                          >
-                            {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
-                              <option key={value} value={value}>
-                                {label}
-                              </option>
-                            ))}
-                          </select>
-                        </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
                           <DateInput
                             id={`${row.id}-startDate`}
@@ -960,7 +957,7 @@ export function ImportClient({
                         <RowField label="End date" htmlFor={`${row.id}-endDate`} autoFilled={row.contractAutoFilled.endDate}>
                           <DateInput
                             id={`${row.id}-endDate`}
-                            aria-describedby={row.contract.endDate ? undefined : `${row.id}-endDate-note`}
+                            aria-describedby={row.contract.endDate || noticeMissing(row) ? undefined : `${row.id}-endDate-note`}
                             value={row.contract.endDate}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -971,8 +968,44 @@ export function ImportClient({
                             }}
                             className={fieldClass(row.contractAutoFilled.endDate)}
                           />
-                          {!row.contract.endDate && <EndDateNote id={`${row.id}-endDate-note`} />}
+                          {!row.contract.endDate && !noticeMissing(row) && <EndDateNote id={`${row.id}-endDate-note`} />}
                         </RowField>
+                        <RowField label="Renewal type" htmlFor={`${row.id}-renewalType`}>
+                          <select
+                            id={`${row.id}-renewalType`}
+                            value={row.contract.renewalType}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, { contract: { ...row.contract, renewalType: e.target.value } });
+                            }}
+                            className={fieldClass(false)}
+                          >
+                            {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </RowField>
+                        {row.contract.renewalType === "AUTO_RENEW" && (
+                          <RowField label="Notice period (days)" htmlFor={`${row.id}-noticePeriodDays`}>
+                            <input
+                              id={`${row.id}-noticePeriodDays`}
+                              type="number"
+                              min={0}
+                              aria-describedby={noticeMissing(row) ? `${row.id}-noticePeriodDays-note` : undefined}
+                              value={row.contract.noticePeriodDays}
+                              disabled={row.status === "saving"}
+                              onChange={(e) => {
+                                editRow(row.id, { contract: { ...row.contract, noticePeriodDays: e.target.value } });
+                              }}
+                              className={fieldClass(false)}
+                            />
+                            {noticeMissing(row) && (
+                              <NoticePeriodNote id={`${row.id}-noticePeriodDays-note`} needsEndDate={!row.contract.endDate} />
+                            )}
+                          </RowField>
+                        )}
                         <LinkedToField
                           key={`${row.id}-contractLink-${row.linkVersion}`}
                           defaultValue={{ propertyId: row.contractPropertyId, vehicleId: row.contractVehicleId }}
@@ -1237,6 +1270,14 @@ export function ImportClient({
                     <a href={row.href} className={cn("mt-2 inline-block text-xs text-accent hover:underline", tapAreaClass)}>
                       View →
                     </a>
+                  )}
+                  {row.status === "saved" && row.href && noticeMissing(row) && (
+                    <p className="mt-1 text-xs text-muted">
+                      No notice period, so Hearth can&apos;t remind you.{" "}
+                      <a href={`${row.href}/edit#noticePeriodDays`} className={inlineLinkClass}>
+                        Add notice period
+                      </a>
+                    </p>
                   )}
                   {row.status === "saved" && row.href && lacksEndDate(row) && (
                     <p className="mt-1 text-xs text-muted">
