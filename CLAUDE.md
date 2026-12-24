@@ -146,7 +146,9 @@ escalating stages, tried in order until enough fields are found:
    `tesseract` OCR for scans/photos. `.doc`/`.docx` skip straight to attach-only.
 2. Regex/heuristic field extraction (`fieldExtraction.ts` + per-domain files like
    `invoiceFieldExtraction.ts`, `leaseAgreementExtraction.ts`, `tripFieldExtraction.ts`,
-   etc.), optionally falling back to a local Ollama model if too few fields are found.
+   etc.), optionally falling back to a local Ollama model. `needsAi` (`aiFallback.ts`) decides
+   when to go past this stage: too few fields, or a missing key field (`KEY_FIELDS`: an end
+   date or description the rules can normally read for that type).
 3. Bring-your-own-key cloud AI
    (`src/lib/ai/providers/{anthropic,gemini,openai,openrouter,ollama}.ts`, dispatched via
    `src/lib/ai/extract.ts`), sending raw document bytes directly to the user's own

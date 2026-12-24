@@ -13,10 +13,12 @@ import { Field } from "@/components/FormField";
 import { inputClass, textareaClass } from "@/components/SelectWrapper";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
-import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -24,7 +26,7 @@ function toDateInputValue(date: Date | null | undefined) {
 }
 
 type ExtractedFields = Partial<
-  Record<"weeklyRent" | "tenantName" | "leaseStart" | "leaseEnd" | "bondAmount", string>
+  Record<"weeklyRent" | "tenantName" | "leaseStart" | "leaseEnd" | "bondAmount" | "currency", string>
 >;
 
 export function RentalAgreementForm({
@@ -68,6 +70,7 @@ export function RentalAgreementForm({
   const bondAmountRef = useRef<HTMLInputElement>(null);
 
   function applyExtractedFields(fields: ExtractedFields) {
+    applyScannedCurrency([weeklyRentRef.current, bondAmountRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(weeklyRentRef.current, fields.weeklyRent);
     applyIfEmpty(tenantNameRef.current, fields.tenantName);
     applyIfEmpty(leaseStartRef.current, fields.leaseStart);
@@ -91,7 +94,7 @@ export function RentalAgreementForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {
@@ -125,13 +128,12 @@ export function RentalAgreementForm({
 
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Weekly rent" htmlFor="weeklyRent" required>
-          <input
+          <AmountInput
             ref={weeklyRentRef}
             id="weeklyRent"
             name="weeklyRent"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? agreement?.currency ?? defaultCurrency}
             required
             defaultValue={state?.values?.weeklyRent ?? moneyInputValue(agreement?.weeklyRent, agreement?.currency)}
             placeholder="e.g. 650"
@@ -167,13 +169,12 @@ export function RentalAgreementForm({
         </Field>
 
         <Field label="Bond amount" htmlFor="bondAmount">
-          <input
+          <AmountInput
             ref={bondAmountRef}
             id="bondAmount"
             name="bondAmount"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? agreement?.currency ?? defaultCurrency}
             defaultValue={state?.values?.bondAmount ?? moneyInputValue(agreement?.bondAmount, agreement?.currency)}
             placeholder="e.g. 2600"
             className={inputClass}

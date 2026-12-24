@@ -26,7 +26,7 @@ import {
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
-import { EndDateNote, lacksNoticePeriod, NoticePeriodNote } from "@/components/EndDateNote";
+import { EndDateNote, lacksNoticePeriod, NO_BILLING_FREQUENCY_NOTE, NoticePeriodNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -37,10 +37,12 @@ import {
   serializeFormData,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
-import { applyIfEmpty, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
 import { bannerClass, checkboxLabelClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -58,7 +60,8 @@ type ExtractedFields = Partial<
     | "billingFrequency"
     | "contactName"
     | "contactPhone"
-    | "contactEmail",
+    | "contactEmail"
+    | "currency",
     string
   >
 >;
@@ -211,6 +214,7 @@ export function ContractForm({
     applyIfEmpty(contractNumberRef.current, fields.contractNumber, highlight);
     applyIfEmpty(startDateRef.current, fields.startDate, highlight);
     applyIfEmpty(endDateRef.current, fields.endDate, highlight);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency, highlight);
     applyIfEmpty(costRef.current, fields.cost, highlight);
     applyIfEmpty(billingFrequencyRef.current, fields.billingFrequency, highlight);
     applyIfEmpty(contactNameRef.current, fields.contactName, highlight);
@@ -242,7 +246,7 @@ export function ContractForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) {
         applyExtractedFields(fields, source);
         setExtractionUsed(true);
@@ -361,13 +365,12 @@ export function ContractForm({
           </Field>
 
           <Field label="Cost" htmlFor="cost">
-            <input
+            <AmountInput
               ref={costRef}
               id="cost"
               name="cost"
-              type="number"
               min={0}
-              step="0.01"
+              currency={effectiveValues?.currency ?? contract?.currency ?? defaultCurrency}
               defaultValue={effectiveValues?.cost ?? moneyInputValue(contract?.cost, contract?.currency)}
               onChange={handleCostChange}
               className={inputClass}
@@ -386,7 +389,7 @@ export function ContractForm({
             htmlFor="billingFrequency"
             hint={
               costMissingFrequency
-                ? "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."
+                ? NO_BILLING_FREQUENCY_NOTE
                 : undefined
             }
           >

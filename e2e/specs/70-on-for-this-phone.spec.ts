@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
-import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
+import { setPermission, stubPhoneApp } from "../phoneApp";
 
 // #796 — Phone reminders are scheduled on the phone and the server isn't
 // told, so only the phone app can say they're on, and only to the member who
@@ -10,10 +11,9 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 
 // Earlier specs leave webhooks behind, and one is enough for the household's
 // Reminders to count as set up. They're off while this file runs.
-const db = createClient({ url: DATABASE_URL });
+const db = openTestDb();
 let webhookIds: string[] = [];
 test.beforeAll(async () => {
-  await db.execute("PRAGMA busy_timeout = 5000");
   webhookIds = (await db.execute("SELECT id FROM webhook_endpoints WHERE enabled = 1")).rows.map((row) => String(row.id));
   await db.execute("UPDATE webhook_endpoints SET enabled = 0");
 });
@@ -21,47 +21,6 @@ test.afterAll(async () => {
   for (const id of webhookIds) await db.execute({ sql: "UPDATE webhook_endpoints SET enabled = 1 WHERE id = ?", args: [id] });
   db.close();
 });
-
-/**
- * Makes the page believe it runs in the phone app, with a notifications plugin
- * that says yes, or what setPermission last chose.
- */
-async function stubPhoneApp(page: Page) {
-  await page.addInitScript(() => {
-    const promise = ["checkPermissions", "requestPermissions", "createChannel", "getPending", "schedule", "cancel"];
-    Object.assign(window, {
-      CapacitorCustomPlatform: { name: "ios", plugins: {} },
-      Capacitor: {
-        PluginHeaders: [
-          {
-            name: "LocalNotifications",
-            methods: [
-              ...promise.map((name) => ({ name, rtype: "promise" })),
-              { name: "addListener", rtype: "callback" },
-              { name: "removeListener", rtype: "callback" },
-            ],
-          },
-        ],
-        nativePromise: async (_plugin: string, method: string) =>
-{
-          if (!method.endsWith("Permissions")) return { notifications: [] };
-          const display = sessionStorage.getItem("e2e-permission") ?? "granted";
-          if (display === "error") throw new Error("No answer");
-          return { display };
-        },
-        nativeCallback: () => "listener",
-      },
-    });
-  });
-}
-
-/** Changes Hearth's notifications in the phone's Settings, then comes back to the app. */
-async function setPermission(page: Page, display: string) {
-  await page.evaluate((value) => {
-    sessionStorage.setItem("e2e-permission", value);
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, display);
-}
 
 const nudge = (page: Page) => page.locator("li", { hasText: "Household reminders aren't set up" });
 

@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    doc.fontSize(18).text("Products & Warranties Export", { align: "center" });
+    doc.fontSize(18).text("Warranties Export", { align: "center" });
     doc.moveDown(0.5);
     doc.fontSize(9).fillColor("#666").text(`Generated ${new Date().toLocaleDateString("en-AU")}`, { align: "center" });
     doc.moveDown();

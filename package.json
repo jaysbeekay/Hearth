@@ -1,6 +1,6 @@
 {
   "name": "hearth",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -30,6 +30,7 @@
     "@capacitor/network": "^8.0.1",
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/share": "^8.0.3",
+    "@fontsource-variable/fraunces": "^5.3.2",
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/adapter-libsql": "^7.10.1",

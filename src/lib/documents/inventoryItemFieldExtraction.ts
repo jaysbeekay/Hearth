@@ -1,9 +1,18 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
-import { findCost, findLabeledDate } from "@/lib/documents/textHeuristics";
-import { findManufacturer, findModel, findSerialNumber } from "@/lib/documents/invoiceFieldExtraction";
+import { findCost, findCostCurrency, findLabeledDate } from "@/lib/documents/textHeuristics";
+import {
+  BRAND_LABEL,
+  findManufacturer,
+  findModel,
+  findSerialNumber,
+  MODEL_LABEL,
+  SERIAL_LABEL,
+} from "@/lib/documents/invoiceFieldExtraction";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
@@ -16,6 +25,8 @@ export interface ExtractedInventoryItemFields {
   serialNumber?: string;
   purchaseDate?: string;
   purchasePrice?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -27,6 +38,7 @@ const FIELD_KEYS = [
   "purchaseDate",
   "purchasePrice",
 ] as const;
+const AMOUNT_KEYS = ["purchasePrice"] as const;
 
 function findInventoryCategory(text: string): string | undefined {
   const lower = text.toLowerCase();
@@ -50,18 +62,19 @@ export function heuristicExtract(text: string): ExtractedInventoryItemFields {
     serialNumber: findSerialNumber(text),
     purchaseDate: findLabeledDate(text, /(purchase date|date|invoice date|sale date)/i),
     purchasePrice: findCost(text),
+    currency: findCostCurrency(text),
   };
 }
 
 export function countFound(fields: ExtractedInventoryItemFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract product/purchase details from this document as a single JSON object " +
   `with these optional keys: category (one of ${INVENTORY_ITEM_CATEGORIES.join(", ")}), ` +
   "label (product name), brand (manufacturer), model (model number/name), serialNumber, " +
-  "purchaseDate (YYYY-MM-DD), purchasePrice (number only, no currency symbol). " +
+  `purchaseDate (YYYY-MM-DD), purchasePrice (number only, no currency symbol), ${CURRENCY_INSTRUCTION}. ` +
   "Omit keys you cannot determine. Respond with JSON only, no other text.";
 
 async function llmExtract(text: string): Promise<ExtractedInventoryItemFields | null> {
@@ -80,11 +93,9 @@ async function llmExtract(text: string): Promise<ExtractedInventoryItemFields | 
     if (!res.ok) return null;
 
     const data = (await res.json()) as { response?: string };
-    if (!data.response) return null;
-    const parsed = JSON.parse(data.response);
-    if (typeof parsed !== "object" || parsed === null) return null;
-
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    if (typeof data.response !== "string") return null;
+    const answer = parseJsonObject(data.response) ?? {};
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -96,41 +107,51 @@ async function byokExtract(
   byokUser: ByokUser,
   buffer: Buffer,
   mimeType: string,
-): Promise<ExtractedInventoryItemFields | null> {
+): Promise<ExtractedInventoryItemFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
-  if (!raw) return null;
-  const parsed = parseJsonObject(raw);
-  if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  if (raw === null || raw === undefined) return raw;
+  const answer = parseJsonObject(raw) ?? {};
+  return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedInventoryItemFields> = {
+  brand: BRAND_LABEL,
+  model: MODEL_LABEL,
+  serialNumber: SERIAL_LABEL,
+  purchaseDate: PURCHASE_DATE_LABEL,
+  purchasePrice: TOTAL_LABEL,
+};
 
 export async function extractInventoryItemFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedInventoryItemFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedInventoryItemFields; source: "byok" | "heuristic" | "llm" | "none"; ai?: AiOutcome }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.ITEM)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
+  // The cloud provider's reply decides the outcome, if it was asked.
+  let reply: object | null | undefined;
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
+    reply = byok;
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, byok, CLEAR_LABELS), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
+    if (reply === undefined) reply = llm;
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, llm, CLEAR_LABELS), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  return { fields: heuristic, source: "heuristic", ai: aiOutcome(reply) };
 }

@@ -31,11 +31,13 @@ import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
-import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { bannerClass, buttonClass, disabledClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -52,7 +54,8 @@ type ExtractedFields = Partial<
     | "purchaseDate"
     | "price"
     | "warrantyEndDate"
-    | "warrantyMonths",
+    | "warrantyMonths"
+    | "currency",
     string
   >
 >;
@@ -142,6 +145,7 @@ export function ProductForm({
 
   // #789 — before anything is typed, the value the field starts with.
   const endDate = dates?.end ?? effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate);
+  const purchaseDate = dates?.purchase ?? effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate);
 
   function applyExtractedFields(fields: ExtractedFields) {
     applyIfEmpty(descriptionRef.current, fields.description);
@@ -151,8 +155,10 @@ export function ProductForm({
     applyIfEmpty(serialNumberRef.current, fields.serialNumber);
     applyIfEmpty(purchaseDateRef.current, fields.purchaseDate);
     applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
+    applyScannedCurrency([priceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(priceRef.current, fields.price);
-    setWarrantyMonths(fields.warrantyMonths);
+    // A scan that found no length keeps one already typed.
+    if (fields.warrantyMonths) setWarrantyMonths(fields.warrantyMonths);
     readDates();
   }
 
@@ -172,7 +178,7 @@ export function ProductForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) {
         applyExtractedFields(fields);
         setExtractionUsed(true);
@@ -320,24 +326,25 @@ export function ProductForm({
           />
           {!endDate && <EndDateNote id="warrantyEndDate-note" />}
           <WarrantyLengthOffer
-            purchaseDate={dates?.purchase ?? ""}
+            purchaseDate={purchaseDate}
             endDate={endDate}
             months={warrantyMonths}
             onUse={(day) => {
               if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
               readDates();
+              // The offer goes once taken: keep the keyboard's place.
+              warrantyEndDateRef.current?.focus();
             }}
           />
         </Field>
 
         <Field label="Price" htmlFor="price">
-          <input
+          <AmountInput
             ref={priceRef}
             id="price"
             name="price"
-            type="number"
             min={0}
-            step="0.01"
+            currency={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
             defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
             className={inputClass}
           />

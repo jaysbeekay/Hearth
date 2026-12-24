@@ -238,6 +238,16 @@ button {
   color: var(--accent);
 }
 
+/* A link out of the app (#834), with a button's hit area. */
+a.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 15px;
+  text-decoration: underline;
+}
+
 .secondary {
   border: 1px solid var(--border-control);
 }
@@ -310,15 +320,6 @@ button:disabled {
 
 .mobile-header h1 {
   font-size: 20px;
-}
-
-.kicker {
-  margin-bottom: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .icon-button {
@@ -575,6 +576,13 @@ button:disabled {
 
 .record-card h3 {
   margin: 0;
+}
+
+/* A Needs attention card with its Snooze button under it. */
+.attention-item {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
 }
 
 .card-meta,

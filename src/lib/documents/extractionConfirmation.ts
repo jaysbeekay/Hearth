@@ -49,7 +49,7 @@ export function autoFilledFieldNamesFromForm(formData: FormData): string[] {
   }
 }
 
-// Mirrors fieldExtraction.ts's LOW_CONFIDENCE_THRESHOLD: a scan that found
+// Mirrors aiFallback.ts's LOW_CONFIDENCE_THRESHOLD: a scan that found
 // fewer fields than this is a weak read of the document.
 const LOW_CONFIDENCE_FIELD_COUNT = 2;
 
@@ -57,12 +57,14 @@ const LOW_CONFIDENCE_FIELD_COUNT = 2;
  * How many fields a scan filled in, for extractionReviewedOnSave. A Product's
  * model, serial number and vendor are left out (#788): the first line of
  * nearly any receipt passes as the vendor, so they say little about how well
- * the rest was read.
+ * the rest was read. Nor is a Contract's billing frequency (#937): it is a
+ * keyword found anywhere in the document, so it turns up beside almost any
+ * cost.
  */
 export function scannedFieldCount(autoFilled: Partial<Record<string, boolean>>): number {
   return Object.entries(autoFilled).filter(([key, filled]) => filled && !UNCOUNTED_FIELDS.has(key)).length;
 }
-const UNCOUNTED_FIELDS = new Set(["model", "serialNumber", "vendor"]);
+const UNCOUNTED_FIELDS = new Set(["model", "serialNumber", "vendor", "billingFrequency"]);
 
 /**
  * #359 — whether a row saved from Upload or the Inbox counts as reviewed:

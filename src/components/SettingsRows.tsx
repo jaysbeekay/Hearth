@@ -34,7 +34,7 @@ export function SettingsLinkRow({
       {locked ? (
         <div aria-disabled="true" className={cardClass({ padding: "none" }, `${rowClass} text-muted ${dimmedClass}`)}>
           <RowLabel icon={icon} label={label} />
-          <Pill>Admin only</Pill>
+          <Pill tone="plain">Admin only</Pill>
         </div>
       ) : (
         <Link href={href} className={cardClass({ padding: "none", interactive: true }, rowClass)}>

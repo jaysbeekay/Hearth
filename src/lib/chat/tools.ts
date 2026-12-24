@@ -160,15 +160,14 @@ const whatsDueTool = defineTool({
   description: TOOL_DESCRIPTIONS.whatsDue,
   inputSchema: { type: "object", properties: withinDaysProperty },
   schema: withinDaysSchema,
-  run: async ({ withinDays }, ctx) => whatsDue(ctx.enabledModules, withinDays),
+  run: async ({ withinDays }) => whatsDue(withinDays),
 });
 
 // ─── Products / warranties (always-on) ─────────────────────────────────────
 
 const listProductsTool = defineTool({
   name: "list_products",
-  description:
-    "List tracked products/purchases and their warranty status, optionally filtered by a search term over description/manufacturer/model/vendor.",
+  description: TOOL_DESCRIPTIONS.listProducts,
   inputSchema: {
     type: "object",
     properties: { query: { type: "string", description: "Optional search text." } },
@@ -197,15 +196,14 @@ const listTripsTool = defineTool({
 
 const listVehiclesTool = defineTool({
   name: "list_vehicles",
-  description:
-    "List vehicles with registration/insurance expiry, optionally only ones needing attention (expiring within 30 days or already expired). Archived vehicles (no longer owned) are left out.",
+  description: TOOL_DESCRIPTIONS.listVehicles,
   moduleKey: "VEHICLES",
   inputSchema: {
     type: "object",
     properties: {
       attentionOnly: {
         type: "boolean",
-        description: "Only include vehicles with registration or insurance expiring within 30 days.",
+        description: "Only include vehicles with a registration, insurance or service date that is due soon or has passed.",
       },
     },
   },
@@ -405,6 +403,7 @@ const proposeUpdateContractTool = defineTool({
       operation: "update",
       entityId: contractId,
       label: contract.title,
+      recordCategory: contract.category,
       data: parsed.data,
       ...links,
       ...(await reviewUpdate(parsed.data, contract)),

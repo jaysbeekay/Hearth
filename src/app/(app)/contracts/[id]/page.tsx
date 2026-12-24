@@ -26,7 +26,8 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
-import { AddEndDateCard } from "@/components/EndDateNote";
+import { contractMissingParts } from "@/lib/recordFilters";
+import { AddBillingFrequencyCard, AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
@@ -35,7 +36,7 @@ import { formatTermCost, formatTermCostChange, termCostChange } from "@/lib/cont
 import { cn, CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
-import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
+import { noticeDeadline as noticeDeadlineOf } from "@/lib/duePolicy";
 import { bannerRepeatsBadge, contractDue, headlineEntry } from "@/lib/dueRecords";
 import { getHouseholdMemberCount } from "@/lib/household";
 import { auth } from "@/lib/auth";
@@ -61,7 +62,8 @@ export default async function ContractDetailPage({
 }) {
   const { id } = await params;
   const { docFallback, resumed, covered } = await searchParams;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [contract, { dateFormat, region }, memberCount, due] = await Promise.all([
     prisma.contract.findUnique({
       where: { id },
@@ -99,8 +101,7 @@ export default async function ContractDetailPage({
   const snoozedUntil = activeSnoozeUntil({ kind: "contract", ...contract }, due.today);
   const entry = headlineEntry(dueEntries);
   // The notice deadline as a date, for the Notice period field.
-  const endDay = calendarDayOf(contract.endDate);
-  const noticeDeadline = endDay && noticeApplies(contract) ? addDays(endDay, -(contract.noticePeriodDays ?? 0)) : null;
+  const noticeDeadline = noticeDeadlineOf(contract);
   const cancelled = contract.status === "CANCELLED";
   const fixedTerm = contract.renewalType === "FIXED_TERM";
   // #353 — a fixed-term Contract is meant to end, a Cancelled one is marked
@@ -112,6 +113,8 @@ export default async function ContractDetailPage({
   const boundUpload = addDocumentAction.bind(null, "CONTRACT", contract.id);
   const statusAction = setContractStatus.bind(null, contract.id, cancelled ? "ACTIVE" : "CANCELLED");
   const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
+  // #938 — "Cancel" there would read as the action.
+  const statusDismissLabel = cancelled ? undefined : "Keep contract";
   const statusConfirmText = cancelled
     ? "Mark this contract as active again?"
     : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
@@ -136,6 +139,7 @@ export default async function ContractDetailPage({
     ownerType: "CONTRACT",
     ownerId: contract.id,
     record: { kind: "contract", ...contract },
+    userId: session?.user.id,
   });
 
   return (
@@ -193,6 +197,7 @@ export default async function ContractDetailPage({
                   action={statusAction}
                   confirmText={statusConfirmText}
                   actionLabel={statusLabel}
+                  dismissLabel={statusDismissLabel}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -260,6 +265,7 @@ export default async function ContractDetailPage({
                 action={statusAction}
                 confirmText={statusConfirmText}
                 actionLabel={statusLabel}
+                dismissLabel={statusDismissLabel}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />
@@ -325,6 +331,9 @@ export default async function ContractDetailPage({
       )}
       {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
         <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
+      )}
+      {contractMissingParts(contract).includes("No billing frequency") && (
+        <AddBillingFrequencyCard editHref={`/contracts/${contract.id}/edit#billingFrequency`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (

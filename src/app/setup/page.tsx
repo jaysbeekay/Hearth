@@ -8,6 +8,7 @@ import { isSetupTokenRequired } from "@/lib/env";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { centeredPageClass } from "@/lib/ui";
+import { BrandLockup } from "@/components/BrandMark";
 
 export const metadata: Metadata = { title: "Set up" };
 export const dynamic = "force-dynamic";
@@ -22,7 +23,8 @@ export default async function SetupPage() {
     <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-medium">Set up Hearth</h1>
+          <BrandLockup />
+          <h1 className="mt-4 text-2xl font-medium">Set up Hearth</h1>
           <p className="text-sm text-muted">
             Create the first admin account for your household.
           </p>

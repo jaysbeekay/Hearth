@@ -96,6 +96,8 @@ export async function saveExtractionReviewFieldsFromForm(
 export interface PendingReviewField {
   fieldName: string;
   currentValue: string;
+  /** The record's currency, for an amount (#920). */
+  currency?: string;
   source: string;
   confidence: number | null;
 }
@@ -157,6 +159,7 @@ export async function getPendingExtractionReview(
   return relevant.map((f) => ({
     fieldName: f.fieldName,
     currentValue: fieldToInputValue(f.fieldName, (record as Record<string, unknown>)[f.fieldName], record.currency),
+    currency: MONEY_FIELDS.has(f.fieldName) ? record.currency : undefined,
     source: f.source,
     confidence: f.confidence,
   }));

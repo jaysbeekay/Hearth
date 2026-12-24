@@ -1,4 +1,5 @@
 import { clsx, type ClassValue } from "clsx";
+import { currencyDecimals } from "@/lib/currencies";
 import { isValidTimeZone, isoDay, shortMonthName, zonedDayParts, type DayParts } from "@/lib/dateParts";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 
@@ -150,17 +151,6 @@ export interface CurrencyFormatOptions {
   showCode?: boolean;
 }
 
-// How many decimals a currency's amounts have: 2 for AUD, 0 for JPY, 3 for
-// KWD. 2 when there's no currency or it isn't a valid code.
-function currencyMinorUnits(currency: string | null | undefined): number {
-  if (!currency) return 2;
-  try {
-    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    return 2;
-  }
-}
-
 /**
  * A saved money amount as a form field's starting value, padded to the
  * currency's decimals (two when no currency is given): amounts are stored as
@@ -174,28 +164,40 @@ function currencyMinorUnits(currency: string | null | undefined): number {
  */
 export function moneyInputValue(amount: number | null | undefined, currency?: string | null): string {
   if (amount == null) return "";
-  const padded = amount.toFixed(currencyMinorUnits(currency));
+  const padded = amount.toFixed(currencyDecimals(currency));
   return Number(padded) === amount ? padded : String(amount);
+}
+
+/**
+ * #953 — format options for a view that can mix currencies (Wealth,
+ * Spending). The household's own currency reads as it does on every other
+ * page ("$1,234.50" in en-AU), and any other currency carries its ISO code
+ * ("USD 1,234.50"), so a bare symbol there can only mean the household's
+ * currency (#174).
+ */
+export function mixedCurrencyOptions(currency: string, householdCurrency: string): CurrencyFormatOptions {
+  return { showCode: currency !== householdCurrency };
 }
 
 export function formatCurrency(
   amount: number | null | undefined,
   currency: string,
-  fractionDigits?: number,
+  fractionDigits: number = currencyDecimals(currency),
   region: string = DEFAULT_REGION,
   { showCode = false }: CurrencyFormatOptions = {},
 ) {
   if (amount == null) return "—";
   try {
-    const opts: Intl.NumberFormatOptions = { style: "currency", currency };
+    const opts: Intl.NumberFormatOptions = {
+      style: "currency",
+      currency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    };
     if (showCode) opts.currencyDisplay = "code";
-    if (fractionDigits !== undefined) {
-      opts.minimumFractionDigits = fractionDigits;
-      opts.maximumFractionDigits = fractionDigits;
-    }
     return new Intl.NumberFormat(region, opts).format(amount);
   } catch {
-    return `${currency} ${amount.toFixed(fractionDigits ?? 2)}`;
+    return `${currency} ${amount.toFixed(fractionDigits)}`;
   }
 }
 
@@ -211,24 +213,6 @@ const KM_TO_MILES = 0.621371;
 export function formatDistance(km: number, region: string = DEFAULT_REGION): string {
   const miles = km * KM_TO_MILES;
   return `${Math.round(km).toLocaleString(region)} km / ${Math.round(miles).toLocaleString(region)} mi`;
-}
-
-/**
- * Days from `today` (a `YYYY-MM-DD` calendar day: the household's, from
- * getHouseholdToday) to a stored calendar date; negative once passed.
- *
- * #394 — a calendar date is stored at UTC midnight, so its day is its UTC
- * date. Reading it in local time made every count a day short on a server
- * west of UTC, where UTC midnight is still the previous evening.
- */
-export function daysUntil(date: Date | string | null | undefined, today: string): number | null {
-  if (!date) return null;
-  const target = typeof date === "string" ? new Date(date) : date;
-  if (Number.isNaN(target.getTime())) return null;
-  const startOfTarget = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
-  const startOfToday = Date.parse(`${today}T00:00:00Z`);
-  if (Number.isNaN(startOfToday)) return null;
-  return Math.round((startOfTarget - startOfToday) / 86_400_000);
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {

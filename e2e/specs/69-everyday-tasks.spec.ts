@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import { turnWebhooksOff } from "../webhooks";
 
 // #811: an empty dashboard offers everyday tasks, starting with car insurance.
 // The suite shares one household, so its Contracts and Warranties are hidden
@@ -11,13 +13,16 @@ const TASKS = ["Track car insurance", "Track a warranty", "Track a contract"];
 let db: Client;
 let memberRole: string;
 let vehiclesEnabled: number;
+let restoreWebhooks = async () => {};
 
 test.beforeAll(async () => {
-  db = createClient({ url: DATABASE_URL });
+  db = openTestDb();
   const member = await db.execute({ sql: "SELECT role FROM users WHERE email = ?", args: [MEMBER_EMAIL] });
   memberRole = String(member.rows[0].role);
   const vehicles = await db.execute("SELECT enabled FROM module_enablements WHERE key = 'VEHICLES'");
   vehiclesEnabled = Number(vehicles.rows[0].enabled);
+  // With a Reminder channel every step is done, and the card only says so.
+  restoreWebhooks = await turnWebhooksOff(db);
   for (const table of ["contracts", "products"]) {
     await db.execute({ sql: `UPDATE ${table} SET deletedAt = ? WHERE deletedAt IS NULL`, args: [HIDDEN] });
   }
@@ -29,6 +34,7 @@ test.afterAll(async () => {
   }
   await db.execute({ sql: "UPDATE users SET role = ? WHERE email = ?", args: [memberRole, MEMBER_EMAIL] });
   await db.execute({ sql: "UPDATE module_enablements SET enabled = ? WHERE key = 'VEHICLES'", args: [vehiclesEnabled] });
+  await restoreWebhooks();
   db.close();
 });
 

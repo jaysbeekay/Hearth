@@ -1,3 +1,5 @@
+import { CURRENCY_NAMES, currencyDecimals } from "@/lib/currencies";
+
 const MONTHS: Record<string, string> = {
   jan: "01",
   feb: "02",
@@ -45,6 +47,18 @@ export function matchDate(text: string): string | undefined {
   return undefined;
 }
 
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't one. A lease form's boxed digits read as
+// "14 11 2026".
+const LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|\d{1,2} +\d{1,2} +20\d{2})\b/i;
+
+/** The date the text starts with, if it starts with one. */
+export function leadingDate(text: string): string | undefined {
+  const date = LEADING_DATE.exec(text)?.[1];
+  return date && matchDate(date.replace(/^(\d+) +(\d+) +(\d+)$/, "$1/$2/$3"));
+}
+
 export function findLabeledDate(text: string, labels: RegExp): string | undefined {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -84,35 +98,75 @@ export function findLabeledValue(
 }
 
 // An amount after a currency sign or code: "$1,234.56", "€1.234,56",
-// "R 1 234,56", "¥12,000", "AUD 5101.00". The sign and number are on one line,
-// and the number takes one of three forms:
-// - grouped in threes by one consistent comma, dot, non-breaking space or thin
-//   space, with an optional decimal part;
+// "R 1 234,56", "¥12,000", "CHF 1'234.50", "kr 450". The sign and number are
+// on one line, and the number takes one of three forms:
+// - grouped in threes by one consistent comma, dot, apostrophe, non-breaking
+//   space or thin space, with an optional decimal part;
 // - grouped in threes by plain spaces, but only with a decimal part or at the
 //   end of the line / before punctuation, so "$50 100 items" reads as 50;
 // - a plain digit run with an optional decimal part.
 // "R" only counts when a digit follows it (after an optional space), and the
-// amount mustn't run on into more digits.
+// amount mustn't run on into more digits. Any three capitals match here;
+// isCurrencyMark says which are codes.
 const AMOUNT_PATTERN =
-  /(\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.\u00A0\u2009\u202F])\d{3}(?:\3\d{3})*(?:(?!\3)[.,]\d+)?|\d{1,3} \d{3}(?: \d{3})*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+)?)(?!\d)/g;
+  /(\b(?:[A-Z]{3}|[Kk]r\.?)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\3\d{3})*(?:(?!\3)[.,]\d+)?|\d{1,3} \d{3}(?: \d{3})*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+)?)(?!\d)/g;
 
-const SPACES = /[ \u00A0\u2009\u202F]/g;
+// An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
+// straight after the code, which the code may belong to instead ("2 USD 45.00").
+// It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
+const AMOUNT_BEFORE_CODE_PATTERN =
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*))?)/g;
 
-// An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567").
-const MALFORMED_TAIL = /[.,]\d/y;
+const SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
+
+// An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567", "CHF 1'23'456").
+const MALFORMED_TAIL = /[.,'\u2019]\d/y;
 // "R2D2", "R2 D2": a reference, not an amount in rand.
 const REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
+// "CAD 2D", "SEK 14/11/2026": a name or a date, not a whole amount.
+const NAME_OR_DATE_TAIL = /[A-Za-z]|[/:-]\d/y;
+
+// These count whatever the number after them looks like.
+const PLAIN_MARKS = new Set(["$", "£", "€", "¥", "AUD", "USD", "NZD", "GBP", "EUR", "JPY", "ZAR"]);
+// Codes that are also words, names or abbreviations ("ALL 12", "TOP 10"). They
+// only count beside a number written as money ("ALL 1,200.00").
+const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG SOS TOP TRY".split(" "));
+
+// "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
+// with another number ("$45.00 USD 30.00").
+const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
+const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
+
+// How sure it is that a number is an amount. The surest one in a line wins,
+// and the first of those.
+const CLEAR = 0;
+const RAND = 1;
+const POSSIBLE = 2;
+const UNLIKELY = 3;
 
 function followedBy(pattern: RegExp, text: string, at: number): boolean {
   pattern.lastIndex = at;
   return pattern.test(text);
 }
 
+function isCurrencyMark(mark: string): boolean {
+  return PLAIN_MARKS.has(mark) || /^(?:R|kr\.?)$/i.test(mark) || Object.hasOwn(CURRENCY_NAMES, mark);
+}
+
+// With one kind of separator, three digits after a lone one are a thousands
+// group ("1.234"), except after a lone 0 ("0.500"), or after a dot in a
+// currency with three decimals ("KWD 1.234"). Tunisia writes that dot as a comma.
+function isGrouped(parts: string[], separator: string, mark: string): boolean {
+  if (parts.length > 2) return true;
+  if (parts[0] === "0" || parts[0].length > 3 || parts[1].length !== 3) return false;
+  return currencyDecimals(mark) !== 3 || (separator === "," && mark !== "TND");
+}
+
 // Turns a matched number into a plain decimal string ("1.234,56" → "1234.56").
 // With both "." and "," the last one is the decimal separator. With one kind
 // only, it's a thousands separator when it splits the number into groups of
 // three ("1.234", "12,000,000"), otherwise a decimal separator ("12,50", "12.5").
-function normaliseNumber(raw: string, wholeUnitsOnly: boolean): string {
+function normaliseNumber(raw: string, mark: string): string {
   const digits = raw.replace(SPACES, "");
   const lastDot = digits.lastIndexOf(".");
   const lastComma = digits.lastIndexOf(",");
@@ -124,10 +178,7 @@ function normaliseNumber(raw: string, wholeUnitsOnly: boolean): string {
     fraction = digits.slice(decimalAt + 1);
   } else if (lastDot >= 0 || lastComma >= 0) {
     const parts = digits.split(/[.,]/);
-    // "0.500" is a decimal: a thousands group never follows a lone 0.
-    const grouped =
-      parts.length > 2 || (parts[0] !== "0" && parts[0].length <= 3 && parts[1].length === 3);
-    if (grouped) {
+    if (isGrouped(parts, lastDot >= 0 ? "." : ",", mark)) {
       whole = parts.join("");
     } else {
       whole = parts[0];
@@ -136,51 +187,156 @@ function normaliseNumber(raw: string, wholeUnitsOnly: boolean): string {
   } else {
     whole = digits;
   }
-  // Yen have no minor unit, so a decimal part is dropped rather than kept.
-  if (fraction === undefined || wholeUnitsOnly) return whole;
+  // Yen and the like have no minor unit, so a decimal part is dropped rather than kept.
+  if (fraction === undefined || currencyDecimals(mark === "¥" ? "JPY" : mark) === 0) return whole;
   return `${whole}.${fraction}`;
 }
 
-// The first currency-marked amount in the text, as a plain decimal string
-// ("Total €1.234,56" → "1234.56"), or undefined if there isn't one. An "R"
-// amount is only used when nothing else in the text is an amount ("Unit R2
-// total $500" → 500), and never when it looks like a reference ("R2D2", "R2
-// D2") or starts with a 0 ("R 0412 345 678"). A malformed grouping
-// ("$1.234.56") is skipped rather than read as its first part.
-export function parseAmount(text: string): string | undefined {
-  let randAmount: string | undefined;
+interface Amount {
+  at: number;
+  value: string;
+  rank: number;
+  /** Undefined when the mark doesn't say which currency it is ("$", "kr"). */
+  currency?: string;
+}
+
+// Undefined when the number isn't an amount: a bare one beside a word code
+// ("ALL 12"), or one that starts with a 0.
+function rankBesideCode(mark: string, number: string): number | undefined {
+  const isWord = WORD_CODES.has(mark);
+  if (/\D/.test(number)) return isWord ? POSSIBLE : CLEAR;
+  return isWord || /^0\d/.test(number) ? undefined : POSSIBLE;
+}
+
+// A single digit straight after the R ("Unit R2") is more likely a name than an amount.
+function rankRand(number: string, text: string, end: number): number | undefined {
+  if (/^0\d/.test(number) || followedBy(REFERENCE_TAIL, text, end)) return undefined;
+  return /^\d$/.test(number) && text[end - 2] === "R" ? UNLIKELY : RAND;
+}
+
+function rankAfterMark(mark: string, number: string, text: string, end: number): number | undefined {
+  if (mark === "R") return rankRand(number, text, end);
+  if (PLAIN_MARKS.has(mark)) return CLEAR;
+  if (/^\d+$/.test(number) && followedBy(NAME_OR_DATE_TAIL, text, end)) return undefined;
+  return rankBesideCode(mark, number);
+}
+
+// The currency of an amount after `mark`: the mark's own, or a code beside it
+// when the mark is shared by several currencies ("$", "¥", "kr", "R").
+function currencyOfMark(mark: string, text: string, at: number, end: number): string | undefined {
+  if (mark === "£") return "GBP";
+  if (mark === "€") return "EUR";
+  if (Object.hasOwn(CURRENCY_NAMES, mark)) return mark;
+  CODE_AFTER_AMOUNT.lastIndex = end;
+  const before = CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
+  const codes = [CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? undefined : before?.[2]];
+  return codes.find((code) => code !== undefined && Object.hasOwn(CURRENCY_NAMES, code) && !WORD_CODES.has(code));
+}
+
+function amountsAfterMarks(text: string): Amount[] {
+  const amounts: Amount[] = [];
   for (const match of text.matchAll(AMOUNT_PATTERN)) {
-    const prefix = match[1];
-    const number = match[2];
-    const end = (match.index ?? 0) + match[0].length;
-    if (followedBy(MALFORMED_TAIL, text, end)) continue;
-    if (prefix !== "R") return normaliseNumber(number, prefix === "¥" || prefix === "JPY");
-    if (randAmount !== undefined || /^0\d/.test(number) || followedBy(REFERENCE_TAIL, text, end)) continue;
-    randAmount = normaliseNumber(number, false);
+    const [whole, mark, number] = match;
+    const at = match.index;
+    const end = at + whole.length;
+    if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end)) continue;
+    const rank = rankAfterMark(mark, number, text, end);
+    if (rank === undefined) continue;
+    amounts.push({ at, value: normaliseNumber(number, mark), rank, currency: currencyOfMark(mark, text, at, end) });
   }
-  return randAmount;
+  return amounts;
+}
+
+// "Invoice 2024 PLN" or "Tel 021 555 1234 CHF": a year, or the end of a phone
+// number or another run of numbers, not an amount. One written with decimals or
+// a thousands separator is an amount, and a date before it doesn't count as a run.
+function isYearOrRun(number: string, text: string, start: number): boolean {
+  if (/[.,'\u2019]/.test(number)) return false;
+  if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
+  const before = text.slice(Math.max(0, start - 12), start);
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+) $/.test(before)) return false;
+  return /(?:\d\)? |\+)$/.test(before);
+}
+
+function amountsBeforeCodes(text: string): Amount[] {
+  const amounts: Amount[] = [];
+  for (const match of text.matchAll(AMOUNT_BEFORE_CODE_PATTERN)) {
+    const [, number, , mark, next] = match;
+    if (!isCurrencyMark(mark)) continue;
+    // "2 USD 45.00": the code belongs to the second number, unless only the
+    // first is written as money ("45.00 PLN 12 months").
+    if (next && (/^\d+$/.test(number) || /[.,]\d/.test(next))) continue;
+    // The match can start with the character before the number.
+    if (isYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
+    const rank = rankBesideCode(mark, number);
+    if (rank === undefined) continue;
+    const currency = Object.hasOwn(CURRENCY_NAMES, mark) ? mark : undefined;
+    amounts.push({ at: match.index, value: normaliseNumber(number, mark), rank, currency });
+  }
+  return amounts;
+}
+
+function readAmount(text: string): Amount | undefined {
+  return [...amountsAfterMarks(text), ...amountsBeforeCodes(text)].sort((a, b) => a.rank - b.rank || a.at - b.at)[0];
+}
+
+// The first currency-marked amount in the text, as a plain decimal string
+// ("Total €1.234,56" → "1234.56"), or undefined if there isn't one. A whole
+// number beside a code other than the PLAIN_MARKS is only used when there's no
+// clearer amount ("CAD 2024 licence $500" → 500). An "R" amount comes between
+// the two ("Total R 450 CAD 12" → 450), or last when it's one digit straight
+// after the R ("Unit R2 total 500 PLN" → 500). It's never used when it looks
+// like a reference ("R2D2", "R2 D2") or starts with a 0 ("R 0412 345 678"). A
+// malformed grouping ("$1.234.56") is skipped rather than read as its first part.
+export function parseAmount(text: string): string | undefined {
+  return readAmount(text)?.value;
 }
 
 // The first amount on a line matching `labels` ("Weekly rent £1,200.00").
 export function findLabeledAmount(text: string, labels: RegExp): string | undefined {
-  for (const line of text.split(/\r?\n/)) {
-    if (!labels.test(line)) continue;
-    const amount = parseAmount(line);
-    if (amount) return amount;
-  }
-  return undefined;
+  return readLabeledAmount(text, labels)?.value;
 }
 
-export function findCost(text: string): string | undefined {
-  const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
-  let fallback: string | undefined;
+export function readLabeledAmount(text: string, labels: RegExp): Amount | undefined {
+  let possible: Amount | undefined;
   for (const line of text.split(/\r?\n/)) {
-    const value = parseAmount(line);
-    if (!value) continue;
-    if (priority.test(line)) return value;
-    fallback ??= value;
+    if (!labels.test(line)) continue;
+    const amount = readAmount(line);
+    if (!amount) continue;
+    if (amount.rank !== POSSIBLE) return amount;
+    possible ??= amount;
   }
-  return fallback;
+  return possible;
+}
+
+// The amount on a "total" line, or else the first one. On each kind of line, a
+// clear amount comes before a possible one.
+export function findCost(text: string): string | undefined {
+  return readCost(text)?.value;
+}
+
+/** The currency of the amount findCost picks, or undefined when its mark doesn't say (#920). */
+export function findCostCurrency(text: string): string | undefined {
+  return readCost(text)?.currency;
+}
+
+/** The one currency of these amounts, or undefined when they differ or a mark doesn't say. */
+export function sharedCurrency(amounts: readonly (Amount | undefined)[]): string | undefined {
+  const currencies = new Set(amounts.filter((amount) => amount !== undefined).map((amount) => amount.currency));
+  return currencies.size === 1 ? [...currencies][0] : undefined;
+}
+
+export function readCost(text: string): Amount | undefined {
+  const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
+  const found: (Amount | undefined)[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const amount = readAmount(line);
+    if (!amount) continue;
+    const order = (priority.test(line) ? 0 : 2) + (amount.rank === POSSIBLE ? 1 : 0);
+    if (order === 0) return amount;
+    found[order] ??= amount;
+  }
+  return found.find((amount) => amount !== undefined);
 }
 
 export function findEmail(text: string): string | undefined {

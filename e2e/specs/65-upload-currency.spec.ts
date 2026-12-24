@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { textPdfBytes } from "../textPdf";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
@@ -8,7 +8,7 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 // #817 — Upload and the Inbox saved everything in AUD, and editing an Item
 // put it back to AUD.
 test.describe.serial("a record keeps the member's currency", () => {
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   let before: string;
 
   const setCurrency = (code: string) =>

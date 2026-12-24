@@ -40,4 +40,45 @@ describe("a scan that failed (#827)", () => {
       autoFilled: { title: true, provider: false, cost: true },
     });
   });
+
+  it("replaces what the last scan filled in, and keeps what was typed over it (#798)", () => {
+    const untouched = { title: "scan-1", provider: "", cost: "" };
+    const { values } = keepTyped(
+      { title: "Old title", provider: "Typed Energy", cost: "40" },
+      untouched,
+      { title: "New title", provider: "Scanned Energy", cost: "45" },
+      { title: true, provider: true, cost: true },
+      { title: true, provider: false, cost: true },
+    );
+    expect(values).toEqual({ title: "New title", provider: "Typed Energy", cost: "45" });
+  });
+
+  it("keeps a field the person cleared blank, but fills one the last scan left blank (#798)", () => {
+    const untouched = { title: "scan-1", provider: "", cost: "" };
+    expect(
+      keepTyped(
+        { title: "Old title", provider: "", cost: "" },
+        untouched,
+        { title: "New title", provider: "Wrong Energy", cost: "45" },
+        { title: true, provider: true, cost: true },
+        { title: true, provider: false },
+      ),
+    ).toEqual({
+      values: { title: "New title", provider: "", cost: "45" },
+      autoFilled: { title: true, provider: false, cost: true },
+    });
+  });
+
+  it("keeps an edit that matches the field's starting value (#798)", () => {
+    const untouched = { label: "scan-1", category: "OTHER" };
+    expect(
+      keepTyped(
+        { label: "scan-1", category: "OTHER" },
+        untouched,
+        { label: "Scanned label", category: "APPLIANCE" },
+        { label: true, category: true },
+        { label: false, category: false },
+      ),
+    ).toEqual({ values: untouched, autoFilled: { label: false, category: false } });
+  });
 });

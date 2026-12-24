@@ -8,7 +8,112 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **View document on the Upload and Inbox review cards** (#942). A View
+  document button opens the preview over the form, so scanned values can be
+  checked against the file without leaving the page or losing what was
+  typed. The Inbox offers it for photos and PDFs; Upload offers it for
+  photos, since a PDF that isn't saved yet can't be shown in Safari. Word
+  files have no preview, as before.
 
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
+
+- **Warranty length (months)** (#941). When a warranty has no end date yet,
+  type the length printed on the receipt ("24") beside Warranty end date, on
+  the Add and Edit warranty form and on both upload review cards. With a
+  purchase date, Hearth offers the end date it gives, and fills it in only
+  when you take it; without one, it says a purchase date is needed. The length
+  is only a calculator and isn't saved. A scanned length still fills it in.
+
+### Changed
+
+- **Contracts and Warranties show as rows on a computer** (#952). From 1024px
+  wide each record is one row with Name, Provider, Ends and Cost columns that
+  line up, and each column sorts when you click its header (or press Enter or
+  Space on it). The end date is said once per row. Phones and narrower
+  tablets keep the cards, with the same search, filters and chips. A
+  recurring cost sorts by what it comes to a month. Swipe to delete stays on
+  the cards; on the rows, delete from the record's page.
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
+- **The web app looks more like Hearth** (#953). Sign-in and setup show the
+  Hearth flame and name, drawn from the app icon, which the sidebar and phone
+  header now use too. The name and page titles are set in Fraunces, a serif
+  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
+  are gone, with a gap between the groups instead. Kinds, types and places
+  and informational states (ETF, Media, Living room, Latest, Snoozed, Admin
+  only) are plain grey text rather than pills, so pills mark states that need
+  action. AI settings has a chip icon instead of
+  sparkles. Wealth and Spending show the household's own currency as other
+  pages do ("$1,716,279.17"), and other currencies with their code.
+
+### Fixed
+
+- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
+- **Contracts saved from an upload now have a billing frequency and renewal
+  type** (#937). Upload documents and the Inbox review ask for both, and pick
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
+  every such contract had no frequency, so its cost was left out of the
+  monthly total and Spending, and it was always Manual renewal. A contract
+  with a cost but no frequency now says so on its page, with a link to add
+  one. On Spending, the line about contracts that renew manually now leads
+  with the Next 12 months total if they are renewed.
+
+### Security
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
+
+## [0.23.0] - 2026-12-24
+
+### Added
+
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
 - **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
   "What's due in Hearth" now says what's overdue and due in the next 30 days
   without opening the app, once the phone is unlocked. In connected mode it
@@ -25,10 +130,44 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **AI document extraction is asked more often** (#798). If you've set up an AI
+  provider, a scan is now also sent to it when a contract, warranty or lease has
+  no end date, or a warranty has no description, not only when fewer than two
+  details were found. This sends more documents and can cost more; Household
+  settings → AI & privacy lists exactly when. Details printed next to a clear
+  label are kept over the AI's. A local Ollama server is asked in the same
+  cases. Nothing is sent without a provider. A document waiting in the Inbox is
+  sent at most once for each type you try, not each time the Inbox is opened;
+  "Repeat scan" sends it again.
+- **The privacy policy is linked in the apps and up to date** (#834). You can
+  open it from Help, and in the phone app from the first screen, the purchase
+  screen and Help. It now covers standalone mode, purchases, scanning,
+  imports from AI tools, how long data is kept and how to delete it, and says
+  who to contact.
+- **The calendar feed shows the same events as Upcoming** (#674). It now
+  includes Vehicle service records of every type (repairs, modifications and
+  purchase documents too), past ones included, as it already did for a
+  Property's maintenance records. A Tenancy whose linked Contract ends on the
+  lease end has one event, the Contract's, instead of two on the same day.
+  Everything else in the feed is unchanged, and events your calendar already
+  has are updated in place.
+- **The MCP server and the Assistant report Due entries for products and
+  vehicles** (#674), as they already did for contracts. `list_products` and
+  `list_vehicles` now give each record's `state` and its `due` entries (field,
+  date, days left, state and label). These replace `daysUntilWarrantyEnd`,
+  `daysUntilRegoExpiry`, `daysUntilInsuranceExpiry` and
+  `daysUntilNextServiceDue`, so an MCP client that reads those fields needs
+  updating. A date that a linked Contract covers has no entry on the Vehicle;
+  the Contract reports it. Vehicles are listed newest first.
 - **First-run setup asks for your currency** (#808), instead of assuming
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
   their currency.
+- **The Security log forgets a deleted member's email address after 90 days**
+  (#836). It is then replaced by "Deleted member" throughout the log, whether
+  they left or an admin removed them, including members removed before this
+  version. An address a current member uses again is left alone. If it fails,
+  the Security log page says so. Existing backups keep what they had.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
@@ -76,79 +215,66 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   "Track a warranty" and "Track a contract" replace "Add a record manually" and
   the module buttons beside it. "Track car insurance" opens the contract form
   with that category chosen, whether or not Vehicles is on.
-
-### Security
-
-- **A server's pages can use only the phone features Hearth needs.** In the
-  phone app, pages from your server can now use notifications and the network
-  status, and nothing else built into the app. The app's own pages work as
-  before.
-- **Android app: the client certificate is protected by the phone's own
-  keystore** (#757). The app kept an imported client certificate (mTLS) in
-  its private storage under a password that was the same in every install. It
-  is now encrypted with a key made in the Android Keystore, which can't be
-  copied off the phone. A certificate you imported earlier is moved the first
-  time your server asks for it, and the old copy is deleted. If it can't be
-  moved, it keeps working, and the app says so and tries again next time. If
-  it can't be read, the app asks you to import it again. A newly imported
-  certificate is now used without restarting the app. The iPhone app already
-  uses the Keychain.
-- **Webhooks, ntfy and Web Push connect only to an address that passed the
-  outbound check** (#709). The check looked up the destination's name, and
-  then the request looked it up again, so a name that changed its answer in
-  between (DNS rebinding) could reach a cloud metadata address, or a local
-  one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
-  check itself, and the delivery log says "Refused to deliver" with the
-  reason. These requests now connect directly, so an HTTP(S)_PROXY or
-  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
-  address among its answers is refused.
-
-- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
-  provider calls (including Ollama) checked the configured URL but then
-  followed any redirect, so an endpoint could bounce the request, body and
-  signature included, to a cloud metadata or LAN address the check refuses.
-  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
-  connection test say "HTTP 302: redirects aren't followed", and AI
-  extraction falls back as for any other error. If one of your URLs relied
-  on a redirect, such as http to https, save the final URL instead. Webhook
-  and ntfy requests now time out after 10 seconds and read at most 64 KB of
-  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
-  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
-  (64:ff9b:1::/48) counts as a local address.
-- **AI provider calls, including Ollama, connect only to an address that
-  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
-  (#709). A refused address is now given as the reason in the Ollama
-  connection test. An Ollama on your own network works as before, unless
-  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
-  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
-  no longer applies to them. If Hearth can only reach the internet through a
-  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
-  changes.
-- **Mobile app: a server's pages can no longer reset the app, and need your
-  yes to start a certificate import (#732).** The connected server's pages
-  could reach the native ServerConfig plugin and, by moving to the app's own
-  setup page at the right moment, pass its setup-screen check. The unused
-  "forget the saved server" call is gone. Importing a client certificate now
-  asks first in a native dialog, one at a time, as switching servers already
-  does. A page can still make that question appear, so only answer it if you
-  chose Import certificate yourself.
-- **Mobile app: the server address is checked more strictly (#733).** Android
-  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
-  empty labels, spaces, other stray characters and malformed IPv6 addresses
-  in the host, and check internationalised names in the same (ASCII) form.
-  When the app refuses a server address or a certificate, it shows the
-  reason, even if the reason contains the word "cancel". Before, any such error read as
-  "Server not changed."
-- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
-  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
-  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
-  scan flags it. The `mysql2` override is now `^3.25.0` in both
-  `package.json` and `docker/migrate/package.json`.
+- **Android app: Hearth's flame in notifications and themed icons** (#839).
+  Reminders showed Android's generic "i" icon. They now show the flame, in the
+  accent colour, in both modes. On Android 13 and later the launcher icon has
+  a themed version too.
+- **Android app: the unused exact alarms permission is gone** (#840).
+  Reminders use ordinary alarms, so one may arrive a little after 9:00. In
+  connected mode, update your server before the app: with an older server,
+  Android can open its "Alarms & reminders" settings when reminders update,
+  and there's nothing to allow there.
+- **Phone app: the launcher icon is blue, like the icon inside the app** (#629).
+  The home-screen icon and the splash screens were still the old violet, on
+  both iOS and Android. The Play Store images are blue too.
 
 ### Fixed
 
 - **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
   such an address, but iOS then blocked the connection.
+- **Phone app: reminders for a contract's end date once its cancel-by date has
+  passed** (#933). In standalone mode, a contract with a notice period only had
+  reminders scheduled for the cancel-by date. Those for the end date are now
+  scheduled with them, unless the contract auto-renews.
+- **Phone app: nothing is missed while Hearth is locked** (#934). A message
+  about a restore, backup or save that finished meanwhile shows after
+  unlocking, and notifications turned back on in the phone's Settings are
+  noticed.
+- **One member's notifications no longer count for everyone** (#800). When one
+  member turned on push, Hearth treated reminders as set up for the whole
+  household and warned nobody else. Push now counts only for the member who has
+  it, and so do reminder emails. ntfy and webhooks reach the household, so they
+  still count for everyone, on the dashboard too. If others get reminders and
+  you don't, record pages, "Turn on reminders" and the dashboard's row say so.
+  In the phone app they say you get reminders only on this phone if its own
+  reminders are on.
+  If you turned your own reminder emails off, you aren't warned:
+  "Turn on reminders" just says "Reminders are off for you", with a link to
+  turn them on.
+- **Document scans read amounts in every currency the app offers** (#910), on
+  the server and in the phone app's standalone mode. A scan used to need a
+  sign such as `$` or one of seven codes, so "CHF 45.00", "45.00 PLN" and
+  "kr 450" were left blank. "KWD 1.234" is now read as 1.234. Codes that are
+  also words, such as ALL and TRY, count only beside an amount with
+  decimals or thousands separators.
+- **A scanned amount comes with its currency** (#920). A receipt for EUR 45.00
+  was filled in as 45.00 in your own currency. When the document gives a
+  currency code, £ or €, the scan now fills in Currency too, and marks it like
+  the other fields. A sign that several currencies share, such as `$`, leaves
+  Currency as it was, and a currency you picked is never replaced. Renewing a
+  contract keeps its currency, so a scan there says when the document's is
+  different, and so do the phone app's contract and warranty forms, which save
+  in your default currency. Quick check and the panel for reviewing a scan
+  later show the currency beside the amount.
+- **Currency stays as chosen when a form can't be saved** (#920). After an
+  error such as an end date before the start date, Currency went back to its
+  first value without saying so, and the next save used that.
+- **The current tenant is the one on the latest lease** (#880). If you entered
+  an older tenancy after the running one, the MCP server and the Assistant
+  named the past tenant, and the Tenancy page marked that lease as Current. In
+  the phone app without a server, a property's page could show the lease that
+  ends first. All of them now go by the lease that started latest, and show no
+  current tenant for a Property that is Archived or that you don't rent out.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.
@@ -278,10 +404,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Plainer wording** (#820). "Rego" is now "Registration" everywhere, and a
   vehicle's dates read "Registration expires" and "Insurance expires". The
   contract number is called "Policy number" for car, home, strata, health and
-  life insurance. A vehicle's "Label" is now its "Name". Also reworded: the
-  strata insurance category, the default reminder choice, two-factor on a
-  server without an encryption key ("Needs server setup") and who can see a
-  record. Search no longer shows a "№" sign.
+  life insurance, including on the Assistant's cards and in Imports. A
+  vehicle's "Label" is now its "Name". Also reworded: the strata insurance
+  category, the default reminder choice, two-factor on a server without an
+  encryption key ("Needs server setup") and who can see a record. Search no
+  longer shows a "№" sign.
   **If you use the vehicle CSV export in a spreadsheet or script:** the
   columns "Rego expiry" and "Rego expiry (own date)" are now "Registration
   expiry" and "Registration expiry (own date)". Their order and contents are
@@ -377,6 +504,74 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with the server up, until you closed and reopened it. Saving the address
   reloads the app, and the reloaded page mistook the first page's attempt for
   a failed one.
+
+### Security
+
+- **A server's pages can use only the phone features Hearth needs.** In the
+  phone app, pages from your server can now use notifications and the network
+  status, and nothing else built into the app. The app's own pages work as
+  before.
+- **Android app: the client certificate is protected by the phone's own
+  keystore** (#757). The app kept an imported client certificate (mTLS) in
+  its private storage under a password that was the same in every install. It
+  is now encrypted with a key made in the Android Keystore, which can't be
+  copied off the phone. A certificate you imported earlier is moved the first
+  time your server asks for it, and the old copy is deleted. If it can't be
+  moved, it keeps working, and the app says so and tries again next time. If
+  it can't be read, the app asks you to import it again. A newly imported
+  certificate is now used without restarting the app. The iPhone app already
+  uses the Keychain.
+- **Webhooks, ntfy and Web Push connect only to an address that passed the
+  outbound check** (#709). The check looked up the destination's name, and
+  then the request looked it up again, so a name that changed its answer in
+  between (DNS rebinding) could reach a cloud metadata address, or a local
+  one with BLOCK_PRIVATE_NETWORK_TARGETS set. The connection now makes the
+  check itself, and the delivery log says "Refused to deliver" with the
+  reason. These requests now connect directly, so an HTTP(S)_PROXY or
+  NODE_USE_ENV_PROXY setting doesn't apply to them. A name with any metadata
+  address among its answers is refused.
+
+- **Outbound requests don't follow redirects** (#709). Webhooks, ntfy and AI
+  provider calls (including Ollama) checked the configured URL but then
+  followed any redirect, so an endpoint could bounce the request, body and
+  signature included, to a cloud metadata or LAN address the check refuses.
+  A redirect now counts as a failure: webhook and ntfy logs and the Ollama
+  connection test say "HTTP 302: redirects aren't followed", and AI
+  extraction falls back as for any other error. If one of your URLs relied
+  on a redirect, such as http to https, save the final URL instead. Webhook
+  and ntfy requests now time out after 10 seconds and read at most 64 KB of
+  the reply. IPv6 addresses that carry an IPv4 address (NAT64, 6to4, SIIT,
+  IPv4-compatible) are now judged by that IPv4 address, and local-use NAT64
+  (64:ff9b:1::/48) counts as a local address.
+- **AI provider calls, including Ollama, connect only to an address that
+  passed the outbound check** (#769), as webhooks, ntfy and Web Push do
+  (#709). A refused address is now given as the reason in the Ollama
+  connection test. An Ollama on your own network works as before, unless
+  BLOCK_PRIVATE_NETWORK_TARGETS is set. Without AI_EGRESS_PROXY_URL these
+  calls connect directly, so an HTTP(S)_PROXY or NODE_USE_ENV_PROXY setting
+  no longer applies to them. If Hearth can only reach the internet through a
+  proxy, set AI_EGRESS_PROXY_URL to it before updating. With it set, nothing
+  changes.
+- **Mobile app: a server's pages can no longer reset the app, and need your
+  yes to start a certificate import (#732).** The connected server's pages
+  could reach the native ServerConfig plugin and, by moving to the app's own
+  setup page at the right moment, pass its setup-screen check. The unused
+  "forget the saved server" call is gone. Importing a client certificate now
+  asks first in a native dialog, one at a time, as switching servers already
+  does. A page can still make that question appear, so only answer it if you
+  chose Import certificate yourself.
+- **Mobile app: the server address is checked more strictly (#733).** Android
+  accepted hosts such as `exa mple.com` or `a..b`. Both apps now refuse
+  empty labels, spaces, other stray characters and malformed IPv6 addresses
+  in the host, and check internationalised names in the same (ASCII) form.
+  When the app refuses a server address or a certificate, it shows the
+  reason, even if the reason contains the word "cancel". Before, any such error read as
+  "Server not changed."
+- **The Docker image's Prisma CLI no longer ships a vulnerable mysql2**
+  (GHSA-f763-mv98-7rv9, SQL injection, fixed in 3.25.0). Hearth only talks
+  to SQLite, so the MySQL driver Prisma bundles was never used, but the image
+  scan flags it. The `mysql2` override is now `^3.25.0` in both
+  `package.json` and `docker/migrate/package.json`.
 
 ## [0.22.1] - 2026-12-20
 

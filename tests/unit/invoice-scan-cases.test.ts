@@ -22,7 +22,10 @@ function loadShellScan(): Scan {
   const from = source.indexOf("function productFieldsFromText(text)", start);
   const end = source.indexOf("\n}\n", from);
   if (start < 0 || from < 0 || end < 0) throw new Error("scan rules not found in ios-shell/www/app.js");
-  return new Function(`${source.slice(start, end + 2)}\nreturn productFieldsFromText;`)() as Scan;
+  // The amount rules read the shell's currency list (#910).
+  const currencies = source.match(/^const CURRENCIES = \{[\s\S]*?^function currencyDecimals[\s\S]*?^\}$/m);
+  if (!currencies) throw new Error("currency list not found in ios-shell/www/app.js");
+  return new Function(`${currencies[0]}\n${source.slice(start, end + 2)}\nreturn productFieldsFromText;`)() as Scan;
 }
 
 const implementations: Array<[string, Scan, boolean]> = [

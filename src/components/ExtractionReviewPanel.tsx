@@ -9,10 +9,13 @@ import { inputClass } from "@/components/SelectWrapper";
 import { isAiExtractionSource, type ExtractionSource } from "@/lib/autoFillHighlight";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { bannerClass } from "@/lib/ui";
+import { amountStep } from "@/lib/currencies";
 
 export interface ReviewFieldSpec {
   fieldName: string;
   currentValue: string;
+  /** Shown beside an amount (#920). */
+  currency?: string;
   source: string;
   confidence: number | null;
 }
@@ -34,6 +37,12 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const FIELD_LABEL_MAP = new Map<string, string>(Object.entries(FIELD_LABELS));
+
+/** "Cost (EUR)": an amount's label names its currency. */
+export function fieldLabel({ fieldName, currency }: ReviewFieldSpec): string {
+  const label = FIELD_LABEL_MAP.get(fieldName) ?? fieldName;
+  return currency ? `${label} (${currency})` : label;
+}
 
 const DATE_FIELDS =new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
 const NUMBER_FIELDS = new Set(["cost", "price"]);
@@ -82,7 +91,7 @@ export function ExtractionReviewPanel({
           {fields.map((field) => (
             <div key={field.fieldName} className="grid gap-1 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-3">
               <dt className="text-sm font-medium text-foreground">
-                {FIELD_LABEL_MAP.get(field.fieldName) ?? field.fieldName}
+                {fieldLabel(field)}
               </dt>
               <dd className="flex flex-wrap items-center gap-2 text-sm">
                 {field.currentValue || "—"}
@@ -117,14 +126,14 @@ export function ExtractionReviewPanel({
         {fields.map((field) => (
           <div key={field.fieldName} className="grid gap-1 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-3">
             <label htmlFor={`reviewField:${field.fieldName}`} className="text-sm font-medium text-foreground">
-              {FIELD_LABELS[field.fieldName] ?? field.fieldName}
+              {fieldLabel(field)}
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 id={`reviewField:${field.fieldName}`}
                 name={`reviewField:${field.fieldName}`}
                 type={inputTypeFor(field.fieldName)}
-                step={NUMBER_FIELDS.has(field.fieldName) ? "0.01" : undefined}
+                step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
                 defaultValue={field.currentValue}
                 className={`${inputClass} max-w-xs`}
               />

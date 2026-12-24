@@ -1,3 +1,4 @@
+import { createClient } from "@libsql/client";
 import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -499,8 +500,8 @@ test.beforeEach(async ({ page }) => {
       // Tenancy edits and deletes land in the rows, so a resync of local
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
-      const rowUpdate = /^UPDATE (rental_agreements|contracts|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (rowUpdate[1] !== "contracts" || /deleted_at = \?|vehicle_id = \?/.test(rowUpdate[2]))) {
+      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -851,8 +852,8 @@ test.beforeEach(async ({ page }) => {
         // "no-scanner" mimics a device without a document camera (or, on
         // Android, without Play services): text recognition only.
         // "slow-ocr" holds recognizeText until the test calls
-        // window.__hearthReleaseOcr().
-        ...(!["1", "no-scanner", "slow-ocr"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
+        // window.__hearthReleaseOcr(). "euros" scans an amount in EUR.
+        ...(!["1", "no-scanner", "slow-ocr", "euros"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
           HearthScan: {
             isAvailable: async () => ({
               scanner: testFlag("hearth-test-hearth-scan") !== "no-scanner",
@@ -867,7 +868,7 @@ test.beforeEach(async ({ page }) => {
                 "Policy number: POL-12345",
                 "Start date: 01/07/2099",
                 "Expiry date: 30/06/2100",
-                "Annual premium $1234.50",
+                testFlag("hearth-test-hearth-scan") === "euros" ? "Annual premium EUR 1234.50" : "Annual premium $1234.50",
                 "claims@acme.example",
               ].join("\n"),
             }),
@@ -921,6 +922,46 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "Warranties", exact: true })).toBeVisible();
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "Documents", exact: true })).toBeVisible();
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
+});
+
+test("standalone screens have no kicker above their titles and speak to the person (#947)", async ({ page }) => {
+  const upperCased = () =>
+    page.locator("#standalone-screen").evaluate((root) =>
+      [...root.querySelectorAll("*")]
+        .filter((el) => getComputedStyle(el).textTransform === "uppercase" && (el.textContent ?? "").trim() !== "")
+        .map((el) => (el.textContent ?? "").trim()),
+    );
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+  await expect(page.locator("#view-kicker")).toHaveCount(0);
+  await expect(page.locator(".mobile-header p")).toHaveCount(0);
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+  expect(await upperCased()).toEqual([]);
+
+  // A record's own screen has none either.
+  await page.locator("#mobile-view [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(page.locator("#mobile-view .hero-card h2")).toBeVisible();
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  await expect(page.getByRole("heading", { name: "More Hearth" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).not.toContainText("baseline");
+  for (const nav of ["spend", "calendar", "reminders", "import", "assistant", "settings", "help"]) {
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await expect(page.locator("#view-title")).not.toHaveText("More");
+    await expect(page.locator("#mobile-view .hero-card h2").first()).toBeVisible();
+    await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+    await expect(page.locator("#mobile-view")).not.toContainText(/baseline|0\.16|phone-first shell/);
+    expect(await upperCased()).toEqual([]);
+    await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  }
+
+  // The attention line agrees with its count.
+  const summary = (count: number) => page.evaluate((n) => (window as unknown as { attentionSummary: (n: number) => string }).attentionSummary(n), count);
+  expect(await summary(0)).toBe("Nothing needs attention.");
+  expect(await summary(1)).toBe("1 thing needs a look.");
+  expect(await summary(2)).toBe("2 things need a look.");
 });
 
 test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
@@ -1104,6 +1145,7 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     ["search", "Search"],
     ["reminders", "Reminders"],
     ["settings", "Settings"],
+    ["help", "Help"],
   ] as const) {
     await nav.getByRole("button", { name: "More" }).click();
     await check("More");
@@ -1111,6 +1153,12 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     await expect(title).toHaveText(screen);
     await check(screen);
   }
+  // #834: checked above with the rest of Help.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="help"]').click();
+  const policy = view.getByRole("link", { name: "Privacy policy" });
+  await expect(policy).toHaveAttribute("href", "https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md");
+  await expect(policy).toHaveAttribute("target", "_blank");
 
   // A module screen and its detail.
   await nav.getByRole("button", { name: "More" }).click();
@@ -1208,6 +1256,9 @@ test("standalone date fields give up the browser's own look, on every form", asy
   }
   await openBroadbandRenewal(page);
   found.push(...(await dateFields("contractRenewal")));
+  await page.evaluate('openSnoozeForm("contracts", "contract-1")');
+  await expect(page.locator("form[data-snooze-form]")).toBeVisible();
+  found.push(...(await dateFields("snooze")));
 
   // Every date field in the shell's source, so a new form can't be missed.
   const written = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8").match(/type="date"/g)!.length;
@@ -1615,6 +1666,25 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
     return (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest?.sqliteRuns ?? [];
   });
   expect(runs.some((run) => run.statement.includes("INSERT INTO rental_statements") && run.values.includes("property-1") && run.values.includes(2375))).toBe(true);
+
+  // Amounts take as many decimals as the currency picked, and an amount worked
+  // out from them is rounded to the same (#912 review).
+  await page.locator('button[data-form-type="rentalStatements"]').click();
+  await page.locator('input[name="statementDate"]').fill("2099-04-01");
+  const gross = page.locator('input[name="grossRent"]');
+  await gross.fill("12.345");
+  const refused = () => gross.evaluate((input: HTMLInputElement) => input.validity.stepMismatch);
+  expect(await refused()).toBe(true);
+  await page.locator('select[name="currency"]').selectOption("KWD");
+  expect(await refused()).toBe(false);
+  await page.locator('input[name="managementFee"]').fill("0.1");
+  await page.locator('form[data-save-type="rentalStatements"]').getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Saved");
+  const saved = await page.evaluate(() =>
+    (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } })
+      .__hearthStandaloneTest?.sqliteRuns.findLast((run) => run.statement.includes("INSERT INTO rental_statements"))?.values,
+  );
+  expect(saved).toEqual(expect.arrayContaining([12.345, 0.1, 12.245, "KWD"]));
 });
 
 test("standalone shell exposes 0.16 document parity actions", async ({ page }) => {
@@ -2865,6 +2935,9 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
   await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
+  // #905 — the same list as the web app's selects.
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] option')).toHaveCount(154);
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] optgroup')).toHaveCount(2);
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
@@ -3322,14 +3395,21 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 // suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
 // function, called with (input, { today, defaultReminderDays }).
 type RuleCases = {
-  shell?: string;
-  notInShell?: string;
+  shell: string;
   defaults: { now: string; timezone: string; defaultReminderDays: string };
   cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-// Run against the shell in tests/unit/invoice-scan-cases.test.ts (#788) and server-address-cases.test.ts (#799) instead.
-const RUN_ELSEWHERE = ["invoice-scan-cases.json", "server-address-cases.json"];
+// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
+// and server-address-cases.test.ts (#799).
+const RUN_ELSEWHERE = [
+  "invoice-scan-cases.json",
+  "amount-scan-cases.json",
+  "currency-scan-cases.json",
+  "billing-frequency-scan-cases.json",
+  "server-address-cases.json",
+];
 // The names of the shell's functions, methods and arrow functions, nested ones
 // included. Each has to start its line, so comments and copy don't count.
 function shellFunctionNames(): string[] {
@@ -3343,17 +3423,12 @@ for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cas
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);
-    if (fixture.notInShell) {
-      const word = fixture.notInShell.toLowerCase();
-      expect(shellFunctionNames().filter((name) => name.toLowerCase().includes(word)), "now in the shell: name it in `shell`").toEqual([]);
-      return;
-    }
     const results = await page.evaluate((input) => {
       const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
       return input.cases.map((c) => {
         const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
         const today = shell.dueHouseholdDay(new Date(now), timezone);
-        return { name: c.name, result: shell[input.shell!](c.input ?? c.record, { today, defaultReminderDays }) };
+        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays }) };
       });
     }, fixture);
     expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
@@ -3651,6 +3726,39 @@ test("standalone notice deadlines feed Upcoming and Reminders; an auto-renew end
   expect(scheduled.filter((n) => n.extra?.recordId === "contract-renews")).toEqual([]);
 });
 
+// #933 — nothing on the phone schedules more once the notice deadline has
+// passed, so the end date's Reminders after it are scheduled with it.
+test("standalone schedules a Contract's end date Reminders along with its notice deadline's (#933)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    const contract = { category: "OTHER", provider: "Gym", status: "ACTIVE", currency: "AUD", notice_period_days: 30, end_date: "2100-01-10", reminder_days_before: "30,14,7,1", created_at: updated_at, updated_at };
+    const snoozed = { snoozed_for: "contract:2100-01-10:30" };
+    rows.contracts.push(
+      { ...contract, id: "manual", title: "Manual gym", renewal_type: "MANUAL_RENEWAL" },
+      { ...contract, id: "auto", title: "Auto gym", renewal_type: "AUTO_RENEW" },
+      { ...contract, ...snoozed, id: "snoozed", title: "Snoozed gym", renewal_type: "MANUAL_RENEWAL", snoozed_until: "2100-01-01" },
+    );
+  });
+  await page.clock.setFixedTime(new Date("2099-11-20T12:00:00"));
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("scheduled");
+  const bodies = (id: string) =>
+    page.evaluate((recordId) => {
+      const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
+      return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
+    }, id);
+  const cancelBy = [1, 7, 14].map((days) => `Cancel by 2099-12-11 or it renews (${days} days to go).`);
+  const ends = [1, 7, 14].map((days) => `Contract is due 2100-01-10 (${days} days to go).`);
+  expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
+  expect(await bodies("auto")).toEqual(cancelBy);
+  // Back on 1 January: only the end date's last two are still ahead.
+  expect(await bodies("snoozed")).toEqual(ends.slice(0, 2));
+});
+
 test("standalone schedules no Vehicle Reminders while the Vehicles module is hidden (#674)", async ({ page }) => {
   const vehicleReminders = () =>
     page.evaluate(() => {
@@ -3670,6 +3778,46 @@ test("standalone schedules no Vehicle Reminders while the Vehicles module is hid
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Vehicles" }) }).getByRole("button", { name: "Hide module" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Vehicles hidden");
   await expect.poll(vehicleReminders).toBe(0);
+});
+
+test("standalone property page names the current tenancy, not the lease that ended first (#880)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.rental_agreements.unshift({
+      ...(rows.rental_agreements[0] as Record<string, unknown>),
+      id: "rental-agreement-past",
+      tenant_name: "Past Tenant",
+      weekly_rent: 400,
+      lease_start: "2097-01-01",
+      lease_end: "2098-12-31",
+    });
+    if (localStorage.getItem("hearth-test-not-rented")) (rows.properties[0] as Record<string, unknown>).is_rented = 0;
+    if (localStorage.getItem("hearth-test-archived")) Object.assign(rows.properties[0] as Record<string, unknown>, { is_rented: 1, archived_at: "2100-01-01T00:00:00.000Z" });
+  });
+  const openHome = async (archived = false) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.getByRole("button", { name: /Properties/ }).click();
+    if (archived) await page.locator('[data-record-filter="archived"]').click();
+    await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  };
+  const summary = page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: "Tenancy", exact: true }) });
+  // While Alex's lease runs and Past Tenant's has ended, then once both have:
+  // the latest lease stays the current one until it's replaced, as on the web.
+  for (const now of ["2099-06-01T12:00:00", "2100-03-01T12:00:00"]) {
+    await page.clock.setFixedTime(new Date(now));
+    await reloadStandalone(page);
+    await openHome();
+    await expect(summary).toContainText("Alex Tenant");
+    await expect(summary).not.toContainText("Past Tenant");
+  }
+
+  await reloadStandalone(page, { "hearth-test-not-rented": "1" });
+  await openHome();
+  await expect(summary).toContainText("No current lease");
+
+  await reloadStandalone(page, { "hearth-test-archived": "1" });
+  await openHome(true);
+  await expect(summary).toContainText("No current lease");
 });
 
 test("standalone schedules a local Reminder for a tenancy's lease end (#388)", async ({ page }) => {
@@ -4184,7 +4332,7 @@ test("standalone purge keeps the row when the file can't be deleted, and retries
   await expect.poll(async () => deletedDocuments((await shellTestState(page)).runs)).toEqual(["version-3", "version-2"]);
 });
 
-async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" = "1") {
+async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" | "euros" = "1") {
   await reloadWithTestFlags(page, { "hearth-test-hearth-scan": mode });
 }
 
@@ -4233,6 +4381,34 @@ test("standalone scan fills an empty contract form, holds it for review, and sto
     run.values.some((value) => typeof value === "string" && value.startsWith("Scan ") && value.endsWith(".pdf")) &&
     run.values.some((value) => typeof value === "string" && value.includes("Policy number: POL-12345")),
   )).toBe(true);
+});
+
+// #920 — these forms save in the default currency, so a different one is named.
+for (const { type, button, field } of [
+  { type: "contracts", button: "Contract", field: "cost" },
+  { type: "products", button: "Warranty", field: "price" },
+]) {
+  test(`standalone scan says when the document's ${field} is in another currency`, async ({ page }) => {
+    await withHearthScan(page, "euros");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    const form = page.locator(`form[data-save-type='${type}']`);
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+
+    await expect(form.locator(`input[name='${field}']`)).toHaveValue("1234.50");
+    await expect(form.locator("[data-scan-summary]")).toContainText(`The document's ${field} is in EUR, but Hearth will save it in AUD.`);
+  });
+}
+
+test("standalone scan doesn't mention the currency of an amount it didn't fill in", async ({ page }) => {
+  await withHearthScan(page, "euros");
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  const form = page.locator("form[data-save-type='contracts']");
+  await form.locator("input[name='cost']").fill("99");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(form.locator("input[name='provider']")).toHaveValue("Acme Insurance Ltd");
+  await expect(form.locator("input[name='cost']")).toHaveValue("99");
+  await expect(form.locator("[data-scan-summary]")).not.toContainText("EUR");
 });
 
 test("standalone scan never overwrites what the person already typed", async ({ page }) => {
@@ -4772,7 +4948,7 @@ test("standalone Merge on a phone with records keeps the currency saved there (#
   expect(await savedCurrency(page)).toEqual([before]);
 });
 
-test.describe("standalone first launch in a region with no listed currency (#818)", () => {
+test.describe("standalone first launch in a region with no suggested currency (#818)", () => {
   test.use({ locale: "pl-PL" });
 
   test("asks for a choice and won't continue without one", async ({ page }) => {
@@ -4789,5 +4965,306 @@ test.describe("standalone first launch in a region with no listed currency (#818
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.locator("#standalone-screen")).toBeVisible();
     expect(await savedCurrency(page)).toEqual(["EUR"]);
+  });
+});
+
+// #914 — Snooze, as on the web (src/lib/snooze.ts, src/components/SnoozeButton.tsx).
+test.describe("standalone Snooze (#914)", () => {
+  // Ahead of UTC, so the phone's day and UTC's differ until 10:00.
+  test.use({ timezoneId: "Australia/Brisbane" });
+
+  type Row = Record<string, unknown>;
+  type SnoozeHarness = { rowsByTable: Record<string, Row[]>; scheduledNotifications: { extra: { recordId: string; threshold: number }; schedule: { at: string } }[] };
+  const updated_at = "2099-01-01T00:00:00.000Z";
+  const plan = { id: "plan", title: "Phone Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2099-06-20", reminder_days_before: "14,7,1", extraction_pending: 0, updated_at, version: 3 };
+  const kettle = { id: "kettle", description: "Kettle", warranty_end_date: "2099-06-15", reminder_days_before: "7,1", updated_at };
+  const ute = { id: "ute", label: "Work Ute", rego_expiry: "2099-06-10", insurance_expiry: null, next_service_due: null, reminder_days_before: "7,1", updated_at };
+
+  // Opens the app at `now` (the phone's clock) with only these records.
+  async function open(page: ShellPage, now: string, rows: Record<string, Row[]>) {
+    await page.addInitScript((rows) => {
+      Object.assign((window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable, { contracts: [], products: [], vehicles: [], contract_terms: [], properties: [], rental_agreements: [], ...rows });
+    }, rows);
+    await page.clock.setFixedTime(new Date(now));
+    await reloadStandalone(page);
+  }
+  const snoozeButton = (page: ShellPage, title: string) => page.getByRole("button", { name: `Snooze ${title}`, exact: true });
+  const view = (page: ShellPage) => page.locator("#mobile-view");
+  const status = (page: ShellPage) => page.locator("#standalone-status");
+  const stored = (page: ShellPage, table: string, id: string) =>
+    page.evaluate(([table, id]) => (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable[table].find((row) => row.id === id), [table, id]);
+  const reminderDays = (page: ShellPage, id: string) =>
+    page.evaluate((id) => {
+      const local = (at: string) => new Date(at).toLocaleDateString("en-CA");
+      return (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.scheduledNotifications.filter((n) => n.extra.recordId === id).map((n) => local(n.schedule.at)).sort();
+    }, id);
+  const goTo = async (page: ShellPage, screen: string) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await view(page).locator(`button[data-nav="${screen}"]`).click();
+  };
+
+  // #943 — as the web dashboard: an empty Needs attention names what comes next.
+  test("an empty Needs attention names the next dated entry, across the new year (#943)", async ({ page }) => {
+    // 08:00 on 31 December in Brisbane is still 30 December in UTC.
+    // The Ute is nearer, but Snoozed: Snoozing is asking not to hear about it yet.
+    const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).not.toContainText("coming due will appear here");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("with only Housekeeping in Needs attention, it still names what comes next (#943)", async ({ page }) => {
+    // Needs review is Housekeeping, not Due.
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
+    await expect(view(page)).toContainText("Needs review");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 2099-02-01.");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("a turned-off module's record is not what comes next, on the dashboard or in Upcoming (#943)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const prefs = (window as unknown as { Capacitor: { Plugins: { Preferences: { set(a: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences;
+      void prefs.set({ key: "hearth.mobile.enabledStandaloneModules", value: JSON.stringify([]) });
+    });
+    // The Ute is nearer than the Kettle, but Vehicles is off.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await goTo(page, "calendar");
+    await expect(view(page)).toContainText("Kettle");
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
+    // The harness has a Trip ahead, but a Trip is never Due.
+    await open(page, "2098-12-31T08:00:00+10:00", {});
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Contracts, warranties, registration and insurance coming due will appear here.");
+    await expect(view(page)).not.toContainText("Next is");
+  });
+
+  test("the presets take a record out of Needs attention until their day", async ({ page }) => {
+    // 08:00 on 10 June in Brisbane is still 9 June in UTC.
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan], products: [kettle], vehicles: [ute] });
+    await snoozeButton(page, "Phone Plan").click();
+    await expect(page.getByRole("heading", { name: "Snooze Phone Plan" })).toBeVisible();
+    await expect(view(page)).toContainText("It leaves Needs attention and its reminders pause until then. Renewing it or changing its dates ends the snooze.");
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await filledPrimaryButtons(page)).toEqual(["Snooze until date"]);
+    await page.getByRole("button", { name: "1 week", exact: true }).click();
+    await expect(status(page)).toHaveText("Snoozed until 2099-06-17.");
+    await expect(view(page)).not.toContainText("Phone Plan");
+    // Not an edit: only the Snooze is written.
+    expect(await stored(page, "contracts", "plan")).toEqual({ ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
+
+    for (const [title, table, id, key] of [
+      ["Kettle", "products", "kettle", "warranty:2099-06-15"],
+      ["Work Ute", "vehicles", "ute", "vehicle:2099-06-10::"],
+    ]) {
+      await snoozeButton(page, title).click();
+      await page.getByRole("button", { name: "30 days", exact: true }).click();
+      await expect(snoozeButton(page, title)).toHaveCount(0);
+      expect(await stored(page, table, id)).toMatchObject({ snoozed_until: "2099-07-10", snoozed_for: key });
+    }
+  });
+
+  test("a chosen date has to be after today and within a year", async ({ page }) => {
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan] });
+    await snoozeButton(page, "Phone Plan").click();
+    const submit = page.getByRole("button", { name: "Snooze until date" });
+    for (const [date, message] of [
+      ["", "Choose a date."],
+      ["2099-06-10", "Choose a day after today."],
+      ["2099-06-09", "Choose a day after today."],
+      ["2100-06-12", "A snooze can run for a year at most (until 2100-06-11)."],
+    ]) {
+      await page.getByLabel("Or until a date").fill(date);
+      await submit.click();
+      await expect(status(page)).toHaveText(message);
+    }
+    expect(await stored(page, "contracts", "plan")).toEqual(plan);
+    await page.getByLabel("Or until a date").fill("2100-06-11");
+    await submit.click();
+    await expect(status(page)).toHaveText("Snoozed until 2100-06-11.");
+  });
+
+  test("a write that fails says so and leaves the record where it was", async ({ page }) => {
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan] });
+    await snoozeButton(page, "Phone Plan").click();
+    await page.evaluate(() => {
+      (window as unknown as { run: unknown }).run = async () => {
+        throw new Error("disk full");
+      };
+    });
+    await page.getByRole("button", { name: "1 week", exact: true }).click();
+    await expect(status(page)).toHaveText("disk full");
+    await expect(page.getByRole("heading", { name: "Snooze Phone Plan" })).toBeVisible();
+    expect(await stored(page, "contracts", "plan")).toEqual(plan);
+  });
+
+  const snoozedPlan = { ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" };
+  for (const [name, now, record, back] of [
+    ["the minute before its day", "2099-06-16T23:59:00+10:00", snoozedPlan, false],
+    ["midnight on its day", "2099-06-17T00:00:00+10:00", snoozedPlan, true],
+    ["a moved end date", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, end_date: "2099-06-21" }, true],
+    ["a changed notice period", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, notice_period_days: 5 }, true],
+    ["an edit that keeps the dates", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, title: "Phone Plan 2", cost: 5 }, false],
+  ] as const) {
+    test(`a Snoozed record is ${back ? "back" : "still away"} at ${name}`, async ({ page }) => {
+      await open(page, now, { contracts: [record] });
+      await expect(snoozeButton(page, record.title)).toHaveCount(back ? 1 : 0);
+    });
+  }
+
+  test("Needs review stays while Snoozed, and a passed end date doesn't", async ({ page }) => {
+    const passed = { ...snoozedPlan, id: "passed", title: "Old Plan", end_date: "2099-06-01", snoozed_for: "contract:2099-06-01:" };
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [{ ...snoozedPlan, extraction_pending: 1 }, passed] });
+    const cards = view(page).locator(".record-card").filter({ hasText: /Phone Plan|Old Plan/ });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Needs review");
+  });
+
+  test("a Contract that starts Covering a Vehicle doesn't end its Snooze", async ({ page }) => {
+    const vehicle = { ...ute, next_service_due: "2099-06-14", snoozed_until: "2099-06-17", snoozed_for: "vehicle:2099-06-10::2099-06-14" };
+    const rego = { ...plan, id: "rego", title: "Rego", category: "REGISTRATION", vehicle_id: "ute", end_date: "2100-06-10" };
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [rego], vehicles: [vehicle] });
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("the record says it's Snoozed, stays on Upcoming, and can be Unsnoozed", async ({ page }) => {
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [snoozedPlan] });
+    // Siri's ready-made answer for each day (#542) leaves it out until its day.
+    const siri = (day: string) => page.evaluate(`dueSummaryText("${day}", "2099-06-12")`);
+    expect(await siri("2099-06-16")).toContain("Nothing is due");
+    expect(await siri("2099-06-17")).toContain("Phone Plan");
+    await goTo(page, "calendar");
+    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 2099-06-17");
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Phone Plan/ }).click();
+    await expect(view(page)).toContainText("Snoozed until 2099-06-17. Its reminders resume then.");
+    await expect(snoozeButton(page, "Phone Plan")).toHaveCount(0);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Unsnooze" }).click();
+    await expect(status(page)).toHaveText("Snooze ended.");
+    await expect(snoozeButton(page, "Phone Plan")).toBeVisible();
+    expect(await stored(page, "contracts", "plan")).toMatchObject({ snoozed_until: null, snoozed_for: null });
+  });
+
+  test("reminders before the Snooze's day are dropped, and come back on Unsnooze", async ({ page }) => {
+    await open(page, "2099-06-06T08:00:00+10:00", { contracts: [plan] });
+    await goTo(page, "reminders");
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect.poll(() => reminderDays(page, "plan")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+
+    await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+    await snoozeButton(page, "Phone Plan").click();
+    await page.getByLabel("Or until a date").fill("2099-06-13");
+    await page.getByRole("button", { name: "Snooze until date" }).click();
+    await expect(status(page)).toHaveText("Snoozed until 2099-06-13.");
+    // The one on the day it ends is kept.
+    expect(await reminderDays(page, "plan")).toEqual(["2099-06-13", "2099-06-19"]);
+
+    await goTo(page, "reminders");
+    await expect(view(page)).toContainText("Snoozed: reminders resume on 2099-06-13.");
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Phone Plan/ }).click();
+    await page.getByRole("button", { name: "Unsnooze" }).click();
+    await expect.poll(() => reminderDays(page, "plan")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+  });
+
+  test("a backup brings Snoozes back, and one from before Snooze still restores", async ({ page }) => {
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [snoozedPlan], products: [kettle] });
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.evaluate(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable;
+      rows.contracts = [];
+      rows.products = [];
+    });
+    await restoreFile(page, text, { password: "correct horse battery" });
+    await expect.poll(() => stored(page, "contracts", "plan")).toMatchObject({ snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
+    // Its row had no such columns, as in a backup made before Snooze.
+    const older = await stored(page, "products", "kettle");
+    expect(older).toMatchObject({ description: "Kettle" });
+    expect(older?.snoozed_until ?? null).toBeNull();
+  });
+
+  // Snoozing changes neither version nor updated_at, so Merge keeps the phone's
+  // row on a tie: the backup's Snooze has to be carried over on its own.
+  test("a Merge restore brings back a Snooze the phone's own record lost", async ({ page }) => {
+    const now = "2099-06-12T09:00:00+10:00";
+    const until = "2099-06-17";
+    const snoozed = (id: string, extra: Row = {}): Row => ({ ...snoozedPlan, id, title: id, ...extra });
+    await open(page, now, {
+      contracts: [
+        snoozed("lost"), snoozed("phone-has-one"), snoozed("ended", { snoozed_until: "2099-06-12" }), snoozed("dates-moved"),
+        snoozed("edited-since"), snoozed("deleted-since"), { ...plan, id: "backup-newer", title: "backup-newer", version: 9 },
+      ],
+      products: [{ ...kettle, version: 1, snoozed_until: until, snoozed_for: "warranty:2099-06-15" }],
+      vehicles: [{ ...ute, version: 1, snoozed_until: until, snoozed_for: "vehicle:2099-06-10::" }],
+    });
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.evaluate(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable;
+      const all = [...rows.contracts, ...rows.products, ...rows.vehicles];
+      for (const row of all) Object.assign(row, { snoozed_until: null, snoozed_for: null });
+      const row = (id: string) => all.find((candidate) => candidate.id === id)!;
+      Object.assign(row("phone-has-one"), { snoozed_until: "2099-06-14", snoozed_for: "contract:2099-06-20:" });
+      Object.assign(row("dates-moved"), { end_date: "2099-06-21" });
+      Object.assign(row("edited-since"), { version: 4 });
+      Object.assign(row("deleted-since"), { deleted_at: "2099-06-11T00:00:00.000Z" });
+      Object.assign(row("backup-newer"), { version: 2, snoozed_until: "2099-06-15", snoozed_for: "contract:2099-06-20:" });
+    });
+    await restoreFile(page, text, { password: "correct horse battery", mode: "merge", confirm: false });
+    await expect(status(page)).toContainText("Restored");
+    const { contracts, products, vehicles } = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable);
+    expect(Object.fromEntries([...contracts, ...products, ...vehicles].map((row) => [row.id, row.snoozed_until ?? null]))).toEqual({
+      lost: until,
+      kettle: until,
+      ute: until,
+      "phone-has-one": "2099-06-14",
+      ended: null,
+      "dates-moved": null,
+      "edited-since": null,
+      "deleted-since": null,
+      "backup-newer": "2099-06-15",
+    });
+    // Still the phone's own row, not an edit.
+    expect(contracts.find((row) => row.id === "lost")).toEqual(snoozed("lost"));
+  });
+
+  // The real SQL on a real database: this suite's SQLite is a stand-in.
+  test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
+    const db = createClient({ url: ":memory:" });
+    const schema = await page.evaluate("schema") as string;
+    const before = schema.replace(/^ {2}snoozed_(until|for) TEXT,\n/gm, "");
+    expect(before.length).toBeLessThan(schema.length);
+    await db.executeMultiple(before);
+    await db.execute("INSERT INTO contracts (id, title, category, provider, end_date, created_at, updated_at) VALUES ('old', 'Old Plan', 'OTHER', 'Telco', '2099-06-20', 'x', 'x')");
+
+    const statements: string[] = [];
+    await page.exposeFunction("realSql", async (sql: string, values: string[]) => {
+      statements.push(sql);
+      return (await db.execute({ sql, args: values })).rows.map((row) => ({ ...row }));
+    });
+    const upgrade = async () => {
+      statements.length = 0;
+      await db.executeMultiple(schema);
+      await page.evaluate(`(async () => {
+        const original = { query, run };
+        query = run = (sql, values = []) => realSql(sql, values);
+        try { await ensureStandaloneSchema(); } finally { ({ query, run } = original); }
+      })()`);
+      return statements.filter((sql) => sql.startsWith("ALTER TABLE"));
+    };
+    expect(await upgrade()).toEqual(
+      ["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
+    );
+    expect(await upgrade()).toEqual([]);
+    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null });
+    db.close();
   });
 });

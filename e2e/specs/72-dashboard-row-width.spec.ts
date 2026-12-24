@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { createClient, type InStatement } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import type { InStatement } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -39,9 +40,9 @@ function records(userId: string): InStatement[] {
     add("vehicles", "car", {
       label: LONG,
       createdById: userId,
-      regoExpiry: day(-40), // Snooze, Renew registration
-      insuranceExpiry: day(5), // Snooze, Renew insurance
-      nextServiceDue: day(10), // Snooze, Book service
+      regoExpiry: day(-40), // Snooze, Update registration
+      insuranceExpiry: day(5), // Snooze, Update insurance
+      nextServiceDue: day(10), // Snooze, Update service date
     }),
     ...["ending", "ended"].flatMap((id) => [
       add("properties", id, { label: `${LONG} ${id}`, isRented: 1, createdById: userId }),
@@ -61,7 +62,7 @@ const TABLES = ["notification_logs", "rental_agreements", "properties", "vehicle
 for (const width of [320, 390, 1280]) {
   test(`every Needs attention row keeps its buttons inside its card at ${width}px (#897)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const db = createClient({ url: DATABASE_URL });
+    const db = openTestDb();
     try {
       const { rows } = await db.execute("SELECT id FROM users LIMIT 1");
       await db.batch(records(String(rows[0].id)), "write");
@@ -84,8 +85,8 @@ for (const width of [320, 390, 1280]) {
 
       const actions = cards.flatMap((card) => card.parts.filter((part) => part.action).map((part) => part.text));
       for (const label of [
-        "Cancel", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Renew registration", "Renew insurance",
-        "Book service", "Update tenancy", "Set the new lease end", "View",
+        "Mark cancelled", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Update registration", "Update insurance",
+        "Update service date", "Update tenancy", "Set the new lease end", "View",
       ]) {
         expect(actions).toContain(label);
       }

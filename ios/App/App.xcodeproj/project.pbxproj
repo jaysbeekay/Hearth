@@ -22,6 +22,7 @@
 		F2E1D0C9B8A7F6E5D4C3B2A1 /* HearthScanPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1F2 /* HearthScanPlugin.swift */; };
 		F1A7F22C6D96410880980A0C /* ClientCertManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C172A7CBF64699B175530DEF /* ClientCertManager.swift */; };
 		A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */; };
+		A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */; };
 		A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5420E0228D14A1B9C2F0001 /* DueSummary.swift */; };
 		A7990E0128D14A1B9C2F0001 /* ServerUrlRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */; };
 		A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */; };
@@ -45,6 +46,7 @@
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		C172A7CBF64699B175530DEF /* ClientCertManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientCertManager.swift; sourceTree = "<group>"; };
 		A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentsPlugin.swift; sourceTree = "<group>"; };
+		A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockPlugin.swift; sourceTree = "<group>"; };
 		A5420E0228D14A1B9C2F0001 /* DueSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DueSummary.swift; sourceTree = "<group>"; };
 		A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerUrlRules.swift; sourceTree = "<group>"; };
 		A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthIntents.swift; sourceTree = "<group>"; };
@@ -93,6 +95,7 @@
 				A1B2C3D4E5F6A7B8C9D0E1F2 /* HearthScanPlugin.swift */,
 				C172A7CBF64699B175530DEF /* ClientCertManager.swift */,
 				A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */,
+				A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */,
 				A5420E0228D14A1B9C2F0001 /* DueSummary.swift */,
 				A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */,
 				A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */,
@@ -197,6 +200,7 @@
 				F2E1D0C9B8A7F6E5D4C3B2A1 /* HearthScanPlugin.swift in Sources */,
 				F1A7F22C6D96410880980A0C /* ClientCertManager.swift in Sources */,
 				A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */,
+				A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */,
 				A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */,
 				A7990E0128D14A1B9C2F0001 /* ServerUrlRules.swift in Sources */,
 				A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */,

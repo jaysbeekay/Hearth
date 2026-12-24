@@ -1,6 +1,6 @@
-import { createClient } from "@libsql/client";
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import { openTestDb, passwordAlreadyChosen } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { openFormSections } from "../formSections";
 
 test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 }, hasTouch: true });
@@ -71,7 +71,7 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   const latestId = await upload(filename);
   // File the first upload as an older version of the second, the column
   // supersedeDocumentCommand writes, so the indented version row shows too.
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   await db.execute({ sql: "UPDATE documents SET supersedesId = ? WHERE id = ?", args: [olderId, latestId] });
   db.close();
   const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });
@@ -213,7 +213,7 @@ test("swiping a contract card left reveals a delete action, which still uses the
   await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
 
   await page.goto("/contracts");
-  const card = page.locator("a", { hasText: "Swipe Test Contract" }).first();
+  const card = page.locator("a", { hasText: "Swipe Test Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
 
@@ -255,7 +255,7 @@ test("swipe rows have no transition under reduced motion", async ({ page }) => {
   expect(await row.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("none");
 
   // The swipe still works, the row just doesn't animate into place.
-  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).first();
+  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
   const startX = box.x + box.width - 10;
@@ -684,6 +684,7 @@ test.describe("fixed mobile UI never covers controls (#401)", () => {
     await adminPage.locator("form:has(#password) select#role").selectOption("READONLY");
     await adminPage.locator("form:has(#password) button[type=submit]").click();
     await expect(adminPage.locator("body")).toContainText(email);
+    await passwordAlreadyChosen(email);
 
     // Empty storage state: this file's test.use() would otherwise hand the
     // new context the admin session too.
@@ -789,7 +790,7 @@ test("#365 — on a 390×844 phone the first contract is on screen, and filters 
   await expect(main.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
   await expect(main.getByLabel("Filter by category")).toBeHidden();
   await expect(main.getByRole("button", { name: /^Due soon/ })).toBeHidden();
-  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/ }).first();
+  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/, visible: true }).first();
   await expect(firstCard).toBeInViewport();
 
   await main.getByRole("button", { name: "Filters", exact: true }).click();

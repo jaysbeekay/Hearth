@@ -205,7 +205,8 @@ extension CAPPlugin {
     // #712: runs `action` on the main queue only when the page calling the
     // plugin is one of the app's bundled pages. In connected mode the remote
     // server's pages can reach this plugin too, and must not be able to
-    // repoint the app, swap its certificate or choose what Siri says (#542).
+    // repoint the app, swap its certificate, choose what Siri says (#542) or
+    // use the app lock (#841).
     func onBundledPage(_ call: CAPPluginCall, _ action: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let bridge = self?.bridge,

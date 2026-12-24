@@ -125,7 +125,7 @@ test.describe("Contracts list swipe-delete", () => {
     }
 
     await page.goto(`/contracts?q=${stamp}`);
-    const cards = page.locator("main a[href^='/contracts/']", { hasText: stamp });
+    const cards = page.locator("main a[href^='/contracts/']", { hasText: stamp }).filter({ visible: true });
     await expect(cards).toHaveCount(2);
     const order = (await cards.allInnerTexts()).map((text) => titles.find((t) => text.includes(t))!);
     const [gone, next] = order;

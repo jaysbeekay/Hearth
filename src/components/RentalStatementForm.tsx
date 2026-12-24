@@ -12,10 +12,12 @@ import { Field } from "@/components/FormField";
 import { inputClass, textareaClass } from "@/components/SelectWrapper";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
-import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -30,7 +32,8 @@ type ExtractedFields = Partial<
     | "grossRent"
     | "managementFee"
     | "otherDeductions"
-    | "netAmount",
+    | "netAmount"
+    | "currency",
     string
   >
 >;
@@ -78,6 +81,7 @@ export function RentalStatementForm({
     applyIfEmpty(periodStartRef.current, fields.periodStart);
     applyIfEmpty(periodEndRef.current, fields.periodEnd);
     applyIfEmpty(statementDateRef.current, fields.statementDate);
+    applyScannedCurrency([grossRentRef.current, managementFeeRef.current, otherDeductionsRef.current, netAmountRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(grossRentRef.current, fields.grossRent);
     applyIfEmpty(managementFeeRef.current, fields.managementFee);
     applyIfEmpty(otherDeductionsRef.current, fields.otherDeductions);
@@ -100,7 +104,7 @@ export function RentalStatementForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {
@@ -179,39 +183,36 @@ export function RentalStatementForm({
         </Field>
 
         <Field label="Gross rent" htmlFor="grossRent">
-          <input
+          <AmountInput
             ref={grossRentRef}
             id="grossRent"
             name="grossRent"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? statement?.currency ?? defaultCurrency}
             defaultValue={state?.values?.grossRent ?? moneyInputValue(statement?.grossRent, statement?.currency)}
             className={inputClass}
           />
         </Field>
 
         <Field label="Management fee" htmlFor="managementFee">
-          <input
+          <AmountInput
             ref={managementFeeRef}
             id="managementFee"
             name="managementFee"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? statement?.currency ?? defaultCurrency}
             defaultValue={state?.values?.managementFee ?? moneyInputValue(statement?.managementFee, statement?.currency)}
             className={inputClass}
           />
         </Field>
 
         <Field label="Other deductions" htmlFor="otherDeductions">
-          <input
+          <AmountInput
             ref={otherDeductionsRef}
             id="otherDeductions"
             name="otherDeductions"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? statement?.currency ?? defaultCurrency}
             defaultValue={
               state?.values?.otherDeductions ?? moneyInputValue(statement?.otherDeductions, statement?.currency)
             }
@@ -220,12 +221,11 @@ export function RentalStatementForm({
         </Field>
 
         <Field label="Net amount (paid to you)" htmlFor="netAmount">
-          <input
+          <AmountInput
             ref={netAmountRef}
             id="netAmount"
             name="netAmount"
-            type="number"
-            step="0.01"
+            currency={state?.values?.currency ?? statement?.currency ?? defaultCurrency}
             defaultValue={state?.values?.netAmount ?? moneyInputValue(statement?.netAmount, statement?.currency)}
             className={inputClass}
           />

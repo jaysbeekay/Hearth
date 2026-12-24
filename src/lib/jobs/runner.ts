@@ -9,6 +9,7 @@ import { runEmailIngestion } from "@/lib/emailIngestion/scheduler";
 import { giveUpSearchTextJob, isSearchTextKind, processSearchTextJob, runDocumentTextBackfill } from "@/lib/documents/documentText";
 import { JOB_PRIORITY } from "@/lib/jobs/priority";
 import { cronOwed } from "@/lib/jobs/cronDue";
+import { scrubDeletedEmails } from "@/lib/securityLogRetention";
 import type { ExtractionJobPayload } from "@/lib/documents/queueExtraction";
 
 // #250 — REMINDER_CHECK/BACKUP_RUN/EMAIL_INGEST join PRICE_REFRESH/
@@ -24,7 +25,9 @@ export type JobType =
   | "EMAIL_INGEST"
   // #398 — extracts text from Documents filed before text search covered
   // every kind, a batch at a time; queues itself again while any are left.
-  | "DOCUMENT_TEXT_BACKFILL";
+  | "DOCUMENT_TEXT_BACKFILL"
+  // #836 — replaces deleted members' email addresses in the Security log after 90 days.
+  | "SECURITY_LOG_SCRUB";
 export const LEASE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 3;
 // #432 — a job that never settles (an S3 upload with no request timeout, a
@@ -72,6 +75,7 @@ const SINGLETON_TYPES = new Set<JobType>([
   "EMAIL_INGEST",
   "PRICE_REFRESH",
   "DOCUMENT_TEXT_BACKFILL",
+  "SECURITY_LOG_SCRUB",
 ]);
 
 // Used by the scheduled-job ticker (instrumentation.ts) and /api/cron — a
@@ -206,6 +210,7 @@ async function executeJob(job: { type: string; payload: string }): Promise<NextR
   else if (job.type === "REMINDER_CHECK") await runExpirationCheck();
   else if (job.type === "BACKUP_RUN") await runBackup();
   else if (job.type === "EMAIL_INGEST") await runEmailIngestion();
+  else if (job.type === "SECURITY_LOG_SCRUB") await scrubDeletedEmails();
   else if (job.type === "DOCUMENT_TEXT_BACKFILL") {
     const { more } = await runDocumentTextBackfill();
     if (more) {

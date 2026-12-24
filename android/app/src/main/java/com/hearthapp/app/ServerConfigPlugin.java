@@ -10,6 +10,7 @@ import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import androidx.activity.result.ActivityResult;
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -81,7 +82,7 @@ public class ServerConfigPlugin extends Plugin {
             call.reject("Address must be https://, or http:// to a home network address");
             return;
         }
-        onBundledPage(call, () -> {
+        onBundledPage(getBridge(), call, () -> {
             SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE);
             Runnable save = () -> {
                 prefs.edit().putString(SERVER_URL_KEY, url).apply();
@@ -113,12 +114,12 @@ public class ServerConfigPlugin extends Plugin {
      * #712: runs `action` on the UI thread only when the page calling the
      * plugin is one of the app's bundled pages. In connected mode the
      * remote server's pages can reach this plugin too, and must not be able
-     * to repoint the app or swap its certificate.
+     * to repoint the app, swap its certificate or use the app lock (#841).
      */
-    private void onBundledPage(PluginCall call, Runnable action) {
-        getActivity().runOnUiThread(() -> {
-            String page = getBridge().getWebView().getUrl();
-            if (!ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())) {
+    static void onBundledPage(Bridge bridge, PluginCall call, Runnable action) {
+        bridge.getActivity().runOnUiThread(() -> {
+            String page = bridge.getWebView().getUrl();
+            if (!ServerUrlRules.isBundledPage(page, bridge.getLocalUrl())) {
                 call.reject("Only Hearth's own setup screen can change this.");
                 return;
             }
@@ -137,7 +138,7 @@ public class ServerConfigPlugin extends Plugin {
         // #732: like a server switch, the page check can be raced, so the
         // import also needs a yes in a native dialog no page can answer.
         // One prompt at a time, so a page can't stack them.
-        onBundledPage(call, () -> {
+        onBundledPage(getBridge(), call, () -> {
             if (importPromptShowing) {
                 call.reject("A certificate import is already waiting for an answer.");
                 return;

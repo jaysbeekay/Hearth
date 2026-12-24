@@ -2,12 +2,12 @@
 //
 // Every server caller that needs to know what is Due (the Reminder
 // scheduler, Reminder health, the test Reminder, the dashboard and Search's
-// suggestions, and in later steps Search, the lists, Upcoming, iCal and MCP)
-// asks this module instead of
-// writing its own query. It owns everything that used to be repeated per
-// caller: the rough query, the Covers relations, picking a Property's current
-// Tenancy, the module gates (Vehicles, Home), the Trash and Archived filters,
-// and turning each row into a Due record for the policy.
+// suggestions, Upcoming, iCal, MCP and the Assistant, and in later steps
+// Search and the lists) asks this module instead of writing its own query.
+// It owns everything that used to be repeated per caller: the rough query,
+// the Covers relations, picking a Property's current Tenancy, the module
+// gates (Vehicles, Home), the Trash and Archived filters, and turning each
+// row into a Due record for the policy.
 //
 // The queries only narrow. The Due policy decides: a candidate can come back
 // with no Due entries (a Contract with no end date, a Vehicle with no dates

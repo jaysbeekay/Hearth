@@ -1,4 +1,5 @@
-import { Flame, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 import { TopBarBackLink } from "@/components/BackLink";
 import { openGlobalSearch } from "@/components/GlobalSearch";
 import { buttonClass } from "@/lib/ui";
@@ -11,8 +12,8 @@ export function TopBar() {
     <header className="flex items-center justify-between border-b border-border bg-surface px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
       <TopBarBackLink>
         <div className="flex items-center gap-2">
-          <Flame size={20} className="text-accent" />
-          <span className="font-medium">Hearth</span>
+          <BrandMark />
+          <span className="font-display font-medium">Hearth</span>
         </div>
       </TopBarBackLink>
       <div className="flex items-center gap-1">

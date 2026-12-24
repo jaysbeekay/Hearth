@@ -85,8 +85,29 @@ export function applyIfEmpty(
   return true;
 }
 
+/**
+ * Fills the form's Currency with the scanned amount's (#920). Call it before
+ * filling the amounts: it does nothing when one was already typed, or when the
+ * currency isn't still the one the form started on.
+ */
+export function applyScannedCurrency(
+  amounts: readonly (HTMLInputElement | null)[],
+  currency: string | undefined,
+  startedOn = "AUD",
+  source: "heuristic" | "ai" = "heuristic",
+) {
+  const select = amounts[0]?.form?.elements.namedItem("currency");
+  if (!currency || !(select instanceof HTMLSelectElement)) return;
+  if (select.dataset.chosen || select.value !== startedOn || amounts.some((amount) => amount?.value)) return;
+  select.value = currency;
+  // The amount fields take their decimals from the select's change events.
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  delete select.dataset.chosen;
+  markAutoFilled(select, source);
+}
+
 // Client-side mirror of the server's extraction confidence heuristic
-// (src/lib/documents/fieldExtraction.ts's LOW_CONFIDENCE_THRESHOLD) — the
+// (src/lib/documents/aiFallback.ts's LOW_CONFIDENCE_THRESHOLD) — the
 // server module is Node/Prisma-only and can't be imported into a client
 // component, so this stays a local UI-only judgment call.
 const LOW_CONFIDENCE_FIELD_COUNT = 2;

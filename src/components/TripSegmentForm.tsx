@@ -13,10 +13,12 @@ import { TRIP_SEGMENT_TYPE_LABELS, moneyInputValue } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
-import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 type SegmentType = (typeof TRIP_SEGMENT_TYPES)[number];
 
@@ -37,7 +39,8 @@ type ExtractedFields = Partial<
     | "cost"
     | "flightNumber"
     | "departureIata"
-    | "arrivalIata",
+    | "arrivalIata"
+    | "currency",
     string
   >
 >;
@@ -104,6 +107,7 @@ export function TripSegmentForm({
     applyIfEmpty(startDateRef.current, fields.startDate);
     applyIfEmpty(endDateRef.current, fields.endDate);
     applyIfEmpty(locationRef.current, fields.location);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(costRef.current, fields.cost);
     applyIfEmpty(flightNumberRef.current, fields.flightNumber);
     applyIfEmpty(departureIataRef.current, fields.departureIata);
@@ -126,7 +130,7 @@ export function TripSegmentForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {
@@ -243,13 +247,12 @@ export function TripSegmentForm({
         </Field>
 
         <Field label="Cost" htmlFor="cost">
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? segment?.currency ?? defaultCurrency}
             defaultValue={state?.values?.cost ?? moneyInputValue(segment?.cost, segment?.currency)}
             className={inputClass}
           />

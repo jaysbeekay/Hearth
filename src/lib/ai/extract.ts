@@ -5,7 +5,7 @@ import { callGemini } from "@/lib/ai/providers/gemini";
 import { callOpenAi } from "@/lib/ai/providers/openai";
 import { callOllama } from "@/lib/ai/providers/ollama";
 import { callOpenRouter } from "@/lib/ai/providers/openrouter";
-import type { ProviderCall } from "@/lib/ai/providers/types";
+import type { ProviderCall, ProviderReply } from "@/lib/ai/providers/types";
 import { UNTRUSTED_DOCUMENT_NOTICE } from "@/lib/ai/untrustedContent";
 import {
   AI_PROVIDER_DEFAULT_MODELS,
@@ -24,6 +24,11 @@ const SUPPORTED_MIME_TYPES = new Set([
   "image/webp",
   "image/heic",
 ]);
+
+/** Whether a provider can be sent this kind of file at all. */
+export function canReadDirectly(mimeType: string): boolean {
+  return SUPPORTED_MIME_TYPES.has(mimeType);
+}
 
 const PROVIDER_CALLS: Record<AiProviderId, ProviderCall> = {
   ANTHROPIC: callAnthropic,
@@ -63,10 +68,17 @@ export async function extractWithByok(
   buffer: Buffer,
   mimeType: string,
   prompt: string,
-): Promise<string | null> {
-  if (!isByokConfigured(user) || !SUPPORTED_MIME_TYPES.has(mimeType)) return null;
+): Promise<ProviderReply> {
+  if (!isByokConfigured(user) || !canReadDirectly(mimeType)) return undefined;
 
-  const apiKey = user.aiApiKeyEncrypted ? decryptSecret(user.aiApiKeyEncrypted) : "";
+  let apiKey = "";
+  try {
+    if (user.aiApiKeyEncrypted) apiKey = decryptSecret(user.aiApiKeyEncrypted);
+  } catch {
+    // The scan still has what the built-in rules found, so it isn't failed (#798).
+    console.error("[ai] couldn't read the saved document extraction key. Has ENCRYPTION_KEY changed?");
+    return null;
+  }
   const model = user.aiModel || AI_PROVIDER_DEFAULT_MODELS[user.aiProvider];
   const call = PROVIDER_CALLS[user.aiProvider];
   return call({ apiKey, model, buffer, mimeType, prompt: UNTRUSTED_DOCUMENT_NOTICE + prompt });

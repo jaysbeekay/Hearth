@@ -4,7 +4,7 @@ import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { approveMcpImports, rejectMcpImports, type ImportReviewResult } from "@/lib/actions/mcpImports";
-import { formatDate } from "@/lib/utils";
+import { contractNumberLabel, formatDate } from "@/lib/utils";
 import { useDateFormat } from "@/components/DateFormatProvider";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
@@ -40,7 +40,8 @@ const LABEL_OVERRIDES = new Map<string, string>([
   ["reminderDaysBefore", "Reminder thresholds (days)"],
 ]);
 
-function fieldLabel(key: string): string {
+function fieldLabel(key: string, category: unknown): string {
+  if (key === "contractNumber") return contractNumberLabel(typeof category === "string" ? category : undefined);
   const override = LABEL_OVERRIDES.get(key);
   if (override) return override;
   const spaced = key.replace(/([A-Z])/g, " $1").toLowerCase();
@@ -172,7 +173,7 @@ export function McpImportReviewClient({
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Pill>{KIND_LABELS[proposal.kind]}</Pill>
+                  <Pill tone="plain">{KIND_LABELS[proposal.kind]}</Pill>
                   <span className="font-medium">{proposal.summary || "(untitled)"}</span>
                 </div>
                 <p className="text-xs text-muted">
@@ -231,7 +232,7 @@ export function McpImportReviewClient({
                 .filter(([, value]) => value !== undefined && value !== null && value !== "")
                 .map(([key, value]) => (
                   <div key={key} className="contents">
-                    <dt className="text-muted">{fieldLabel(key)}</dt>
+                    <dt className="text-muted">{fieldLabel(key, proposal.data.category)}</dt>
                     <dd className="whitespace-pre-wrap break-words">{displayValue(value, dateFormat)}</dd>
                   </div>
                 ))}

@@ -9,6 +9,7 @@ import { Field } from "@/components/FormField";
 import { FileDropZone } from "@/components/FileDropZone";
 import { DateInput } from "@/components/DateInput";
 import { SelectWrapper, inputClass, selectClass } from "@/components/SelectWrapper";
+import { AmountInput } from "@/components/AmountInput";
 import { extractionMessage, isAiExtractionSource, markAutoFilled, type ExtractionSource } from "@/lib/autoFillHighlight";
 
 type RenewField = "startDate" | "endDate" | "cost";
@@ -26,6 +27,7 @@ function asRenewField(key: string): RenewField | undefined {
 export function ContractRenewForm({
   action,
   defaults,
+  currency,
   baseUpdatedAt,
   costHint,
   cancelHref,
@@ -34,6 +36,8 @@ export function ContractRenewForm({
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   defaults: { startDate: string; endDate: string; cost: string };
+  /** The Contract's, which a renewal keeps. */
+  currency: string;
   /** The household's today (YYYY-MM-DD), to warn about an end date that has already passed. */
   today: string;
   /** The choice of paperwork for the Term being kept, when there's more than one candidate. */
@@ -131,7 +135,14 @@ export function ContractRenewForm({
         setValues(next);
         setVersion((v) => v + 1);
       }
-      setScanMessage(extractionMessage(source, found.size, textUnavailable));
+      const message = extractionMessage(source, found.size, textUnavailable);
+      // A renewal keeps the contract's currency (#920).
+      const otherCurrency = replaced.includes("cost") && fields.currency && fields.currency !== currency;
+      setScanMessage(
+        otherCurrency
+          ? `${message} The document's cost is in ${fields.currency}, but this contract is in ${currency}.`
+          : message,
+      );
     } catch {
       setScanMessage("Couldn't scan this document. You can still attach it and fill in the dates yourself.");
     } finally {
@@ -173,13 +184,12 @@ export function ContractRenewForm({
           )}
         </Field>
         <Field label="New cost" htmlFor="cost" hint={costHint}>
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="0.01"
+            currency={currency}
             defaultValue={shown.get("cost") ?? ""}
             className={inputClass}
           />
