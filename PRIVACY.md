@@ -49,11 +49,15 @@ Hearth is left out of them.
 reminder shows the record's name and date, which others may see on your lock
 screen.
 
+**App lock**, if you turn it on, asks for your face, fingerprint or the phone's
+passcode. The phone does that check, and Hearth only learns whether it passed.
+
 **Siri**, on an iPhone, can answer "What's due in Hearth". For this Hearth keeps
 the names and dates of what's due in a separate file on the phone, outside the
 encrypted database. The iPhone encrypts the file while it is locked, and it is
-left out of backups. It is deleted when you leave standalone mode or restore a
-backup. What Siri does with your question and the answer is covered by Apple's
+left out of backups. It is cleared when you leave standalone mode or restore a
+backup. While app lock is on it holds no names or dates, and Siri only says that
+Hearth is locked. What Siri does with your question and the answer is covered by Apple's
 privacy policy.
 
 **Camera and photos** are used only when you scan or attach something. Pages
