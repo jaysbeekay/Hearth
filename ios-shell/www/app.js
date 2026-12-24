@@ -618,8 +618,11 @@ const UNDO_STATUS_MS = 10000;
 
 // `action` ({ run }) puts an Undo button on the toast.
 function showStandaloneStatus(message, ok = false, action = null) {
-  // It can name a record, and nobody would see it behind the lock screen.
-  if (appLocked) return;
+  // It can name a record, so it waits until Hearth is unlocked (#934).
+  if (appLocked) {
+    statusesWhileLocked.push({ message, ok, action });
+    return;
+  }
   if (action) pendingUndos.push(action);
   showStatus(standaloneStatus, message, ok);
   if (pendingUndos.length > 0) {
@@ -987,9 +990,18 @@ async function refreshNotificationsOff() {
   }
 }
 
+let checkAfterUnlock = false;
 // Coming back from the phone's Settings.
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState !== "visible" || standaloneScreen.hidden) return;
+  if (document.visibilityState !== "visible") return;
+  // The lock screen can be up already (#934).
+  if (appLocked) {
+    if (checkAfterUnlock) return;
+    checkAfterUnlock = true;
+    await appUnlocked;
+    checkAfterUnlock = false;
+  }
+  if (standaloneScreen.hidden) return;
   const before = state.notificationsOff;
   await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   if (state.notificationsOff !== before && ["reminders", "settings"].includes(state.route)) await render();
@@ -2829,6 +2841,8 @@ let resolveAppUnlocked = null;
 // away, so a half-filled form is still there after unlocking.
 let lockedView = null;
 let renderAfterUnlock = false;
+// showStandaloneStatus() calls made while locked, shown on unlocking.
+let statusesWhileLocked = [];
 
 // If the setting can't be read, lock: the check itself still opens it.
 async function appLockEnabled() {
@@ -2884,7 +2898,18 @@ async function askToUnlock() {
   // Taking the passcode off a phone needs the passcode, so this doesn't let a
   // stranger in, and refusing would lock the records away for good.
   if (result === "noPasscode") showStandaloneStatus("App lock can't check who you are: this phone has no passcode. Set one to lock Hearth again.");
+  showStatusesWhileLocked();
   resolveAppUnlocked();
+}
+
+// In one toast, since each new one replaces the last.
+function showStatusesWhileLocked() {
+  const statuses = statusesWhileLocked;
+  statusesWhileLocked = [];
+  if (statuses.length === 0) return;
+  pendingUndos.push(...statuses.flatMap(({ action }) => action ?? []));
+  const messages = [standaloneStatus.hidden ? "" : standaloneStatus.textContent, ...statuses.map(({ message }) => message)];
+  showStandaloneStatus(messages.filter(Boolean).join(" "), statuses.every(({ ok }) => ok));
 }
 
 async function onAppReturned({ awayMs } = {}) {
@@ -3698,12 +3723,22 @@ function reminderNotifications() {
     .filter(Boolean);
 }
 
+// The Reminders to schedule for a target. Once a Contract's notice deadline has
+// passed its end date is Due instead, and nothing here syncs by itself, so the
+// end date's Reminders from the day after are scheduled now too (#933).
+function targetReminders(target) {
+  const record = dueRecordFor(target.type, target.row);
+  const ctx = dueContext();
+  const reminders = reminderPlan(record, ctx).reminders.filter((reminder) => reminder.field === target.entry.field);
+  if (target.entry.field !== "noticeDeadline") return reminders;
+  return [...reminders, ...reminderPlan(record, { ...ctx, today: dueAddDays(target.dueDate, 1) }).reminders];
+}
+
 function reminderNotificationPlans(target) {
   if (!(target.health.enabled || target.snoozed) || !target.dueDate) return [];
   const title = target.title ?? recordTitle(target.type, target.row);
-  return reminderPlan(dueRecordFor(target.type, target.row), dueContext())
-    .reminders.filter((reminder) => reminder.field === target.entry.field)
-    .map(({ threshold, day: reminderDate }) => {
+  return targetReminders(target)
+    .map(({ field, date, threshold, day: reminderDate }) => {
       const at = notificationDate(reminderDate);
       if (!at) return null;
       return {
@@ -3711,10 +3746,10 @@ function reminderNotificationPlans(target) {
         title: `Hearth reminder: ${title}`,
         body:
           target.kind === "Lease"
-            ? `Lease for ${title} ends ${readableDate(target.dueDate)} (${threshold} days to go).`
-            : target.entry?.field === "noticeDeadline"
-              ? `Cancel by ${readableDate(target.dueDate)} or it renews (${threshold} days to go).`
-              : `${target.kind} is due ${readableDate(target.dueDate)} (${threshold} days to go).`,
+            ? `Lease for ${title} ends ${readableDate(date)} (${threshold} days to go).`
+            : field === "noticeDeadline"
+              ? `Cancel by ${readableDate(date)} or it renews (${threshold} days to go).`
+              : `${target.kind} is due ${readableDate(date)} (${threshold} days to go).`,
         schedule: { at },
         // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
         // open its settings to ask for one.

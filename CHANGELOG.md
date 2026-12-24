@@ -143,6 +143,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app: reminders for a contract's end date once its cancel-by date has
+  passed** (#933). In standalone mode, a contract with a notice period only had
+  reminders scheduled for the cancel-by date. Those for the end date are now
+  scheduled with them, unless the contract auto-renews.
+- **Phone app: nothing is missed while Hearth is locked** (#934). A message
+  about a restore, backup or save that finished meanwhile shows after
+  unlocking, and notifications turned back on in the phone's Settings are
+  noticed.
 - **One member's notifications no longer count for everyone** (#800). When one
   member turned on push, Hearth treated reminders as set up for the whole
   household and warned nobody else. Push now counts only for the member who has
