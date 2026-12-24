@@ -13,6 +13,7 @@ import { ShareLinkRevokeButton } from "@/components/DocumentShareButton";
 import { listActiveShareLinks } from "@/lib/documents/shareLinks";
 import { bannerClass, sectionHeadingClass } from "@/lib/ui";
 import { secretsBackfillFailures } from "@/lib/secretsBackfill";
+import { scrubFailing } from "@/lib/securityLogRetention";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.security.label };
 
@@ -71,10 +72,11 @@ export default async function SecurityLogPage() {
     redirect("/settings");
   }
 
-  const [events, { dateFormat, displayTimeZone }, shareLinks] = await Promise.all([
+  const [events, { dateFormat, displayTimeZone }, shareLinks, emailScrubFailing] = await Promise.all([
     recentEvents(),
     getUserPreferences(),
     listActiveShareLinks(),
+    scrubFailing(),
   ]);
   const unencrypted = secretsBackfillFailures();
 
@@ -95,6 +97,13 @@ export default async function SecurityLogPage() {
         <p role="alert" className={bannerClass("warning")}>
           {unencrypted.join(" and ")} couldn&apos;t be encrypted when Hearth last started, so they are
           still stored unencrypted. Check the server log for the cause, then restart Hearth.
+        </p>
+      )}
+
+      {emailScrubFailing && (
+        <p role="alert" className={bannerClass("warning")}>
+          A deleted member&apos;s email address is past its 90 days but couldn&apos;t be replaced in this
+          log. Hearth keeps trying. Check the server log for the cause.
         </p>
       )}
 

@@ -53,13 +53,16 @@ export const SHOWS_CREATOR: readonly (typeof CREATED_BY_TABLES)[number][] = [
  * passkeys, push subscriptions, reset links and chats go with the user row;
  * "last changed by", snoozes, uploads and shared links lose the name only.
  *
- * Returns the deleted row, or null if there was none. Throws LastAdminError,
+ * The Security log entry is written with it, since the 90 days its email
+ * address is kept for count from that entry (src/lib/securityLogRetention.ts).
+ *
+ * Returns false if there was no such member. Throws LastAdminError,
  * with nothing changed, when no other admin would be left.
  */
-export async function removeMember(userId: string) {
+export async function removeMember(userId: string, logDetail: string): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
-    if (!user) return null;
+    if (!user) return false;
     const heir = await findOtherAdmin(tx, userId);
     if (!heir) throw new LastAdminError();
 
@@ -73,6 +76,9 @@ export async function removeMember(userId: string) {
     await tx.syncOperationReceipt.deleteMany({ where: { userId } });
     await tx.passkeyChallenge.deleteMany({ where: { userId } });
     await tx.user.delete({ where: { id: userId } });
-    return user;
+    await tx.securityEventLog.create({
+      data: { type: "USER_DELETED", userId, email: user.email, detail: logDetail },
+    });
+    return true;
   });
 }
