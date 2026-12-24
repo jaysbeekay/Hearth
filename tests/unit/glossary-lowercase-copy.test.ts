@@ -85,7 +85,8 @@ describe("glossary terms are lowercase mid-sentence (#807)", () => {
       offendingCopy(readFileSync(path.join(ROOT, file), "utf8"), file).map((hit) => `${file}:${hit}`),
     );
     expect(problems).toEqual([]);
-  });
+    // Parses every source file, which a slow CI runner can't do in the default 5 s.
+  }, 60_000);
 
   it("catches one in a string, a template, JSX text, and after a value", () => {
     const fixture = [
