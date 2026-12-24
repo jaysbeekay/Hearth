@@ -85,7 +85,7 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
               Copy
             </button>
           </div>
-          <a href={webcalUrl(justGenerated)} className="inline-block text-sm text-accent hover:underline">
+          <a href={webcalUrl(justGenerated)} className="inline-block text-sm text-accent hover:underline pointer-coarse:-my-1 pointer-coarse:py-3">
             Open in your calendar app
           </a>
           <p className="text-xs text-muted">

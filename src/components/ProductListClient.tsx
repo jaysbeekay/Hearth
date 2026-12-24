@@ -25,7 +25,7 @@ import type { DueContext } from "@/lib/duePolicy";
 import { cachePageData } from "@/lib/offlineCache";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { usePendingCreates } from "@/lib/usePendingCreates";
-import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
 import { cn } from "@/lib/utils";
@@ -185,7 +185,7 @@ export function ProductListClient({
           <button
             type="button"
             onClick={() => { navigate("/products"); }}
-            className="text-xs text-muted underline hover:text-foreground"
+            className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
           </button>

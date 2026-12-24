@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offeredCurrencySchema } from "@/lib/currencyCodes";
 
 export const passwordSchema = z
   .string()
@@ -8,6 +9,8 @@ export const setupSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
   email: z.string().trim().toLowerCase().max(254, "Enter a valid email address").email("Enter a valid email address"),
   password: passwordSchema,
+  // #808 — never assumed: an absent or empty value is refused.
+  currency: z.string({ error: "Choose a currency." }).min(1, "Choose a currency.").pipe(offeredCurrencySchema),
 });
 
 export const createUserSchema = z.object({
@@ -34,6 +37,15 @@ export const loginSchema = z.object({
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: passwordSchema,
+});
+
+// #836 — deleting your own account asks for the password again.
+const DELETE_ACCOUNT_PASSWORD_REQUIRED = "Enter your password to delete your account.";
+export const deleteOwnAccountSchema = z.object({
+  password: z
+    .string({ error: DELETE_ACCOUNT_PASSWORD_REQUIRED })
+    .min(1, DELETE_ACCOUNT_PASSWORD_REQUIRED)
+    .max(1024, DELETE_ACCOUNT_PASSWORD_REQUIRED),
 });
 
 export const forgotPasswordSchema = z.object({

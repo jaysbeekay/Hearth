@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { approveMcpImports, rejectMcpImports, type ImportReviewResult } from "@/lib/actions/mcpImports";
@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Timestamp } from "@/components/Timestamp";
-import { buttonClass, emptyStateClass, inlineLinkClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, tapAreaClass } from "@/lib/ui";
 
 // Documents → Imports (#529): records an MCP agent proposed, waiting for a
 // household member. Every field is shown in full, so a reviewer sees exactly
@@ -121,7 +121,7 @@ export function McpImportReviewClient({
 
       {canWrite && (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="mr-auto flex items-center gap-2 text-sm">
+          <label className={`mr-auto flex items-center gap-2 text-sm ${tapAreaClass}`}>
             <input
               type="checkbox"
               checked={allSelected}
@@ -159,15 +159,16 @@ export function McpImportReviewClient({
           <Card as="li" key={proposal.id} id={`import-${proposal.id}`} className="scroll-mt-4 space-y-3">
             <div className="flex flex-wrap items-start gap-3">
               {canWrite && (
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  aria-label={`Select ${proposal.summary}`}
-                  checked={selected.has(proposal.id)}
-                  onChange={() => {
-                    toggle(proposal.id);
-                  }}
-                />
+                <label className="mt-1 flex pointer-coarse:-mx-4 pointer-coarse:-mb-4 pointer-coarse:-mt-3 pointer-coarse:size-11 pointer-coarse:items-center pointer-coarse:justify-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${proposal.summary}`}
+                    checked={selected.has(proposal.id)}
+                    onChange={() => {
+                      toggle(proposal.id);
+                    }}
+                  />
+                </label>
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -208,7 +209,7 @@ export function McpImportReviewClient({
               <Banner tone="warning">
                 Possible duplicate of{" "}
                 {proposal.duplicates.map((dup, index) => (
-                  <span key={dup.href}>
+                  <Fragment key={dup.href}>
                     {index > 0 && ", "}
                     {dup.href.startsWith("#") ? (
                       <a href={dup.href} className={inlineLinkClass}>
@@ -219,7 +220,7 @@ export function McpImportReviewClient({
                         {dup.label}
                       </Link>
                     )}
-                  </span>
+                  </Fragment>
                 ))}
                 . Approving creates a new record; nothing is merged.
               </Banner>

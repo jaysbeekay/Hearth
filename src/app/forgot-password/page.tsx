@@ -6,7 +6,7 @@ import { ForgotPasswordForm } from "@/components/ForgotPasswordForm";
 import { ForgotPasswordHelp } from "@/components/ForgotPasswordHelp";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { inlineLinkClass, centeredPageClass } from "@/lib/ui";
+import { inlineLinkClass, centeredPageClass, tapAreaClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Reset password" };
 export const dynamic = "force-dynamic";
@@ -39,7 +39,7 @@ export default async function ForgotPasswordPage() {
         )}
 
         <p className="text-center text-sm text-muted">
-          <Link href="/login" className={inlineLinkClass}>
+          <Link href="/login" className={`${inlineLinkClass} ${tapAreaClass}`}>
             Back to sign in
           </Link>
         </p>

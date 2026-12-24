@@ -64,7 +64,7 @@ export function LoginForm({
             {smtpConfigured && (
               <Link
                 href="/forgot-password"
-                className="text-xs text-accent hover:underline"
+                className="text-xs text-accent hover:underline pointer-coarse:-mb-1 pointer-coarse:-mt-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
               >
                 Forgot your password?
               </Link>

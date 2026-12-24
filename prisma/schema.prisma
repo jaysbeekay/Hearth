@@ -348,6 +348,9 @@ model Contract {
   extractionConfirmedAt DateTime?
 
   createdById String
+  // #836 — the member who added it has been removed; createdById now names
+  // whichever admin their records passed to (src/lib/removeMember.ts).
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -570,6 +573,7 @@ model Product {
   extractionConfirmedAt DateTime?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -619,6 +623,7 @@ model Item {
   propertyId      String?
   notes           String?
   createdById     String
+  creatorRemoved Boolean @default(false)
   deletedAt       DateTime?
   // #355/#380 — Archived: the household no longer has it (sold, given away).
   // Set deliberately, never by a date passing, as on Property and Vehicle.
@@ -862,6 +867,7 @@ model Trip {
   notes       String?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -993,6 +999,7 @@ model Property {
   occupancyStatus OccupancyStatus @default(OWNER_OCCUPIED)
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -1171,6 +1178,7 @@ model Vehicle {
   notes              String?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -1272,6 +1280,7 @@ model InventoryItem {
   warrantyProduct   Product?                @relation("InventoryItemWarrantyProduct", fields: [warrantyProductId], references: [id], onDelete: SetNull)
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
