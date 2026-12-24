@@ -222,6 +222,14 @@ test.describe.serial("Vehicles module", () => {
       await page.goto(href);
       await expect(page.getByText(hint)).toBeVisible();
       await expect(page.locator(`#${field}`)).toBeFocused();
+      await expect(page.locator(`#${field}`)).toHaveAccessibleDescription(new RegExp(hint.replace(/\?/g, "\\?")));
+    }
+
+    // Plain Edit vehicle, or any other ?update=, shows no hint.
+    for (const query of ["", "?update=label"]) {
+      await page.goto(`/vehicles/${vehicleId}/edit${query}`);
+      await expect(page.locator("#label")).toBeVisible();
+      await expect(page.locator("#update-hint")).toHaveCount(0);
     }
   });
 
@@ -288,6 +296,12 @@ test.describe.serial("Vehicles module", () => {
       await page.goto(`/vehicles/${vehicleId}/edit`);
       await expect(page.locator("input#insuranceExpiry")).toHaveCount(0);
       await expect(page.getByRole("link", { name: `From ${policyTitle}` })).toBeVisible();
+
+      // #936 — the dashboard action for a Covered date points at the contract.
+      await page.goto(`/vehicles/${vehicleId}/edit?update=insuranceExpiry`);
+      const hint = page.locator("#update-hint");
+      await expect(hint).toHaveText(`This date comes from ${policyTitle}. Change it on that contract.`);
+      await expect(hint.getByRole("link", { name: policyTitle })).toHaveAttribute("href", `/contracts/${policyId}`);
     });
 
     test("saving the Vehicle keeps its manual date for when the Contract is cancelled", async ({ page }) => {

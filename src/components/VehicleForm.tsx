@@ -67,7 +67,17 @@ const UPDATE_HINTS: Record<VehicleDueField, string> = {
 function UpdateHint({ field, cover }: { field: VehicleDueField; cover?: FormCover }) {
   return (
     <p id="update-hint" className={bannerClass("neutral")}>
-      {cover ? `This date comes from ${cover.title}. Change it on that contract.` : UPDATE_HINTS[field]}
+      {cover ? (
+        <>
+          This date comes from{" "}
+          <Link href={`/contracts/${cover.contractId}`} className="text-accent hover:underline">
+            {cover.title}
+          </Link>
+          . Change it on that contract.
+        </>
+      ) : (
+        UPDATE_HINTS[field]
+      )}
     </p>
   );
 }
