@@ -46,17 +46,6 @@ describe.each(PROVIDERS)("%s's reply (#798)", (_, call, full, empty) => {
     expect(await call(params)).toBeNull();
   });
 
-  it.each([
-    "API key not valid. Please pass a valid API key.",
-    "Your credit balance is too low to access the API.",
-    "User location is not supported for the API use.",
-    "nope/nope is not a valid model ID",
-    "The requested model 'nope' does not exist.",
-  ])("is a failure for a 400 about the account or setup: %s", async (message) => {
-    answer(400, message);
-    expect(await call(params)).toBeNull();
-  });
-
   it("is a failure when it can't be reached, or the body isn't an answer", async () => {
     providerFetch.mockRejectedValueOnce(new Error("timeout"));
     expect(await call(params)).toBeNull();
@@ -77,4 +66,45 @@ it("counts an answer that broke off with an error as a failure", async () => {
 it("doesn't call Ollama about a PDF", async () => {
   expect(await callOllama({ ...params, mimeType: "application/pdf" })).toBeUndefined();
   expect(providerFetch).not.toHaveBeenCalled();
+});
+
+// The errors each provider documents that its status alone doesn't settle.
+describe("an error whose status isn't enough (#798)", () => {
+  const reply = async (call: typeof callGemini, status: number, error: object) => {
+    providerFetch.mockResolvedValueOnce(Response.json({ error }, { status }));
+    return call(params);
+  };
+
+  it("tries again after a 400 about the key, the billing or a spend limit", async () => {
+    const invalidKey = { status: "INVALID_ARGUMENT", message: "API key not valid.", details: [{ reason: "API_KEY_INVALID" }] };
+    expect(await reply(callGemini, 400, invalidKey)).toBeNull();
+    expect(await reply(callGemini, 400, { status: "FAILED_PRECONDITION", message: "Enable billing." })).toBeNull();
+    for (const message of [
+      "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
+      "You have reached your specified workspace API usage limits.",
+    ]) {
+      expect(await reply(callAnthropic, 400, { type: "invalid_request_error", message })).toBeNull();
+    }
+  });
+
+  it("doesn't send a file again that the content policy or the model refused", async () => {
+    expect(await reply(callOpenRouter, 403, { code: 403, metadata: { error_type: "content_policy_violation" } })).toBe("");
+    expect(await reply(callOpenRouter, 403, { code: 403, metadata: { error_type: "refusal" } })).toBe("");
+    expect(await reply(callOpenRouter, 403, { code: 403, metadata: { reasons: ["x"], flagged_input: "x" } })).toBe("");
+    expect(await reply(callOpenAi, 403, { code: "misalignment_policy_violation" })).toBe("");
+    expect(await reply(callOpenRouter, 404, { code: 404, message: "No endpoints found that support image input" })).toBe("");
+    expect(await reply(callOpenRouter, 403, { code: 403, metadata: { error_type: "permission_denied" } })).toBeNull();
+  });
+
+  it("goes by the code of an OpenRouter error that came with a 200", async () => {
+    const invalidImage = { code: 400, metadata: { error_type: "invalid_image" } };
+    expect(await reply(callOpenRouter, 200, invalidImage)).toBe("");
+    expect(await reply(callOpenRouter, 200, { code: 502, message: "Provider returned error" })).toBeNull();
+    providerFetch.mockResolvedValueOnce(Response.json({ choices: [{ error: invalidImage, message: { content: "" } }] }));
+    expect(await callOpenRouter(params)).toBe("");
+  });
+
+  it("doesn't send a file again after a 400 it can't place", async () => {
+    expect(await reply(callAnthropic, 400, { type: "invalid_request_error", message: "Something new." })).toBe("");
+  });
 });
