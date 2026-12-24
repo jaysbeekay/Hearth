@@ -1,4 +1,4 @@
-import { PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
+import { errorReply, PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
 
 // Sends the raw PDF/image bytes to OpenAI's Responses API so the model
@@ -25,16 +25,18 @@ export const callOpenAi: ProviderCall = async ({ apiKey, model, buffer, mimeType
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return errorReply(res);
 
     const json = (await res.json()) as {
+      status?: string;
       output?: { content?: { type: string; text?: string }[] }[];
     };
-    for (const item of json.output ?? []) {
+    if (!json.output || json.status === "failed") return null;
+    for (const item of json.output) {
       const textBlock = item.content?.find((block) => block.type === "output_text");
       if (textBlock?.text) return textBlock.text;
     }
-    return null;
+    return "";
   } catch {
     return null;
   } finally {

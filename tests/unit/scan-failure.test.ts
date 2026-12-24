@@ -40,4 +40,16 @@ describe("a scan that failed (#827)", () => {
       autoFilled: { title: true, provider: false, cost: true },
     });
   });
+
+  it("replaces what the last scan filled in, and keeps what was typed over it (#798)", () => {
+    const untouched = { title: "scan-1", provider: "", cost: "" };
+    const { values } = keepTyped(
+      { title: "Old title", provider: "Typed Energy", cost: "40" },
+      untouched,
+      { title: "New title", provider: "Scanned Energy", cost: "45" },
+      { title: true, provider: true, cost: true },
+      { title: true, provider: false, cost: true },
+    );
+    expect(values).toEqual({ title: "New title", provider: "Typed Energy", cost: "45" });
+  });
 });

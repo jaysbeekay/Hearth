@@ -582,9 +582,9 @@ its tool disappears on the next connection.
 | `upcoming_renewals` | Contracts with a Due entry (notice deadline, then end date) within N days (default 30), soonest first. |
 | `spend_summary` | Estimated monthly spend across active contracts, total and per category, converted to one currency like the dashboard. Takes an optional ISO 4217 `currency`; over MCP it defaults to the household currency (Household settings), or the first admin's preferred currency until one is set. May fetch current exchange rates (Yahoo Finance) to convert. |
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
-| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
+| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. Each carries its Due entries (`due`) and `state`. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with registration/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration, insurance and service dates, optionally only ones needing attention. Each carries its Due entries (`due`) and `state`. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |
@@ -786,10 +786,11 @@ Extraction runs entirely locally, in two stages:
    formats the same way.
 2. **Field extraction**: regex/label heuristics try to pick out dates,
    amounts, account/policy numbers, and contact details from the extracted
-   text. If too few fields are found — e.g. a messy scan or unusual layout —
-   and `OLLAMA_BASE_URL`/`OLLAMA_MODEL` are set, the text is sent to your
-   Ollama server with a prompt asking it to return the same fields as JSON,
-   and any fields it finds fill in the gaps.
+   text. If they miss something important (see "When a document is sent"
+   below) and `OLLAMA_BASE_URL`/`OLLAMA_MODEL` are set, the text is sent to
+   your Ollama server with a prompt asking it to return the same fields as
+   JSON. Its answers fill the gaps and replace the rules' guesses, but not a
+   value the rules read next to a clear label.
 
 The Ollama fallback is optional and off by default (heuristics-only). If
 your app container can't resolve `localhost` to your host machine's Ollama
@@ -833,13 +834,28 @@ a trigger uses.
 An admin can optionally connect the household's own API key for a cloud AI provider —
 Anthropic Claude, Google Gemini, or OpenAI — from **Household settings → AI &
 privacy** (admin only). When configured, it's used as a third extraction stage: if the
-local heuristics can't confidently parse an uploaded document, the document's
+local heuristics miss something important in an uploaded document, the document's
 raw bytes (PDF or photo, not the OCR'd text) are sent directly to your chosen
 provider's API using your key, which generally extracts fields far more
 accurately than local OCR + heuristics, especially for unusual layouts. This
 takes priority over the Ollama fallback when both are configured. As with the
 existing auto-fill flow, extracted fields are only suggestions — you still
 review and correct them before saving.
+
+**When a document is sent.** Each scan is sent if any of these is true:
+
+- the built-in rules found fewer than two details
+- a contract, warranty or lease has no end date
+- a warranty has no description
+
+A missing title, or an item's missing name, is filled in when a document is
+sent, but doesn't send it by itself: the built-in rules can't read those.
+
+Opening the Inbox scans the documents waiting there. Hearth saves each answer
+in its database until the document is filed or discarded, so it's sent at most
+once for each type you try. It's sent again only if the request failed, or if
+you choose **Repeat scan**. Your provider may charge each time. Nothing is sent
+when no provider is configured.
 
 This requires the server to have `ENCRYPTION_KEY` set (see below); each user's
 key is encrypted at rest (AES-256-GCM) and is never displayed back after
@@ -1292,7 +1308,8 @@ queued: no reminders, no backups.
   app's connect screen.
 
 See [`PRIVACY.md`](PRIVACY.md) for what data the app handles and where it
-goes for each optional integration.
+goes for each optional integration. Help and the phone app link to the copy on
+`main`, so keep it up to date and don't move it.
 
 ## Mobile app: standalone unlock
 
@@ -1300,6 +1317,26 @@ Standalone mode in the iOS/Android shell is a one-time purchase handled by
 RevenueCat; connected mode is free. Store products, the RevenueCat project,
 where the public SDK keys go, sandbox testing and key rotation are covered in
 [`docs/mobile/revenuecat.md`](docs/mobile/revenuecat.md).
+
+## Mobile app: app lock
+
+Standalone mode has an optional app lock (Settings → App lock, off by
+default). Hearth then asks for Face ID, a fingerprint or the phone's passcode
+when it opens and after a minute in the background, and the app switcher shows
+a plain cover. On Android 12 and older this also blocks screenshots of Hearth.
+
+- It hides the screens. It doesn't add encryption: records are encrypted on
+  the phone with or without it.
+- Reminder notifications still name the record; how much of them shows on the
+  phone's lock screen is set in the phone's own settings.
+- "What's due in Hearth" only says that Hearth is locked, even just after you
+  unlocked it (see below).
+- If the phone's passcode is removed, Hearth opens without asking and says so,
+  and locks again once a passcode is set.
+- Connected mode isn't covered.
+
+The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
+`ios-shell/www/app.js`.
 
 ## Mobile app: Siri and Shortcuts (iOS)
 
@@ -1315,15 +1352,16 @@ Shortcuts app and work from Siri as soon as the app is installed:
 **"What's due in Hearth"** answers without opening the app, in standalone
 mode: what's overdue, then what's due in the next 30 days, up to five by name.
 The phone has to be unlocked. In connected mode it says to ask for "Show
-what's due in Hearth" instead.
+what's due in Hearth" instead. While app lock is on it only says "Hearth is
+locked. Open Hearth to see what's due.", and the file below isn't kept.
 
 The answer comes from a small file the app writes whenever it opens or a
 record changes, with one answer per day for the next month. A day or more
 after that, the answer says when it was last updated; after a month it asks
 you to open Hearth. The file holds record titles and dates outside the
 encrypted database, so iOS keeps it encrypted while the phone is locked, it is
-left out of iPhone backups, and it is deleted when you leave standalone mode
-or restore a backup. It stays in the app's own storage: no App Group is needed.
+left out of iPhone backups, and it is deleted when you leave standalone mode,
+restore a backup or turn on app lock. It stays in the app's own storage: no App Group is needed.
 
 English only. The other shortcuts only open a screen: they never read, say or
 save household data. If the app isn't ready for it (still on the mode picker,

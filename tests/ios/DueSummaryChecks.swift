@@ -22,11 +22,11 @@ struct DueSummaryChecks {
         defer { try? FileManager.default.removeItem(at: folder) }
         let sydney = TimeZone(identifier: "Australia/Sydney")!
         let clock = ISO8601DateFormatter()
-        func ask(_ time: String, _ zone: TimeZone = sydney) -> String {
-            DueSummary.answer(in: folder, now: clock.date(from: time)!, timeZone: zone)
+        func ask(_ time: String, _ zone: TimeZone = sydney, lock: Any? = nil) -> String {
+            DueSummary.answer(in: folder, now: clock.date(from: time)!, timeZone: zone, lockSetting: lock)
         }
         func store(_ text: String) throws { try Data(text.utf8).write(to: DueSummary.file(in: folder)) }
-        let summary = #"{"version":1,"generatedAt":"x","answers":{"2026-12-31":"Thursday","2027-01-01":"Friday 100% %@"},"otherwise":"Open Hearth"}"#
+        let summary = #"{"version":1,"generatedAt":"x","appLock":false,"answers":{"2026-12-31":"Thursday","2027-01-01":"Friday 100% %@"},"otherwise":"Open Hearth"}"#
 
         expect(ask("2026-12-31T12:00:00+11:00"), DueSummary.missing, "no summary")
         try DueSummary.clear(in: folder)
@@ -38,6 +38,18 @@ struct DueSummaryChecks {
         expect(ask("2027-01-02T00:00:00+11:00"), "Open Hearth", "after the last answer")
         expect(ask("2026-12-30T12:00:00+11:00"), "Open Hearth", "a clock set back before the first answer")
         expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, "left out of backups")
+
+        // App lock (#841): with it on, or in any doubt, no record is named.
+        let noon = "2026-12-31T12:00:00+11:00"
+        expect(ask(noon, lock: false), "Thursday", "app lock turned off")
+        expect(ask(noon, lock: true), DueSummary.locked, "app lock on, even with a summary left behind")
+        expect(ask(noon, lock: "?"), DueSummary.locked, "an app lock setting that isn't yes or no")
+        try store(summary.replacingOccurrences(of: "\"appLock\":false", with: "\"appLock\":true"))
+        expect(ask(noon), DueSummary.locked, "a summary that says app lock is on")
+        try store(summary.replacingOccurrences(of: "\"appLock\":false,", with: ""))
+        expect(ask(noon), DueSummary.locked, "a summary that doesn't say")
+        try DueSummary.clear(in: folder)
+        expect(ask(noon, lock: true), DueSummary.locked, "app lock on, with no summary")
 
         try store("{\"version\":1,")
         expect(ask("2026-12-31T12:00:00+11:00"), DueSummary.unreadable, "a cut-off file")

@@ -48,7 +48,7 @@ describe("demo seed (#553)", () => {
 
   it("gives the Due list overdue and due-soon entries on any day", async () => {
     await seedDemo(passwords);
-    const states = new Set((await whatsDue(new Set(MODULE_KEYS), 30)).map((item) => item.state));
+    const states = new Set((await whatsDue(30)).map((item) => item.state));
     expect(states).toContain("overdue");
     expect(states).toContain("due-soon");
   });

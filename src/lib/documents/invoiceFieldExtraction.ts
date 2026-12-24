@@ -4,9 +4,10 @@ import {
   findCost,
   findLabeledDate,
   findLabeledValue,
-  matchDate,
+  leadingDate,
   MAX_LABELED_LINE_LENGTH,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, isRealDay, KEY_FIELDS, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -55,17 +56,18 @@ function findProductDescription(text: string): string | undefined {
 const MANUFACTURER_PATTERN =
   /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
 
+// Labels clear enough to keep the rules' value over the AI's (#798). The spaces
+// are bounded so a line full of them stays cheap to check (#711).
+export const BRAND_LABEL = /\b(?:(?:manufacturer|brand)(?:\s{0,3}name)?(?=\s{0,3}[:#])|made by\b)/i;
+export const MODEL_LABEL = /model\s{0,3}(no\.?|number)?(?=\s{0,3}[:#])/i;
+export const SERIAL_LABEL = /(serial\s*(no\.?|number)?|s\/n|imei)/i;
+
 export function findManufacturer(text: string): string | undefined {
   return findLabeledValue(text, /(manufacturer|brand|made by)/i, MANUFACTURER_PATTERN);
 }
 
 const WARRANTY_END_LABEL =
   /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
-
-// A date with nothing but punctuation, a format hint or a weekday before it, so
-// "24 months from 14/11/2026" isn't an end date.
-const LEADING_DATE =
-  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
 
 // The date after the label, or alone at the start of the next line. A date
 // elsewhere on either line belongs to something else, such as the invoice.
@@ -76,8 +78,7 @@ function findWarrantyEndDate(text: string): string | undefined {
     if (!label) continue;
     const rest = lines[i].slice(label.index + label[0].length);
     const next = lines[i + 1] ?? "";
-    const date = LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
-    const iso = date ? matchDate(date[1]) : undefined;
+    const iso = leadingDate(/^[\s:]*$/.test(rest) ? next : rest);
     if (iso) return iso;
   }
   return undefined;
@@ -139,27 +140,6 @@ export function countFound(fields: ExtractedInvoiceFields): number {
   return FIELD_KEYS.filter((key) => key !== "warrantyEndDate" && Boolean(fields[key])).length;
 }
 
-function isRealDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
-}
-
-/**
- * The rules' answer with the AI's over it. The AI's warranty end date is kept
- * only if it's a real date, and not when it's just the purchase date plus the
- * printed length: that one is offered, never filled in (ADR 0004).
- */
-function withAiFields(heuristic: ExtractedInvoiceFields, ai: ExtractedInvoiceFields): ExtractedInvoiceFields {
-  const { warrantyEndDate, ...rest } = ai;
-  const merged = { ...heuristic, ...rest };
-  if (!warrantyEndDate || !isRealDay(warrantyEndDate)) return merged;
-  const { purchaseDate, warrantyMonths } = merged;
-  const workedOut =
-    purchaseDate !== undefined && isRealDay(purchaseDate) && warrantyMonths !== undefined
-      ? addMonths(purchaseDate, Number(warrantyMonths))
-      : null;
-  return warrantyEndDate === workedOut ? merged : { ...merged, warrantyEndDate };
-}
-
 const EXTRACTION_INSTRUCTIONS =
   "Extract product purchase details from this invoice or receipt as a single JSON object " +
   "with these optional keys: description (what the product is, e.g. '6kg Vented Dryer'), " +
@@ -184,11 +164,8 @@ async function llmExtract(text: string): Promise<ExtractedInvoiceFields | null> 
     if (!res.ok) return null;
 
     const data = (await res.json()) as { response?: string };
-    if (!data.response) return null;
-    const parsed = JSON.parse(data.response);
-    if (typeof parsed !== "object" || parsed === null) return null;
-
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    if (typeof data.response !== "string") return null;
+    return whitelistFields(parseJsonObject(data.response) ?? {}, FIELD_KEYS);
   } catch {
     return null;
   } finally {
@@ -200,43 +177,72 @@ async function byokExtract(
   byokUser: ByokUser,
   buffer: Buffer,
   mimeType: string,
-): Promise<ExtractedInvoiceFields | null> {
+): Promise<ExtractedInvoiceFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
-  if (!raw) return null;
-  const parsed = parseJsonObject(raw);
-  if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  if (raw === null || raw === undefined) return raw;
+  return whitelistFields(parseJsonObject(raw) ?? {}, FIELD_KEYS);
 }
 
-// Below this many matched fields, the regex pass is considered unreliable
-// (e.g. an unusual layout or noisy OCR) and worth retrying with an LLM.
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedInvoiceFields> = {
+  description: /(product|item)\s{0,3}(name|description)?(?=\s{0,3}[:#])/i,
+  manufacturer: BRAND_LABEL,
+  model: MODEL_LABEL,
+  serialNumber: SERIAL_LABEL,
+  purchaseDate: PURCHASE_DATE_LABEL,
+  price: TOTAL_LABEL,
+  warrantyEndDate: WARRANTY_END_LABEL,
+};
+
+/**
+ * The rules' answer with the AI's over it. The AI's warranty end date is
+ * dropped when it's just the purchase date plus the printed length: that one
+ * is offered, never filled in (ADR 0004).
+ */
+function withAiFields(
+  text: string,
+  heuristic: ExtractedInvoiceFields,
+  ai: ExtractedInvoiceFields,
+): ExtractedInvoiceFields {
+  const merged = mergeAiFields(text, heuristic, ai, CLEAR_LABELS);
+  const { warrantyMonths } = heuristic;
+  if (heuristic.warrantyEndDate || warrantyMonths === undefined) return merged;
+  // From either purchase date: the AI may have read a different one.
+  const workedOut = [merged.purchaseDate, ai.purchaseDate].some(
+    (date) => date && isRealDay(date) && addMonths(date, Number(warrantyMonths)) === merged.warrantyEndDate,
+  );
+  return workedOut ? { ...merged, warrantyEndDate: undefined } : merged;
+}
 
 export async function extractInvoiceFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none"; ai?: AiOutcome }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.WARRANTY)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
+  // The cloud provider's reply decides the outcome, if it was asked.
+  let reply: object | null | undefined;
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
+    reply = byok;
     if (byok && Object.keys(byok).length > 0) {
-      return { fields: withAiFields(heuristic, byok), source: "byok" };
+      return { fields: withAiFields(text, heuristic, byok), source: "byok" };
     }
   }
 
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
+    if (reply === undefined) reply = llm;
     if (llm && Object.keys(llm).length > 0) {
-      return { fields: withAiFields(heuristic, llm), source: "llm" };
+      return { fields: withAiFields(text, heuristic, llm), source: "llm" };
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  return { fields: heuristic, source: "heuristic", ai: aiOutcome(reply) };
 }

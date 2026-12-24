@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
 import { turnWebhooksOff } from "../webhooks";
 
 // #811: an empty dashboard offers everyday tasks, starting with car insurance.
@@ -15,7 +16,7 @@ let vehiclesEnabled: number;
 let restoreWebhooks = async () => {};
 
 test.beforeAll(async () => {
-  db = createClient({ url: DATABASE_URL });
+  db = openTestDb();
   const member = await db.execute({ sql: "SELECT role FROM users WHERE email = ?", args: [MEMBER_EMAIL] });
   memberRole = String(member.rows[0].role);
   const vehicles = await db.execute("SELECT enabled FROM module_enablements WHERE key = 'VEHICLES'");

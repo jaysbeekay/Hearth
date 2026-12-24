@@ -97,7 +97,10 @@ export default async function AiSettingsPage({
         <Card as="section" className="space-y-4">
           <div>
             <h2 className={sectionHeadingClass()}>Local AI (Ollama)</h2>
-            <p className="text-xs text-muted mt-0.5">Used as a fallback extraction backend when no cloud AI key is set</p>
+            <p className="text-xs text-muted mt-0.5">
+              Sent the text of a document, not the file, in the same cases as AI document extraction
+              below, when that isn&apos;t set up or gives no answer
+            </p>
           </div>
           <OllamaForm action={saveOllamaSettings} current={{ baseUrl: ollama.baseUrl, model: ollama.model }} />
         </Card>
@@ -106,10 +109,24 @@ export default async function AiSettingsPage({
           <div>
             <h2 className={sectionHeadingClass()}>AI document extraction</h2>
             <p className="text-xs text-muted mt-0.5">
-              Bring your own API key to send uploaded documents to a cloud AI provider for
-              higher-accuracy field extraction, shared by the whole household. Leave this unset to
-              keep using the built-in local extraction only.
+              Add your own API key to have an AI provider fill in what Hearth&apos;s own rules miss, for
+              the whole household. Without one, nothing is sent to a cloud AI.
             </p>
+            <div className="mt-3 text-sm">
+              <p>When someone scans a document, the whole file is sent to your provider if:</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                <li>Hearth&apos;s rules found fewer than two details</li>
+                <li>a contract, warranty or lease has no end date</li>
+                <li>a warranty has no description</li>
+              </ul>
+              <p className="mt-2">A missing title is filled in too, but doesn&apos;t send a document by itself.</p>
+              <p className="mt-2">
+                Opening the Inbox scans the documents waiting there. Hearth saves each answer until the
+                document is filed or discarded, so it&apos;s sent at most once for each type you
+                try. It&apos;s sent again only if the request to your provider failed, or if you choose
+                Repeat scan. Your provider may charge each time.
+              </p>
+            </div>
           </div>
           <AiSettingsForm
             provider={(aiProvider || null) as AiProviderId | null}

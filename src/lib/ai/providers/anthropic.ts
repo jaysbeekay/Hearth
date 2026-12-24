@@ -1,4 +1,4 @@
-import { PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
+import { errorReply, PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
 
 // Sends the raw PDF/image bytes to Anthropic's Messages API so Claude reads
@@ -27,10 +27,11 @@ export const callAnthropic: ProviderCall = async ({ apiKey, model, buffer, mimeT
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return errorReply(res);
 
     const json = (await res.json()) as { content?: { type: string; text?: string }[] };
-    return json.content?.find((block) => block.type === "text")?.text ?? null;
+    if (!json.content) return null;
+    return json.content.find((block) => block.type === "text")?.text ?? "";
   } catch {
     return null;
   } finally {

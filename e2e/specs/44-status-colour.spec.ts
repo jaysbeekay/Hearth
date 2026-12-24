@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 import { openFormSections } from "../formSections";
 import { turnWebhooksOff } from "../webhooks";
 
@@ -12,10 +12,9 @@ import { turnWebhooksOff } from "../webhooks";
 test.use({ storageState: ADMIN_AUTH_FILE });
 
 // "Not configured" only shows while the household has no Reminder channel.
-const db = createClient({ url: DATABASE_URL });
+const db = openTestDb();
 let restoreWebhooks = async () => {};
 test.beforeAll(async () => {
-  await db.execute("PRAGMA busy_timeout = 5000");
   restoreWebhooks = await turnWebhooksOff(db);
 });
 test.afterAll(async () => {

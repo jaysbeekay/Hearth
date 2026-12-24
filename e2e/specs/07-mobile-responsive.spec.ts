@@ -1,6 +1,6 @@
-import { createClient } from "@libsql/client";
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { openFormSections } from "../formSections";
 
 test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 }, hasTouch: true });
@@ -71,7 +71,7 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   const latestId = await upload(filename);
   // File the first upload as an older version of the second, the column
   // supersedeDocumentCommand writes, so the indented version row shows too.
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   await db.execute({ sql: "UPDATE documents SET supersedesId = ? WHERE id = ?", args: [olderId, latestId] });
   db.close();
   const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });

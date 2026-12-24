@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 
 // #860: the saved message covered the "Save changes" bar in Settings, so
 // saving again meant waiting for it to go or closing it first.
@@ -34,7 +34,7 @@ async function expectToastClearOfBar(page: Page, where: string) {
 
 /** Gives the household an Assistant, as specs 57 and 60 do through Settings, without a server behind it. */
 async function turnAssistantOn() {
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   try {
     for (const [key, value] of [["assistant.enabled", "true"], ["chat.provider", "OLLAMA"]]) {
       await db.execute({
