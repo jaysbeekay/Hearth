@@ -10,3 +10,18 @@ import { DATABASE_URL } from "./env";
 export function openTestDb(): Client {
   return createClient({ url: DATABASE_URL, timeout: 5000 });
 }
+
+/**
+ * #939 — a member an admin adds with a password must choose their own at
+ * first sign-in. Specs that add a member only as a fixture for something
+ * else call this, so the member signs straight in; 18-auth-flows.spec.ts
+ * covers the forced change itself.
+ */
+export async function skipForcedPasswordChange(email: string): Promise<void> {
+  const db = openTestDb();
+  try {
+    await db.execute({ sql: "UPDATE users SET mustChangePassword = 0 WHERE email = ?", args: [email] });
+  } finally {
+    db.close();
+  }
+}

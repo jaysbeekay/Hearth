@@ -306,11 +306,13 @@ export async function createUser(
         passwordHash,
         role: parsed.data.role,
         preferredCurrency: await newMemberCurrency(),
+        // #939 — the admin knows this password, so the member replaces it first.
+        mustChangePassword: true,
       },
     });
 
     revalidatePath("/settings/users");
-    return { success: `${parsed.data.name} was added.` };
+    return { success: `${parsed.data.name} was added. They'll choose their own password when they first sign in.` };
   }
 
   const parsed = createUserSchema.safeParse({
@@ -483,6 +485,56 @@ export async function updateMemberRole(
   return { success: "Role updated." };
 }
 
+/**
+ * #939 — an admin sets a new temporary password for a member who is locked
+ * out, when the household has no email to send a reset link. Treated like a
+ * reset: every session and push device is signed out and passkeys are
+ * removed (#703), and the member must choose their own password at the next
+ * sign-in. Two-factor stays on, so this doesn't let an admin past it.
+ */
+export async function setMemberPassword(
+  userId: string,
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (session?.user.role !== "ADMIN") {
+    return { error: "Only admins can set a member's password." };
+  }
+  if (session.user.id === userId) {
+    return { error: "Change your own password from My account." };
+  }
+  if (await isSmtpConfigured()) {
+    return { error: "Email is set up, so ask them to use \"Forgot your password?\" on the sign-in page." };
+  }
+
+  const parsed = resetPasswordSchema.safeParse({ password: formData.get("password") });
+  if (!parsed.success) {
+    return { ...issueState(parsed.error) };
+  }
+
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
+  if (!target) return { error: "User not found." };
+
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+    }),
+    prisma.pushSubscription.deleteMany({ where: { userId } }),
+    prisma.passkeyCredential.deleteMany({ where: { userId } }),
+  ]);
+  await logSecurityEvent({
+    type: "PASSWORD_SET_BY_ADMIN",
+    userId,
+    email: target.email,
+    detail: `by ${session.user.id}; signed out everywhere, push devices and passkeys removed`,
+  });
+  revalidatePath("/settings/users");
+  return { success: `New password set. ${target.name} will choose their own when they next sign in.` };
+}
+
 export async function updateNotificationPreferences(
   _prevState: ActionState,
   formData: FormData,
@@ -566,6 +618,11 @@ export async function changePassword(
   if (!confirmation.ok) {
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
   }
+  // #939 — replacing a temporary password with itself would leave the admin
+  // knowing it.
+  if (user.mustChangePassword && (await bcrypt.compare(parsed.data.newPassword, user.passwordHash))) {
+    return { error: "Choose a password different from the temporary one.", field: "newPassword" };
+  }
 
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
@@ -579,7 +636,7 @@ export async function changePassword(
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     }),
     prisma.pushSubscription.deleteMany({ where: { userId: user.id } }),
   ]);
@@ -761,7 +818,7 @@ async function setPasswordWithToken(
     if (claimed.count !== 1) return false;
     await tx.user.update({
       where: { id: token.userId },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     });
     // #375 — a reset is for a lost or stolen password: stop push on every
     // device that was signed in with it. Invitations share this path; a new

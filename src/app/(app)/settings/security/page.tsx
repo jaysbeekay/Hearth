@@ -25,6 +25,7 @@ const EVENT_LABELS: Record<SecurityEventType, string> = {
   PASSWORD_RESET_EMAIL_FAILED: "Password reset email failed to send",
   PASSWORD_RESET_COMPLETED: "Password reset completed",
   PASSWORD_RESET_LINK_CREATED: "Password reset link created on the server",
+  PASSWORD_SET_BY_ADMIN: "Password set by an admin",
   TOTP_DISABLED: "Two-factor authentication disabled",
   ROLE_CHANGED: "Role changed",
   USER_DELETED: "User removed",

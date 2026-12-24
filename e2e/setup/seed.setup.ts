@@ -11,6 +11,7 @@ import {
   MEMBER_PASSWORD,
   type Fixtures,
 } from "../env";
+import { skipForcedPasswordChange } from "../db";
 
 // Runs before the seed below, while setup is still open (#808).
 setup("setup suggests the region's currency, or asks for one", async ({ browser }) => {
@@ -80,6 +81,7 @@ setup("seed admin + member users and a sample trip", async ({ page, browser }) =
   await page.locator("#password").fill(MEMBER_PASSWORD);
   await page.locator("main button[type=submit]").click();
   await expect(page.locator("body")).toContainText(MEMBER_EMAIL);
+  await skipForcedPasswordChange(MEMBER_EMAIL);
 
   // Seed a trip with one segment so later specs have a stable target
   // instead of each having to create their own trip.

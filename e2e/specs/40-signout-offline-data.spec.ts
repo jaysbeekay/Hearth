@@ -1,6 +1,6 @@
 import { test, expect, request as playwrightRequest, type Browser, type Page } from "@playwright/test";
 import type { Client } from "@libsql/client";
-import { openTestDb } from "../db";
+import { openTestDb, skipForcedPasswordChange } from "../db";
 import { ADMIN_AUTH_FILE, BASE_URL } from "../env";
 
 // #424 — signing out (or a different user signing in) must leave nothing
@@ -210,6 +210,7 @@ test.describe("sign-out clears offline data (#424)", () => {
       await page.locator("#role").selectOption(role);
       await page.locator("form:has(#password) button[type=submit]").click();
       await expect(page.locator("main")).toContainText(`${name} was added.`);
+      await skipForcedPasswordChange(email);
     }
     await context.close();
   });

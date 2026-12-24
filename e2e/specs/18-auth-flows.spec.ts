@@ -153,4 +153,68 @@ test.describe("password reset and invitation flows", () => {
       await cleanup();
     }
   });
+
+  // #939 — a password the admin chose is replaced at first sign-in, and an
+  // admin can set a new one for a locked-out member, which asks again.
+  test("a member must replace an admin-chosen password, at first sign-in and after an admin sets a new one", async ({
+    page: adminPage,
+    browser,
+  }) => {
+    const email = "temp-939@e2e.local";
+    const db = openTestDb();
+    await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [email] });
+    const { context, page } = await signedOutPage(browser);
+
+    async function signIn(password: string, landing: RegExp) {
+      await page.goto("/login");
+      await page.locator("#email").fill(email);
+      await page.locator("#password").fill(password);
+      await Promise.all([page.waitForURL(landing), page.getByRole("button", { name: "Sign in", exact: true }).click()]);
+    }
+
+    async function replace(current: string, next: string) {
+      await page.locator("#currentPassword").fill(current);
+      await page.locator("#newPassword").fill(next);
+      await page.getByRole("button", { name: "Update password" }).click();
+    }
+
+    try {
+      await adminPage.goto("/settings/users");
+      await adminPage.locator("#name").fill("Temp Password Member");
+      await adminPage.locator("#email").fill(email);
+      await adminPage.locator("#password").fill("AdminChose!939");
+      await adminPage.locator("form:has(#password) button[type=submit]").click();
+      await expect(adminPage.locator("main")).toContainText("Temp Password Member was added.");
+
+      await signIn("AdminChose!939", /\/change-password$/);
+      await expect(page.getByRole("heading", { name: "Choose your own password", level: 1 })).toBeVisible();
+      await page.goto("/contracts");
+      await expect(page).toHaveURL(/\/change-password$/);
+
+      await replace("AdminChose!939", "AdminChose!939");
+      await expect(page.locator("main")).toContainText("Choose a password different from the temporary one.");
+      await replace("AdminChose!939", "MyOwnPassw0rd!939");
+      await page.waitForURL(/\/login\?passwordChanged=1/);
+      await signIn("MyOwnPassw0rd!939", /\/dashboard$/);
+      await page.goto("/change-password");
+      await expect(page).toHaveURL(/\/dashboard$/);
+
+      // The member forgets it; the admin sets a new one.
+      await adminPage.goto("/settings/users");
+      const row = adminPage.locator("li", { hasText: email });
+      await row.getByRole("button", { name: "Set new password" }).click();
+      await row.getByLabel("New temporary password for Temp Password Member").fill("AdminAgain!939");
+      await row.getByRole("button", { name: "Set password" }).click();
+      await expect(row).toContainText("New password set.");
+
+      // Their open session ends, and the next sign-in asks again.
+      await page.goto("/dashboard");
+      await expect(page).toHaveURL(/\/login/);
+      await signIn("AdminAgain!939", /\/change-password$/);
+    } finally {
+      await context.close();
+      await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [email] });
+      db.close();
+    }
+  });
 });

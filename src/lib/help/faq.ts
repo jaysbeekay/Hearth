@@ -25,7 +25,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
       },
       {
         q: "How do I invite another household member?",
-        a: "From [[Household settings → Members]]. If email (SMTP) is configured, they get an invite link that expires after 48 hours and set their own password. Otherwise, you set a temporary password for them directly. There's no public sign-up — every account is invited by an admin.",
+        a: "From [[Household settings → Members]]. If email (SMTP) is configured, they get an invite link that expires after 48 hours and set their own password. Otherwise, you set a temporary password for them directly, and they choose their own the first time they sign in. There's no public sign-up — every account is invited by an admin.",
       },
       {
         q: "What's the difference between Admin, Member, and Read-only roles?",

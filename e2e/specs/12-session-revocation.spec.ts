@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD } from "../env";
+import { skipForcedPasswordChange } from "../db";
 
 // #168: sessions are JWTs, and the role was stamped into the token at sign-in
 // and never revisited. A demoted or deleted account therefore kept whatever
@@ -31,6 +32,7 @@ test("a role change invalidates the target's existing session", async ({ browser
   await adminPage.locator("#password").fill(TEMP_PASSWORD);
   await adminPage.locator("form:has(#password) button[type=submit]").click();
   await expect(adminPage.locator("body")).toContainText(TEMP_EMAIL);
+  await skipForcedPasswordChange(TEMP_EMAIL);
 
   // That user signs in and holds a live session.
   const victimContext = await browser.newContext();
@@ -86,6 +88,7 @@ test("a read-only member can delete their own account, and is signed out everywh
   await adminPage.locator('form:has(#password) select[name="role"]').selectOption("READONLY");
   await adminPage.locator("form:has(#password) button[type=submit]").click();
   await expect(adminPage.locator("body")).toContainText(email);
+  await skipForcedPasswordChange(email);
 
   // The only admin is told to make someone else an admin, with no form.
   await adminPage.goto("/settings#delete-account");

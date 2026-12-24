@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openTestDb } from "../db";
+import { openTestDb, skipForcedPasswordChange } from "../db";
 import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { openFormSections } from "../formSections";
 
@@ -684,6 +684,7 @@ test.describe("fixed mobile UI never covers controls (#401)", () => {
     await adminPage.locator("form:has(#password) select#role").selectOption("READONLY");
     await adminPage.locator("form:has(#password) button[type=submit]").click();
     await expect(adminPage.locator("body")).toContainText(email);
+    await skipForcedPasswordChange(email);
 
     // Empty storage state: this file's test.use() would otherwise hand the
     // new context the admin session too.

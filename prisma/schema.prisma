@@ -81,6 +81,8 @@ enum SecurityEventType {
   PASSWORD_RESET_COMPLETED
   // #810 — written by scripts/reset-password.mjs, not the app.
   PASSWORD_RESET_LINK_CREATED
+  // #939 — an admin set a new temporary password for a member.
+  PASSWORD_SET_BY_ADMIN
   TOTP_DISABLED
   ROLE_CHANGED
   USER_DELETED
@@ -208,6 +210,9 @@ model User {
   // role change. Every JWT carries the value it was minted with; a mismatch
   // invalidates the token (see the jwt callback in src/lib/auth.ts).
   sessionVersion        Int                  @default(0)
+  // #939 — set when an admin chose this password (new member without email,
+  // or "Set new password"); the member must replace it before using the app.
+  mustChangePassword    Boolean              @default(false)
   // SHA-256 of the iCal feed token, never the token itself. Kept on the
   // original column name so no data migration is needed for the rename.
   icalTokenHash         String?              @unique @map("icalToken")

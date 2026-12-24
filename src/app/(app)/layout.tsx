@@ -27,6 +27,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!session?.user) {
     redirect("/login");
   }
+  // #939 — a password an admin chose is replaced before anything else.
+  if (session.user.mustChangePassword) {
+    redirect("/change-password");
+  }
 
   // Icon components can't cross the server/client boundary as props, so we
   // only pass the enabled module keys down and let Sidebar/BottomNav build

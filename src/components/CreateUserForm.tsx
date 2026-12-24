@@ -49,8 +49,12 @@ export function CreateUserForm({ smtpConfigured }: { smtpConfigured: boolean }) 
             type="password"
             required
             minLength={8}
+            aria-describedby="password-hint"
             className={inputClass}
           />
+          <p id="password-hint" className="text-xs text-muted">
+            They choose their own password the first time they sign in.
+          </p>
         </div>
       )}
       <div className="space-y-1">

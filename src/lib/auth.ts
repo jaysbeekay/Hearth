@@ -42,15 +42,21 @@ const nextAuth = NextAuth({
     // page and server action calls auth() from here, which is what actually
     // gates data.
     jwt: async ({ token, user }) => {
-      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number };
+      const appToken = token as typeof token & {
+        role?: Role;
+        sub?: string;
+        sv?: number;
+        mustChangePassword?: boolean;
+      };
 
       if (user) {
         appToken.role = user.role;
         const fresh = await prisma.user.findUnique({
           where: { id: user.id },
-          select: { sessionVersion: true },
+          select: { sessionVersion: true, mustChangePassword: true },
         });
         appToken.sv = fresh?.sessionVersion ?? 0;
+        appToken.mustChangePassword = fresh?.mustChangePassword ?? false;
         return appToken;
       }
 
@@ -58,7 +64,7 @@ const nextAuth = NextAuth({
 
       const current = await prisma.user.findUnique({
         where: { id: appToken.sub },
-        select: { role: true, sessionVersion: true },
+        select: { role: true, sessionVersion: true, mustChangePassword: true },
       });
 
       // Account deleted, or the session was explicitly invalidated by a
@@ -67,6 +73,9 @@ const nextAuth = NextAuth({
 
       // Pick up role changes that didn't warrant invalidation.
       appToken.role = current.role;
+      // #939 — read fresh each time, so the (app) layout's redirect to
+      // /change-password ends as soon as the password is replaced.
+      appToken.mustChangePassword = current.mustChangePassword;
       return appToken;
     },
     // Sign-up is invite-only (every User row is admin-created with a

@@ -7,6 +7,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Security
+
+- **A temporary password has to be replaced** (#939). A member an admin adds
+  without email (SMTP) set up now chooses their own password the first time
+  they sign in, before they can use the app, and can't keep the temporary one.
+  Members who were added before this update aren't asked.
+- **Admins can set a new password for a locked-out member** (#939), from
+  Household settings → Members, when the household has no email set up. It
+  signs the member out everywhere, removes their passkeys, keeps two-factor
+  on, asks them to choose their own password at the next sign-in, and is
+  recorded in the Security log.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
