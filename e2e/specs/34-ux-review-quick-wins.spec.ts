@@ -47,6 +47,9 @@ test("#370: contract status lives in the overflow menu, not the header", async (
 
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as cancelled", exact: true }).first().click();
+  // #938 — the way out doesn't say "Cancel" in a dialog about cancelling.
+  await expect(page.getByRole("alertdialog").getByRole("button", { name: "Keep contract", exact: true })).toBeVisible();
+  await expect(page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" }).click();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
 });

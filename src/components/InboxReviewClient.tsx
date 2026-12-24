@@ -1087,6 +1087,8 @@ export function InboxReviewClient({
                       disabled={row.status === "saving"}
                       onUse={(day) => {
                         editRow(doc.id, { product: { ...row.product, warrantyEndDate: day } });
+                        // The offer goes once taken: keep the keyboard's place.
+                        document.getElementById(`${doc.id}-warrantyEndDate`)?.focus();
                       }}
                     />
                   </RowField>
