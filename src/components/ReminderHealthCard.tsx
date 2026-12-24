@@ -123,8 +123,11 @@ export function ReminderHealthCard({
 }) {
   const entries = givenEntries ?? (health ? [{ health, testTarget }] : []);
   if (entries.length === 0) return null;
-  // Delivery is household-wide: every entry shares the same channels.
-  const { channels, deliveryReady } = entries[0].health;
+  // Every entry shares the same channels: those that reach this member (#800).
+  const { channels, deliveryReady, memberState } = entries[0].health;
+  const onlyOthers = memberState === "others-only";
+  // They turned reminder emails off themselves, so that's no warning (#800).
+  const off = memberState === "off";
   const anyEnabled = entries.some((e) => e.health.enabled);
 
   return (
@@ -140,12 +143,12 @@ export function ReminderHealthCard({
           )}
           {title}
         </h2>
-        {!deliveryReady && (
+        {!deliveryReady && !off && (
           <UnlessOnForThisPhone className="text-sm" offLabel={NOTIFICATIONS_OFF}>
             <p className="flex items-center gap-1.5 text-sm text-warning">
               <AlertTriangle size={16} className="shrink-0" aria-hidden />
               <span>
-                Reminders can&apos;t be delivered yet.{" "}
+                {onlyOthers ? "Other members get reminders, but you don't yet." : "Reminders can't be delivered yet."}{" "}
                 <Link href={TURN_ON_REMINDERS.href} className={inlineLinkClass}>
                   {TURN_ON_REMINDERS.label}
                 </Link>
@@ -187,7 +190,9 @@ export function ReminderHealthCard({
                 {deliveryReady ? (
                   channelSummary(channels)
                 ) : (
-                  <UnlessOnForThisPhone label="This phone" offLabel="This phone">{channelSummary(channels)}</UnlessOnForThisPhone>
+                  <UnlessOnForThisPhone label="This phone" offLabel="This phone">
+                    {onlyOthers || off ? "None for you" : channelSummary(channels)}
+                  </UnlessOnForThisPhone>
                 )}
               </dd>
             </div>
@@ -199,10 +204,12 @@ export function ReminderHealthCard({
                     <CheckCircle2 size={16} className="text-success" aria-hidden />
                     Ready
                   </>
+                ) : off ? (
+                  <UnlessOnForThisPhone>Off for you</UnlessOnForThisPhone>
                 ) : (
                   <UnlessOnForThisPhone>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />
-                    Not configured
+                    {onlyOthers ? "Not set up for you" : "Not configured"}
                   </UnlessOnForThisPhone>
                 )}
               </dd>

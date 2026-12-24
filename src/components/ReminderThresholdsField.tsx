@@ -49,7 +49,7 @@ export function thresholdsHint(value: string, householdDefault: string, before: 
   // household default's when it has none, so "1.5" reads as the default.
   const own = wholeDays(value);
   const days = own.length > 0 ? own : wholeDays(householdDefault);
-  if (days.length === 0) return "No Reminders will be sent.";
+  if (days.length === 0) return "No reminders will be sent.";
   const windowDays = Math.max(...days);
   return `Reminders ${describeThresholds(days)} before ${before} · shows in Needs attention from ${windowDays} ${
     windowDays === 1 ? "day" : "days"
@@ -83,7 +83,7 @@ export function ReminderThresholdsField({
   const [custom, setCustom] = useState(() => (initialPreset === "custom" ? (defaultValue ?? "") : ""));
   const value = preset === "custom" ? custom : (PRESET_VALUES.get(preset) ?? "");
   const defaultDays = wholeDays(householdDefault);
-  const defaultLabel = `Default (${defaultDays.length > 0 ? `${describeThresholds(defaultDays)} before` : "no Reminders"})`;
+  const defaultLabel = `Default (${defaultDays.length > 0 ? `${describeThresholds(defaultDays)} before` : "no reminders"})`;
 
   const options: { preset: Preset; label: string }[] = [
     { preset: "default", label: defaultLabel },

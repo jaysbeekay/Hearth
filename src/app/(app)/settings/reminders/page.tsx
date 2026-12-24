@@ -34,7 +34,7 @@ export default async function ReminderSettingsPage() {
     getReminderConfig(),
     isAppSettingSet("smtp.password"),
     isAppSettingSet("ntfy.token"),
-    getHouseholdReminderHealth(),
+    getHouseholdReminderHealth(session.user.id),
   ]);
 
   return (

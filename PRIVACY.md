@@ -24,10 +24,12 @@ GitHub and never set a password, set one with Forgot password first. This remove
 sign-in details, passkeys, two-factor authentication, notifications, calendar
 feed, preferences and Assistant chats from your server. The household's
 records and documents stay, because they belong to the household; the ones
-you added say "Added by a former member". The
-Security log keeps your email address, and backups made before then still
-contain your account until your administrator's retention setting removes
-them. The only admin has to make someone else an admin first.
+you added say "Added by a former member". The Security log keeps your email address for 90 days, then replaces it with
+"Deleted member". An attempt to sign in with your address after that is
+logged like one with any unknown address. Existing backups are not changed:
+each keeps what it had, including your account if it was made before, until
+your administrator's retention setting removes it. The same applies when an
+admin removes you. The only admin has to make someone else an admin first.
 
 ## The Android/iOS app specifically
 
