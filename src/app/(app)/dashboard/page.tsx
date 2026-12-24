@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { TripCard } from "@/components/TripCard";
 import { AddEntryPicker } from "@/components/AddEntryPicker";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import { getCalendarEvents, MAX_UPCOMING_DAYS } from "@/lib/calendarEvents";
 import { monthlySpend } from "@/lib/spend";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
@@ -44,7 +45,7 @@ import { uploadHref } from "@/lib/uploadOrigin";
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const [enabledModules, { preferredCurrency, region }, session, activeReminderChannels] =
+  const [enabledModules, { preferredCurrency, region, dateFormat }, session, activeReminderChannels] =
     await Promise.all([
       getEnabledModuleKeys(),
       getUserPreferences(),
@@ -149,6 +150,13 @@ export default async function DashboardPage() {
   });
 
   const isEmpty = contracts.length === 0 && products.length === 0;
+  // #943 — an empty Due list names what comes next, as an empty Upcoming does,
+  // but never a Snoozed record: Snoozing is asking not to hear about it yet.
+  const nextEvent =
+    attention.due.length === 0
+      ? (await getCalendarEvents(enabledModules, due, addDays(due.today, MAX_UPCOMING_DAYS))).find((event) => !event.snoozedUntil)
+      : null;
+
   const canWrite = sessionCanWrite(session);
 
   return (
@@ -208,7 +216,18 @@ export default async function DashboardPage() {
 
       <section className="space-y-3">
         <h2 className={sectionHeadingClass()}>Needs attention</h2>
-        <NeedsAttentionQueue due={attention.due} housekeeping={attention.housekeeping} canWrite={canWrite} />
+        <NeedsAttentionQueue
+          due={attention.due}
+          housekeeping={attention.housekeeping}
+          canWrite={canWrite}
+          next={
+            nextEvent && {
+              title: nextEvent.title,
+              href: nextEvent.href,
+              date: formatDate(`${nextEvent.date}T00:00:00.000Z`, dateFormat),
+            }
+          }
+        />
       </section>
 
       {enabledModules.has("TRAVEL") && upcomingTrips.length > 0 && (

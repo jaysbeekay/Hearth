@@ -11,7 +11,7 @@ import { SnoozeButton } from "@/components/SnoozeButton";
 import type { AttentionItem } from "@/lib/needsAttention";
 import { ONLY_THIS_PHONE } from "@/lib/notifications/reminderSummary";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, emptyStateClass, tapAreaClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, tapAreaClass } from "@/lib/ui";
 
 // Same key NotificationNudgeBanner used, so a household that already
 // dismissed that banner doesn't see the equivalent queue row reappear.
@@ -25,11 +25,14 @@ export function NeedsAttentionQueue({
   due,
   housekeeping,
   canWrite = true,
+  next,
 }: {
   due: AttentionItem[];
   housekeeping: AttentionItem[];
   /** False for a READONLY member: rows stay links to the record, without their action buttons (#400). */
   canWrite?: boolean;
+  /** #943 — the first dated entry ahead, shown while nothing is Due. */
+  next?: { title: string; href: string; date: string } | null;
 }) {
   return (
     <div className="space-y-6">
@@ -38,9 +41,18 @@ export function NeedsAttentionQueue({
           Due <span className="font-normal text-muted">({due.length})</span>
         </h3>
         {due.length === 0 ? (
-          <p className={emptyStateClass()}>
-            Nothing due.
-          </p>
+          <div className={emptyStateClass("space-y-1")}>
+            <p>Nothing due.</p>
+            {next && (
+              <p>
+                Next is{" "}
+                <Link href={next.href} className={inlineLinkClass}>
+                  {next.title}
+                </Link>{" "}
+                on {next.date}.
+              </p>
+            )}
+          </div>
         ) : (
           <AttentionList items={due} canWrite={canWrite} />
         )}

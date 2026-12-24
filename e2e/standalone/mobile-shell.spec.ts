@@ -4925,7 +4925,7 @@ test.describe("standalone Snooze (#914)", () => {
   const ute = { id: "ute", label: "Work Ute", rego_expiry: "2099-06-10", insurance_expiry: null, next_service_due: null, reminder_days_before: "7,1", updated_at };
 
   // Opens the app at `now` (the phone's clock) with only these records.
-  async function open(page: ShellPage, now: string, rows: { contracts?: Row[]; products?: Row[]; vehicles?: Row[] }) {
+  async function open(page: ShellPage, now: string, rows: Record<string, Row[]>) {
     await page.addInitScript((rows) => {
       Object.assign((window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable, { contracts: [], products: [], vehicles: [], contract_terms: [], properties: [], rental_agreements: [], ...rows });
     }, rows);
@@ -4946,6 +4946,25 @@ test.describe("standalone Snooze (#914)", () => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await view(page).locator(`button[data-nav="${screen}"]`).click();
   };
+
+  // #943 — as the web dashboard: an empty Needs attention names what comes next.
+  test("an empty Needs attention names the next dated entry, across the new year (#943)", async ({ page }) => {
+    // 08:00 on 31 December in Brisbane is still 30 December in UTC.
+    // The Ute is nearer, but Snoozed: Snoozing is asking not to hear about it yet.
+    const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).not.toContainText("coming due will appear here");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
+    await open(page, "2098-12-31T08:00:00+10:00", { trips: [], trip_segments: [] });
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Contracts, warranties, registration and insurance coming due will appear here.");
+    await expect(view(page)).not.toContainText("Next is");
+  });
 
   test("the presets take a record out of Needs attention until their day", async ({ page }) => {
     // 08:00 on 10 June in Brisbane is still 9 June in UTC.

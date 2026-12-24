@@ -3124,6 +3124,8 @@ function renderDashboard() {
     ...cache.inboxDocuments.filter((doc) => doc.status === "NEEDS_REVIEW"),
   ];
   const attention = buildAttentionItems();
+  // #943 — as the web dashboard: an empty list names the first dated entry ahead that isn't Snoozed.
+  const nextEvent = attention.length === 0 ? calendarEvents().find((event) => !event.inProgress && !event.snoozedUntil) : null;
   const monthlySpend = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
   const inventoryValue = moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
   const propertyValue = moduleEnabled("properties") ? activeRows(cache.properties).reduce((sum, row) => sum + (Number(row.estimated_value) || 0), 0) : 0;
@@ -3174,7 +3176,7 @@ function renderDashboard() {
         <button class="subtle-button" data-nav="records">View records</button>
       </div>
       <div class="list">
-        ${attention.length === 0 ? empty("Nothing due", "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+        ${attention.length === 0 ? empty("Nothing due", nextEvent ? `Next is ${nextEvent.title} on ${readableDate(nextEvent.date)}.` : "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
       </div>
     </section>
 
