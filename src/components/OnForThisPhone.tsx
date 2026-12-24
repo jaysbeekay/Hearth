@@ -1,7 +1,12 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { deviceRemindersAvailable, deviceRemindersUser } from "@/lib/nativeReminders";
+import {
+  deviceNotificationsOff,
+  deviceRemindersAvailable,
+  deviceRemindersUser,
+  watchDeviceNotifications,
+} from "@/lib/nativeReminders";
 
 // #796 — Phone reminders are scheduled by the phone itself and the server
 // isn't told, so only the phone knows they're on. The signed-in member comes
@@ -15,17 +20,24 @@ export function MemberIdProvider({ userId, children }: { userId: string; childre
 // They're turned on and off on another page, so each mount reads them afresh.
 const subscribe = () => () => {};
 
+/** Whether the phone's own Settings have notifications off for Hearth (#898). False in a browser. */
+export function useDeviceNotificationsOff(): boolean {
+  return useSyncExternalStore(watchDeviceNotifications, deviceNotificationsOff, () => false);
+}
+
 /**
  * "On for this phone" (or `label`) where the signed-in member's Phone reminders are on
- * here; otherwise `children`, which say Reminders aren't set up. The server
+ * here, or `offLabel` while the phone's Settings have notifications off; otherwise `children`, which say Reminders aren't set up. The server
  * render can't know, so it says the same as a browser.
  */
 export function UnlessOnForThisPhone({
   label = "On for this phone",
+  offLabel = "Off in the phone's Settings",
   className,
   children,
 }: {
   label?: string;
+  offLabel?: string;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -35,5 +47,6 @@ export function UnlessOnForThisPhone({
     () => userId != null && deviceRemindersAvailable() && deviceRemindersUser() === userId,
     () => false,
   );
-  return on ? <span className={className}>{label}</span> : <>{children}</>;
+  const off = useDeviceNotificationsOff();
+  return on ? <span className={className}>{off ? offLabel : label}</span> : <>{children}</>;
 }

@@ -174,6 +174,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
+- **The phone app says when notifications are off in the phone's Settings**
+  (#898). If you turned on reminders for your phone and later turned off
+  Hearth's notifications in the phone's own Settings, Hearth went on saying
+  reminders were on. It now says notifications are off and where to turn them
+  on, in standalone mode too. Once they're back on, opening Hearth schedules
+  your reminders again. In a browser, Turn on reminders notices when
+  notifications are blocked or allowed again without a reload.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in
@@ -204,6 +211,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Dashboard buttons stay inside their card on a small phone** (#897). On a
   320px wide screen a row with several buttons, such as Cancel, Snooze and
   Renew, ran past the card's edge. The buttons now wrap onto a second line.
+- **Fields and small controls are easier to tap on a phone** (#838). On a
+  touch screen, text fields and menus are 44px tall instead of 36px, and
+  checkboxes, document links and buttons, tabs, "Details" and other links
+  that stand on their own have a tap area of at least 44px that doesn't
+  reach over the next one. With a mouse nothing changes.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

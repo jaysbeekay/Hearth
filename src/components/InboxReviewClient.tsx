@@ -24,7 +24,7 @@ import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { currencyLabel, currencyOptions } from "@/components/CurrencySelect";
-import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
   | "NEEDS_CLASSIFICATION"
@@ -87,7 +87,7 @@ function ReadOnlyInboxList({ docs }: { docs: InboxDocSummary[] }) {
       {docs.map((doc) => (
         <Card key={doc.id} as="li" className="space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline">
+            <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
               <FileText size={16} className="shrink-0 text-muted" />
               <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
             </a>
@@ -671,7 +671,7 @@ export function InboxReviewClient({
                 Stack them below sm and let the metadata wrap instead. */}
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-                <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline">
+                <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
                   <FileText size={16} className="shrink-0 text-muted" />
                   <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                 </a>
@@ -720,7 +720,7 @@ export function InboxReviewClient({
                         Matches {KIND_LABELS[match.kind] ?? match.kind}:{" "}
                       </span>
                       {match.ownerHref ? (
-                        <Link href={match.ownerHref} className="font-medium text-accent hover:underline">
+                        <Link href={match.ownerHref} className="font-medium text-accent hover:underline pointer-coarse:inline-block pointer-coarse:min-w-11 pointer-coarse:py-3">
                           {match.filename}
                         </Link>
                       ) : (

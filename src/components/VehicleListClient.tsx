@@ -21,8 +21,9 @@ import {
   type ListFilters,
 } from "@/lib/recordFilters";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
-import { emptyStateClass, cardGridClass, mergeClasses } from "@/lib/ui";
+import { emptyStateClass, cardGridClass, mergeClasses, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
+import { cn } from "@/lib/utils";
 
 type VehicleWithCount = VehicleModel & { _count: { items: number }; contracts: CoveringContractRow[] };
 
@@ -88,7 +89,7 @@ export function VehicleListClient({ vehicles, archivedVehicles = [], filters, co
             onClick={() => {
               router.push("/vehicles");
             }}
-            className="text-xs text-muted underline hover:text-foreground"
+            className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
           </button>

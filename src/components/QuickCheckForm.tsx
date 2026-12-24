@@ -57,7 +57,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
             <input type="hidden" name={`${prefix}version`} value={record.version} />
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <Link href={record.href} className="block truncate text-sm font-medium hover:underline">
+                <Link href={record.href} className="block truncate text-sm font-medium hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
                   {record.title}
                 </Link>
                 {record.subtitle && <p className="truncate text-xs text-muted">{record.subtitle}</p>}
