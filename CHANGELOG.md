@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
 - **The web app looks more like Hearth** (#953). Sign-in and setup show the
   Hearth flame and name, drawn from the app icon, which the sidebar and phone
   header now use too. The name and page titles are set in Fraunces, a serif
@@ -24,6 +32,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages do ("$1,716,279.17"), and other currencies with their code.
 
 ### Fixed
+
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
 - **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick

@@ -50,6 +50,10 @@ test("Global Search's old-term aliases surface every contract/product of that ty
   await page.getByRole("combobox").fill("warranty");
   await expect(page.getByText(productDescription)).toBeVisible();
   await expect(page.getByText(contractTitle)).not.toBeVisible();
+  // #940 — under the heading the navigation uses.
+  const results = page.getByRole("listbox");
+  await expect(results.getByText("Warranties", { exact: true })).toBeVisible();
+  await expect(results.getByText("Products", { exact: true })).toHaveCount(0);
 
   // New term "purchase" does the same.
   await page.getByRole("combobox").fill("purchase");
