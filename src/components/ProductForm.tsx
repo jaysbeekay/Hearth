@@ -145,6 +145,7 @@ export function ProductForm({
 
   // #789 — before anything is typed, the value the field starts with.
   const endDate = dates?.end ?? effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate);
+  const purchaseDate = dates?.purchase ?? effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate);
 
   function applyExtractedFields(fields: ExtractedFields) {
     applyIfEmpty(descriptionRef.current, fields.description);
@@ -324,7 +325,7 @@ export function ProductForm({
           />
           {!endDate && <EndDateNote id="warrantyEndDate-note" />}
           <WarrantyLengthOffer
-            purchaseDate={dates?.purchase ?? ""}
+            purchaseDate={purchaseDate}
             endDate={endDate}
             months={warrantyMonths}
             onUse={(day) => {
