@@ -129,8 +129,8 @@ function ReadOnlyInboxList({ docs }: { docs: InboxDocSummary[] }) {
 export interface InboxDocSummary {
   id: string;
   filename: string;
-  mimeType: string;
   size: number;
+  mimeType: string;
   uploadedAt: string;
   downloadHref: string;
   // Set for documents ingested by email (#195) — never for web uploads.
@@ -720,8 +720,6 @@ export function InboxReviewClient({
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {/* #942 — check the scanned values against the document without leaving the form. */}
-                <DocumentPreviewButton labelled href={doc.downloadHref} filename={doc.filename} mimeType={doc.mimeType} />
                 <select
                   aria-label={`File ${doc.filename} as`}
                   value={row.type}
@@ -746,6 +744,16 @@ export function InboxReviewClient({
                   <X size={16} />
                 </button>
               </div>
+            </div>
+
+            {/* #942 — the file, over the form, to check the scanned values against. */}
+            <div className="mb-3 empty:hidden">
+              <DocumentPreviewButton
+                href={doc.downloadHref}
+                filename={doc.filename}
+                mimeType={doc.mimeType}
+                label="View document"
+              />
             </div>
 
             {isDuplicatePending && (

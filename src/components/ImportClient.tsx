@@ -21,6 +21,7 @@ import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, 
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
+import { isBrowserViewableImage } from "@/lib/documents/documentList";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
@@ -733,8 +734,6 @@ export function ImportClient({
                         {row.file.name}
                       </span>
                     </div>
-                    {/* #942 — check the scanned values against the document without leaving the form. */}
-                    <DocumentPreviewButton labelled file={row.file} filename={row.file.name} mimeType={row.file.type} />
                     <div className="ml-auto flex shrink-0 items-center gap-2">
                       {row.status === "saved" ? (
                         <span className="flex items-center gap-1 text-xs text-success">
@@ -786,6 +785,21 @@ export function ImportClient({
                       )}
                     </div>
                   </div>
+
+                  {/* #942 — the picked photo, over the form, to check the scanned values against.
+                      Not a PDF: it isn't stored yet, so it could only be framed from a blob: URL,
+                      which Safari and every iPhone draw blank (inlineView.ts). The Inbox, which
+                      frames the stored file, shows PDFs too. */}
+                  {row.status !== "saved" && isBrowserViewableImage(row.file.type) && (
+                    <div className="mb-3 empty:hidden">
+                      <DocumentPreviewButton
+                        file={row.file}
+                        filename={row.file.name}
+                        mimeType={row.file.type}
+                        label="View document"
+                      />
+                    </div>
+                  )}
 
                   {row.status === "scanning" && (
                     <p role="status" className="flex items-center gap-2 text-sm text-muted">
