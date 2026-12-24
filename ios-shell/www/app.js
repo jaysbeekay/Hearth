@@ -479,7 +479,6 @@ const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
 const mobileView = $("mobile-view");
 const viewTitle = $("view-title");
-const viewKicker = $("view-kicker");
 const backButton = $("back-button");
 const switchModeButton = $("switch-mode-button");
 
@@ -2644,7 +2643,7 @@ async function showPaywall({ checkFailed = false } = {}) {
   try {
     const pkg = await fetchStandalonePackage();
     if (pkg) {
-      priceEl.textContent = `${pkg.product.priceString} — one-time purchase, unlocks forever on this device.`;
+      priceEl.textContent = `${pkg.product.priceString}, paid once. Unlocks standalone mode on this device for good.`;
       buyButton.disabled = false;
     } else {
       priceEl.textContent = "This purchase isn't available right now. Try again later.";
@@ -3102,7 +3101,6 @@ async function render() {
     form: state.form?.type === "contractRenewal" ? "Renew contract" : state.form?.type === "snooze" ? "Snooze" : state.form?.id ? "Edit record" : "Add record",
   };
   viewTitle.textContent = titleMap[route] ?? "Hearth";
-  viewKicker.textContent = route === "dashboard" ? "Standalone" : "Private local records";
   const canGoBack = hasBack(route);
   backButton.classList.toggle("is-hidden", !canGoBack);
   backButton.toggleAttribute("aria-hidden", !canGoBack);
@@ -3131,6 +3129,11 @@ async function render() {
   mobileView.focus({ preventScroll: true });
 }
 
+function attentionSummary(count) {
+  if (count === 0) return "Nothing needs attention.";
+  return count === 1 ? "1 thing needs a look." : `${count} things need a look.`;
+}
+
 function renderDashboard() {
   const activeContracts = cache.contracts.filter((row) => row.status === "ACTIVE");
   const docsNeedingReview = [
@@ -3152,9 +3155,8 @@ function renderDashboard() {
   const vehiclesMissingInfo = moduleEnabled("vehicles") ? activeRows(cache.vehicles).filter((row) => missingInfo("vehicles", row)).length : 0;
   return `
     <section class="hero-card">
-      <p class="kicker">Today</p>
       <h2>What needs attention</h2>
-      <p>${attention.length > 0 ? `${attention.length} item${attention.length === 1 ? "" : "s"} need a look.` : "Everything tracked locally looks calm."}</p>
+      <p>${attentionSummary(attention.length)}</p>
     </section>
     ${renderLegacyBackupNotice({ dashboard: true })}
     ${renderBackupNudge()}
@@ -3219,18 +3221,13 @@ function renderMore() {
     { title: "Spending", copy: "Monthly and yearly household cost view.", nav: "spend" },
     { title: "Upcoming", copy: "Renewals, warranties, trips and vehicle dates coming up.", nav: "calendar" },
     { title: "Reminders", copy: "What Hearth reminds you about, and when.", nav: "reminders" },
-    { title: "Import", copy: "Upload documents into the standalone inbox.", nav: "import" },
-    { title: "Assistant", copy: "Search-style local assistant for records on this phone.", nav: "assistant" },
+    { title: "Import", copy: "Add documents to the Inbox.", nav: "import" },
+    { title: "Assistant", copy: "Ask about the records on this phone.", nav: "assistant" },
     { title: "Recently deleted documents", copy: "Restore documents from Trash.", nav: "trash" },
-    { title: "Settings", copy: "Mode, storage, modules and standalone limitations.", nav: "settings" },
-    { title: "Help", copy: "Mobile guidance, privacy model, import limits and connected-mode notes.", nav: "help" },
+    { title: "Settings", copy: "Mode, storage, modules and backups.", nav: "settings" },
+    { title: "Help", copy: "How Hearth works on this phone.", nav: "help" },
   ];
   return `
-    <section class="hero-card">
-      <p class="kicker">0.16 baseline tools</p>
-      <h2>More Hearth</h2>
-      <p>Standalone keeps these workflows private on this phone. Connected mode still opens the full self-hosted web app.</p>
-    </section>
     <section>
       <div class="section-title">
         <h2>Modules</h2>
@@ -3270,9 +3267,8 @@ function renderSpend() {
   const rows = spendRows(activeContracts);
   return `
     <section class="hero-card">
-      <p class="kicker">Spending</p>
       <h2>${escapeHtml(money(monthly, currency) ?? `${currency} 0`)} / month</h2>
-      <p>Estimated from active contract billing frequencies saved on this phone. Amounts are summarised in your standalone default currency label; Hearth does not perform FX conversion offline.</p>
+      <p>Estimated from the active contracts on this phone. Amounts in other currencies are added as they are, not converted.</p>
     </section>
     <section class="grid-2">
       ${miniCard("Annualised contracts", money(monthly * 12, currency) ?? `${currency} 0`, "Recurring estimate")}
@@ -3312,8 +3308,7 @@ function renderCalendar() {
   const events = all.slice(0, CALENDAR_LIMIT);
   return `
     <section class="hero-card">
-      <p class="kicker">Upcoming</p>
-      <h2>${all.length} date${all.length === 1 ? "" : "s"} on the radar</h2>
+      <h2>${all.length} date${all.length === 1 ? "" : "s"} coming up</h2>
       <p>Renewals, warranties, registration, insurance, trips and bookings from local records.</p>
     </section>
     <section class="list">
@@ -3418,7 +3413,6 @@ function renderReminders() {
   const scheduleable = reminderNotifications().length;
   return `
     <section class="hero-card">
-      <p class="kicker">Reminders</p>
       <h2>${ready.length} reminder${ready.length === 1 ? "" : "s"} ready</h2>
       <p>${LocalNotifications ? "Hearth can remind you with notifications on this phone." : "This build can show reminder dates, but the native notifications plugin is unavailable."}</p>
     </section>
@@ -3716,7 +3710,7 @@ function reminderDeliverySummary(health) {
     parts.push(`Last scheduled ${readableDate(health.lastScheduled.sent_at)} (${health.lastScheduled.threshold_days ?? "?"}d)`);
   }
   if (health.lastFailure) {
-    parts.push(`Last failure ${readableDate(health.lastFailure.sent_at)}${health.lastFailure.error ? ` — ${health.lastFailure.error}` : ""}`);
+    parts.push(`Last failure ${readableDate(health.lastFailure.sent_at)}${health.lastFailure.error ? `: ${health.lastFailure.error}` : ""}`);
   }
   return parts.length > 0 ? parts.join(" · ") : "No local delivery history yet.";
 }
@@ -3918,9 +3912,8 @@ async function pendingStandaloneReminderCount() {
 function renderImport() {
   return `
     <section class="hero-card">
-      <p class="kicker">Import</p>
       <h2>Bring records into Hearth</h2>
-      <p>Standalone stores imports privately on this device. Import documents to the inbox, or open a Wealth portfolio to import broker CSV trades.</p>
+      <p>Imports stay on this phone. Add documents to the Inbox, or open a Wealth portfolio to import broker CSV trades.</p>
     </section>
     ${renderInboxImportSection()}
     <section class="card form-card">
@@ -3954,9 +3947,8 @@ function renderAssistant() {
   const results = assistantResults();
   return `
     <section class="hero-card">
-      <p class="kicker">Private local assistant</p>
       <h2>Ask about records on this phone</h2>
-      <p>This standalone assistant does local lookup only. Streaming AI chat and proposed actions remain connected-mode features.</p>
+      <p>This searches the records on this phone. AI chat needs a Hearth server.</p>
     </section>
     <section class="search-row">
       <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “registration”, “portfolio”, or a provider…" />
@@ -3979,7 +3971,7 @@ function renderAssistantHints() {
 
 function renderHelp() {
   const helpItems = [
-    ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server — the full household app, users, integrations and server automation — is always free."],
+    ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server is always free. That gives you the full household app, with users, integrations and server automation."],
     ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or the Documents page to import a file first and file it later."],
     ["Documents", "Standalone stores PDF, Word and image files in app-protected storage and keeps document metadata in encrypted SQLite."],
     ["Reminders", "Standalone can schedule phone reminders for contracts, warranties, vehicles and leases. Reminders by email or ntfy, a free notification app, need a server."],
@@ -3989,9 +3981,8 @@ function renderHelp() {
   ];
   return `
     <section class="hero-card">
-      <p class="kicker">Help</p>
       <h2>Using Hearth on mobile</h2>
-      <p>This phone-first shell mirrors the 0.16 household workflows where they make sense locally, and points you to connected mode for server-only features.</p>
+      <p>How Hearth works on this phone, and what needs a Hearth server.</p>
     </section>
     <section class="list">
       ${helpItems.map(([title, copy]) => `<article class="record-card"><h3>${escapeHtml(title)}</h3><p class="card-meta">${escapeHtml(copy)}</p></article>`).join("")}
@@ -4022,7 +4013,6 @@ function renderSettings() {
   ];
   return `
     <section class="hero-card">
-      <p class="kicker">Standalone settings</p>
       <h2>Private on this device</h2>
       <p>Standalone mode uses encrypted native SQLite and app-protected file storage. Nothing is shared unless you switch to a self-hosted server.</p>
     </section>
@@ -4032,7 +4022,7 @@ function renderSettings() {
         ${detailLine("Current mode", "Standalone")}
         ${detailLine("Profile", defaultDisplayName())}
         ${detailLine("Default currency", defaultCurrency())}
-        ${detailLine("Sharing", "Off — records stay on this device")}
+        ${detailLine("Sharing", "Off. Records stay on this device.")}
         ${detailLine("Storage", "Encrypted SQLite plus protected document files")}
         ${detailLine("Phone reminders", state.notificationsOff ? "Off in the phone's Settings" : LocalNotifications ? `${state.localRemindersEnabled ? "On" : "Off"}${state.pendingNotificationCount == null ? "" : ` · ${state.pendingNotificationCount} pending`}` : "Unavailable in this build")}
       </div>
@@ -4070,7 +4060,7 @@ function renderSettings() {
     ${renderAppLockCard()}
     ${renderBackupSettings()}
     <section class="card form-card">
-      <h2>Connected-only baseline features</h2>
+      <h2>Needs a Hearth server</h2>
       <div class="detail-grid">
         ${detailLine("Users, passkeys, 2FA", "Available from the self-hosted web app.")}
         ${detailLine("Server reminder channels", "Email and ntfy (a free notification app) need a server. Phone reminders are handled on this phone.")}
@@ -5339,9 +5329,8 @@ function renderDetail() {
   const docs = latestDocuments(docsFor(ownerType, id));
   return `
     <section class="hero-card">
-      <p class="kicker">${escapeHtml(typeLabel(type))}</p>
       <h2>${escapeHtml(recordTitle(type, row))}</h2>
-      <p>${escapeHtml(recordMeta(type, row) || "Private standalone record")}</p>
+      <p>${escapeHtml(recordMeta(type, row) || "Saved on this phone")}</p>
     </section>
     ${renderNeedsReviewBanner(type, row)}
     ${renderSnoozedNotice(type, row)}
@@ -6123,7 +6112,7 @@ function formFields(type, row) {
         <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
-        <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review — hold reminders until confirmed</label>
+        <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review (holds reminders until confirmed)</label>
         ${moduleEnabled("vehicles") ? `<label>Linked vehicle<select name="vehicleId"><option value="">Not linked</option>${cache.vehicles.map((vehicle) => `<option value="${escapeAttr(vehicle.id)}" ${vehicle.id === (row ? row.vehicle_id : state.form?.parentId) ? "selected" : ""}>${escapeHtml(recordTitle("vehicles", vehicle))}</option>`).join("")}</select></label>` : ""}
         <label>Contact email<input name="contactEmail" type="email" value="${escapeAttr(row?.contact_email)}" /></label>
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
@@ -6145,7 +6134,7 @@ function formFields(type, row) {
         <p class="muted" data-no-end-date ${row?.warranty_end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
         <label>Price<input name="price" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.price)}" data-amount value="${escapeAttr(moneyInputValue(row?.price, row?.currency))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
-        <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review — hold reminders until confirmed</label>
+        <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review (holds reminders until confirmed)</label>
         ${propertyPickerOrHint(propertyId)}
         <label>Notes<textarea name="notes">${escapeHtml(row?.notes)}</textarea></label>
       </div>
@@ -6368,7 +6357,7 @@ function propertyPickerOrHint(propertyId) {
   }
   if (moduleEnabled("properties")) {
     return `
-      <div class="field-hint">No properties yet — <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
+      <div class="field-hint">No properties yet, so <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
     `;
   }
   return `
@@ -6854,7 +6843,7 @@ async function importTradesFromCsv(portfolioId, file) {
   const text = await file.text();
   const rows = parseTradesCsvText(text);
   if (rows.length === 0) throw new Error("No valid BUY or SELL trades found in the CSV.");
-  if (rows.length > MAX_IMPORTED_TRADES) throw new Error(`That file has ${rows.length} trades — import at most ${MAX_IMPORTED_TRADES} at a time.`);
+  if (rows.length > MAX_IMPORTED_TRADES) throw new Error(`That file has ${rows.length} trades. Import at most ${MAX_IMPORTED_TRADES} at a time.`);
 
   let imported = 0;
   let skipped = 0;
