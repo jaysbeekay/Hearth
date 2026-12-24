@@ -194,6 +194,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   If you turned your own reminder emails off, you aren't warned:
   "Turn on reminders" just says "Reminders are off for you", with a link to
   turn them on.
+- **The current tenant is the one on the latest lease** (#880). If you entered
+  an older tenancy after the running one, the MCP server and the Assistant
+  named the past tenant, and the Tenancy page marked that lease as Current. In
+  the phone app without a server, a property's page could show the lease that
+  ends first. All of them now go by the lease that started latest, and show no
+  current tenant for a Property that is Archived or that you don't rent out.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

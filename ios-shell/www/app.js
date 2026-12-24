@@ -5113,10 +5113,7 @@ function renderDetail() {
 function renderPropertyRentalSummary(propertyId) {
   const agreements = cache.rentalAgreements.filter((item) => item.property_id === propertyId);
   const statements = cache.rentalStatements.filter((item) => item.property_id === propertyId);
-  const activeAgreement = agreements.find((item) => {
-    const end = daysUntil(item.lease_end);
-    return end == null || end >= 0;
-  }) ?? agreements[0];
+  const activeAgreement = agreements.find(isCurrentTenancy);
   const annualRent = activeAgreement ? Number(activeAgreement.weekly_rent || 0) * 52 : 0;
   const netIncome = statements.reduce((sum, item) => sum + (Number(item.net_amount) || 0), 0);
   return `
@@ -5125,7 +5122,7 @@ function renderPropertyRentalSummary(propertyId) {
         <h2>Tenancy</h2>
       </div>
       <div class="detail-grid">
-        ${detailLine("Current lease", activeAgreement ? recordMeta("rentalAgreements", activeAgreement) : "No lease captured")}
+        ${detailLine("Current lease", activeAgreement ? recordMeta("rentalAgreements", activeAgreement) : agreements.length > 0 ? "No current lease" : "No lease captured")}
         ${detailLine("Annualised rent", money(annualRent, activeAgreement?.currency ?? defaultCurrency()) ?? `${defaultCurrency()} 0`)}
         ${detailLine("Statements", `${statements.length} statement${statements.length === 1 ? "" : "s"}`)}
         ${detailLine("Tracked net income", money(netIncome, statements[0]?.currency ?? defaultCurrency()) ?? `${defaultCurrency()} 0`)}
