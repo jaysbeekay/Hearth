@@ -7,6 +7,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
+
+- **Warranty length (months)** (#941). When a warranty has no end date yet,
+  type the length printed on the receipt ("24") beside Warranty end date, on
+  the Add and Edit warranty form and on both upload review cards. With a
+  purchase date, Hearth offers the end date it gives, and fills it in only
+  when you take it; without one, it says a purchase date is needed. The length
+  is only a calculator and isn't saved. A scanned length still fills it in.
+
 ### Changed
 
 - **Contracts and Warranties show as rows on a computer** (#952). From 1024px
@@ -16,6 +26,60 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   tablets keep the cards, with the same search, filters and chips. A
   recurring cost sorts by what it comes to a month. Swipe to delete stays on
   the cards; on the rows, delete from the record's page.
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
+- **The web app looks more like Hearth** (#953). Sign-in and setup show the
+  Hearth flame and name, drawn from the app icon, which the sidebar and phone
+  header now use too. The name and page titles are set in Fraunces, a serif
+  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
+  are gone, with a gap between the groups instead. Kinds, types and places
+  and informational states (ETF, Media, Living room, Latest, Snoozed, Admin
+  only) are plain grey text rather than pills, so pills mark states that need
+  action. AI settings has a chip icon instead of
+  sparkles. Wealth and Spending show the household's own currency as other
+  pages do ("$1,716,279.17"), and other currencies with their code.
+
+### Fixed
+
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
+- **Contracts saved from an upload now have a billing frequency and renewal
+  type** (#937). Upload documents and the Inbox review ask for both, and pick
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
+  every such contract had no frequency, so its cost was left out of the
+  monthly total and Spending, and it was always Manual renewal. A contract
+  with a cost but no frequency now says so on its page, with a link to add
+  one. On Spending, the line about contracts that renew manually now leads
+  with the Next 12 months total if they are renewed.
+
+### Security
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 
 ## [0.23.0] - 2026-12-24
 

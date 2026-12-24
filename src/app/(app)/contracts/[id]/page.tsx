@@ -26,7 +26,8 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
-import { AddEndDateCard } from "@/components/EndDateNote";
+import { contractMissingParts } from "@/lib/recordFilters";
+import { AddBillingFrequencyCard, AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
@@ -112,6 +113,8 @@ export default async function ContractDetailPage({
   const boundUpload = addDocumentAction.bind(null, "CONTRACT", contract.id);
   const statusAction = setContractStatus.bind(null, contract.id, cancelled ? "ACTIVE" : "CANCELLED");
   const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
+  // #938 — "Cancel" there would read as the action.
+  const statusDismissLabel = cancelled ? undefined : "Keep contract";
   const statusConfirmText = cancelled
     ? "Mark this contract as active again?"
     : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
@@ -194,6 +197,7 @@ export default async function ContractDetailPage({
                   action={statusAction}
                   confirmText={statusConfirmText}
                   actionLabel={statusLabel}
+                  dismissLabel={statusDismissLabel}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -261,6 +265,7 @@ export default async function ContractDetailPage({
                 action={statusAction}
                 confirmText={statusConfirmText}
                 actionLabel={statusLabel}
+                dismissLabel={statusDismissLabel}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />
@@ -326,6 +331,9 @@ export default async function ContractDetailPage({
       )}
       {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
         <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
+      )}
+      {contractMissingParts(contract).includes("No billing frequency") && (
+        <AddBillingFrequencyCard editHref={`/contracts/${contract.id}/edit#billingFrequency`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (

@@ -29,6 +29,13 @@ describe("document extraction heuristics", () => {
     expect(extractContract("Acme Insurance\nStart date: 2026-01-01\nEnd date: 2026-12-31\nRent is $500 per week")).toMatchObject({ startDate: "2026-01-01", endDate: "2026-12-31", cost: "500", billingFrequency: "WEEKLY" });
   });
 
+  it("reads a premium's billing frequency from its wording (#937)", () => {
+    const schedule = (premium: string) => `Acme Insure\n${premium}: R 1,245.50\nRenewal date: 1 March 2027`;
+    expect(extractContract(schedule("Monthly premium"))).toMatchObject({ cost: "1245.50", billingFrequency: "MONTHLY" });
+    expect(extractContract(schedule("Annual premium")).billingFrequency).toBe("ANNUALLY");
+    expect(extractContract(schedule("Premium")).billingFrequency).toBeUndefined();
+  });
+
   it("classifies inventory receipts and extracts price", () => {
     expect(extractInventory("Samsung\nLaptop purchase\nDate: 25/08/2026\nTotal: $999.00")).toMatchObject({ category: "ELECTRONICS", purchaseDate: "2026-08-25", purchasePrice: "999.00" });
   });

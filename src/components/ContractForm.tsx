@@ -26,7 +26,7 @@ import {
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
-import { EndDateNote, lacksNoticePeriod, NoticePeriodNote } from "@/components/EndDateNote";
+import { EndDateNote, lacksNoticePeriod, NO_BILLING_FREQUENCY_NOTE, NoticePeriodNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -389,7 +389,7 @@ export function ContractForm({
             htmlFor="billingFrequency"
             hint={
               costMissingFrequency
-                ? "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."
+                ? NO_BILLING_FREQUENCY_NOTE
                 : undefined
             }
           >

@@ -924,6 +924,46 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
 });
 
+test("standalone screens have no kicker above their titles and speak to the person (#947)", async ({ page }) => {
+  const upperCased = () =>
+    page.locator("#standalone-screen").evaluate((root) =>
+      [...root.querySelectorAll("*")]
+        .filter((el) => getComputedStyle(el).textTransform === "uppercase" && (el.textContent ?? "").trim() !== "")
+        .map((el) => (el.textContent ?? "").trim()),
+    );
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+  await expect(page.locator("#view-kicker")).toHaveCount(0);
+  await expect(page.locator(".mobile-header p")).toHaveCount(0);
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+  expect(await upperCased()).toEqual([]);
+
+  // A record's own screen has none either.
+  await page.locator("#mobile-view [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(page.locator("#mobile-view .hero-card h2")).toBeVisible();
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  await expect(page.getByRole("heading", { name: "More Hearth" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).not.toContainText("baseline");
+  for (const nav of ["spend", "calendar", "reminders", "import", "assistant", "settings", "help"]) {
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await expect(page.locator("#view-title")).not.toHaveText("More");
+    await expect(page.locator("#mobile-view .hero-card h2").first()).toBeVisible();
+    await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+    await expect(page.locator("#mobile-view")).not.toContainText(/baseline|0\.16|phone-first shell/);
+    expect(await upperCased()).toEqual([]);
+    await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  }
+
+  // The attention line agrees with its count.
+  const summary = (count: number) => page.evaluate((n) => (window as unknown as { attentionSummary: (n: number) => string }).attentionSummary(n), count);
+  expect(await summary(0)).toBe("Nothing needs attention.");
+  expect(await summary(1)).toBe("1 thing needs a look.");
+  expect(await summary(2)).toBe("2 things need a look.");
+});
+
 test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   for (const colorScheme of ["light", "dark"] as const) {
@@ -3361,8 +3401,13 @@ type RuleCases = {
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
-// text-heuristics-cost.test.ts (#910) and scanned-currency.test.ts (#920).
-const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json", "currency-scan-cases.json"];
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+const RUN_ELSEWHERE = [
+  "invoice-scan-cases.json",
+  "amount-scan-cases.json",
+  "currency-scan-cases.json",
+  "billing-frequency-scan-cases.json",
+];
 for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
@@ -4925,7 +4970,7 @@ test.describe("standalone Snooze (#914)", () => {
   const ute = { id: "ute", label: "Work Ute", rego_expiry: "2099-06-10", insurance_expiry: null, next_service_due: null, reminder_days_before: "7,1", updated_at };
 
   // Opens the app at `now` (the phone's clock) with only these records.
-  async function open(page: ShellPage, now: string, rows: { contracts?: Row[]; products?: Row[]; vehicles?: Row[] }) {
+  async function open(page: ShellPage, now: string, rows: Record<string, Row[]>) {
     await page.addInitScript((rows) => {
       Object.assign((window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable, { contracts: [], products: [], vehicles: [], contract_terms: [], properties: [], rental_agreements: [], ...rows });
     }, rows);
@@ -4946,6 +4991,47 @@ test.describe("standalone Snooze (#914)", () => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await view(page).locator(`button[data-nav="${screen}"]`).click();
   };
+
+  // #943 — as the web dashboard: an empty Needs attention names what comes next.
+  test("an empty Needs attention names the next dated entry, across the new year (#943)", async ({ page }) => {
+    // 08:00 on 31 December in Brisbane is still 30 December in UTC.
+    // The Ute is nearer, but Snoozed: Snoozing is asking not to hear about it yet.
+    const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).not.toContainText("coming due will appear here");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("with only Housekeeping in Needs attention, it still names what comes next (#943)", async ({ page }) => {
+    // Needs review is Housekeeping, not Due.
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
+    await expect(view(page)).toContainText("Needs review");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 2099-02-01.");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("a turned-off module's record is not what comes next, on the dashboard or in Upcoming (#943)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const prefs = (window as unknown as { Capacitor: { Plugins: { Preferences: { set(a: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences;
+      void prefs.set({ key: "hearth.mobile.enabledStandaloneModules", value: JSON.stringify([]) });
+    });
+    // The Ute is nearer than the Kettle, but Vehicles is off.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await goTo(page, "calendar");
+    await expect(view(page)).toContainText("Kettle");
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
+    // The harness has a Trip ahead, but a Trip is never Due.
+    await open(page, "2098-12-31T08:00:00+10:00", {});
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Contracts, warranties, registration and insurance coming due will appear here.");
+    await expect(view(page)).not.toContainText("Next is");
+  });
 
   test("the presets take a record out of Needs attention until their day", async ({ page }) => {
     // 08:00 on 10 June in Brisbane is still 9 June in UTC.

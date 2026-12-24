@@ -6,7 +6,7 @@ import { AuthError, CredentialsSignin } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { auth, signIn, signOut } from "@/lib/auth";
+import { auth, authIncludingPasswordChangeDue, signIn, signOut } from "@/lib/auth";
 import {
   changePasswordSchema,
   createUserSchema,
@@ -15,6 +15,7 @@ import {
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
+  setMemberPasswordSchema,
   setupSchema,
   updateMemberRoleSchema,
 } from "@/lib/validation/auth";
@@ -44,6 +45,7 @@ import { safeCallbackPath } from "@/lib/callbackUrl";
 import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
+import { CHANGE_PASSWORD_PATH } from "@/lib/passwordChangeDue";
 
 export type ActionState = {
   error?: string;
@@ -218,6 +220,15 @@ export async function login(
     };
   }
 
+  // #939 — straight to the change-password step, so that page has its own
+  // address: the proxy's redirect alone would show it under `redirectTo`'s.
+  // Only followed after a successful sign-in, so it says nothing to a
+  // guesser, and read below the throttle so a refused attempt costs no query.
+  const passwordChangeDue = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+    select: { mustChangePassword: true },
+  });
+  const landing = passwordChangeDue?.mustChangePassword ? CHANGE_PASSWORD_PATH : redirectTo;
   try {
     await signIn("credentials", {
       email: parsed.data.email,
@@ -228,7 +239,7 @@ export async function login(
       // try (and fail) to verify as a real code instead of treating it as
       // absent.
       ...(totpCode ? { totpCode } : {}),
-      redirectTo,
+      redirectTo: landing,
     });
   } catch (error) {
     // authorizeCredentials() has already counted and logged the failure.
@@ -304,13 +315,16 @@ export async function createUser(
         name: parsed.data.name,
         email: parsed.data.email,
         passwordHash,
+        // #939 — the admin knows this password, so the member has to
+        // replace it at first sign-in.
+        mustChangePassword: true,
         role: parsed.data.role,
         preferredCurrency: await newMemberCurrency(),
       },
     });
 
     revalidatePath("/settings/users");
-    return { success: `${parsed.data.name} was added.` };
+    return { success: `${parsed.data.name} was added. They'll choose their own password when they first sign in.` };
   }
 
   const parsed = createUserSchema.safeParse({
@@ -483,6 +497,84 @@ export async function updateMemberRole(
   return { success: "Role updated." };
 }
 
+/**
+ * #939 — an admin sets a new temporary password for a member or read-only
+ * user who can't sign in. The member is signed out everywhere and has to
+ * choose their own password at next sign-in; their passkeys and two-factor
+ * stay, and their open reset and invitation links stop working. The admin
+ * confirms with their own password. Another admin's password is never set here: that is the server's
+ * reset-password command (#810).
+ */
+export async function setMemberPassword(
+  userId: string,
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (session?.user.role !== "ADMIN") {
+    return { error: "Only admins can set a member's password." };
+  }
+  if (typeof userId !== "string" || !userId) return { error: "User not found." };
+  if (session.user.id === userId) {
+    return { error: "Change your own password in Settings." };
+  }
+
+  const parsed = setMemberPasswordSchema.safeParse({
+    password: formData.get("password"),
+    adminPassword: formData.get("adminPassword"),
+  });
+  if (!parsed.success) {
+    return { ...issueState(parsed.error) };
+  }
+
+  // A session alone mustn't be enough to take over a member's account
+  // (an unlocked device, a stolen cookie): the same check, throttle and
+  // wording as adding a passkey or turning on two-factor.
+  const confirmation = await confirmCurrentPassword(
+    session.user.id,
+    parsed.data.adminPassword,
+    await headers(),
+    "set a member's password",
+  );
+  if (!confirmation.ok) return { error: confirmation.error, field: "adminPassword" };
+
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  // One transaction, so a role change at the same moment can't turn the
+  // target into an admin between the check and the write.
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN") {
+      return { error: "An admin's password can't be set here. Use the server's reset-password command." };
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+    });
+    // #375 — signed out everywhere, so push stops on every device too.
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    // An open reset or invitation link would otherwise still set a password
+    // and clear the marker, undoing this. Only the temporary password works.
+    await tx.passwordResetToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return { email: target.email, name: target.name };
+  });
+  if (result.error !== undefined) return { error: result.error };
+
+  await logSecurityEvent({
+    type: "PASSWORD_CHANGED",
+    userId,
+    email: result.email,
+    detail: `temporary password set by an admin (${session.user.id})`,
+  });
+  revalidatePath("/settings/users");
+  return {
+    success: `${result.name} has a new temporary password. They'll choose their own when they next sign in.`,
+  };
+}
+
 export async function updateNotificationPreferences(
   _prevState: ActionState,
   formData: FormData,
@@ -542,7 +634,8 @@ export async function changePassword(
   _prevState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const session = await auth();
+  // #939 — the one action a member on a temporary password may use.
+  const session = await authIncludingPasswordChangeDue();
   if (!session?.user) return { error: "Not signed in." };
 
   const parsed = changePasswordSchema.safeParse({
@@ -567,6 +660,11 @@ export async function changePassword(
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
   }
 
+  // #939 — the admin who chose the temporary password still knows it.
+  if (user.mustChangePassword && parsed.data.newPassword === parsed.data.currentPassword) {
+    return { error: "Choose a password that's different from the temporary one.", field: "newPassword" };
+  }
+
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
   // the point being that a password change kicks out anyone who had the old
@@ -579,7 +677,7 @@ export async function changePassword(
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     }),
     prisma.pushSubscription.deleteMany({ where: { userId: user.id } }),
   ]);
@@ -761,7 +859,8 @@ async function setPasswordWithToken(
     if (claimed.count !== 1) return false;
     await tx.user.update({
       where: { id: token.userId },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      // #939 — a password set by link is the member's own.
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     });
     // #375 — a reset is for a lost or stolen password: stop push on every
     // device that was signed in with it. Invitations share this path; a new
@@ -893,7 +992,7 @@ export async function logout(pushEndpoint?: string) {
   const parsed = pushEndpointSchema.safeParse({ endpoint: pushEndpoint });
   if (parsed.success) {
     try {
-      const session = await auth();
+      const session = await authIncludingPasswordChangeDue();
       if (session?.user?.id) {
         await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
       }

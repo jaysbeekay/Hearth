@@ -145,6 +145,7 @@ export function ProductForm({
 
   // #789 — before anything is typed, the value the field starts with.
   const endDate = dates?.end ?? effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate);
+  const purchaseDate = dates?.purchase ?? effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate);
 
   function applyExtractedFields(fields: ExtractedFields) {
     applyIfEmpty(descriptionRef.current, fields.description);
@@ -156,7 +157,8 @@ export function ProductForm({
     applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
     applyScannedCurrency([priceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(priceRef.current, fields.price);
-    setWarrantyMonths(fields.warrantyMonths);
+    // A scan that found no length keeps one already typed.
+    if (fields.warrantyMonths) setWarrantyMonths(fields.warrantyMonths);
     readDates();
   }
 
@@ -324,12 +326,14 @@ export function ProductForm({
           />
           {!endDate && <EndDateNote id="warrantyEndDate-note" />}
           <WarrantyLengthOffer
-            purchaseDate={dates?.purchase ?? ""}
+            purchaseDate={purchaseDate}
             endDate={endDate}
             months={warrantyMonths}
             onUse={(day) => {
               if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
               readDates();
+              // The offer goes once taken: keep the keyboard's place.
+              warrantyEndDateRef.current?.focus();
             }}
           />
         </Field>

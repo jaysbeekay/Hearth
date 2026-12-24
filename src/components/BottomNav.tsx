@@ -176,8 +176,9 @@ export function BottomNav({
           </div>
           {overflowModules.length > 0 && (
             <>
-              <p className="mb-1.5 text-xs font-medium text-muted">Modules</p>
-              <div className="mb-3 grid grid-cols-3 gap-2">
+              {/* #953 — record types, then the views across them; spacing
+                  separates the groups instead of "Modules" and "Tools". */}
+              <div className="mb-4 grid grid-cols-3 gap-2">
                 {overflowModules.map(({ href, label, icon }) => (
                   <MoreLink
                     key={href}
@@ -192,7 +193,6 @@ export function BottomNav({
             </>
           )}
 
-          <p className="mb-1.5 text-xs font-medium text-muted">Tools</p>
           <div className="grid grid-cols-3 gap-2">
             {overflowTools.map(({ href, label, icon }) => (
               <MoreLink
