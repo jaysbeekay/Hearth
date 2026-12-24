@@ -206,7 +206,7 @@ export default async function RentalOverviewPage({
                             </span>
                           )}
                           {ag.id === current?.id && (
-                            <Pill className="ml-2">
+                            <Pill tone="plain" className="ml-2">
                               Current
                             </Pill>
                           )}

@@ -6,7 +6,7 @@ import { Pencil, Trash2, Plus } from "lucide-react";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
+import { formatCurrency, formatDate, formatNumber, mixedCurrencyOptions } from "@/lib/utils";
 import { refreshPricesForTickers, getPriceMap, fetchAndStorePriceHistory, getPriceHistory } from "@/lib/prices";
 import { deleteHolding, deleteTrade, restoreTrade } from "@/lib/actions/wealth";
 import { DocumentList } from "@/components/DocumentList";
@@ -16,6 +16,7 @@ import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { ASSET_CLASS_LABELS, TRADE_TYPE_LABELS, COST_METHOD_LABELS } from "@/lib/validation/wealth";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { costUsesTodaysRate, holdingUnitsAndCostIn, valueHolding } from "@/lib/wealth";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
 import { isCryptoHolding, priceCacheKey } from "@/lib/priceSource";
@@ -49,9 +50,10 @@ interface SvgChartProps {
   currency: string;
   dateFormat?: string;
   region?: string;
+  householdCurrency: string;
 }
 
-function PerformanceChart({ points, currency, dateFormat, region }: SvgChartProps) {
+function PerformanceChart({ points, currency, dateFormat, region, householdCurrency }: SvgChartProps) {
   if (points.length < 2) return null;
 
   const W = 600;
@@ -162,7 +164,7 @@ function PerformanceChart({ points, currency, dateFormat, region }: SvgChartProp
           fill="currentColor"
           fillOpacity="0.45"
         >
-          {formatCurrency(t.value, currency, 0, region, { showCode: true })}
+          {formatCurrency(t.value, currency, 0, region, mixedCurrencyOptions(currency, householdCurrency))}
         </text>
       ))}
 
@@ -193,7 +195,7 @@ export default async function HoldingPage({
   const { id: portfolioId, hId: holdingId } = await params;
   const canWrite = sessionCanWrite(await auth());
 
-  const [holding, { dateFormat, region }] = await Promise.all([
+  const [holding, { dateFormat, region }, householdCurrency] = await Promise.all([
     prisma.holding.findUnique({
       where: { id: holdingId },
       include: {
@@ -206,6 +208,7 @@ export default async function HoldingPage({
       },
     }),
     getUserPreferences(),
+    getHouseholdCurrency(),
   ]);
   if (!holding || holding.portfolioId !== portfolioId) {
     notFound();
@@ -325,7 +328,7 @@ export default async function HoldingPage({
         <Card>
           <p className="text-xs text-muted">Current price</p>
           <p className="mt-1 text-xl font-medium">
-            {currentPrice != null ? formatCurrency(currentPrice, currency, undefined, region, { showCode: true }) : <span className="text-muted">No price</span>}
+            {currentPrice != null ? formatCurrency(currentPrice, currency, undefined, region, mixedCurrencyOptions(currency, householdCurrency)) : <span className="text-muted">No price</span>}
           </p>
           {currentPrice != null && priceEntry?.changePct != null && (
             <p className={`text-xs ${priceEntry.changePct >= 0 ? "text-success" : "text-danger"}`}>
@@ -336,14 +339,14 @@ export default async function HoldingPage({
         <Card>
           <p className="text-xs text-muted">Market value</p>
           <p className="mt-1 text-xl font-medium">
-            {currentValue != null ? formatCurrency(currentValue, currency, undefined, region, { showCode: true }) : "—"}
+            {currentValue != null ? formatCurrency(currentValue, currency, undefined, region, mixedCurrencyOptions(currency, householdCurrency)) : "—"}
           </p>
         </Card>
         <Card>
           <p className="text-xs text-muted">Unrealised gain/loss</p>
           <p className={`mt-1 text-xl font-medium ${gainLoss == null ? "" : gainLoss >= 0 ? "text-success" : "text-danger"}`}>
             {gainLoss != null
-              ? `${gainLoss >= 0 ? "+" : ""}${formatCurrency(gainLoss, costCurrency, undefined, region, { showCode: true })}`
+              ? `${gainLoss >= 0 ? "+" : ""}${formatCurrency(gainLoss, costCurrency, undefined, region, mixedCurrencyOptions(costCurrency, householdCurrency))}`
               : unpricedReason === "NO_FX"
                 ? <span className="text-muted">No exchange rate</span>
                 : "—"}
@@ -361,12 +364,12 @@ export default async function HoldingPage({
           <dt className="text-xs text-muted">
             Cost basis <span className="text-muted">({COST_METHOD_LABELS[holding.portfolio.costMethod]})</span>
           </dt>
-          <dd className="text-sm font-medium break-words">{cost != null ? formatCurrency(cost, costCurrency, undefined, region, { showCode: true }) : <span className="text-muted">No exchange rate</span>}</dd>
+          <dd className="text-sm font-medium break-words">{cost != null ? formatCurrency(cost, costCurrency, undefined, region, mixedCurrencyOptions(costCurrency, householdCurrency)) : <span className="text-muted">No exchange rate</span>}</dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-muted">Avg cost / unit</dt>
           <dd className="text-sm font-medium break-words">
-            {units > 0 && cost != null && cost > 0 ? formatCurrency(cost / units, costCurrency, undefined, region, { showCode: true }) : "—"}
+            {units > 0 && cost != null && cost > 0 ? formatCurrency(cost / units, costCurrency, undefined, region, mixedCurrencyOptions(costCurrency, householdCurrency)) : "—"}
           </dd>
         </div>
         <div className="min-w-0">
@@ -382,7 +385,7 @@ export default async function HoldingPage({
       {chartPoints.length >= 2 && (
         <Card as="section">
           <h2 className={sectionHeadingClass("mb-4")}>Performance since first purchase</h2>
-          <PerformanceChart points={chartPoints} currency={currency} dateFormat={dateFormat} region={region} />
+          <PerformanceChart points={chartPoints} currency={currency} dateFormat={dateFormat} region={region} householdCurrency={householdCurrency} />
           {chartStartsLate && (
             <p className="mt-2 text-xs text-muted">Chart shows prices from {formatDate(chartPoints[0].date, dateFormat)}.</p>
           )}
@@ -426,20 +429,20 @@ export default async function HoldingPage({
                 <Card key={trade.id} data-focus-row>
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3">
-                      <Pill>
+                      <Pill tone="plain">
                         {TRADE_TYPE_LABELS[trade.type] ?? trade.type}
                       </Pill>
                       <div>
                         <p className="text-sm font-medium">
-                          {formatNumber(trade.units, region)} units @ {formatCurrency(trade.pricePerUnit, trade.currency, undefined, region, { showCode: true })}
+                          {formatNumber(trade.units, region)} units @ {formatCurrency(trade.pricePerUnit, trade.currency, undefined, region, mixedCurrencyOptions(trade.currency, householdCurrency))}
                         </p>
                         <p className="text-xs text-muted">
                           {formatDate(trade.date, dateFormat)}
-                          {trade.fees != null && ` · fees ${formatCurrency(trade.fees, trade.currency, undefined, region, { showCode: true })}`}
+                          {trade.fees != null && ` · fees ${formatCurrency(trade.fees, trade.currency, undefined, region, mixedCurrencyOptions(trade.currency, householdCurrency))}`}
                         </p>
                         {marketClose != null && (
                           <p className="mt-0.5 text-xs text-muted">
-                            Market close {formatDate(trade.date, dateFormat)}: {formatCurrency(marketClose, trade.currency, undefined, region, { showCode: true })}
+                            Market close {formatDate(trade.date, dateFormat)}: {formatCurrency(marketClose, trade.currency, undefined, region, mixedCurrencyOptions(trade.currency, householdCurrency))}
                             {slippage != null && (
                               <span className={`ml-1 ${Math.abs(slippage) < 0.5 ? "text-muted" : slippage > 0 ? "text-danger" : "text-success"}`}>
                                 ({slippage > 0 ? "+" : ""}{slippage.toFixed(2)}% vs close)

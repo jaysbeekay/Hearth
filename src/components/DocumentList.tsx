@@ -32,7 +32,7 @@ type Row = DocumentListRow & {
 
 function TypePill({ label }: { label: string | null }) {
   if (!label) return null;
-  return <Pill>{label}</Pill>;
+  return <Pill tone="plain">{label}</Pill>;
 }
 
 export function DocumentList({
@@ -109,7 +109,7 @@ export function DocumentList({
                     </span>
                     {kind === "PRODUCT" && <TypePill label={documentTypeLabel(doc, productKind(doc))} />}
                     {older.length > 0 && (
-                      <Pill>
+                      <Pill tone="plain">
                         Latest
                       </Pill>
                     )}
