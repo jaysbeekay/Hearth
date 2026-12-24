@@ -1,32 +1,37 @@
 import { formatDate } from "@/lib/utils";
+import { describeThresholds } from "@/lib/notifications/thresholds";
 import type { ReminderHealth } from "@/lib/notifications/health";
 
 const CHANNEL_LABELS = new Map([
   ["EMAIL", "email"],
-  ["NTFY", "ntfy"],
+  ["NTFY", "ntfy app"],
   ["WEBHOOK", "webhook"],
   ["PUSH", "push"],
 ]);
 
 export const channelLabel = (channel: string) => CHANNEL_LABELS.get(channel) ?? channel;
 
-/** "Email + ntfy", or "None configured". */
+/** "Email + ntfy app", or "None configured". */
 export function channelSummary(channels: ReminderHealth["channels"]): string {
-  const active = [channels.email && "Email", channels.ntfy && "ntfy", channels.webhook && "Webhook", channels.push && "Push"].filter(Boolean);
+  const active = [channels.email && "Email", channels.ntfy && "ntfy app", channels.webhook && "Webhook", channels.push && "Push"].filter(Boolean);
   return active.length > 0 ? active.join(" + ") : "None configured";
 }
+
+/** Where every "can't be delivered" message sends people (#809): any member can turn on push there. */
+export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders" } as const;
 
 export type ReminderTone = "neutral" | "warning" | "danger";
 
 /**
- * #360 — a Reminder health card in one sentence: when the next Reminder goes
+ * #360 — a record's Reminders card in one sentence: when the next Reminder goes
  * out, how, and on which thresholds; or why it won't. The household's
  * missing delivery set-up is said once by the card, not here.
+ * `addNoticePeriod`: the text asks for one, so the card can link to it.
  */
 export function reminderSummary(
   health: ReminderHealth,
   dateFormat?: string | null,
-): { tone: ReminderTone; text: string } {
+): { tone: ReminderTone; text: string; addNoticePeriod?: true } {
   if (health.onHold) return { tone: "warning", text: "Reminders are on hold until this record is reviewed." };
   if (health.snoozedUntil) {
     return { tone: "neutral", text: `Snoozed: reminders resume on ${formatDate(health.snoozedUntil, dateFormat)}.` };
@@ -35,12 +40,26 @@ export function reminderSummary(
     const error = health.lastFailure.error ? ` — ${health.lastFailure.error}` : "";
     return { tone: "danger", text: `The last Reminder failed via ${channelLabel(health.lastFailure.channel)}${error}.` };
   }
+  // #806 — nothing to be reminded of, and why.
+  switch (health.noReminder?.kind) {
+    case "no-notice-period":
+      return {
+        tone: "warning",
+        text: "No reminders: this contract renews automatically and has no notice period.",
+        addNoticePeriod: true,
+      };
+    case "notice-deadline-passed":
+      return {
+        tone: "neutral",
+        text: `The notice deadline has passed. This contract renews on ${formatDate(health.noReminder.renewsOn, dateFormat)}.`,
+      };
+    case "date-passed":
+      return { tone: "neutral", text: "This date has passed." };
+  }
   // #516 review — these three aren't "all sent", so each says what it is.
   if (health.thresholds.length === 0) {
     return { tone: "warning", text: "No Reminder thresholds are set, so no Reminders will be sent." };
   }
-  // No Reminder entry: the date has passed, or (an auto-renewing Contract
-  // with no notice period) there is nothing to be reminded of.
   if (!health.enabled) return { tone: "neutral", text: "No Reminder is scheduled for this date." };
 
   const when =
@@ -57,6 +76,5 @@ export function reminderSummary(
     health.deliveryReady && health.nextReminder && health.nextReminder.by.length > 0
       ? ` by ${health.nextReminder.by.map(channelLabel).join(" + ")}`
       : "";
-  const thresholds = [...health.thresholds].sort((a, b) => b - a).join("/");
-  return { tone: "neutral", text: `${when}${by} · thresholds ${thresholds}` };
+  return { tone: "neutral", text: `${when}${by} · ${describeThresholds(health.thresholds)} before` };
 }

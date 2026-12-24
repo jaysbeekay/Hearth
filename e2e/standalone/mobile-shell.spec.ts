@@ -526,15 +526,21 @@ test.beforeEach(async ({ page }) => {
         (rowsByTable.contracts as Record<string, unknown>[]).push(row);
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
-      if (/INSERT OR REPLACE INTO local_profile/i.test(statement)) {
+      if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
+        const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
+        // Settings bumps the version and keeps created_at; a first launch or a
+        // restore writes the columns it names.
+        const saved = /COALESCE/i.test(statement);
+        const columns = /\(([^)]+)\)/.exec(statement)?.[1].split(",").map((column) => column.trim()) ?? [];
+        const named = Object.fromEntries(columns.map((column, index) => [column, values[index]]));
         rowsByTable.local_profile = [
           {
             id: String(values[0] ?? "local"),
             display_name: String(values[1] ?? "Hearth standalone"),
             default_currency: String(values[2] ?? "AUD"),
-            created_at: "2099-01-01T00:00:00.000Z",
-            updated_at: "2099-01-02T00:00:00.000Z",
-            version: 2,
+            created_at: saved ? (previous?.created_at ?? values[4]) : named.created_at,
+            updated_at: saved ? values[5] : named.updated_at,
+            version: saved ? (previous?.version ?? 0) + 1 : (named.version ?? 1),
           },
         ];
       }
@@ -594,6 +600,8 @@ test.beforeEach(async ({ page }) => {
       throw new Error(`Mock: unhandled documents statement: ${sql}`);
     }
 
+    // "hearth-test-new-install": nothing has ever been saved on this phone.
+    if (testFlag("hearth-test-new-install") === "1") for (const table of Object.keys(rowsByTable)) rowsByTable[table] = [];
     // The seed's preferences, files and rows (an interrupted restore).
     try {
       for (const [key, value] of Object.entries(seed?.preferences ?? {})) preferences.set(key, value);
@@ -907,6 +915,94 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
 });
 
+test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    let previousLabelEnd = -Infinity;
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      // The exact name also shows that the icon adds nothing to it.
+      const tab = page.locator(".bottom-nav").getByRole("button", { name, exact: true });
+      const icon = tab.locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      const { button, svg, label, holder, stroke, color } = await tab.evaluate((el) => {
+        const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const drawing = el.querySelector("svg")!;
+        return {
+          button: box(el.getBoundingClientRect()),
+          svg: box(drawing.getBoundingClientRect()),
+          label: box(range.getBoundingClientRect()),
+          holder: box(text.parentElement!.getBoundingClientRect()),
+          stroke: getComputedStyle(drawing).stroke,
+          color: getComputedStyle(el).color,
+        };
+      });
+      expect(svg.bottom, name).toBeLessThanOrEqual(label.top);
+      expect(stroke, name).toBe(color);
+      expect(label.left, name).toBeGreaterThanOrEqual(button.left);
+      expect(label.right, name).toBeLessThanOrEqual(button.right);
+      expect(label.bottom, name).toBeLessThanOrEqual(button.bottom);
+      // The whole label shows, none of it cut short.
+      expect(label.right - label.left, name).toBeLessThanOrEqual(holder.right - holder.left + 0.1);
+      expect(label.left - previousLabelEnd, `${name} runs into the tab before it`).toBeGreaterThanOrEqual(4);
+      previousLabelEnd = label.right;
+      expect(button.right - button.left, name).toBeGreaterThanOrEqual(44);
+      expect(button.bottom - button.top, name).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  // The page leaves room for the bar, so its last card isn't covered.
+  const [barHeight, room] = await page.evaluate(() => [
+    document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+    parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+  ]);
+  expect(barHeight).toBeLessThanOrEqual(room);
+});
+
+// Android's font size setting multiplies the WebView's text after the page has
+// chosen a size, and after a minimum of 8px, so the page can't undo it. No
+// browser setting does that here, so the test forces the enlarged size.
+for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
+  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    const nav = page.locator(".bottom-nav");
+    await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: ${12 * scale}px; }` });
+    // Two frames, for anything that reacts to the new size.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+    const tabs = await nav.locator(".nav-item").evaluateAll((items) =>
+      items.map((el) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const [tab, label, holder] = [el.getBoundingClientRect(), range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()];
+        // What shows of the label, which may be cut short.
+        return { tab: { left: tab.left, right: tab.right, top: tab.top, height: tab.height }, left: Math.max(label.left, holder.left), right: Math.min(label.right, holder.right) };
+      }),
+    );
+    let previousRight = 0;
+    for (const { tab, left, right } of tabs) {
+      expect(tab.right).toBeLessThanOrEqual(width + 0.5);
+      expect(tab.right - tab.left).toBeGreaterThanOrEqual(43.9);
+      expect(tab.height).toBeGreaterThanOrEqual(44);
+      expect(left - previousRight).toBeGreaterThanOrEqual(previousRight === 0 ? 2 : 4);
+      previousRight = right;
+    }
+    expect(previousRight).toBeLessThanOrEqual(width);
+    // A label that is cut short is still the tab's whole name.
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    // A real click, near More's outer edge.
+    await page.mouse.click(tabs[4].tab.right - 4, tabs[4].tab.top + 24);
+    await expect(page.locator("#view-title")).toHaveText("More");
+  });
+}
+
 test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.
@@ -1084,6 +1180,42 @@ test("axe finds nothing on the standalone screens (#837)", async ({ page }) => {
   }
 });
 
+// iOS's own date field sticks out of its card. Chromium's doesn't, so the fit
+// passes here either way: what this pins is `appearance: none`, the rule that
+// fixes it on iOS. The fit itself has to be checked on a simulator or phone.
+test("standalone date fields give up the browser's own look, on every form", async ({ page }) => {
+  const dateFields = (form: string) =>
+    page.locator('#mobile-view .form-card input[type="date"]').evaluateAll(
+      (inputs, form) =>
+        inputs.map((input) => {
+          const { appearance } = getComputedStyle(input);
+          const fits = input.getBoundingClientRect().right <= input.closest(".form-card")!.getBoundingClientRect().right;
+          return { field: `${form} ${(input as HTMLInputElement).name}`, appearance, fits };
+        }),
+      form,
+    );
+
+  const found: Awaited<ReturnType<typeof dateFields>> = [];
+  for (const form of [
+    "contracts", "products", "vehicles", "vehicleItems", "homeItems", "rentalAgreements",
+    "rentalStatements", "inventoryItems", "trips", "tripSegments", "trades",
+  ]) {
+    // The shell is a classic script, so its functions are globals.
+    await page.evaluate(`openForm("${form}")`);
+    await expect(page.locator(`form[data-save-type="${form}"]`)).toBeVisible();
+    found.push(...(await dateFields(form)));
+  }
+  await openBroadbandRenewal(page);
+  found.push(...(await dateFields("contractRenewal")));
+
+  // Every date field in the shell's source, so a new form can't be missed.
+  const written = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8").match(/type="date"/g)!.length;
+  // The Vehicle form uses the one in vehicleDateField() twice.
+  expect(found).toHaveLength(written + 1);
+
+  expect(found.filter(({ appearance, fits }) => appearance !== "none" || !fits)).toEqual([]);
+});
+
 test("standalone Contract detail that needs review has one filled primary button, Confirm details (#630)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
@@ -1140,6 +1272,17 @@ test("standalone a disabled button is dimmed and not-allowed (#630)", async ({ p
   expect(look).toEqual({ opacity: "0.5", cursor: "not-allowed" });
 });
 
+test("the warranty form and page say Brand, as the server does (#792)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(view.getByLabel("Brand")).toBeVisible();
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: /Laptop/ }).first().click();
+  await expect(view.getByText("Brand", { exact: true })).toBeVisible();
+  await expect(view.getByText("Manufacturer")).toHaveCount(0);
+});
+
 test("contract and warranty forms say what a blank end date costs (#789)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
@@ -1156,17 +1299,67 @@ test("contract and warranty forms say what a blank end date costs (#789)", async
   }
 });
 
-test("the end date note is left out for a contract that renews by itself (#789)", async ({ page }) => {
-  const noteFor = (renewal: string) =>
-    page.evaluate(
-      (type) =>
-        (window as unknown as { formFields: (kind: string, row: object) => string })
-          .formFields("contracts", { renewal_type: type, end_date: null })
-          .includes("data-no-end-date"),
-      renewal,
-    );
-  expect(await noteFor("MANUAL_RENEWAL")).toBe(true);
-  expect(await noteFor("AUTO_RENEW")).toBe(false);
+// #789, #806 — a Contract that renews by itself needs a notice period to be
+// reminded of, not an end date.
+test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2099-09-06T12:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const endNote = view.getByText("Without an end date, Hearth can't remind you.");
+  const noticeNote = view.getByText(
+    "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.",
+  );
+  const bothNote = view.getByText("Add an end date and a notice period to get reminders.");
+  const renewal = view.getByLabel("Renewal type");
+  const notice = view.getByLabel("Notice period (days)");
+  const endDate = view.locator('input[name="endDate"]');
+  await expect(endNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await renewal.selectOption({ label: "Auto-renews" });
+  // Both are missing, so the note names both; then only the one that is.
+  await expect(endNote).toBeHidden();
+  await expect(bothNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("30");
+  await expect(bothNote).toBeHidden();
+  await expect(endNote).toBeVisible();
+  await endDate.fill("2099-10-16");
+  await expect(endNote).toBeHidden();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("0");
+  await expect(noticeNote).toBeVisible();
+  await renewal.selectOption({ label: "Manual renewal" });
+  await expect(noticeNote).toBeHidden();
+  await endDate.fill("");
+  await expect(endNote).toBeVisible();
+  await renewal.selectOption({ label: "Auto-renews" });
+  await expect(bothNote).toBeVisible();
+
+  // It still saves, and the record gives the reason with a way to fix it.
+  await view.locator('input[name="title"]').fill("Quiet Cover");
+  await view.locator('input[name="provider"]').fill("Insurer");
+  await endDate.fill("2099-10-16");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("No reminders: this contract renews automatically and has no notice period.");
+  await expect(view).not.toContainText("Reminds you");
+
+  await view.getByRole("button", { name: "Add notice period" }).click();
+  await expect(renewal).toHaveValue("AUTO_RENEW");
+  await notice.fill("30");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view).toContainText("Cancel by");
+  await expect(view).toContainText("30, 14, 7 and 1 days before (default)");
+  await expect(view).not.toContainText("No reminders:");
+
+  // Past the notice deadline it says when the contract renews, then that its date has gone.
+  await page.clock.setFixedTime(new Date("2099-09-17T12:00:00"));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("The notice deadline has passed. This contract renews on 2099-10-16.");
+  await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
 });
 
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
@@ -2214,7 +2407,7 @@ test("standalone restore whose settings fail to save after the commit says the r
   await restoreFile(page, text, { password: "correct horse battery" });
   const status = page.locator("#standalone-status");
   await expect(status).toContainText("Restored");
-  await expect(status).toContainText("could not be saved: device reminders on or off");
+  await expect(status).toContainText("could not be saved: phone reminders on or off");
   await expect(status).toContainText("no need to restore again");
   await expect(status).not.toContainText("left as it was");
   const state = await page.evaluate(async () => {
@@ -2586,10 +2779,10 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator('#mobile-view button[data-nav="settings"]').click();
   await expect(page.getByRole("heading", { name: "Local profile" })).toBeVisible();
   await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("Travel Hearth");
-  await page.locator('form[data-save-local-profile] input[name="defaultCurrency"]').fill("usd");
+  await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
-  await expect(page.locator('form[data-save-local-profile] input[name="defaultCurrency"]')).toHaveValue("USD");
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
@@ -3140,6 +3333,32 @@ test.describe("east of UTC+12", () => {
   });
 });
 
+// #793 — the same words as the web's describeThresholds (reminder-presets.test.ts).
+test("a record's reminder days are in words, and marked when they're the default (#793)", async ({ page }) => {
+  const cases: [string | null, string][] = [
+    ["1", "1 day before"],
+    ["7", "7 days before"],
+    ["1,60,30", "60, 30 and 1 days before"],
+    [null, "30, 14, 7 and 1 days before (default)"],
+    // Nothing usable in it, so the default applies.
+    ["soon", "30, 14, 7 and 1 days before (default)"],
+  ];
+  await page.addInitScript((days) => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    days.forEach((reminder_days_before, i) =>
+      rows.contracts.push({ id: `days-${i}`, title: `Days Plan ${i}`, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-12-01", reminder_days_before, updated_at: "2099-01-01T00:00:00.000Z" }),
+    );
+  }, cases.map(([days]) => days));
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  for (const [i, [, words]] of cases.entries()) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await view.getByRole("button", { name: new RegExp(`Days Plan ${i}`) }).click();
+    await expect(view.getByText(words, { exact: true })).toBeVisible();
+  }
+});
+
 // #536 — the household default Reminder thresholds are a device setting:
 // records with none of their own follow it for Due soon and device reminders,
 // and saving it reschedules them.
@@ -3167,7 +3386,7 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
     );
 
   // The built-in default, 30,14,7,1: 10 days out is Due soon.
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
   await expect(card("Ten Day Plan")).toHaveClass(/warning-card/);
   await page.getByRole("button", { name: "Enable reminders" }).click();
   await expect.poll(scheduled).toEqual(["default-ten:1", "default-ten:7", "default-twenty:1", "default-twenty:14", "default-twenty:7"]);
@@ -3182,14 +3401,14 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
   await page.locator('input[name="defaultReminderDays"]').fill("7,".concat("9".repeat(400)));
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds must be whole numbers of days, comma-separated.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
 
   // 7,1 (typed out of order, with a repeat): 10 days out is no longer Due
   // soon, and the device reminders are rescheduled to match.
   await page.locator('input[name="defaultReminderDays"]').fill("1, 7, 7");
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds saved.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7 and 1 days before");
   await expect(card("Ten Day Plan")).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Ten Day Plan")).toContainText("Planned");
   // A record with its own thresholds keeps them.
@@ -3433,6 +3652,9 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(3);
+  // #796 — the glossary's words, as on the web.
+  await expect(page.getByRole("heading", { name: "Phone reminders", exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/device reminder|reminder health/i);
 
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
@@ -3440,7 +3662,7 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(page.locator("#standalone-status")).toContainText("Archived");
   await expect(page.getByText(/Archived on/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reminder health" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Reminders", exact: true })).toHaveCount(0);
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(0);
@@ -3480,7 +3702,7 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
 });
 
 test("standalone dashboard's missing-info stat card deep-links into a pre-filtered warranty list", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toContainText("No end date, or no serial number or barcode");
   await page.getByRole("button", { name: /Warranties missing key details/ }).click();
   await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "true");
   await expect(page.locator('.chip[aria-pressed="true"]')).toHaveAccessibleName("Missing key details");
@@ -4321,4 +4543,169 @@ test("standalone Recently deleted buttons are 44px targets (#488)", async ({ pag
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
     expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+});
+
+// #818: a new install asks for the currency. One that already has a profile
+// never does.
+async function openNewInstall(page: ShellPage) {
+  await reloadToCurrencyQuestion(page, { "hearth-test-new-install": "1" });
+}
+
+async function reloadToCurrencyQuestion(page: ShellPage, flags: Record<string, string>) {
+  const url = new URL(page.url());
+  for (const [key, value] of Object.entries(flags)) url.searchParams.set(key, value);
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await expect(page.locator("#standalone-screen")).toBeHidden();
+}
+
+const savedCurrency = async (page: ShellPage) => {
+  const { rowsByTable } = await backupHarness(page);
+  return (rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency);
+};
+
+test.describe("standalone first launch on a South African phone (#818)", () => {
+  test.use({ locale: "en-ZA" });
+
+  test("suggests the region's currency, and saves nothing until it is confirmed", async ({ page }) => {
+    await openNewInstall(page);
+    await expect(page.getByLabel("Currency")).toHaveValue("ZAR");
+    expect(await savedCurrency(page)).toEqual([]);
+    // Closing the app without answering asks again.
+    await openNewInstall(page);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+    await expect(page.locator("#mobile-view")).toContainText("ZAR 0");
+    await expect(page.locator("#mobile-view")).not.toContainText("AUD");
+  });
+
+  test("an existing install isn't asked and keeps its currency, even one that isn't listed", async ({ page }) => {
+    await page.evaluate(() => {
+      window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-new-install": "1" }, rows: { local_profile: [{ id: "local", display_name: "Us", default_currency: "PLN", version: 1 }] } })}`;
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    await openBackupSettings(page);
+    const select = page.locator('form[data-save-local-profile] select[name="defaultCurrency"]');
+    await expect(select).toHaveValue("PLN");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    expect(await savedCurrency(page)).toEqual(["PLN"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    test(`a backup restored on a new phone by ${mode} brings its own currency`, async ({ page }) => {
+      await openNewInstall(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await openBackupSettings(page);
+      const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+      await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode, name: "hearth-backup.json" });
+      await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+      expect(await savedCurrency(page)).toEqual(["NZD"]);
+    });
+  }
+
+  // Merge takes the backup's profile only on a phone that has never been used.
+  const oldProfile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  const mergeOldProfile = (page: ShellPage) => restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [oldProfile] } }), { mode: "merge", name: "hearth-backup.json" });
+
+  test("Merge keeps the currency of a phone whose only record is in Recently deleted", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      (rowsByTable.documents as unknown[]).push({ id: "deleted-1", filename: "old.pdf", uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z", version: 1 });
+    });
+    await openBackupSettings(page);
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+  });
+
+  test("Merge keeps a currency saved in Settings, even before the first record", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  test("Merge reads whether the profile was saved from the database, not from what is on screen", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    // As when a save in Settings has landed and the screen hasn't caught up.
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      rowsByTable.local_profile = [{ ...rowsByTable.local_profile[0], default_currency: "USD", version: 2 } as { id?: string }];
+    });
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    for (const [without, tables] of [
+      ["no profile table", { contracts: [] }],
+      ["an empty profile table", { profile: [] }],
+      ["only an iPhone's column-name row", { profile: [{ ios_columns: ["id", "display_name"] }] }],
+    ] as const) {
+      test(`${mode} from a backup with ${without} leaves the saved profile exactly as it was`, async ({ page }) => {
+        await openNewInstall(page);
+        await page.getByRole("button", { name: "Continue" }).click();
+        await openBackupSettings(page);
+        await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("The Beach House");
+        await page.getByRole("button", { name: "Save profile" }).click();
+        await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+        const before = (await backupHarness(page)).rowsByTable.local_profile;
+        expect(before).toMatchObject([{ display_name: "The Beach House", default_currency: "ZAR", version: 2 }]);
+
+        await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables }), { mode, name: "hearth-backup.json" });
+        await expect(page.locator("#standalone-status")).toContainText("Restored 0 records");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+
+        // So a later Merge still knows the profile was saved here.
+        await mergeOldProfile(page);
+        await expect(page.locator("#standalone-status")).toContainText("kept");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+      });
+    }
+  }
+});
+
+test("standalone Merge on a phone with records keeps the currency saved there (#818)", async ({ page }) => {
+  await openBackupSettings(page);
+  const [before] = await savedCurrency(page);
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode: "merge", name: "hearth-backup.json" });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+  expect(await savedCurrency(page)).toEqual([before]);
+});
+
+test.describe("standalone first launch in a region with no listed currency (#818)", () => {
+  test.use({ locale: "pl-PL" });
+
+  test("asks for a choice and won't continue without one", async ({ page }) => {
+    await openNewInstall(page);
+    const select = page.getByLabel("Currency");
+    await expect(select).toHaveValue("");
+    await expect(select.locator("option:checked")).toHaveText("Choose a currency");
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+    expect(await savedCurrency(page)).toEqual([]);
+
+    await select.selectOption("EUR");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["EUR"]);
+  });
 });
