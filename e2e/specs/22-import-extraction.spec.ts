@@ -191,8 +191,12 @@ test.describe("bulk document import and extraction", () => {
     // Only a length printed: the end date is offered, not filled in.
     await upload(`receipt-length-${Date.now()}.pdf`, receipt);
     await expect(endDate).toHaveValue("");
+    // #941 — the printed length fills in the calculator, and taking its offer
+    // leaves the keyboard on the end date.
+    await expect(page.getByLabel("Warranty length (months)")).toHaveValue("24");
     await offer.click();
     await expect(endDate).toHaveValue("2028-11-14");
+    await expect(endDate).toBeFocused();
     await expect(offer).toHaveCount(0);
     await expect(page.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -411,8 +415,10 @@ test.describe("bulk document import and extraction", () => {
     await row.getByLabel(/File .* as/).selectOption("PRODUCT");
     await expect(row.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
+    await expect(row.getByLabel("Warranty length (months)")).toHaveValue("24");
     await row.getByRole("button", { name: /24 months from purchase/ }).click();
     await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toBeFocused();
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route("**/documents/inbox", async (route) => {
@@ -442,6 +448,8 @@ test.describe("bulk document import and extraction", () => {
       mimeType: "application/pdf",
       buffer: textPdfBytes(["Harbour Appliances", "Model: WAN28281AU", "Warranty: 24 months"]),
     });
+    // #941 — a scan that lands after the form is open fills in its length.
+    await expect(page.getByLabel("Warranty length (months)")).toHaveValue("24");
     await page.getByRole("button", { name: /24 months from purchase/ }).click();
     await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
   });
