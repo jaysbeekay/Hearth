@@ -7,6 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mark-as-cancelled confirmation no longer offers "Cancel"** (#938). The
+  dialog that marks a contract cancelled, from the dashboard or the contract's
+  page, now closes with "Keep contract" beside "Mark as cancelled", and the one
+  that marks it active again with "Keep cancelled".
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

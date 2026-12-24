@@ -13,6 +13,7 @@ export function ConfirmForm({
   action,
   confirmText,
   actionLabel = "Confirm",
+  dismissLabel = "Cancel",
   children,
   className,
   ariaLabel,
@@ -28,6 +29,10 @@ export function ConfirmForm({
   // Ignored when `undo` is set: a trash-backed delete always says
   // "Delete" (#362).
   actionLabel?: string;
+  // #938: the button that closes the dialog without acting. Set it when the
+  // action itself is about cancelling, so the dialog doesn't offer "Cancel"
+  // beside "Mark as cancelled".
+  dismissLabel?: string;
   children: React.ReactNode;
   className?: string;
   ariaLabel?: string;
@@ -137,7 +142,7 @@ export function ConfirmForm({
             onClick={() => close()}
             className={buttonClass("secondary")}
           >
-            Cancel
+            {dismissLabel}
           </button>
           <button
             type="button"

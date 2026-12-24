@@ -112,6 +112,8 @@ export default async function ContractDetailPage({
   const boundUpload = addDocumentAction.bind(null, "CONTRACT", contract.id);
   const statusAction = setContractStatus.bind(null, contract.id, cancelled ? "ACTIVE" : "CANCELLED");
   const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
+  // #938: not "Cancel", which reads as the action itself here.
+  const statusDismissLabel = cancelled ? "Keep cancelled" : "Keep contract";
   const statusConfirmText = cancelled
     ? "Mark this contract as active again?"
     : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
@@ -194,6 +196,7 @@ export default async function ContractDetailPage({
                   action={statusAction}
                   confirmText={statusConfirmText}
                   actionLabel={statusLabel}
+                  dismissLabel={statusDismissLabel}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -261,6 +264,7 @@ export default async function ContractDetailPage({
                 action={statusAction}
                 confirmText={statusConfirmText}
                 actionLabel={statusLabel}
+                dismissLabel={statusDismissLabel}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE, BASE_URL } from "../env";
+import { openTestDb } from "../db";
 
 // Regression coverage for the October 2026 UX-review quick wins (#368,
 // #370, #371). #352's reminder content is unit-tested
@@ -49,6 +50,49 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as cancelled", exact: true }).first().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" }).click();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+});
+
+test("#938: the mark-as-cancelled dialogs don't offer a second \"Cancel\"", async ({ page }) => {
+  const id = `ux938-${Date.now()}`;
+  const title = `Dismiss Label Contract ${id}`;
+  const db = openTestDb();
+  try {
+    const { rows } = await db.execute("SELECT id FROM users LIMIT 1");
+    const now = new Date().toISOString().replace("Z", "+00:00");
+    const ended = new Date(Date.now() - 40 * 86_400_000).toISOString().replace(/T.*/, "T00:00:00.000+00:00");
+    await db.execute({
+      sql: `INSERT INTO contracts (id, title, category, provider, endDate, renewalType, createdById, updatedAt)
+            VALUES (?, ?, 'OTHER', 'Quick Wins Provider', ?, 'MANUAL_RENEWAL', ?, ?)`,
+      args: [id, title, ended, String(rows[0].id), now],
+    });
+
+    // Dashboard Due row: its dialog dismisses with "Keep contract".
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: `Cancel ${title}` }).click();
+    const fromDashboard = page.getByRole("alertdialog");
+    await expect(fromDashboard.getByRole("button", { name: "Mark as cancelled" })).toBeVisible();
+    await expect(fromDashboard.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    await fromDashboard.getByRole("button", { name: "Keep contract" }).click();
+    await expect(fromDashboard).toHaveCount(0);
+
+    // The contract's own Due banner shares the wording.
+    await page.goto(`/contracts/${id}`);
+    await page.getByRole("button", { name: "Not renewing? Mark as cancelled" }).click();
+    const fromBanner = page.getByRole("alertdialog");
+    await expect(fromBanner.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    await fromBanner.getByRole("button", { name: "Mark as cancelled" }).click();
+    await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+
+    // Marking it active again dismisses with "Keep cancelled".
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as active", exact: true }).first().click();
+    const reactivate = page.getByRole("alertdialog");
+    await expect(reactivate.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    await expect(reactivate.getByRole("button", { name: "Keep cancelled" })).toBeVisible();
+  } finally {
+    await db.execute({ sql: "DELETE FROM contracts WHERE id = ?", args: [id] });
+    db.close();
+  }
 });
 
 test("#371: deleting a contract from its page can be undone", async ({ page }) => {
