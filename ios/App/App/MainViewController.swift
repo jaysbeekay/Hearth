@@ -13,6 +13,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ServerConfigPlugin())
         bridge?.registerPluginInstance(HearthScanPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
+        bridge?.registerPluginInstance(AppLockPlugin())
 
         // instanceDescriptor() names a plain-http server as the bridge's
         // serverURL only so that its pages are trusted. Undo what else that
