@@ -501,7 +501,8 @@ export async function updateMemberRole(
  * #939 — an admin sets a new temporary password for a member or read-only
  * user who can't sign in. The member is signed out everywhere and has to
  * choose their own password at next sign-in; their passkeys and two-factor
- * stay. Another admin's password is never set here: that is the server's
+ * stay, and their open reset and invitation links stop working. The admin
+ * confirms with their own password. Another admin's password is never set here: that is the server's
  * reset-password command (#810).
  */
 export async function setMemberPassword(
@@ -518,10 +519,24 @@ export async function setMemberPassword(
     return { error: "Change your own password in Settings." };
   }
 
-  const parsed = setMemberPasswordSchema.safeParse({ password: formData.get("password") });
+  const parsed = setMemberPasswordSchema.safeParse({
+    password: formData.get("password"),
+    adminPassword: formData.get("adminPassword"),
+  });
   if (!parsed.success) {
     return { ...issueState(parsed.error) };
   }
+
+  // A session alone mustn't be enough to take over a member's account
+  // (an unlocked device, a stolen cookie): the same check, throttle and
+  // wording as adding a passkey or turning on two-factor.
+  const confirmation = await confirmCurrentPassword(
+    session.user.id,
+    parsed.data.adminPassword,
+    await headers(),
+    "set a member's password",
+  );
+  if (!confirmation.ok) return { error: confirmation.error, field: "adminPassword" };
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   // One transaction, so a role change at the same moment can't turn the
@@ -538,10 +553,10 @@ export async function setMemberPassword(
     });
     // #375 — signed out everywhere, so push stops on every device too.
     await tx.pushSubscription.deleteMany({ where: { userId } });
-    // A reset link the member asked for earlier would otherwise still set a
-    // password and clear the marker, undoing this. Open invitations are left.
+    // An open reset or invitation link would otherwise still set a password
+    // and clear the marker, undoing this. Only the temporary password works.
     await tx.passwordResetToken.updateMany({
-      where: { userId, purpose: "RESET", usedAt: null },
+      where: { userId, usedAt: null },
       data: { usedAt: new Date() },
     });
     return { email: target.email, name: target.name };

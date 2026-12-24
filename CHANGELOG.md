@@ -18,9 +18,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **An admin can set a new password for a member who is locked out** (#939).
   Household settings, Members has "Set new password" for members and
   read-only users. The member is signed out everywhere and chooses their own
-  password when they next sign in; their passkeys and two-factor stay. It is
-  written to the Security log. Another admin's password is still reset with
-  the server's reset-password command.
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 
 ## [0.23.0] - 2026-12-24
 

@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { setMemberPassword } from "@/lib/actions/auth";
+import { hashToken } from "@/lib/crypto";
+import { __clearAllRateLimits, RATE_LIMITS } from "@/lib/rateLimit";
+import { acceptInvitation, resetPassword, setMemberPassword } from "@/lib/actions/auth";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
@@ -16,17 +18,21 @@ vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {}, Crede
 setupTestDb();
 
 const TEMPORARY = "temporary-password-1";
+const ADMIN_OWN = "the-admins-own-password";
 
 type Role = "ADMIN" | "MEMBER" | "READONLY";
 
-function password(value: string): FormData {
+/** The dialog's two fields: the member's temporary password and the admin's own. */
+function password(value: string, adminPassword: string | null = ADMIN_OWN): FormData {
   const data = new FormData();
   data.set("password", value);
+  if (adminPassword !== null) data.set("adminPassword", adminPassword);
   return data;
 }
 
 async function signedInAs(role: Role) {
   const user = await createTestUser({ role });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(ADMIN_OWN, 4) } });
   vi.mocked(auth).mockResolvedValue({ user: { id: user.id, role }, expires: "" } as never);
   return user;
 }
@@ -59,6 +65,7 @@ async function expectUntouched(id: string) {
 
 beforeEach(() => {
   vi.mocked(auth).mockReset();
+  __clearAllRateLimits();
 });
 
 describe("setMemberPassword (#939)", () => {
@@ -91,25 +98,71 @@ describe("setMemberPassword (#939)", () => {
     }
   });
 
-  it("ends a reset link the member asked for earlier, so it can't undo the reset", async () => {
+  it("ends the member's open reset and invitation links, so only the temporary password works", async () => {
     await signedInAs("ADMIN");
     const target = await lockedOutMember();
     const other = await lockedOutMember();
-    const link = (userId: string, purpose: "RESET" | "INVITE") =>
+    const link = (userId: string, purpose: "RESET" | "INVITE", raw: string) =>
       prisma.passwordResetToken.create({
-        data: { userId, purpose, tokenHash: `${purpose}-${userId}`, expiresAt: new Date(Date.now() + 3_600_000) },
+        data: { userId, purpose, tokenHash: hashToken(raw), expiresAt: new Date(Date.now() + 3_600_000) },
       });
-    const reset = await link(target.id, "RESET");
-    const invitation = await link(target.id, "INVITE");
-    const someoneElses = await link(other.id, "RESET");
+    await link(target.id, "RESET", "reset-link");
+    await link(target.id, "INVITE", "invitation-link");
+    const someoneElses = await link(other.id, "RESET", "other-link");
 
     await setMemberPassword(target.id, null, password(TEMPORARY));
 
-    const usedAt = async (id: string) => (await prisma.passwordResetToken.findUniqueOrThrow({ where: { id } })).usedAt;
-    expect(await usedAt(reset.id)).toBeInstanceOf(Date);
-    expect(await usedAt(someoneElses.id)).toBeNull();
-    // An open invitation is left as it was: whether to end it too is with the owner.
-    expect(await usedAt(invitation.id)).toBeNull();
+    const own = new FormData();
+    own.set("password", "a-password-from-the-old-link");
+    expect(await resetPassword("reset-link", null, own)).toEqual({ error: "This reset link is invalid or has expired." });
+    expect(await acceptInvitation("invitation-link", null, own)).toEqual({
+      error: "This invitation link is invalid or has expired.",
+    });
+    const after = await stored(target.id);
+    expect(await bcrypt.compare(TEMPORARY, after.passwordHash)).toBe(true);
+    expect(after.mustChangePassword).toBe(true);
+    expect((await prisma.passwordResetToken.findUniqueOrThrow({ where: { id: someoneElses.id } })).usedAt).toBeNull();
+  });
+
+  it("asks for the admin's own password, and refuses without it or with a wrong one", async () => {
+    const admin = await signedInAs("ADMIN");
+    const target = await lockedOutMember();
+
+    expect(await setMemberPassword(target.id, null, password(TEMPORARY, null))).toEqual({
+      error: "Enter your own password.",
+      field: "adminPassword",
+    });
+    expect(await setMemberPassword(target.id, null, password(TEMPORARY, ""))).toEqual({
+      error: "Enter your own password.",
+      field: "adminPassword",
+    });
+    await expectUntouched(target.id);
+
+    // The member's temporary password isn't the admin's.
+    for (const wrong of ["not-the-admins-password", TEMPORARY]) {
+      expect(await setMemberPassword(target.id, null, password(TEMPORARY, wrong))).toEqual({
+        error: "Incorrect password.",
+        field: "adminPassword",
+      });
+    }
+    const after = await stored(target.id);
+    expect(after).toMatchObject({ passwordHash: "their-own-hash", mustChangePassword: false, sessionVersion: 0 });
+    // The wrong guesses are logged against the admin; nothing is logged for the member.
+    expect(await prisma.securityEventLog.count({ where: { userId: target.id } })).toBe(0);
+    expect(await prisma.securityEventLog.count({ where: { userId: admin.id, type: "LOGIN_FAILED" } })).toBe(2);
+  });
+
+  it("stops after too many wrong passwords, even when the right one follows", async () => {
+    await signedInAs("ADMIN");
+    const target = await lockedOutMember();
+    for (let attempt = 0; attempt < RATE_LIMITS.reauth.limit; attempt += 1) {
+      await setMemberPassword(target.id, null, password(TEMPORARY, "not-the-admins-password"));
+    }
+    expect(await setMemberPassword(target.id, null, password(TEMPORARY))).toEqual({
+      error: "Too many attempts. Try again later.",
+      field: "adminPassword",
+    });
+    expect(await stored(target.id)).toMatchObject({ passwordHash: "their-own-hash", mustChangePassword: false });
   });
 
   it("leaves a reset link alone when the reset is refused", async () => {

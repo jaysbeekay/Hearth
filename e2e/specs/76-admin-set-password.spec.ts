@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, MEMBER_AUTH_FILE } from "../env";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, MEMBER_AUTH_FILE } from "../env";
 import { openTestDb, passwordAlreadyChosen } from "../db";
 
 // #939 — a member who forgot their password: an admin sets a temporary one
@@ -85,8 +85,16 @@ test("the admin sets a temporary password, which signs the member out everywhere
   await expect(dialog).toHaveCount(0);
   expect(await userRow(EMAIL)).toEqual(before);
 
+  // The admin's own password is needed; a wrong one changes nothing.
   await admin.getByRole("button", { name: `Set new password for ${NAME}` }).click();
   await dialog.getByLabel("Temporary password").fill(TEMPORARY);
+  await dialog.getByLabel("Your own password").fill("not-the-admins-password");
+  await dialog.getByRole("button", { name: "Set password" }).click();
+  await expect(dialog).toContainText("Incorrect password.");
+  expect(await userRow(EMAIL)).toEqual(before);
+
+  await dialog.getByLabel("Temporary password").fill(TEMPORARY);
+  await dialog.getByLabel("Your own password").fill(ADMIN_PASSWORD);
   await dialog.getByRole("button", { name: "Set password" }).click();
   await expect(admin.getByText(`${NAME} has a new temporary password.`)).toBeVisible();
   await expect(dialog).toHaveCount(0);

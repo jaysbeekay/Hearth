@@ -16,6 +16,7 @@ export function SetMemberPasswordForm({ userId, name }: { userId: string; name: 
   const headingId = useId();
   const textId = useId();
   const passwordId = useId();
+  const adminPasswordId = useId();
 
   function close() {
     setOpen(false);
@@ -50,7 +51,7 @@ export function SetMemberPasswordForm({ userId, name }: { userId: string; name: 
         </h2>
         <p id={textId} className="mt-1 text-sm text-muted">
           {name} is signed out everywhere and chooses their own password when they next sign in. Their passkeys
-          and two-factor stay as they are.
+          and two-factor stay as they are; any reset or invitation link they still have stops working.
         </p>
         <form action={formAction} className="mt-4 space-y-3">
           <div className="space-y-1">
@@ -64,6 +65,19 @@ export function SetMemberPasswordForm({ userId, name }: { userId: string; name: 
               required
               minLength={8}
               autoComplete="new-password"
+              className={inputClass}
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={adminPasswordId} className="text-sm font-medium">
+              Your own password
+            </label>
+            <input
+              id={adminPasswordId}
+              name="adminPassword"
+              type="password"
+              required
+              autoComplete="current-password"
               className={inputClass}
             />
           </div>
