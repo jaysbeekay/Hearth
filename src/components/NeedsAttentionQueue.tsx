@@ -12,6 +12,7 @@ import type { AttentionItem } from "@/lib/needsAttention";
 import { ONLY_THIS_PHONE } from "@/lib/notifications/reminderSummary";
 import { Card } from "@/components/ui/Card";
 import { buttonClass, emptyStateClass, tapAreaClass } from "@/lib/ui";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
 
 // Same key NotificationNudgeBanner used, so a household that already
 // dismissed that banner doesn't see the equivalent queue row reappear.
@@ -115,10 +116,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                 {item.cancelContractId && (
                   <ConfirmForm
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
-                    confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
-                    actionLabel="Mark as cancelled"
-                    dismissLabel="Keep contract"
-                    successMessage="Contract cancelled."
+                    {...contractStatusConfirm(false)}
                     // #938: no icon, so "Mark cancelled", Snooze and Renew
                     // still fit on one line on a 390px phone.
                     ariaLabel={`Mark cancelled: ${item.title}`}
