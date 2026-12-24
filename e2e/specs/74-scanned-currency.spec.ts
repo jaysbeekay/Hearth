@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { openFormSections } from "../formSections";
 import { textPdfBytes } from "../textPdf";
 
@@ -9,7 +9,7 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 // #920 — "Total EUR 45.00" filled in 45.00 and left Currency on the member's
 // own, so it was saved as 45.00 AUD.
 test.describe.serial("a scanned amount's currency", () => {
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   let before: string;
 
   test.beforeAll(async () => {
