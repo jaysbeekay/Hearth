@@ -67,7 +67,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
     entries: [
       {
         q: "How do reminders work?",
-        a: "A scheduled check compares your contracts, warranties and vehicles against their reminder thresholds (30, 14, 7 and 1 days before by default) and sends a reminder through whichever channels are set up — email, push via ntfy, and/or outbound webhooks.",
+        a: "A scheduled check compares your contracts, warranties and vehicles against their reminder thresholds (30, 14, 7 and 1 days before by default) and sends a reminder in every way that's set up: notifications on a device, email, ntfy (a free notification app) or webhooks.",
       },
       {
         q: "I added a contract that's already overdue — will I get a flood of reminders?",

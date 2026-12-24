@@ -28,9 +28,9 @@ test("reminder health card reports no delivery channel configured, and the test 
     page.locator('form:has(#title) button[type="submit"]').click(),
   ]);
 
-  await expect(page.getByRole("heading", { name: "Reminder health", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
   // #360 — one line; the full read-out opens on click.
-  await expect(page.getByText(/^Next reminder .* · thresholds 30\/14\/7\/1$/)).toBeVisible();
+  await expect(page.getByText(/^Next reminder .* · 30, 14, 7 and 1 days before$/)).toBeVisible();
   // With no channel set up, the card says so once, on its own line.
   const warning = page.getByText("Reminders can't be delivered yet.");
   await expect(warning).toBeVisible();

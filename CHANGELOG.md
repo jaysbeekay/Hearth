@@ -25,6 +25,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **First-run setup asks for your currency** (#808), instead of assuming
+  Australian dollars. It suggests the one for your browser's region, and
+  saves your choice for the household and for you. Existing households keep
+  their currency.
+- **The Security log forgets a deleted member's email address after 90 days**
+  (#836). It is then replaced by "Deleted member" throughout the log, whether
+  they left or an admin removed them, including members removed before this
+  version. An address a current member uses again is left alone. If it fails,
+  the Security log page says so. Existing backups keep what they had.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
@@ -35,16 +44,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   as" waits until the scan has finished, Save stays as "Saving…", and a saved
   file no longer says to review it: the list counts "1 saved". "Manufacturer"
   is now "Brand" on every screen, in the standalone app too.
+- **Plainer words for reminders** (#793). "Turn on reminders" lists its options
+  without numbers, because one is enough, and says ntfy is a free notification
+  app. "Reminder health" is now "Reminders", and days read "30, 14, 7 and 1
+  days before". Every member sees the dashboard's "Turn on reminders" row, not
+  only admins, and the dashboard names the details that are missing.
 - **Tidier date fields, document rows and setup** (#795). On a phone, date
   fields stay inside their card and say "Choose a date" while empty. The date
   is repeated underneath only when your browser writes dates in a different
   order from your household's format. Share and Delete on a document's row are
   now in its "⋮" menu, with labels. Setup has a "Show password" tick box.
-- **The Security log forgets a deleted member's email address after 90 days**
-  (#836). It is then replaced by "Deleted member" throughout the log, whether
-  they left or an admin removed them, including members removed before this
-  version. An address a current member uses again is left alone. If it fails,
-  the Security log page says so. Existing backups keep what they had.
+- **"On for this phone"** (#796). In the phone app, a member who turned on
+  reminders for their phone is told so, instead of that reminders can't be
+  delivered. The household's own warning stays until email, push, ntfy or a
+  webhook is set up. Standalone mode now says "Phone reminders" too.
 - **On a phone, Back is in the top bar** (#816). Records, forms and other
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
@@ -218,6 +231,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   only on the server itself and rely on passkeys, set APP_URL in `.env` to the
   address you open: `http://localhost:3000`, or `https://localhost` with
   `docker-compose.https.yml`.
+- **Uploaded records are saved in your currency, not always AUD** (#817). Upload,
+  the Inbox and the Item form now have a Currency field, starting on your
+  preferred currency. Editing an Item no longer resets it to AUD. MCP imports
+  that name no currency use the household's, and the Assistant uses yours.
+  Records already saved aren't changed: if you don't use AUD, check the ones you
+  uploaded, and your Items.
 - **Close buttons are back in their corner** (#886). The X on the dashboard's
   getting-started card and on the welcome banner sat on a row of its own above
   the text.
