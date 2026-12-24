@@ -35,6 +35,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   read "AUD · Australian Dollar" and a detail page's due line reads "Renews
   3 Jan (10 days left)."
 
+- **Plainer messages and Help answers** (#946, part 2). Toasts and errors from
+  settings, invites, imports and webhooks, the auto-fill notes on upload, and
+  the Help answers no longer tack a clarification on with an em dash.
+  Reminder and calendar titles read "Hatch · Registration" instead of
+  "Hatch — Registration".
+
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The

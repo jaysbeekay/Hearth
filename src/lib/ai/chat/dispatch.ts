@@ -63,7 +63,7 @@ export async function callChatCompletion(
     return {
       ok: false,
       errorKind: "unknown",
-      message: "No AI provider configured for the assistant — set one up in Settings.",
+      message: "No AI provider configured for the assistant. Set one up in Settings.",
     };
   }
 

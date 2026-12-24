@@ -168,7 +168,7 @@ export async function runChatTurn({
 
   if (finalText === null) {
     finalText =
-      "I wasn't able to finish that within the allowed number of steps — try asking something narrower.";
+      "I wasn't able to finish that within the allowed number of steps. Try asking something narrower.";
     emit({ type: "delta", text: finalText });
     await prisma.chatMessage.create({
       data: { threadId, role: "ASSISTANT", content: finalText },

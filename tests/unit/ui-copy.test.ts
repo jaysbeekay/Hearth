@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // #946 — user-facing copy says one thing per sentence. An em dash joining a
 // statement to its own clarification reads as template copy, so sentences
-// under src/app and src/components don't use one. The only em dash left is
+// under src/app, src/components and src/lib don't use one. The only em dash left is
 // the empty-value placeholder: a string or JSX text that is "—" on its own.
 
 const root = path.join(__dirname, "..", "..", "src");
@@ -12,7 +12,7 @@ const root = path.join(__dirname, "..", "..", "src");
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (statSync(full).isDirectory()) return name === "generated" ? [] : sourceFiles(full);
     return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
   });
 }
@@ -59,12 +59,23 @@ describe("emDashSentences", () => {
   });
 });
 
+// Text only a model reads (prompts, tool and MCP descriptions) and the date
+// regexes that must match an em dash in a scanned document.
+const NOT_USER_FACING = [
+  path.join("lib", "ai", "untrustedContent.ts"),
+  path.join("lib", "chat", "tools.ts"),
+  path.join("lib", "mcp", "server.ts"),
+  path.join("lib", "documents") + path.sep,
+];
+
 describe("user-facing copy (#946)", () => {
-  it("has no em dash in a sentence under src/app or src/components", () => {
-    const offenders = ["app", "components"].flatMap((dir) =>
-      sourceFiles(path.join(root, dir)).flatMap((file) =>
-        emDashSentences(readFileSync(file, "utf8")).map(({ line, text }) => `${path.relative(root, file)}:${line}: ${text.trim()}`),
-      ),
+  it("has no em dash in a sentence under src/app, src/components or src/lib", () => {
+    const offenders = ["app", "components", "lib"].flatMap((dir) =>
+      sourceFiles(path.join(root, dir))
+        .filter((file) => !NOT_USER_FACING.some((skip) => path.relative(root, file).startsWith(skip)))
+        .flatMap((file) =>
+          emDashSentences(readFileSync(file, "utf8")).map(({ line, text }) => `${path.relative(root, file)}:${line}: ${text.trim()}`),
+        ),
     );
     expect(offenders).toEqual([]);
   });

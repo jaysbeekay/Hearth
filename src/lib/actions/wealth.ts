@@ -329,14 +329,14 @@ export async function parseTradesCsv(
   try {
     records = parse(text, { columns: true, skip_empty_lines: true, trim: true });
   } catch {
-    return { rows: [], error: "Could not parse CSV — check the file format." };
+    return { rows: [], error: "Could not read the CSV. Check the file format." };
   }
 
   if (!records.length) return { rows: [], error: "CSV is empty." };
   if (records.length > MAX_IMPORTED_TRADES) {
     return {
       rows: [],
-      error: `That file has ${records.length} rows — import at most ${MAX_IMPORTED_TRADES} at a time.`,
+      error: `That file has ${records.length} rows. Import at most ${MAX_IMPORTED_TRADES} at a time.`,
     };
   }
   const headers = Object.keys(records[0]);

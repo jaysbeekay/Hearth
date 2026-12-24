@@ -11,7 +11,7 @@ export class RecordNotFoundError extends Error {
 
 export class StaleEditError extends Error {
   constructor() {
-    super("This record was changed elsewhere since you edited it — review before retrying.");
+    super("This record was changed elsewhere since you edited it. Review it before trying again.");
     this.name = "StaleEditError";
   }
 }
