@@ -17,6 +17,7 @@ import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillH
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { checkboxLabelClass } from "@/lib/ui";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -209,7 +210,7 @@ export function HomeItemForm({
           }
           className="size-4 rounded border-border accent-accent"
         />
-        <label htmlFor="isTaxDeductible" className="text-sm">
+        <label htmlFor="isTaxDeductible" className={checkboxLabelClass}>
           Tax deductible
         </label>
       </div>

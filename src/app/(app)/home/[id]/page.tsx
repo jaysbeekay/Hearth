@@ -30,6 +30,7 @@ import { PropertyValuationForm } from "@/components/PropertyValuationForm";
 import { ContractCard } from "@/components/ContractCard";
 import { ProductCard } from "@/components/ProductCard";
 import {
+  cn,
   HOME_ITEM_TYPE_LABELS,
   OCCUPANCY_STATUS_LABELS,
   formatCurrency,
@@ -50,7 +51,7 @@ import { getReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
@@ -459,7 +460,7 @@ export default async function PropertyDetailPage({
             {property.isRented ? (
               <Link
                 href={`/home/${property.id}/rental`}
-                className="text-sm font-medium text-accent hover:underline"
+                className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
               >
                 View tenancy →
               </Link>
@@ -503,6 +504,7 @@ export default async function PropertyDetailPage({
 
       <RecordMeta
         createdByName={property.createdBy.name}
+        creatorRemoved={property.creatorRemoved}
         updatedByName={property.updatedBy?.name}
         createdAt={property.createdAt}
         updatedAt={property.updatedAt}
