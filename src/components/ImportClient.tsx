@@ -249,8 +249,10 @@ function appendReviewFields(
   autoFilled: Partial<Record<string, boolean>>,
   source: ExtractionSource,
 ) {
+  // #937 — the field-level review can't correct a billing frequency
+  // (CONTRACT_REVIEWABLE_FIELDS), so none is recorded for it.
   const reviewFields = Object.entries(autoFilled)
-    .filter(([, used]) => used)
+    .filter(([fieldName, used]) => used && fieldName !== "billingFrequency")
     .map(([fieldName]) => ({
       fieldName,
       value: fields[fieldName as keyof typeof fields] ?? "",

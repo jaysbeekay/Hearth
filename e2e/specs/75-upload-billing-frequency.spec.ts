@@ -39,7 +39,8 @@ test.describe.serial("an uploaded contract keeps its billing frequency and renew
     );
     await page.goto("/import");
     await page.locator('input[type="file"]').first().setInputFiles(pdf(`${title}.pdf`));
-    const frequency = page.getByLabel(/^Billing frequency/);
+    // Marked Auto, like the other scanned fields.
+    const frequency = page.getByLabel(/^Billing frequency.*auto-filled/);
     await expect(frequency).toHaveValue("MONTHLY");
     await page.getByLabel("Renewal type", { exact: true }).selectOption("AUTO_RENEW");
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -49,7 +50,9 @@ test.describe.serial("an uploaded contract keeps its billing frequency and renew
   test("the Inbox shows both and saves the ones chosen", async ({ page }) => {
     const title = `inbox-billing-${Date.now()}`;
     await page.route("**/api/documents/inbox/*/extract", (route) =>
-      route.fulfill({ json: { fields: { title, provider: "Acme", cost: "45" }, source: "heuristic" } }),
+      route.fulfill({
+        json: { fields: { title, provider: "Acme", cost: "45", billingFrequency: "MONTHLY" }, source: "heuristic" },
+      }),
     );
     await page.goto("/dashboard");
     await page.locator('input[type="file"][accept="image/*"]').setInputFiles(pdf(`${title}.pdf`));
@@ -57,8 +60,8 @@ test.describe.serial("an uploaded contract keeps its billing frequency and renew
     await page.goto("/documents/inbox");
     const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: `${title}.pdf` });
     await row.getByLabel(/File .* as/).selectOption("CONTRACT");
+    await expect(row.getByLabel(/^Billing frequency.*auto-filled/)).toHaveValue("MONTHLY");
     const frequency = row.getByLabel(/^Billing frequency/);
-    await expect(frequency).toHaveValue("");
     await frequency.selectOption("ANNUALLY");
     await row.getByLabel("Renewal type", { exact: true }).selectOption("FIXED_TERM");
     await row.getByRole("button", { name: "Save", exact: true }).click();

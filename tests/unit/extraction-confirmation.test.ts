@@ -66,4 +66,10 @@ describe("scannedFieldCount (#788)", () => {
   it("leaves out model, serial number and vendor, which turn up on a badly read receipt too", () => {
     expect(scannedFieldCount({ vendor: true, model: true, serialNumber: true, price: true })).toBe(1);
   });
+
+  it("leaves out a contract's billing frequency, a keyword anywhere in the document (#937)", () => {
+    const count = scannedFieldCount({ cost: true, billingFrequency: true });
+    expect(count).toBe(1);
+    expect(extractionReviewedOnSave({ edited: false, source: "heuristic", autoFilledCount: count })).toBe(false);
+  });
 });
