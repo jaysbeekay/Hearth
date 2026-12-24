@@ -34,6 +34,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
   their currency.
+- **The Security log forgets a deleted member's email address after 90 days**
+  (#836). It is then replaced by "Deleted member" throughout the log, whether
+  they left or an admin removed them, including members removed before this
+  version. An address a current member uses again is left alone. If it fails,
+  the Security log page says so. Existing backups keep what they had.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
