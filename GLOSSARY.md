@@ -146,6 +146,7 @@ _Avoid_: Alert, notification (as the domain term)
 
 **Phone reminder**:
 A Reminder the phone app schedules on one member's own phone. It is the one kind Hearth doesn't send, so it is not the same as push, which Hearth sends to a browser. It reaches only that member, so it doesn't mean the household has Reminders set up.
+Phone reminders have no catch-up: a Reminder threshold that has already passed when the record is saved sends nothing, because the record is already in Needs attention.
 _Avoid_: Device reminder, local notification, push (for this kind)
 
 **Reminder threshold**:

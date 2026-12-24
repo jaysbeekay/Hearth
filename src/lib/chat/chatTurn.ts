@@ -20,6 +20,7 @@ interface ProposalResult {
   operation: "create" | "update";
   entityId?: string;
   label?: string;
+  recordCategory?: string;
   data: Record<string, unknown>;
   displayValues?: Record<string, string>;
   currentValues?: Record<string, unknown>;
@@ -149,6 +150,7 @@ export async function runChatTurn({
           operation: proposal.operation,
           entityId: proposal.entityId,
           label: proposal.label,
+          recordCategory: proposal.recordCategory,
           data: proposal.data,
           displayValues: proposal.displayValues,
           currentValues: proposal.currentValues,
