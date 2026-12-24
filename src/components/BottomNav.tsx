@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
-import { InboxCountBadge, inboxLinkLabel } from "@/components/InboxCountBadge";
+import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { Avatar } from "@/components/AccountMenu";
 import { versionLabel } from "@/lib/account";
@@ -27,28 +27,36 @@ function isActive(href: string, pathname: string) {
 // document stays on the camera button.
 const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 
+// Five equal tabs, until a narrow phone needs the longer labels' room (#887).
+// Android's font size setting can make the labels wider than the screen. The
+// first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
+// side, they always leave More its 44px (60px = 44 + 4 × 4).
+const TAB_CLASS =
+  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-xs font-medium";
+const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
+
 function MoreLink({
   href,
   label,
   icon: Icon,
   active,
-  ariaLabel,
   badge,
+  srText,
   current,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
   active: boolean;
-  ariaLabel?: string;
   badge?: React.ReactNode;
+  /** Read out after the label. */
+  srText?: React.ReactNode;
   /** aria-current: navCurrent() for most links, footerNavCurrent() for the footer's. */
   current: "page" | "true" | undefined;
 }) {
   return (
     <Link
       href={href}
-      aria-label={ariaLabel}
       aria-current={current}
       className={cn(
         "flex flex-col items-center gap-1.5 whitespace-nowrap rounded-lg p-3 text-xs font-medium",
@@ -60,6 +68,7 @@ function MoreLink({
         {badge}
       </span>
       {label}
+      {srText}
     </Link>
   );
 }
@@ -115,15 +124,12 @@ export function BottomNav({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-                active ? tabActiveClass : "text-muted",
-              )}
+              className={cn(TAB_CLASS, active ? tabActiveClass : "text-muted")}
             >
               <span className="relative">
                 <Icon size={20} />
               </span>
-              {label}
+              <span className={LABEL_CLASS}>{label}</span>
             </Link>
           );
         })}
@@ -132,19 +138,16 @@ export function BottomNav({
           onClick={() => {
             setMoreOpen(true);
           }}
-          aria-label={inboxCount > 0 ? `More navigation options, ${inboxLinkLabel("Documents", inboxCount)}` : "More navigation options"}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={cn(
-            "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-            overflowActive ? tabActiveClass : "text-muted",
-          )}
+          className={cn(TAB_CLASS, "min-w-11", overflowActive ? tabActiveClass : "text-muted")}
         >
           <span className="relative">
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          More
+          <span className="max-w-full truncate">More</span>{" "}
+          <span className="sr-only">navigation options{inboxCount > 0 && `, ${inboxCount} in Inbox`}</span>
         </button>
       </nav>
 
@@ -199,7 +202,7 @@ export function BottomNav({
                 icon={icon}
                 active={isActive(href, pathname)}
                 current={navCurrent(href, pathname)}
-                ariaLabel={href === "/documents" ? inboxLinkLabel(label, inboxCount) : undefined}
+                srText={href === "/documents" ? <InboxCountText count={inboxCount} /> : undefined}
                 badge={href === "/documents" ? inboxBadge : undefined}
               />
             ))}

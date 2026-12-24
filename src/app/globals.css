@@ -123,6 +123,14 @@ body {
   }
 }
 
+/* #816 — once BackLink shows in the phone top bar instead, a page's wrapper
+   around it would only leave a gap. */
+@media (width < 48rem) {
+  div:has(> [data-in-top-bar]:only-child) {
+    display: none;
+  }
+}
+
 /* #790 — iOS zooms the page when a focused field's text is under 16px, and
    leaves it zoomed. Outside any layer, so it wins over a field's text-sm. */
 @media (pointer: coarse) {
@@ -131,4 +139,14 @@ body {
   textarea {
     font-size: 16px;
   }
+}
+
+/* #795 — iOS gives a date field a width of its own, wider than its card, and
+   centres the date in it. */
+input[type="date"] {
+  appearance: none;
+  min-width: 0;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
 }

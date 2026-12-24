@@ -1,6 +1,7 @@
 import fs from "fs";
 import { createClient } from "@libsql/client";
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { openDocumentMenu } from "../documentMenu";
 import { ADMIN_AUTH_FILE, DATABASE_URL, FIXTURES_FILE, type Fixtures } from "../env";
 
 // #397 — one Document list for every kind of record. Trip segment, Rental
@@ -81,7 +82,7 @@ async function expectStarToggles(page: Page, filename: string) {
 }
 
 async function moveToTrash(page: Page, filename: string) {
-  await page.getByRole("button", { name: `Delete ${filename}`, exact: true }).click();
+  await (await openDocumentMenu(page, filename)).getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("status").first()).toContainText("Moved to Recently deleted.");
   await expect(docLink(page, filename)).toHaveCount(0);
@@ -129,7 +130,7 @@ test.describe.serial("The one Document list", () => {
     await expect(versions.locator('a[href^="/api/documents/"]')).toHaveCount(2);
     // Older versions aren't listed again as Documents of their own.
     await expect(docLink(page, v1)).toHaveCount(1);
-    await expect(versions.getByRole("button", { name: `Delete ${v1}`, exact: true })).toBeVisible();
+    await expect(versions.getByRole("button", { name: `More actions for ${v1}`, exact: true })).toBeVisible();
     await expect(versions.getByRole("button", { name: `Preview ${v1}` })).toBeVisible();
     await expect(versions.locator("li", { hasText: v1 })).toContainText("Receipt");
 
@@ -268,7 +269,7 @@ test.describe.serial("The one Document list", () => {
     await expect(row.getByRole("button", { name: `Preview ${filename}` })).toBeVisible();
     await expectStarToggles(page, filename);
 
-    await rowOf(page, filename).getByRole("button", { name: `Delete ${filename}`, exact: true }).click();
+    await (await openDocumentMenu(page, filename)).getByRole("button", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("Household settings → Recently deleted");
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();

@@ -18,7 +18,7 @@ Claude Code.
 ## MCP Baseline
 
 Treat `.codex/config.toml` as the default ECC-safe baseline for work in this repository.
-The generated baseline enables GitHub, Context7, Exa, Memory, Playwright, and Sequential Thinking.
+The baseline enables Context7, Exa, Memory, Playwright, and Sequential Thinking.
 
 ## Multi-Agent Support
 
