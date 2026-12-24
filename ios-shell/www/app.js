@@ -2452,14 +2452,28 @@ function scanCompanyLine(text) {
   return (companyLine ?? lines[0])?.slice(0, 200);
 }
 
-function scanBillingFrequency(text) {
+const SCAN_FREQUENCY_WORDS = [
+  ["WEEKLY", /\bweekly\b/],
+  ["MONTHLY", /\bmonthly\b/],
+  ["QUARTERLY", /\bquarterly\b/],
+  ["ANNUALLY", /\b(annual(ly)?|yearly|per annum|p\.a\.)\b/],
+  ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
+];
+const SCAN_AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
+
+function scanFrequenciesIn(text) {
   const lower = text.toLowerCase();
-  if (/\bweekly\b/.test(lower)) return "WEEKLY";
-  if (/\bmonthly\b/.test(lower)) return "MONTHLY";
-  if (/\bquarterly\b/.test(lower)) return "QUARTERLY";
-  if (/\b(annual(ly)?|yearly|per annum|p\.a\.)\b/.test(lower)) return "ANNUALLY";
-  if (/\bone[\s-]?(off|time)\b/.test(lower)) return "ONE_OFF";
-  return undefined;
+  return SCAN_FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
+}
+
+// The one frequency the document states, or the one on the amount's own line
+// when it names several, else none (#937). Port of findBillingFrequency;
+// tests/fixtures/billing-frequency-scan-cases.json runs against both.
+function scanBillingFrequency(text) {
+  const all = scanFrequenciesIn(text);
+  if (all.length <= 1) return all[0];
+  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter((line) => SCAN_AMOUNT_LINE.test(line)).join("\n"));
+  return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 
 // Keys are the contract form's input names.
