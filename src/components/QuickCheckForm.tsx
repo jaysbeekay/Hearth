@@ -4,12 +4,13 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { confirmAllExtractions } from "@/lib/actions/review";
 import type { ActionState } from "@/lib/actions/auth";
-import type { ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
+import { fieldLabel, type ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { inputClass } from "@/lib/ui";
+import { amountStep } from "@/lib/currencies";
 
 export interface QuickCheckRecord {
   kind: "CONTRACT" | "PRODUCT";
@@ -22,21 +23,6 @@ export interface QuickCheckRecord {
   fields: ReviewFieldSpec[];
 }
 
-const FIELD_LABELS = new Map([
-  ["title", "Title"],
-  ["provider", "Provider"],
-  ["cost", "Cost"],
-  ["startDate", "Start date"],
-  ["endDate", "End date"],
-  ["description", "Description"],
-  ["manufacturer", "Brand"],
-  ["price", "Price"],
-  ["purchaseDate", "Purchase date"],
-  ["warrantyEndDate", "Warranty end date"],
-  ["model", "Model"],
-  ["serialNumber", "Serial number"],
-  ["vendor", "Vendor / retailer"],
-]);
 const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
 const NUMBER_FIELDS = new Set(["cost", "price"]);
 
@@ -73,13 +59,13 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                   return (
                     <div key={field.fieldName} className="space-y-0.5">
                       <label htmlFor={id} className="text-xs font-medium text-muted">
-                        {FIELD_LABELS.get(field.fieldName) ?? field.fieldName}
+                        {fieldLabel(field)}
                       </label>
                       <input
                         id={id}
                         name={id}
                         type={DATE_FIELDS.has(field.fieldName) ? "date" : NUMBER_FIELDS.has(field.fieldName) ? "number" : "text"}
-                        step={NUMBER_FIELDS.has(field.fieldName) ? "0.01" : undefined}
+                        step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
                         defaultValue={field.currentValue}
                         disabled={!canWrite}
                         className={inputClass}

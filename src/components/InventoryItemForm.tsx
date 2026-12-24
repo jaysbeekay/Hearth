@@ -14,7 +14,8 @@ import { Field } from "@/components/FormField";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { FileDropZone } from "@/components/FileDropZone";
-import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import {
   makeOfflineAwareAction,
   getOperationById,
@@ -44,7 +45,7 @@ function toDateInputValue(date: Date | null | undefined) {
   return new Date(date).toISOString().slice(0, 10);
 }
 
-type ExtractedFields = Partial<Record<"category" | "label" | "brand" | "model" | "serialNumber" | "purchaseDate" | "purchasePrice", string>>;
+type ExtractedFields = Partial<Record<"category" | "label" | "brand" | "model" | "serialNumber" | "purchaseDate" | "purchasePrice" | "currency", string>>;
 
 export function InventoryItemForm({
   action,
@@ -118,6 +119,7 @@ export function InventoryItemForm({
     applyIfEmpty(modelRef.current, fields.model);
     applyIfEmpty(serialNumberRef.current, fields.serialNumber);
     applyIfEmpty(purchaseDateRef.current, fields.purchaseDate);
+    applyScannedCurrency([purchasePriceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(purchasePriceRef.current, fields.purchasePrice);
   }
 
@@ -137,7 +139,7 @@ export function InventoryItemForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {

@@ -16,6 +16,7 @@ import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
 import { CurrencyOptions } from "@/components/CurrencySelect";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
@@ -109,8 +110,10 @@ interface Row {
   linkVersion: number;
   /** Set once saved, for the review screen. */
   recordId?: string;
-  /** #817 — starts as the member's own currency, whichever type the row is. */
-  currency: string;
+  /** #817 — the one the person picked; until then see currencyOf. */
+  currency?: string;
+  /** #920 — each type's scanned amount's, when the document said which. */
+  scannedCurrencies: Partial<Record<UploadRowType, string>>;
   contract: ContractFields;
   // #327 — link a filed policy/warranty to a home or vehicle during review,
   // instead of only being settable later via Edit. Kept outside
@@ -175,6 +178,15 @@ function forType<T>(byType: Partial<Record<UploadRowType, T>>, type: UploadRowTy
     default:
       return undefined;
   }
+}
+
+/** The row's currency: the one picked, else the scanned amount's, else the member's own (#920). */
+function currencyOf(row: Row, own: string): string {
+  return row.currency ?? forType(row.scannedCurrencies, row.type) ?? own;
+}
+
+function currencyIsScanned(row: Row): boolean {
+  return row.currency === undefined && forType(row.scannedCurrencies, row.type) !== undefined;
 }
 
 /** The row filed as `type`: that type's scan source, message and auto-filled state (#358). */
@@ -289,10 +301,19 @@ export function ImportClient({
     const p = scan?.results.PRODUCT ?? empty;
     const inv = scan?.results.INVENTORY ?? empty;
     const textUnavailable = scan?.textUnavailable === true;
-    const message = (r: ScanResult) => failure ?? extractionMessage(r.source, Object.keys(r.fields).length, textUnavailable);
+    const message = (r: ScanResult) => failure ?? extractionMessage(r.source, countScannedFields(r.fields), textUnavailable);
     const { type, typeSource } = scannedRowType(scan?.guessedType, inventoryEnabled);
     const sources = { CONTRACT: c.source, PRODUCT: p.source, INVENTORY: inv.source };
     const scanMessages = { CONTRACT: message(c), PRODUCT: message(p), INVENTORY: message(inv) };
+    // Only for an amount the scan filled in, not one the person typed.
+    const withCurrencies = (row: Row): Row => ({
+      ...row,
+      scannedCurrencies: {
+        CONTRACT: row.contractAutoFilled.cost ? c.fields.currency : undefined,
+        PRODUCT: row.productAutoFilled.price ? p.fields.currency : undefined,
+        INVENTORY: row.inventoryAutoFilled.purchasePrice ? inv.fields.currency : undefined,
+      },
+    });
     setRows((prev) =>
       prev.map((r) => {
         if (r.id !== id) return r;
@@ -352,12 +373,12 @@ export function ImportClient({
           },
         };
         next.scanFailed = failure !== undefined;
-        if (!r.scanFailed) return withType(next, type);
+        if (!r.scanFailed) return withType(withCurrencies(next), type);
         // A repeat scan: what the person chose or typed since stays (#827).
         const contract = keepTyped(r.contract, { ...EMPTY_FIELDS.contract, title: baseName }, next.contract, next.contractAutoFilled);
         const product = keepTyped(r.product, { ...EMPTY_FIELDS.product, description: baseName }, next.product, next.productAutoFilled);
         const inventory = keepTyped(r.inventory, { ...EMPTY_FIELDS.inventory, label: baseName }, next.inventory, next.inventoryAutoFilled);
-        const kept: Row = {
+        const kept: Row = withCurrencies({
           ...next,
           contract: contract.values,
           contractAutoFilled: contract.autoFilled,
@@ -365,7 +386,7 @@ export function ImportClient({
           productAutoFilled: product.autoFilled,
           inventory: inventory.values,
           inventoryAutoFilled: inventory.autoFilled,
-        };
+        });
         return r.typeSource === "user" ? withType({ ...kept, typeSource: "user" }, r.type) : withType(kept, type);
       }),
     );
@@ -385,7 +406,7 @@ export function ImportClient({
         sources: {},
         scanMessages: {},
         linkVersion: 0,
-        currency: defaultCurrency,
+        scannedCurrencies: {},
         contract: EMPTY_FIELDS.contract,
         contractPropertyId: "",
         contractVehicleId: "",
@@ -410,7 +431,7 @@ export function ImportClient({
     updateRow(row.id, { status: "saving", error: undefined });
     const formData = new FormData();
     formData.append("file", row.file);
-    formData.append("currency", row.currency);
+    formData.append("currency", currencyOf(row, defaultCurrency));
     let result;
     if (row.type === "CONTRACT") {
       formData.append("title", row.contract.title);
@@ -852,15 +873,15 @@ export function ImportClient({
                             className={fieldClass(row.contractAutoFilled.cost)}
                           />
                         </RowField>
-                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`} autoFilled={currencyIsScanned(row)}>
                           <select
                             id={`${row.id}-currency`}
-                            value={row.currency}
+                            value={currencyOf(row, defaultCurrency)}
                             disabled={row.status === "saving"}
                             onChange={(e) => { editRow(row.id, { currency: e.target.value }); }}
-                            className={fieldClass(false)}
+                            className={fieldClass(currencyIsScanned(row))}
                           >
-                            <CurrencyOptions current={row.currency} />
+                            <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                           </select>
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
@@ -960,17 +981,17 @@ export function ImportClient({
                             className={fieldClass(row.productAutoFilled.price)}
                           />
                         </RowField>
-                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`} autoFilled={currencyIsScanned(row)}>
                           <select
                             id={`${row.id}-currency`}
-                            value={row.currency}
+                            value={currencyOf(row, defaultCurrency)}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
                               editRow(row.id, { currency: e.target.value });
                             }}
-                            className={fieldClass(false)}
+                            className={fieldClass(currencyIsScanned(row))}
                           >
-                            <CurrencyOptions current={row.currency} />
+                            <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                           </select>
                         </RowField>
                         <RowField label="Purchase date" htmlFor={`${row.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate}>
@@ -1113,17 +1134,17 @@ export function ImportClient({
                             className={fieldClass(row.inventoryAutoFilled.purchasePrice)}
                           />
                         </RowField>
-                        <RowField label="Currency" htmlFor={`${row.id}-currency`}>
+                        <RowField label="Currency" htmlFor={`${row.id}-currency`} autoFilled={currencyIsScanned(row)}>
                           <select
                             id={`${row.id}-currency`}
-                            value={row.currency}
+                            value={currencyOf(row, defaultCurrency)}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
                               editRow(row.id, { currency: e.target.value });
                             }}
-                            className={fieldClass(false)}
+                            className={fieldClass(currencyIsScanned(row))}
                           >
-                            <CurrencyOptions current={row.currency} />
+                            <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                           </select>
                         </RowField>
                       </div>

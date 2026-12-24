@@ -3,6 +3,7 @@ import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 import {
   findCompanyLine,
   findCost,
+  findCostCurrency,
   findEmail,
   findLabeledDate,
   findLabeledValue,
@@ -11,6 +12,7 @@ import {
 import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import {
@@ -30,6 +32,8 @@ export interface ExtractedFields {
   contactName?: string;
   contactPhone?: string;
   contactEmail?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -44,6 +48,7 @@ const FIELD_KEYS = [
   "contactPhone",
   "contactEmail",
 ] as const;
+const AMOUNT_KEYS = ["cost"] as const;
 
 function findBillingFrequency(text: string): string | undefined {
   const lower = text.toLowerCase();
@@ -91,6 +96,7 @@ export function heuristicExtract(text: string): ExtractedFields {
       /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i,
     ),
     cost: findCost(text),
+    currency: findCostCurrency(text),
     billingFrequency: findBillingFrequency(text),
     contactPhone: findPhone(text),
     contactEmail: findEmail(text),
@@ -99,13 +105,13 @@ export function heuristicExtract(text: string): ExtractedFields {
 }
 
 export function countFound(fields: ExtractedFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract contract details from this document as a single JSON object " +
   "with these optional keys: title, provider, contractNumber, startDate (YYYY-MM-DD), " +
-  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), billingFrequency (one of ` +
+  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), ${CURRENCY_INSTRUCTION}, billingFrequency (one of ` +
   `${BILLING_FREQUENCIES.join(", ")}), contactName, contactPhone, contactEmail. Omit keys ` +
   "you cannot determine. Respond with JSON only, no other text.";
 
@@ -126,7 +132,8 @@ async function llmExtract(text: string): Promise<ExtractedFields | null> {
 
     const data = (await res.json()) as { response?: string };
     if (typeof data.response !== "string") return null;
-    return whitelistFields(parseJsonObject(data.response) ?? {}, FIELD_KEYS);
+    const answer = parseJsonObject(data.response) ?? {};
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -141,7 +148,8 @@ async function byokExtract(
 ): Promise<ExtractedFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
   if (raw === null || raw === undefined) return raw;
-  return whitelistFields(parseJsonObject(raw) ?? {}, FIELD_KEYS);
+  const answer = parseJsonObject(raw) ?? {};
+  return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
 }
 
 // Next to one of these labels, the rules' value is kept over the AI's.
@@ -182,7 +190,7 @@ export async function extractContractFields(
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     reply = byok;
     if (byok && countFound(byok) > 0) {
-      return { fields: withAiFields(text, heuristic, byok), source: "byok" };
+      return { fields: withAmountCurrency(withAiFields(text, heuristic, byok), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -191,7 +199,7 @@ export async function extractContractFields(
     const llm = await llmExtract(text);
     if (reply === undefined) reply = llm;
     if (llm && countFound(llm) > 0) {
-      return { fields: withAiFields(text, heuristic, llm), source: "llm" };
+      return { fields: withAmountCurrency(withAiFields(text, heuristic, llm), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

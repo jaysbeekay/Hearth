@@ -2138,7 +2138,14 @@ function prefillFromScan(form, text) {
     const control = form.elements.namedItem(name);
     if (!control || control.value) continue;
     control.value = value;
-    if (control.value === value) filled += 1;
+    if (control.value !== value) continue;
+    filled += 1;
+    // #920: these forms have no currency of their own and save the default.
+    const amount = name === "cost" || name === "price";
+    const summary = form.querySelector("[data-scan-summary]");
+    if (amount && summary && values.currency && values.currency !== defaultCurrency()) {
+      summary.textContent += ` The document's ${name} is in ${values.currency}, but Hearth will save it in ${defaultCurrency()}. Change the amount if you need to.`;
+    }
   }
   updateReminderNotes(form);
   const review = form.elements.namedItem("needsReview");
@@ -2251,6 +2258,11 @@ const SCAN_PLAIN_MARKS = new Set(["$", "£", "€", "¥", "AUD", "USD", "NZD", "
 // only count beside a number written as money ("ALL 1,200.00").
 const SCAN_WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG SOS TOP TRY".split(" "));
 
+// "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
+// with another number ("$45.00 USD 30.00").
+const SCAN_CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
+const SCAN_CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
+
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
 const SCAN_CLEAR = 0;
@@ -2327,6 +2339,18 @@ function scanRankAfterMark(mark, number, text, end) {
   return scanRankBesideCode(mark, number);
 }
 
+// The currency of an amount after `mark`: the mark's own, or a code beside it
+// when the mark is shared by several currencies ("$", "¥", "kr", "R").
+function scanCurrencyOfMark(mark, text, at, end) {
+  if (mark === "£") return "GBP";
+  if (mark === "€") return "EUR";
+  if (Object.hasOwn(CURRENCIES, mark)) return mark;
+  SCAN_CODE_AFTER_AMOUNT.lastIndex = end;
+  const before = SCAN_CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
+  const codes = [SCAN_CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? undefined : before?.[2]];
+  return codes.find((code) => code !== undefined && Object.hasOwn(CURRENCIES, code) && !SCAN_WORD_CODES.has(code));
+}
+
 function scanAmountsAfterMarks(text) {
   const amounts = [];
   for (const match of text.matchAll(SCAN_AMOUNT_PATTERN)) {
@@ -2335,7 +2359,8 @@ function scanAmountsAfterMarks(text) {
     const end = at + whole.length;
     if (!scanIsCurrencyMark(mark) || scanFollowedBy(SCAN_MALFORMED_TAIL, text, end)) continue;
     const rank = scanRankAfterMark(mark, number, text, end);
-    if (rank !== undefined) amounts.push({ at, value: scanNormaliseNumber(number, mark), rank });
+    if (rank === undefined) continue;
+    amounts.push({ at, value: scanNormaliseNumber(number, mark), rank, currency: scanCurrencyOfMark(mark, text, at, end) });
   }
   return amounts;
 }
@@ -2362,7 +2387,9 @@ function scanAmountsBeforeCodes(text) {
     // The match can start with the character before the number.
     if (scanIsYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
     const rank = scanRankBesideCode(mark, number);
-    if (rank !== undefined) amounts.push({ at: match.index, value: scanNormaliseNumber(number, mark), rank });
+    if (rank === undefined) continue;
+    const currency = Object.hasOwn(CURRENCIES, mark) ? mark : undefined;
+    amounts.push({ at: match.index, value: scanNormaliseNumber(number, mark), rank, currency });
   }
   return amounts;
 }
@@ -2376,16 +2403,25 @@ function scanReadAmount(text) {
 // The amount on a "total" line, or else the first one. On each kind of line, a
 // clear amount comes before a possible one.
 function scanCost(text) {
+  return scanReadCost(text)?.value;
+}
+
+// The currency of the amount scanCost picks, or undefined when its mark doesn't say (#920).
+function scanCostCurrency(text) {
+  return scanReadCost(text)?.currency;
+}
+
+function scanReadCost(text) {
   const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
   const found = [];
   for (const line of text.split(/\r?\n/)) {
     const amount = scanReadAmount(line);
     if (!amount) continue;
     const order = (priority.test(line) ? 0 : 2) + (amount.rank === SCAN_POSSIBLE ? 1 : 0);
-    if (order === 0) return amount.value;
-    found[order] ??= amount.value;
+    if (order === 0) return amount;
+    found[order] ??= amount;
   }
-  return found.find((value) => value !== undefined);
+  return found.find((amount) => amount !== undefined);
 }
 // --- End of amount parsing.
 
@@ -2422,6 +2458,7 @@ function contractFieldsFromText(text) {
     startDate: scanLabeledDate(text, /(start date|commencement|effective date|policy start|contract start|term start|cover start)/i),
     endDate: scanLabeledDate(text, /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i),
     cost: scanCost(text),
+    currency: scanCostCurrency(text),
     billingFrequency: scanBillingFrequency(text),
     contactEmail: scanEmail(text),
   };
@@ -2464,6 +2501,7 @@ function productFieldsFromText(text) {
     serialNumber: scanLabeledValue(text, /(serial\s*(no\.?|number)?|s\/n|imei)/i, /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/),
     purchaseDate: scanLabeledDate(text, /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i),
     price: scanCost(text),
+    currency: scanCostCurrency(text),
     warrantyEndDate: scanWarrantyEndDate(text),
   };
 }

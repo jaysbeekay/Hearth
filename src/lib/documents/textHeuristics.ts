@@ -132,6 +132,11 @@ const PLAIN_MARKS = new Set(["$", "£", "€", "¥", "AUD", "USD", "NZD", "GBP",
 // only count beside a number written as money ("ALL 1,200.00").
 const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG SOS TOP TRY".split(" "));
 
+// "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
+// with another number ("$45.00 USD 30.00").
+const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
+const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
+
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
 const CLEAR = 0;
@@ -191,6 +196,8 @@ interface Amount {
   at: number;
   value: string;
   rank: number;
+  /** Undefined when the mark doesn't say which currency it is ("$", "kr"). */
+  currency?: string;
 }
 
 // Undefined when the number isn't an amount: a bare one beside a word code
@@ -214,6 +221,18 @@ function rankAfterMark(mark: string, number: string, text: string, end: number):
   return rankBesideCode(mark, number);
 }
 
+// The currency of an amount after `mark`: the mark's own, or a code beside it
+// when the mark is shared by several currencies ("$", "¥", "kr", "R").
+function currencyOfMark(mark: string, text: string, at: number, end: number): string | undefined {
+  if (mark === "£") return "GBP";
+  if (mark === "€") return "EUR";
+  if (Object.hasOwn(CURRENCY_NAMES, mark)) return mark;
+  CODE_AFTER_AMOUNT.lastIndex = end;
+  const before = CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
+  const codes = [CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? undefined : before?.[2]];
+  return codes.find((code) => code !== undefined && Object.hasOwn(CURRENCY_NAMES, code) && !WORD_CODES.has(code));
+}
+
 function amountsAfterMarks(text: string): Amount[] {
   const amounts: Amount[] = [];
   for (const match of text.matchAll(AMOUNT_PATTERN)) {
@@ -222,7 +241,8 @@ function amountsAfterMarks(text: string): Amount[] {
     const end = at + whole.length;
     if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end)) continue;
     const rank = rankAfterMark(mark, number, text, end);
-    if (rank !== undefined) amounts.push({ at, value: normaliseNumber(number, mark), rank });
+    if (rank === undefined) continue;
+    amounts.push({ at, value: normaliseNumber(number, mark), rank, currency: currencyOfMark(mark, text, at, end) });
   }
   return amounts;
 }
@@ -249,7 +269,9 @@ function amountsBeforeCodes(text: string): Amount[] {
     // The match can start with the character before the number.
     if (isYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
     const rank = rankBesideCode(mark, number);
-    if (rank !== undefined) amounts.push({ at: match.index, value: normaliseNumber(number, mark), rank });
+    if (rank === undefined) continue;
+    const currency = Object.hasOwn(CURRENCY_NAMES, mark) ? mark : undefined;
+    amounts.push({ at: match.index, value: normaliseNumber(number, mark), rank, currency });
   }
   return amounts;
 }
@@ -272,13 +294,17 @@ export function parseAmount(text: string): string | undefined {
 
 // The first amount on a line matching `labels` ("Weekly rent £1,200.00").
 export function findLabeledAmount(text: string, labels: RegExp): string | undefined {
-  let possible: string | undefined;
+  return readLabeledAmount(text, labels)?.value;
+}
+
+export function readLabeledAmount(text: string, labels: RegExp): Amount | undefined {
+  let possible: Amount | undefined;
   for (const line of text.split(/\r?\n/)) {
     if (!labels.test(line)) continue;
     const amount = readAmount(line);
     if (!amount) continue;
-    if (amount.rank !== POSSIBLE) return amount.value;
-    possible ??= amount.value;
+    if (amount.rank !== POSSIBLE) return amount;
+    possible ??= amount;
   }
   return possible;
 }
@@ -286,16 +312,31 @@ export function findLabeledAmount(text: string, labels: RegExp): string | undefi
 // The amount on a "total" line, or else the first one. On each kind of line, a
 // clear amount comes before a possible one.
 export function findCost(text: string): string | undefined {
+  return readCost(text)?.value;
+}
+
+/** The currency of the amount findCost picks, or undefined when its mark doesn't say (#920). */
+export function findCostCurrency(text: string): string | undefined {
+  return readCost(text)?.currency;
+}
+
+/** The one currency of these amounts, or undefined when they differ or a mark doesn't say. */
+export function sharedCurrency(amounts: readonly (Amount | undefined)[]): string | undefined {
+  const currencies = new Set(amounts.filter((amount) => amount !== undefined).map((amount) => amount.currency));
+  return currencies.size === 1 ? [...currencies][0] : undefined;
+}
+
+export function readCost(text: string): Amount | undefined {
   const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
-  const found: (string | undefined)[] = [];
+  const found: (Amount | undefined)[] = [];
   for (const line of text.split(/\r?\n/)) {
     const amount = readAmount(line);
     if (!amount) continue;
     const order = (priority.test(line) ? 0 : 2) + (amount.rank === POSSIBLE ? 1 : 0);
-    if (order === 0) return amount.value;
-    found[order] ??= amount.value;
+    if (order === 0) return amount;
+    found[order] ??= amount;
   }
-  return found.find((value) => value !== undefined);
+  return found.find((amount) => amount !== undefined);
 }
 
 export function findEmail(text: string): string | undefined {

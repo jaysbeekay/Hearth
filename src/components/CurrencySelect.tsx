@@ -47,7 +47,20 @@ export function CurrencySelect({
 }) {
   return (
     <SelectWrapper>
-      <select id={id ?? name} name={name} defaultValue={defaultValue ?? "AUD"} required={required} className={selectClass}>
+      <select
+        // #361 — a failed save resets the form, and a select goes back to its
+        // first render's value unless a new default remounts it.
+        key={defaultValue}
+        id={id ?? name}
+        name={name}
+        defaultValue={defaultValue ?? "AUD"}
+        required={required}
+        // A currency someone picked is never replaced by a scan's (applyScannedCurrency).
+        onChange={(event) => {
+          event.currentTarget.dataset.chosen = "true";
+        }}
+        className={selectClass}
+      >
         {required && (
           <option value="" disabled>
             Choose a currency

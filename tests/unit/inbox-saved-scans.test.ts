@@ -260,6 +260,35 @@ describe("when a document is scanned again (#798)", () => {
   });
 });
 
+describe("a saved scan's currency (#920)", () => {
+  const priceAndCurrency = (answer: { fields: Record<string, string> }) => [answer.fields.price, answer.fields.currency];
+
+  it.each([
+    ["the rules' amount", "Total: EUR 45.00", { vendor: "Harbour" }, ["45.00", "EUR"]],
+    ["the AI's amount", "Harbour", { price: 60, currency: "eur" }, ["60", "EUR"]],
+    ["a labelled amount kept over the AI's", "Total: EUR 45.00", { price: 60, currency: "USD" }, ["45.00", "EUR"]],
+    ["a labelled amount with a shared sign kept over the AI's", "Total: $45.00", { price: 60, currency: "EUR" }, ["45.00", undefined]],
+  ])("is saved with %s, and given back on the next open", async (_, text, reply, expected) => {
+    setup.text = text;
+    callCloud.mockResolvedValue(JSON.stringify(reply));
+    const id = await addDocument();
+    for (let i = 0; i < 2; i++) expect(priceAndCurrency(await scan(id))).toEqual(expected);
+    expect(callCloud).toHaveBeenCalledOnce();
+  });
+
+  it.each(["CONTRACT", "PRODUCT", "INVENTORY"])("alone in the AI's answer counts as no details for a %s", async (target) => {
+    setup.text = "Harbour";
+    callCloud.mockResolvedValue('{"currency":"EUR"}');
+    const id = await addDocument();
+    for (let i = 0; i < 2; i++) {
+      const answer = await scan(id, { target });
+      expect(answer.source).toBe("heuristic");
+      expect(answer.fields).not.toHaveProperty("currency");
+    }
+    expect(callCloud).toHaveBeenCalledOnce();
+  });
+});
+
 describe("who can read a saved scan, and how long it lasts (#798)", () => {
   it("refuses signed-out and read-only requests", async () => {
     const id = await addDocument();

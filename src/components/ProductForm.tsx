@@ -31,7 +31,8 @@ import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
-import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { bannerClass, buttonClass, disabledClass } from "@/lib/ui";
@@ -53,7 +54,8 @@ type ExtractedFields = Partial<
     | "purchaseDate"
     | "price"
     | "warrantyEndDate"
-    | "warrantyMonths",
+    | "warrantyMonths"
+    | "currency",
     string
   >
 >;
@@ -152,6 +154,7 @@ export function ProductForm({
     applyIfEmpty(serialNumberRef.current, fields.serialNumber);
     applyIfEmpty(purchaseDateRef.current, fields.purchaseDate);
     applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
+    applyScannedCurrency([priceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(priceRef.current, fields.price);
     setWarrantyMonths(fields.warrantyMonths);
     readDates();
@@ -173,7 +176,7 @@ export function ProductForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) {
         applyExtractedFields(fields);
         setExtractionUsed(true);

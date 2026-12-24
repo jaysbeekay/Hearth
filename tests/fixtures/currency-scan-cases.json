@@ -1,0 +1,37 @@
+{
+  "$comment": "Shared cases for the currency of the amount a scan picked (#920). Run by tests/unit/scanned-currency.test.ts against findCost and findCostCurrency in src/lib/documents/textHeuristics.ts, and scanCost and scanCostCurrency in ios-shell/www/app.js. null means the currency isn't clear, so the household's default stays.",
+  "cases": [
+    { "text": "Total EUR 45.00", "cost": "45.00", "currency": "EUR" },
+    { "text": "Total 45.00 PLN", "cost": "45.00", "currency": "PLN" },
+    { "text": "Total KWD 1.234", "cost": "1.234", "currency": "KWD" },
+    { "text": "Total 450 SEK", "cost": "450", "currency": "SEK" },
+    { "text": "Total £45.00", "cost": "45.00", "currency": "GBP" },
+    { "text": "Total €45,00", "cost": "45.00", "currency": "EUR" },
+
+    { "text": "Total $45.00", "cost": "45.00", "currency": null },
+    { "text": "Total ¥4500", "cost": "4500", "currency": null },
+    { "text": "Total kr 450", "cost": "450", "currency": null },
+    { "text": "Total 450 kr", "cost": "450", "currency": null },
+    { "text": "Total R 450", "cost": "450", "currency": null },
+    { "text": "Total 45.00", "cost": null, "currency": null },
+    { "text": "Total QQQ 45.00", "cost": null, "currency": null },
+
+    { "text": "Total $45.00 CAD", "cost": "45.00", "currency": "CAD" },
+    { "text": "Total NZD $45.00", "cost": "45.00", "currency": "NZD" },
+    { "text": "Total USD  $45.00", "cost": "45.00", "currency": "USD" },
+    { "text": "Total USD          $45.00", "cost": "45.00", "currency": "USD" },
+    { "text": "Total 100  USD  $45.00", "cost": "45.00", "currency": null },
+    { "text": "Total 100      USD      $45.00", "cost": "45.00", "currency": null },
+    { "text": "Prices in USD\n  $45.00", "cost": "45.00", "currency": null },
+    { "text": "Total ¥4500 JPY", "cost": "4500", "currency": "JPY" },
+    { "text": "Total R 450 ZAR", "cost": "450", "currency": "ZAR" },
+    { "text": "Total $45.00 QQQ", "cost": "45.00", "currency": null },
+    { "text": "Total $45.00 ALL PAID", "cost": "45.00", "currency": null },
+    { "text": "$45.00 USD 30.00", "cost": "45.00", "currency": null },
+    { "text": "Total 100 USD $45.00", "cost": "45.00", "currency": null },
+
+    { "text": "Shipping EUR 5.00\nTotal $45.00", "cost": "45.00", "currency": null },
+    { "text": "Deposit $5.00\nTotal EUR 45.00", "cost": "45.00", "currency": "EUR" },
+    { "text": "Prices in EUR\nTotal $45.00", "cost": "45.00", "currency": null }
+  ]
+}
