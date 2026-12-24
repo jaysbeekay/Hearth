@@ -272,7 +272,7 @@ describe("an Archived Vehicle (#355)", () => {
     }
   });
 
-  it("sends no reminders, though a Covering Contract still sends its own", async () => {
+  it("sends no Reminders, though a Covering Contract still sends its own", async () => {
     const v = await vehicleWith({ regoExpiry: day("2026-11-24") });
     const c = await policy(v.id);
     await db.prisma.vehicle.update({ where: { id: v.id }, data: { archivedAt: new Date("2026-10-01T00:00:00Z") } });

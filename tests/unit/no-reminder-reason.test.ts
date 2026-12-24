@@ -1,4 +1,4 @@
-// #806 — why a dated record gets no reminders, and #809 — a way to turn them
+// #806 — why a dated record gets no Reminders, and #809 — a way to turn them
 // on wherever Hearth says they can't be delivered.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";

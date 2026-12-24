@@ -394,7 +394,7 @@ test.describe("bulk document import and extraction", () => {
     await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
   });
 
-  // #789 — a record saved with no end date gets no reminders. The note says so
+  // #789 — a record saved with no end date gets no Reminders. The note says so
   // before saving, after "Save all", and on the record, and never blocks.
   test("a missing end date is pointed out before and after saving", async ({ page }) => {
     test.setTimeout(120_000);

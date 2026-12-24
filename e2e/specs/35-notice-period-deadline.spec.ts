@@ -53,7 +53,7 @@ test("a fixed-term contract ignores its notice period", async ({ page }) => {
   await expect(page.getByText(/give notice/i)).toHaveCount(0);
 });
 
-// #806 — with no notice period an auto-renewing contract gets no reminders:
+// #806 — with no notice period an auto-renewing contract gets no Reminders:
 // the form says so as you choose, and the record says why.
 // #893 — the notice deadline counts back from the end date, so an
 // auto-renewing Contract needs both.
@@ -93,7 +93,7 @@ test("an auto-renewing contract is asked for whichever of its end date and notic
   await expect(both).toHaveCount(0);
 });
 
-test("an auto-renewing contract with no notice period says why it gets no reminders", async ({ page }) => {
+test("an auto-renewing contract with no notice period says why it gets no Reminders", async ({ page }) => {
   const note = page.getByText(
     "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.",
   );

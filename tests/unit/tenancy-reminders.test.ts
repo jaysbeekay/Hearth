@@ -259,7 +259,7 @@ describe("the household's timezone", () => {
 // #427 — a Tenancy in Trash is never the current one, so it gets no
 // Reminders until it's restored.
 describe("a Tenancy in Trash", () => {
-  it("gets no reminders and isn't the current Tenancy, until it's restored", async () => {
+  it("gets no Reminders and isn't the current Tenancy, until it's restored", async () => {
     const { tenancy } = await rentedProperty({ leaseEnd: "2026-11-24" });
     await deleteTenancyCommand(tenancy.id);
 
