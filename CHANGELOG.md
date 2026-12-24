@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Warranty length (months)** (#941). When a warranty has no end date yet,
+  type the length printed on the receipt ("24") beside Warranty end date, on
+  the Add and Edit warranty form and on both upload review cards. With a
+  purchase date, Hearth offers the end date it gives, and fills it in only
+  when you take it; without one, it says a purchase date is needed. The length
+  is only a calculator and isn't saved. A scanned length still fills it in.
+
 ### Changed
 
 - **Phone app: plainer standalone screens** (#947). The small capital line
@@ -30,6 +39,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
   the frequency the document states ("Monthly premium"), marked Auto. When a

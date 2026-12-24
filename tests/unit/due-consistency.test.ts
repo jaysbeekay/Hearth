@@ -159,11 +159,11 @@ describe("Warranties show one state everywhere", () => {
 
     const f = warrantyDueFilter("soon", ctx);
     expect((await db.prisma.product.findMany({ where: f.where })).filter(f.matches).map((r) => r.description)).toEqual(soon);
-    expect(await searchTitles("Products", "soon")).toEqual(soon);
+    expect(await searchTitles("Warranties", "soon")).toEqual(soon);
     // A Lapsed Warranty is never Due, so `?due=overdue` never selects one;
     // the Warranties list's Lapsed chip is `?due=lapsed`.
-    expect(await searchTitles("Products", "overdue")).toEqual([]);
-    expect(await searchTitles("Products", "lapsed")).toEqual(lapsed);
+    expect(await searchTitles("Warranties", "overdue")).toEqual([]);
+    expect(await searchTitles("Warranties", "lapsed")).toEqual(lapsed);
     const lapsedFilter = warrantyDueFilter("lapsed", ctx);
     expect(
       (await db.prisma.product.findMany({ where: lapsedFilter.where })).filter(lapsedFilter.matches).map((r) => r.description),
