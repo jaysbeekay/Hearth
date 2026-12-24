@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Plus, X, Trash2, Upload } from "lucide-react";
 import { SelectWrapper } from "@/components/SelectWrapper";
 import { ContractCard } from "@/components/ContractCard";
+import { EndsCell, RecordTable, type RecordTableRow } from "@/components/RecordTable";
 import { PendingRecordCard } from "@/components/PendingRecordCard";
 import { SwipeableListItem } from "@/components/SwipeableListItem";
 import { ConfirmForm } from "@/components/ConfirmForm";
@@ -14,8 +15,11 @@ import { ListFilterSheet } from "@/components/ListFilterSheet";
 import { ListFilterChips, ListFilterHiddenInputs } from "@/components/ListFilterChips";
 import { deleteContractFromList, restoreContract } from "@/lib/actions/contracts";
 import type { ContractModel } from "@/generated/prisma/models";
-import { CATEGORY_LABELS, cn } from "@/lib/utils";
+import { BILLING_LABELS, CATEGORY_LABELS, cn, formatCurrency } from "@/lib/utils";
 import type { DueContext } from "@/lib/duePolicy";
+import { contractDue, headlineEntry } from "@/lib/dueRecords";
+import { isCovering } from "@/lib/covers";
+import { contractCostSortKey } from "@/lib/recordSort";
 import {
   contractMissingParts,
   hasListFilters,
@@ -48,6 +52,58 @@ const CHIPS: { chip: ToggleableFilter; label: string; onlyWhenActive?: boolean }
   { chip: "missingDetails", label: "Missing key details" },
   { chip: "important", label: "Important", onlyWhenActive: true },
 ];
+
+const TABLE_LABELS = { name: "Contract", provider: "Provider", ends: "Ends", cost: "Cost" };
+
+type ListContract = ContractModel & { vehicle?: { label: string } | null; _count?: { documents: number } };
+
+// #952 — a contract as a desktop table row: the card's facts, each once.
+function contractRow(
+  contract: ListContract,
+  due: DueContext,
+  filters: ListFilters,
+  dateFormat?: string,
+  region?: string,
+): RecordTableRow {
+  const docs = contract._count?.documents ?? 0;
+  const details = [
+    CATEGORY_LABEL_MAP.get(contract.category) ?? contract.category,
+    contract.vehicle && isCovering(contract) ? `Covers ${contract.vehicle.label}` : null,
+    ...(filters.missingDetails ? contractMissingParts(contract) : []),
+    docs > 0 ? `${docs} ${docs === 1 ? "doc" : "docs"}` : null,
+  ].filter(Boolean);
+  return {
+    id: contract.id,
+    href: `/contracts/${contract.id}`,
+    title: contract.title,
+    details: details.join(" · "),
+    keys: {
+      name: contract.title,
+      provider: contract.provider,
+      ends: contract.endDate,
+      cost: contractCostSortKey(contract.cost, contract.billingFrequency),
+    },
+    provider: contract.provider,
+    ends: (
+      <EndsCell
+        entry={headlineEntry(contractDue(contract, due))}
+        endField="endDate"
+        endDate={contract.endDate}
+        dateFormat={dateFormat}
+        cancelled={contract.status === "CANCELLED"}
+      />
+    ),
+    cost:
+      contract.cost == null ? null : (
+        <>
+          {formatCurrency(contract.cost, contract.currency, undefined, region)}
+          {contract.billingFrequency && (
+            <span className="text-muted"> / {BILLING_LABELS[contract.billingFrequency]?.toLowerCase()}</span>
+          )}
+        </>
+      ),
+  };
+}
 
 type SelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => void;
 
@@ -100,7 +156,7 @@ function StatusSelect({ value, onChange }: { value?: string; onChange: SelectCha
 }
 
 interface Props {
-  contracts: (ContractModel & { vehicle?: { label: string } | null })[];
+  contracts: ListContract[];
   /** From the server: each chip's list length, search and filters kept; never recounted here. */
   counts: ListFilterCounts;
   /** #384 — the household's today and default thresholds, for each card's Due badge. */
@@ -329,7 +385,9 @@ export function ContractListClient({
           </div>
         )
       ) : (
-        <div className={cardGridClass}>
+        <>
+          <RecordTable caption="Contracts" labels={TABLE_LABELS} rows={contracts.map((contract) => contractRow(contract, due, filters, dateFormat, region))} />
+        <div className={cn(cardGridClass, "md:hidden")}>
           {contracts.map((contract) =>
             canWrite ? (
               <SwipeableListItem
@@ -369,6 +427,7 @@ export function ContractListClient({
             ),
           )}
         </div>
+        </>
       )}
     </PageShell>
   );

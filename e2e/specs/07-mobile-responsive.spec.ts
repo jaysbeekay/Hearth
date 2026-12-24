@@ -213,7 +213,7 @@ test("swiping a contract card left reveals a delete action, which still uses the
   await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
 
   await page.goto("/contracts");
-  const card = page.locator("a", { hasText: "Swipe Test Contract" }).first();
+  const card = page.locator("a", { hasText: "Swipe Test Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
 
@@ -255,7 +255,7 @@ test("swipe rows have no transition under reduced motion", async ({ page }) => {
   expect(await row.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("none");
 
   // The swipe still works, the row just doesn't animate into place.
-  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).first();
+  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
   const startX = box.x + box.width - 10;
@@ -789,7 +789,7 @@ test("#365 — on a 390×844 phone the first contract is on screen, and filters 
   await expect(main.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
   await expect(main.getByLabel("Filter by category")).toBeHidden();
   await expect(main.getByRole("button", { name: /^Due soon/ })).toBeHidden();
-  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/ }).first();
+  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/, visible: true }).first();
   await expect(firstCard).toBeInViewport();
 
   await main.getByRole("button", { name: "Filters", exact: true }).click();
