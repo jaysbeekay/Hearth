@@ -26,7 +26,6 @@ const {
 const { setAppSetting } = await import("@/lib/appSettings");
 const { createMcpServer } = await import("@/lib/mcp/server");
 const { getAvailableTools, runTool } = await import("@/lib/chat/tools");
-const { daysUntil } = await import("@/lib/utils");
 
 async function connectMcp() {
   const server = await createMcpServer();
@@ -292,7 +291,7 @@ describe("an auto-renewing Contract with no notice period inside the horizon", (
 
   it("is not in whats_due, since it renews by itself", async () => {
     await seedRenewal();
-    expect(await whatsDue(new Set(), 30)).toEqual([]);
+    expect(await whatsDue(30)).toEqual([]);
   });
 });
 
@@ -379,6 +378,7 @@ describe("spendSummary", () => {
 
 describe("whatsDue", () => {
   async function seedEverything() {
+    for (const key of ["VEHICLES", "HOME"] as const) await setModuleEnabled(key, true);
     const user = await createTestUser();
     await seedContracts(user.id);
     await db.prisma.product.createMany({
@@ -406,7 +406,7 @@ describe("whatsDue", () => {
 
   it("lists every Due entry within the horizon, soonest first, for enabled modules only", async () => {
     await seedEverything();
-    const all = await whatsDue(new Set(["VEHICLES", "HOME"]));
+    const all = await whatsDue();
     expect(all.map((e) => [e.kind, e.title, e.field, e.daysLeft, e.state])).toEqual([
       ["contract", "Storage unit", "endDate", -5, "overdue"],
       ["vehicle", "Hatchback", "regoExpiry", -2, "overdue"],
@@ -417,7 +417,8 @@ describe("whatsDue", () => {
       ["vehicle", "Hatchback", "nextServiceDue", 27, "due-soon"],
     ]);
 
-    const withoutModules = await whatsDue(new Set());
+    for (const key of ["VEHICLES", "HOME"] as const) await setModuleEnabled(key, false);
+    const withoutModules = await whatsDue();
     expect(withoutModules.map((e) => e.kind)).not.toContain("vehicle");
     expect(withoutModules.map((e) => e.kind)).not.toContain("tenancy");
     expect(withoutModules).toHaveLength(4);
@@ -425,9 +426,9 @@ describe("whatsDue", () => {
 
   it("respects the horizon and never lists Ended, Lapsed or Cancelled entries", async () => {
     await seedEverything();
-    const soon = await whatsDue(new Set(["VEHICLES", "HOME"]), 12);
+    const soon = await whatsDue(12);
     expect(soon.map((e) => e.title)).toEqual(["Storage unit", "Hatchback", "Phone plan"]);
-    const wide = await whatsDue(new Set(["VEHICLES", "HOME"]), 3650);
+    const wide = await whatsDue(3650);
     const titles = wide.map((e) => e.title);
     for (const never of ["Gym", "Old kettle", "Old broadband", "Streaming", "Trashed plan"]) {
       expect(titles).not.toContain(never);
@@ -445,17 +446,6 @@ describe("day counts west of UTC (#394)", () => {
     else process.env.TZ = originalTz;
   });
 
-  it("reads a UTC-midnight date as its own calendar day", () => {
-    process.env.TZ = "America/Los_Angeles";
-    // 3 Nov's UTC midnight is still 2 Nov in Los Angeles; read locally, the
-    // count used to come out a day short.
-    vi.setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
-    expect(daysUntil(day("2026-11-03"), "2026-10-24")).toBe(10);
-    expect(daysUntil("2026-11-03T00:00:00.000Z", "2026-10-24")).toBe(10);
-    expect(daysUntil(null, "2026-10-24")).toBeNull();
-    expect(daysUntil("not a date", "2026-10-24")).toBeNull();
-  });
-
   it("counts Contracts and Warranties in the household's day, whatever the server's zone", async () => {
     process.env.TZ = "America/Los_Angeles";
     const user = await createTestUser();
@@ -464,12 +454,12 @@ describe("day counts west of UTC (#394)", () => {
 
     const phone = (await queryContracts()).find((c) => c.title === "Phone plan");
     expect(phone?.due[0]).toMatchObject({ date: "2026-11-03", daysLeft: 10 });
-    expect((await queryProducts())[0].daysUntilWarrantyEnd).toBe(14);
+    expect((await queryProducts())[0].due[0].daysLeft).toBe(14);
 
     // East of UTC, the household's day is already the 25th.
     await setAppSetting("household.timezone", "Pacific/Auckland");
     vi.setSystemTime(new Date("2026-10-24T12:30:00.000Z"));
-    expect((await queryProducts())[0].daysUntilWarrantyEnd).toBe(13);
+    expect((await queryProducts())[0].due[0].daysLeft).toBe(13);
   });
 });
 
@@ -528,7 +518,7 @@ describe("MCP and the Assistant", () => {
     const client = await connectMcp();
     const tools = new Map((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
     const assistant = new Map(getAvailableTools("MEMBER", new Set()).map((t) => [t.name, t.description]));
-    for (const name of ["list_contracts", "get_contract", "search_contracts", "upcoming_renewals", "spend_summary", "whats_due"]) {
+    for (const name of ["list_contracts", "get_contract", "search_contracts", "upcoming_renewals", "spend_summary", "whats_due", "list_products"]) {
       expect(assistant.get(name)).toBe(tools.get(name));
     }
     expect(tools.get("upcoming_renewals")).toMatch(/Due/);

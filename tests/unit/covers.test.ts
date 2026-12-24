@@ -245,7 +245,7 @@ describe("against the database", () => {
     expect(reported.insuranceCoveredBy).toEqual({ contractId: contract!.id, title: "Allianz policy" });
     expect(reported.regoCoveredBy).toBeNull();
 
-    const due = (await whatsDue(new Set(["VEHICLES"]), 30)) as { kind: string; id: string }[];
+    const due = await whatsDue(30);
     expect(due.filter((d) => d.kind === "vehicle")).toEqual([]);
   });
 
