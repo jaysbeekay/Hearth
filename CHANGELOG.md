@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
 - **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
   "What's due in Hearth" now says what's overdue and due in the next 30 days
   without opening the app, once the phone is unlocked. In connected mode it
@@ -44,6 +52,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
   their currency.
+- **The Security log forgets a deleted member's email address after 90 days**
+  (#836). It is then replaced by "Deleted member" throughout the log, whether
+  they left or an admin removed them, including members removed before this
+  version. An address a current member uses again is left alone. If it fails,
+  the Security log page says so. Existing backups keep what they had.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
@@ -157,6 +170,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **One member's notifications no longer count for everyone** (#800). When one
+  member turned on push, Hearth treated reminders as set up for the whole
+  household and warned nobody else. Push now counts only for the member who has
+  it, and so do reminder emails. ntfy and webhooks reach the household, so they
+  still count for everyone, on the dashboard too. If others get reminders and
+  you don't, record pages, "Turn on reminders" and the dashboard's row say so.
+  In the phone app they say you get reminders only on this phone if its own
+  reminders are on.
+  If you turned your own reminder emails off, you aren't warned:
+  "Turn on reminders" just says "Reminders are off for you", with a link to
+  turn them on.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

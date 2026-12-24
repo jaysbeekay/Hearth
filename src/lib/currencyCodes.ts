@@ -1,8 +1,16 @@
 import { z } from "zod";
+import { CURRENCY_NAMES } from "@/lib/currencies";
 
-const CURRENCY_CODES: ReadonlySet<string> = new Set(Intl.supportedValuesOf("currency"));
+const CURRENCY_CODES: ReadonlySet<string> = new Set([
+  ...Intl.supportedValuesOf("currency"),
+  ...Object.keys(CURRENCY_NAMES),
+]);
 
-/** Whether `code` is an ISO 4217 currency code this runtime knows, in any case ("aud" counts). */
+/**
+ * Whether `code` is an ISO 4217 currency code, in any case ("aud" counts).
+ * Wider than what the selects offer (isOfferedCurrency): a retired code on an
+ * old record counts.
+ */
 export function isCurrencyCode(code: string): boolean {
   return CURRENCY_CODES.has(code.toUpperCase());
 }
@@ -12,11 +20,7 @@ export const currencyCodeSchema = z
   .string()
   .refine(isCurrencyCode, { message: "Must be an ISO 4217 currency code, such as AUD or USD." });
 
-/**
- * The currencies the app's selects offer. Server actions validate against it
- * too (the household currency, a new member's default), so it lives here
- * rather than in the select component.
- */
+/** The common currencies, which the app's selects list first. */
 export const POPULAR_CURRENCIES = [
   "AUD",
   "USD",
@@ -40,10 +44,23 @@ export const POPULAR_CURRENCIES = [
   "THB",
 ] as const;
 
+/** The rest of what the selects offer, by code. */
+export const OTHER_CURRENCIES: readonly string[] = Object.keys(CURRENCY_NAMES).filter(
+  (code) => !(POPULAR_CURRENCIES as readonly string[]).includes(code),
+);
+
+/**
+ * Whether the app's currency selects offer `code`. Server actions validate
+ * against it too (the household currency, a member's preferred currency).
+ */
+export function isOfferedCurrency(code: unknown): code is string {
+  return typeof code === "string" && Object.hasOwn(CURRENCY_NAMES, code);
+}
+
 /** A currency the app's selects offer: what a household or a member can have as their own. */
 export const offeredCurrencySchema = currencyCodeSchema
   .transform((code) => code.toUpperCase())
-  .refine((code) => (POPULAR_CURRENCIES as readonly string[]).includes(code), { message: "Pick one of the listed currencies." });
+  .refine(isOfferedCurrency, { message: "Pick one of the listed currencies." });
 
 // The regions whose own currency each one is. The phone shell has a copy (#818).
 const CURRENCY_REGIONS: Record<(typeof POPULAR_CURRENCIES)[number], string> = {
@@ -72,7 +89,7 @@ const CURRENCY_REGIONS: Record<(typeof POPULAR_CURRENCIES)[number], string> = {
 /**
  * The currency of the browser's region, from its Accept-Language header
  * ("en-ZA,en;q=0.9" gives ZAR), or "" when its first language names no region
- * or one whose currency isn't offered.
+ * or one whose currency isn't a common one.
  */
 export function suggestedCurrency(acceptLanguage: string | null): string {
   const language = (acceptLanguage ?? "").split(/[,;]/)[0].trim();

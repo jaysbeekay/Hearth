@@ -41,6 +41,7 @@ import { applyIfEmpty, extractionMessage, isAiExtractionSource } from "@/lib/aut
 import { DateInput } from "@/components/DateInput";
 import { bannerClass, checkboxLabelClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -361,13 +362,12 @@ export function ContractForm({
           </Field>
 
           <Field label="Cost" htmlFor="cost">
-            <input
+            <AmountInput
               ref={costRef}
               id="cost"
               name="cost"
-              type="number"
               min={0}
-              step="0.01"
+              currency={effectiveValues?.currency ?? contract?.currency ?? defaultCurrency}
               defaultValue={effectiveValues?.cost ?? moneyInputValue(contract?.cost, contract?.currency)}
               onChange={handleCostChange}
               className={inputClass}

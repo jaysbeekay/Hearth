@@ -15,7 +15,7 @@ import { extractionMessage } from "@/lib/autoFillHighlight";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
-import { currencyLabel, currencyOptions } from "@/components/CurrencySelect";
+import { CurrencyOptions } from "@/components/CurrencySelect";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
@@ -860,11 +860,7 @@ export function ImportClient({
                             onChange={(e) => { editRow(row.id, { currency: e.target.value }); }}
                             className={fieldClass(false)}
                           >
-                            {currencyOptions(row.currency).map((code) => (
-                              <option key={code} value={code}>
-                                {currencyLabel(code)}
-                              </option>
-                            ))}
+                            <CurrencyOptions current={row.currency} />
                           </select>
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
@@ -974,11 +970,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(false)}
                           >
-                            {currencyOptions(row.currency).map((code) => (
-                              <option key={code} value={code}>
-                                {currencyLabel(code)}
-                              </option>
-                            ))}
+                            <CurrencyOptions current={row.currency} />
                           </select>
                         </RowField>
                         <RowField label="Purchase date" htmlFor={`${row.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate}>
@@ -1131,11 +1123,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(false)}
                           >
-                            {currencyOptions(row.currency).map((code) => (
-                              <option key={code} value={code}>
-                                {currencyLabel(code)}
-                              </option>
-                            ))}
+                            <CurrencyOptions current={row.currency} />
                           </select>
                         </RowField>
                       </div>

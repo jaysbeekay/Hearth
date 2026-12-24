@@ -1,38 +1,36 @@
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
-import { POPULAR_CURRENCIES } from "@/lib/currencyCodes";
+import { CURRENCY_NAMES } from "@/lib/currencies";
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isOfferedCurrency } from "@/lib/currencyCodes";
 
-const CURRENCY_LABELS: Record<string, string> = {
-  AUD: "AUD — Australian Dollar",
-  USD: "USD — US Dollar",
-  EUR: "EUR — Euro",
-  GBP: "GBP — British Pound",
-  CAD: "CAD — Canadian Dollar",
-  NZD: "NZD — New Zealand Dollar",
-  JPY: "JPY — Japanese Yen",
-  CHF: "CHF — Swiss Franc",
-  CNY: "CNY — Chinese Yuan",
-  HKD: "HKD — Hong Kong Dollar",
-  SGD: "SGD — Singapore Dollar",
-  INR: "INR — Indian Rupee",
-  MXN: "MXN — Mexican Peso",
-  BRL: "BRL — Brazilian Real",
-  ZAR: "ZAR — South African Rand",
-  SEK: "SEK — Swedish Krona",
-  NOK: "NOK — Norwegian Krone",
-  DKK: "DKK — Danish Krone",
-  KRW: "KRW — South Korean Won",
-  THB: "THB — Thai Baht",
-};
+const NAME_BY_CODE: ReadonlyMap<string, string> = new Map(Object.entries(CURRENCY_NAMES));
 
 /** "AUD — Australian Dollar" for a listed code, else the bare code. */
 export function currencyLabel(code: string): string {
-  return CURRENCY_LABELS[code] ?? code;
+  const name = NAME_BY_CODE.get(code);
+  return name ? `${code} — ${name}` : code;
 }
 
-/** The offered codes, with `current` first when it isn't one of them, so it isn't changed unseen. */
-export function currencyOptions(current?: string | null): string[] {
-  const codes: string[] = [...POPULAR_CURRENCIES];
-  return !current || codes.includes(current) ? codes : [current, ...codes];
+function options(codes: readonly string[]) {
+  return codes.map((code) => (
+    <option key={code} value={code}>
+      {currencyLabel(code)}
+    </option>
+  ));
+}
+
+/**
+ * The options of a currency select: the common ones, then the rest. `current`
+ * (a stored value) is added when it isn't one of them, so the select never
+ * silently shows something else.
+ */
+export function CurrencyOptions({ current }: { current?: string | null }) {
+  return (
+    <>
+      {current && !isOfferedCurrency(current) && options([current])}
+      <optgroup label="Common">{options(POPULAR_CURRENCIES)}</optgroup>
+      <optgroup label="All currencies">{options(OTHER_CURRENCIES)}</optgroup>
+    </>
+  );
 }
 
 export function CurrencySelect({
@@ -55,11 +53,7 @@ export function CurrencySelect({
             Choose a currency
           </option>
         )}
-        {currencyOptions(defaultValue).map((code) => (
-          <option key={code} value={code}>
-            {currencyLabel(code)}
-          </option>
-        ))}
+        <CurrencyOptions current={defaultValue} />
       </select>
     </SelectWrapper>
   );

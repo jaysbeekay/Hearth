@@ -321,6 +321,7 @@ describe("Reminder health", () => {
       ownerType: "TENANCY",
       ownerId: tenancy.id,
       record: { kind: "tenancy", ...tenancy },
+      userId: actorId,
     });
     expect(health.enabled).toBe(true);
     expect(health.thresholds).toEqual([1, 7, 14, 30]);
@@ -333,6 +334,7 @@ describe("Reminder health", () => {
       ownerType: "TENANCY",
       ownerId: tenancy.id,
       record: { kind: "tenancy", ...tenancy },
+      userId: actorId,
     });
     expect(health.nextReminder).toEqual({ kind: "next-check", by: ["EMAIL", "NTFY", "WEBHOOK"] });
   });

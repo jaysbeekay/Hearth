@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createClient } from "@libsql/client";
 import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import { turnWebhooksOff } from "../webhooks";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -30,10 +31,11 @@ for (const width of [320, 390, 1280]) {
     const banner = page.getByRole("status").filter({ hasText: "of this household" });
     await expectInCorner(banner, page.getByRole("button", { name: "Dismiss welcome" }), banner.locator("p").first());
 
-    // The getting-started card needs a household with no Contracts or
-    // Warranties, so hide the suite's (a date nothing else uses), then restore.
+    // The getting-started card needs a household with no Contracts,
+    // Warranties or Reminder channel, so hide the suite's (a date nothing else uses), then restore.
     const hidden = "2098-01-01T00:00:00.000+00:00";
     const db = createClient({ url: DATABASE_URL });
+    const restoreWebhooks = await turnWebhooksOff(db);
     try {
       for (const table of ["contracts", "products"]) {
         await db.execute({ sql: `UPDATE ${table} SET deletedAt = ? WHERE deletedAt IS NULL`, args: [hidden] });
@@ -46,6 +48,7 @@ for (const width of [320, 390, 1280]) {
       for (const table of ["contracts", "products"]) {
         await db.execute({ sql: `UPDATE ${table} SET deletedAt = NULL WHERE deletedAt = ?`, args: [hidden] });
       }
+      await restoreWebhooks();
       db.close();
     }
   });

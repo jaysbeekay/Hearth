@@ -23,7 +23,7 @@ import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/ext
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { currencyLabel, currencyOptions } from "@/components/CurrencySelect";
+import { CurrencyOptions } from "@/components/CurrencySelect";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
@@ -852,11 +852,7 @@ export function InboxReviewClient({
                       onChange={(e) => { editRow(doc.id, { currency: e.target.value }); }}
                       className={fieldClass(false)}
                     >
-                      {currencyOptions(row.currency).map((code) => (
-                        <option key={code} value={code}>
-                          {currencyLabel(code)}
-                        </option>
-                      ))}
+                      <CurrencyOptions current={row.currency} />
                     </select>
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
@@ -966,11 +962,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(false)}
                     >
-                      {currencyOptions(row.currency).map((code) => (
-                        <option key={code} value={code}>
-                          {currencyLabel(code)}
-                        </option>
-                      ))}
+                      <CurrencyOptions current={row.currency} />
                     </select>
                   </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
@@ -1123,11 +1115,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(false)}
                     >
-                      {currencyOptions(row.currency).map((code) => (
-                        <option key={code} value={code}>
-                          {currencyLabel(code)}
-                        </option>
-                      ))}
+                      <CurrencyOptions current={row.currency} />
                     </select>
                   </RowField>
                 </div>
