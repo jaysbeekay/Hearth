@@ -58,11 +58,11 @@ function CoveredDate({ name, label, cover, manual }: { name: string; label: stri
 
 // #936 — what to do on arriving from a dashboard Due action: Hearth books and
 // renews nothing, so it says which date to change.
-const UPDATE_HINTS: Record<VehicleDueField, string> = {
-  regoExpiry: "Enter the new registration expiry date and save.",
-  insuranceExpiry: "Enter the new insurance expiry date and save.",
-  nextServiceDue: "Enter the next service date and save.",
-};
+const UPDATE_HINTS = new Map<VehicleDueField, string>([
+  ["regoExpiry", "Enter the new registration expiry date and save."],
+  ["insuranceExpiry", "Enter the new insurance expiry date and save."],
+  ["nextServiceDue", "Enter the next service date and save."],
+]);
 
 function UpdateHint({ field, cover }: { field: VehicleDueField; cover?: FormCover }) {
   return (
@@ -76,7 +76,7 @@ function UpdateHint({ field, cover }: { field: VehicleDueField; cover?: FormCove
           . Change it on that contract.
         </>
       ) : (
-        UPDATE_HINTS[field]
+        UPDATE_HINTS.get(field)
       )}
     </p>
   );

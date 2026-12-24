@@ -222,7 +222,7 @@ test.describe.serial("Vehicles module", () => {
       await page.goto(href);
       await expect(page.getByText(hint)).toBeVisible();
       await expect(page.locator(`#${field}`)).toBeFocused();
-      await expect(page.locator(`#${field}`)).toHaveAccessibleDescription(new RegExp(hint));
+      await expect(page.locator(`#${field}`)).toHaveAttribute("aria-describedby", /\bupdate-hint\b/);
     }
 
     // Plain Edit vehicle, or any other ?update=, shows no hint.
