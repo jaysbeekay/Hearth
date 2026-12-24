@@ -153,9 +153,9 @@ export async function setDocumentCategoryAction(
 ): Promise<ActionState> {
   await requireWriter();
   const documentKind = requireKind(kind);
-  if (documentKind === "PRODUCT") return { error: "A Warranty Document's type is set when it's uploaded." };
+  if (documentKind === "PRODUCT") return { error: "A warranty document's type is set when it's uploaded." };
   const parsed = parseDocumentCategory(category);
-  if (!parsed) return { error: "Choose a Document type." };
+  if (!parsed) return { error: "Choose a document type." };
   try {
     await setDocumentCategoryCommand(documentKind, documentId, parsed, { ownerId });
   } catch (error) {
