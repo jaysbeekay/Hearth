@@ -22,9 +22,9 @@ export default async function ItemsPage() {
   // A <div>: the app layout already provides <main id="main"> (#445 review).
   return <div className="mx-auto max-w-3xl space-y-6 p-6">
     <header className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-medium">Items</h1><p className="text-muted">What your household owns</p></div>
-      {inventoryEnabled && canWrite(session) && <Link href="/items/new" className={buttonClass("secondary")}>Add Item</Link>}
+      {inventoryEnabled && canWrite(session) && <Link href="/items/new" className={buttonClass("secondary")}>Add item</Link>}
     </header>
-    {items.length === 0 ? <p>No Items yet.</p> : <ul className="divide-y rounded-lg border">
+    {items.length === 0 ? <p>No items yet.</p> : <ul className="divide-y rounded-lg border">
       {items.map((item) => <li key={item.id}><Link className="block p-4 hover:bg-muted/10" href={`/items/${item.id}`}>
         <span className="font-medium">{item.description}</span>
         {item.warranty && <span className="ml-2 text-sm text-muted">Warranty{item.warranty.endDate ? ` until ${formatDate(item.warranty.endDate, dateFormat)}` : ""}</span>}

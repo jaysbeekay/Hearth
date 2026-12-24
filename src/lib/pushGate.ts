@@ -31,7 +31,7 @@ export function isSignedOutMarker(value: unknown): value is SignedOutMarker {
 /** What the service worker shows in place of a Reminder it won't show. */
 export const SIGNED_OUT_NOTICE = {
   title: "Hearth",
-  body: "A Hearth Reminder arrived. Open Hearth to see it.",
+  body: "A Hearth reminder arrived. Open Hearth to see it.",
   tag: "hearth-push-signed-out",
   url: "/settings",
 } as const;
