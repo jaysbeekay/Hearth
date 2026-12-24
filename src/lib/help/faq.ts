@@ -46,15 +46,15 @@ export const FAQ_SECTIONS: FaqSection[] = [
     entries: [
       {
         q: "How does auto-fill work when I upload a document?",
-        a: "Hearth tries three stages in turn until enough fields are found: reading the text of the document, then matching fields with built-in rules, and finally — only if the first two come up short and you've configured one — your own cloud AI provider, using your own API key.",
+        a: "Hearth reads the text of the document, then matches fields with built-in rules. If you've set up an AI provider, it's asked when the rules found fewer than two details, or missed the end date, title or description. A value the rules read next to a clear label is kept over the AI's.",
       },
       {
         q: "What do the different highlight colours on auto-filled fields mean?",
-        a: "An accent-coloured highlight means the field was matched by the built-in rules. A blue highlight means it was suggested by AI. Either way, check highlighted fields before saving — auto-fill is a starting point, not a guarantee.",
+        a: "An accent-coloured highlight means the field was matched by the built-in rules. A blue highlight means AI helped read the document. Either way, check highlighted fields before saving — auto-fill is a starting point, not a guarantee.",
       },
       {
         q: "Is my document sent anywhere when using AI extraction?",
-        a: "Only if you've configured a cloud AI provider yourself, in [[Household settings → AI & privacy → AI document extraction]]. In that case, the document is sent directly to that provider using your own API key. Without one, extraction stays local — either the built-in rules or an optional local Ollama server you point at.",
+        a: "Only if you've configured a cloud AI provider yourself, in [[Household settings → AI & privacy → AI document extraction]]. In that case, the document is sent directly to that provider using your own API key whenever the built-in rules miss something important; that page lists exactly when. Without one, extraction stays local — either the built-in rules or an optional local Ollama server you point at.",
       },
       {
         q: "What happens to a document I upload without attaching it to a record?",

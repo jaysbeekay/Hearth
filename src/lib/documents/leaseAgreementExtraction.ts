@@ -1,5 +1,6 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import { findLabeledAmount, matchDate } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -149,7 +150,16 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Missing one of these sends the scan to the AI (#798).
+const KEY_FIELDS = ["leaseEnd"] as const;
+
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedLeaseFields> = {
+  weeklyRent: /(rent\s+is|weekly\s+rent|rent\s+per\s+week)/i,
+  bondAmount: /(security\s+bond|bond\s+of|bond\s+amount)/i,
+  leaseStart: /(starting\s+on|commencement|lease\s+start|from\s+date)/i,
+  leaseEnd: /(ending\s+on|expiry|lease\s+end|end\s+date)/i,
+};
 
 export async function extractLeaseFields(
   text: string,
@@ -161,14 +171,14 @@ export async function extractLeaseFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = normaliseFields(heuristicExtract(text));
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: normaliseFields({ ...heuristic, ...byok }), source: "byok" };
+      return { fields: normaliseFields(mergeAiFields(text, heuristic, byok, CLEAR_LABELS)), source: "byok" };
     }
   }
 
@@ -176,7 +186,7 @@ export async function extractLeaseFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: normaliseFields({ ...heuristic, ...llm }), source: "llm" };
+      return { fields: normaliseFields(mergeAiFields(text, heuristic, llm, CLEAR_LABELS)), source: "llm" };
     }
   }
 

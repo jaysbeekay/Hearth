@@ -61,6 +61,10 @@ test.describe("signed in", () => {
     await expect(page.locator("#provider")).toHaveValue("");
     await expect(page.getByText(/Documents will be sent to/)).toHaveCount(0);
     await expect(page.locator("#apiKey")).toHaveCount(0);
+    // #798 — when documents are sent is said before anyone picks a provider.
+    await expect(page.getByText("the whole file is sent to your provider if:")).toBeVisible();
+    await expect(page.getByText("a contract, warranty or lease has no end date")).toBeVisible();
+    await expect(page.getByText("Your provider may charge for each.")).toBeVisible();
 
     await page.selectOption("#provider", "ANTHROPIC");
     await expect(page.getByText("Documents will be sent to Anthropic Claude for processing.")).toBeVisible();

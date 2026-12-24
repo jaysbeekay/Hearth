@@ -8,6 +8,7 @@ import {
   findLabeledValue,
   findPhone,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, mergeAiFields, needsAi, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -148,9 +149,28 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-// Below this many matched fields, the regex pass is considered unreliable
-// (e.g. an unusual layout or noisy OCR) and worth retrying with an LLM.
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Missing one of these sends the scan to the AI (#798).
+const KEY_FIELDS = ["endDate", "title"] as const;
+
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedFields> = {
+  contractNumber: /(account|policy|contract|reference|customer|member)\s*(no\.?|number|id)/i,
+  startDate:
+    /(start date|commencement|effective date|policy start|contract start|term start|cover start|starting\s+on|lease\s+start)/i,
+  endDate:
+    /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end|ending\s+on|lease\s+end)/i,
+  cost: new RegExp(`${TOTAL_LABEL.source}|rent\\s+is|weekly\\s+rent|rent\\s+per\\s+week`, "i"),
+  contactPhone: /\b(?:phone|tel(?:ephone)?|mobile)\b\.?(?:\s*(?:no\.?|number))?/i,
+  contactEmail: /\be-?mail\b/i,
+};
+
+// A cost kept from the rules keeps their frequency too: the AI's belongs to
+// the different cost it read (a weekly rent against a monthly one).
+function withAiFields(text: string, heuristic: ExtractedFields, ai: ExtractedFields): ExtractedFields {
+  const merged = mergeAiFields(text, heuristic, ai, CLEAR_LABELS);
+  if (ai.cost === undefined || merged.cost === ai.cost || Number(merged.cost) === Number(ai.cost)) return merged;
+  return { ...merged, billingFrequency: heuristic.billingFrequency };
+}
 
 export async function extractContractFields(
   text: string,
@@ -159,14 +179,14 @@ export async function extractContractFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAiFields(text, heuristic, byok), source: "byok" };
     }
   }
 
@@ -174,7 +194,7 @@ export async function extractContractFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAiFields(text, heuristic, llm), source: "llm" };
     }
   }
 

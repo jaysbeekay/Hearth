@@ -66,7 +66,14 @@ export async function extractWithByok(
 ): Promise<string | null> {
   if (!isByokConfigured(user) || !SUPPORTED_MIME_TYPES.has(mimeType)) return null;
 
-  const apiKey = user.aiApiKeyEncrypted ? decryptSecret(user.aiApiKeyEncrypted) : "";
+  let apiKey = "";
+  try {
+    if (user.aiApiKeyEncrypted) apiKey = decryptSecret(user.aiApiKeyEncrypted);
+  } catch {
+    // The scan still has what the built-in rules found, so it isn't failed (#798).
+    console.error("[ai] couldn't read the saved document extraction key. Has ENCRYPTION_KEY changed?");
+    return null;
+  }
   const model = user.aiModel || AI_PROVIDER_DEFAULT_MODELS[user.aiProvider];
   const call = PROVIDER_CALLS[user.aiProvider];
   return call({ apiKey, model, buffer, mimeType, prompt: UNTRUSTED_DOCUMENT_NOTICE + prompt });

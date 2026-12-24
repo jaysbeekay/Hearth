@@ -16,10 +16,12 @@ describe("when an Item scan asks the AI (#802)", () => {
     expect(extractWithByok).toHaveBeenCalledOnce();
   });
 
-  it("doesn't ask when the model and serial number were read", async () => {
+  // #798 — the rules never find an Item's name, so it's asked for.
+  it("asks for the name when the model and serial number were read, and keeps those", async () => {
+    vi.mocked(extractWithByok).mockResolvedValueOnce('{"label": "Washing machine", "model": "WRONG"}');
     const { fields, source } = await scan("Model: WAN28281AU\nSerial number: FD0123456789");
-    expect(fields).toMatchObject({ model: "WAN28281AU", serialNumber: "FD0123456789" });
-    expect(source).toBe("heuristic");
-    expect(extractWithByok).not.toHaveBeenCalled();
+    expect(fields).toMatchObject({ label: "Washing machine", model: "WAN28281AU", serialNumber: "FD0123456789" });
+    expect(source).toBe("byok");
+    expect(extractWithByok).toHaveBeenCalledOnce();
   });
 });

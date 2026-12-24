@@ -18,6 +18,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **AI document extraction is asked more often** (#798). If you've set up an AI
+  provider, a scan is now sent to it when the end date, title or description is
+  missing, not only when fewer than two details were found. This sends more
+  documents and can cost more; Household settings → AI & privacy lists exactly
+  when. Details printed next to a clear label are kept over the AI's. A local
+  Ollama server is asked in the same cases. Nothing is sent without a provider.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with

@@ -6,6 +6,7 @@ import {
   findLabeledDate,
   findLabeledValue,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -108,7 +109,19 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Missing one of these sends the scan to the AI (#798).
+const KEY_FIELDS = [] as const;
+
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedRentalStatementFields> = {
+  statementDate: /(statement date|invoice date|issued)/i,
+  periodStart: /(period (from|start)|rental period start)/i,
+  periodEnd: /(period (to|end)|rental period end)/i,
+  grossRent: /(gross rent|rent received|rental income)/i,
+  managementFee: /(management fee|mgmt fee|management commission)/i,
+  otherDeductions: /other deductions?/i,
+  netAmount: /(net (amount|proceeds|remittance)|amount (payable|remitted)|total payable)/i,
+};
 
 export async function extractRentalStatementFields(
   text: string,
@@ -120,14 +133,14 @@ export async function extractRentalStatementFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: mergeAiFields(text, heuristic, byok, CLEAR_LABELS), source: "byok" };
     }
   }
 
@@ -135,7 +148,7 @@ export async function extractRentalStatementFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: mergeAiFields(text, heuristic, llm, CLEAR_LABELS), source: "llm" };
     }
   }
 

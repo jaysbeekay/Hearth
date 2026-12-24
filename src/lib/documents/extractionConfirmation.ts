@@ -49,7 +49,7 @@ export function autoFilledFieldNamesFromForm(formData: FormData): string[] {
   }
 }
 
-// Mirrors fieldExtraction.ts's LOW_CONFIDENCE_THRESHOLD: a scan that found
+// Mirrors aiFallback.ts's LOW_CONFIDENCE_THRESHOLD: a scan that found
 // fewer fields than this is a weak read of the document.
 const LOW_CONFIDENCE_FIELD_COUNT = 2;
 
