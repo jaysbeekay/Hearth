@@ -11,29 +11,49 @@ import { ensurePromiseWithResolvers } from "@/lib/promiseWithResolvers";
 // library and its worker are fetched when a preview opens, not with the page.
 export function PickedPdfPreview({ file, filename }: { file: Blob; filename: string }) {
   const pagesRef = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [drawn, setDrawn] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [hiddenPages, setHiddenPages] = useState(0);
 
   useEffect(() => {
     const container = pagesRef.current;
     if (!container) return;
     let cancelled = false;
-    let closeDocument: (() => Promise<void>) | undefined;
+    let close: (() => void) | undefined;
 
     async function draw(into: HTMLDivElement) {
       ensurePromiseWithResolvers();
       const pdfjs = await import(/* webpackChunkName: "pdfjs" */ "pdfjs-dist/legacy/build/pdf.mjs");
       const data = await file.arrayBuffer();
       if (cancelled) return;
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
-        import.meta.url,
-      ).toString();
+      // pdf.js's worker behind our own entry, which adds Promise.withResolvers
+      // there too (pdfWorker.ts). A worker that fails to start would leave
+      // "Loading preview…" up for good, so its error ends the preview.
+      const thread = new Worker(/* webpackChunkName: "pdfjs-worker" */ new URL("../lib/pdfWorker.ts", import.meta.url), {
+        type: "module",
+      });
+      const failed = new Promise<never>((_, reject) => {
+        thread.addEventListener("error", () => reject(new Error("The PDF worker failed")));
+      });
+      const worker = pdfjs.PDFWorker.create({ port: thread });
       // useWasm off: the CSP has no 'wasm-unsafe-eval'. The scans that need a
       // decoder (fax-style black and white, JPEG 2000) then use the plain JS
       // ones, which pdf.js loads by name from wasmUrl (public/pdfjs).
-      const task = pdfjs.getDocument({ data, useWasm: false, wasmUrl: "/pdfjs/" });
-      closeDocument = () => task.destroy();
+      const task = pdfjs.getDocument({ data, worker, useWasm: false, wasmUrl: "/pdfjs/" });
+      close = () => {
+        void task.destroy().finally(() => {
+          worker.destroy();
+          thread.terminate();
+        });
+      };
+      await Promise.race([drawPages(pdfjs, task, into), failed]);
+    }
+
+    async function drawPages(
+      pdfjs: typeof import("pdfjs-dist/legacy/build/pdf.mjs"),
+      task: ReturnType<typeof pdfjs.getDocument>,
+      into: HTMLDivElement,
+    ) {
       const pdf = await task.promise;
       const shown = Math.min(pdf.numPages, MAX_PREVIEW_PAGES);
       const width = Math.max(into.clientWidth, 280);
@@ -52,17 +72,17 @@ export function PickedPdfPreview({ file, filename }: { file: Blob; filename: str
         await page.render({ canvas, viewport }).promise;
         if (cancelled) return;
         into.append(canvas);
-        setState("ready");
+        setDrawn(number);
       }
       setHiddenPages(pdf.numPages - shown);
     }
 
     draw(container).catch(() => {
-      if (!cancelled) setState("error");
+      if (!cancelled) setFailed(true);
     });
     return () => {
       cancelled = true;
-      void closeDocument?.();
+      close?.();
       // Safari frees a canvas's memory promptly only once it has no size.
       for (const canvas of container.querySelectorAll("canvas")) {
         canvas.width = 0;
@@ -81,8 +101,10 @@ export function PickedPdfPreview({ file, filename }: { file: Blob; filename: str
       className="max-h-[70vh] w-full self-start overflow-auto"
     >
       <p role="status" className="text-center text-sm text-muted empty:hidden">
-        {state === "loading" && "Loading preview…"}
-        {state === "error" && "Couldn't load a preview for this file."}
+        {!failed && drawn === 0 && "Loading preview…"}
+        {failed && drawn === 0 && "Couldn't load a preview for this file."}
+        {/* Pages already drawn stay, so the line must say they aren't the whole file. */}
+        {failed && drawn > 0 && `Only the first ${drawn === 1 ? "page" : `${drawn} pages`} could be shown. The rest of this file couldn't be drawn.`}
       </p>
       <div ref={pagesRef} className="space-y-3" />
       {hiddenPages > 0 && (

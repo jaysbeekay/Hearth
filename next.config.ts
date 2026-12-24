@@ -3,14 +3,36 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import withSerwistInit from "@serwist/next";
 
+const PDF_PREVIEW_MODULE = /[\\/](node_modules[\\/]pdfjs-dist|src[\\/]lib[\\/]pdfWorker|src[\\/]components[\\/]PickedPdfPreview)\b/;
+
+/** Whether a built file belongs to a chunk that holds the Upload PDF preview's code. */
+function isPdfPreviewFile({
+  asset,
+  compilation,
+}: {
+  asset: { name: string };
+  compilation: {
+    chunks: Iterable<{ files: Set<string> }>;
+    chunkGraph: { getChunkModulesIterable(chunk: object): Iterable<{ nameForCondition(): string | null }> };
+  };
+}): boolean {
+  for (const chunk of compilation.chunks) {
+    if (!chunk.files.has(asset.name)) continue;
+    for (const built of compilation.chunkGraph.getChunkModulesIterable(chunk)) {
+      if (PDF_PREVIEW_MODULE.test(built.nameForCondition() ?? "")) return true;
+    }
+  }
+  return false;
+}
+
 const withSerwist = withSerwistInit({
   swSrc: "src/sw.ts",
   swDest: "public/sw.js",
   // The PDF preview's library (#942) is fetched only when an unsaved PDF is
   // previewed on Upload, which needs the server anyway, so it stays out of
-  // the copy every browser downloads for offline use: its chunk, its worker,
-  // and the scan decoders in public/pdfjs.
-  exclude: [/pdf\.worker/, /chunks\/pdfjs\./],
+  // the copy every browser downloads for offline use: every chunk holding
+  // pdf.js or the preview's own code, and the scan decoders in public/pdfjs.
+  exclude: [/chunks\/pdfjs/, isPdfPreviewFile],
   globPublicPatterns: ["*", "!(pdfjs)/**"],
   disable: process.env.NODE_ENV === "development",
 });

@@ -162,6 +162,45 @@ test("a very long page is drawn within the canvas size limit, and the pages can 
   await expect(pages).toBeFocused();
 });
 
+// Safari before 17.4 has no Promise.withResolvers, which pdf.js calls on the
+// page and in its worker. A worker has its own globals, so it is removed from
+// both here, by a line added to the front of every script chunk.
+test("a picked PDF is drawn where the browser lacks Promise.withResolvers", async ({ page }) => {
+  await page.route("**/_next/static/**/*.{js,mjs}", async (route) => {
+    const response = await route.fetch();
+    // Once per page or worker, before its first script: later chunks must not undo what Hearth adds.
+    const remove = "if(!globalThis.__noWithResolvers){globalThis.__noWithResolvers=true;delete Promise.withResolvers;}";
+    await route.fulfill({ response, body: `${remove}\n${await response.text()}` });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const name = `old-safari-${Date.now()}.pdf`;
+  const dialog = await previewPicked(page, name, textPdfBytes(["Drawn without withResolvers"]));
+  const pageOne = dialog.getByRole("img", { name: `Page 1 of ${name}` });
+  await expect(pageOne).toBeVisible({ timeout: 15_000 });
+  expect(await pageOne.evaluate(hasInk)).toBe(true);
+  expect(errors.filter((message) => message.includes("withResolvers"))).toEqual([]);
+});
+
+// The pages before one that fails stay, so the line must not read as if they were the whole file.
+// pdf.js reads past most damage in a file, so the failure here is the one a phone short of
+// memory gives: the second page's canvas can't be drawn on.
+test("a PDF whose second page can't be drawn says only the first could be shown", async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      if (this.getAttribute("aria-label")?.startsWith("Page 2 of ")) throw new Error("Canvas area exceeds the limit");
+      return Reflect.apply(getContext, this, args) as RenderingContext | null;
+    } as typeof getContext;
+  });
+  const dialog = await previewPicked(page, `half-${Date.now()}.pdf`, blankPdf(3));
+  await expect(dialog.getByRole("status")).toHaveText(
+    "Only the first page could be shown. The rest of this file couldn't be drawn.",
+    { timeout: 15_000 },
+  );
+  await expect(dialog.locator("canvas")).toHaveCount(1);
+});
+
 test("a PDF that can't be read says so in the preview", async ({ page }) => {
   const stamp = Date.now();
   await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
