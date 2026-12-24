@@ -4959,8 +4959,17 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await axeViolations(page)).toEqual([]);
   });
 
+  test("with only Housekeeping in Needs attention, it still names what comes next (#943)", async ({ page }) => {
+    // Needs review is Housekeeping, not Due.
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
+    await expect(view(page)).toContainText("Needs review");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 2099-02-01.");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
   test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
-    await open(page, "2098-12-31T08:00:00+10:00", { trips: [], trip_segments: [] });
+    // The harness has a Trip ahead, but a Trip is never Due.
+    await open(page, "2098-12-31T08:00:00+10:00", {});
     await expect(view(page)).toContainText("Nothing due");
     await expect(view(page)).toContainText("Contracts, warranties, registration and insurance coming due will appear here.");
     await expect(view(page)).not.toContainText("Next is");

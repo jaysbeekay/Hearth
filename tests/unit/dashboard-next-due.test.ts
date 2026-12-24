@@ -2,7 +2,7 @@
 // does, counted in the household's day across a year boundary.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createTestUser, setupTestDb } from "../helpers/testDb";
+import { createTestUser, setModuleEnabled, setupTestDb } from "../helpers/testDb";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: vi.fn(), usePathname: vi.fn(), useSearchParams: vi.fn() }));
@@ -60,6 +60,23 @@ describe("the dashboard's empty Due list", () => {
     const html = await render();
     expect(html).toContain("Nothing due.");
     expect(html).not.toContain("Snoozed policy</a>");
+    expect(html).toMatch(/Next is <a [^>]*>Car policy<\/a> on 1 Jun 2027\./);
+  });
+
+  it("names only Due entries, never a Trip under way or ahead", async () => {
+    await setModuleEnabled("TRAVEL", true);
+    const { id: createdById } = await createTestUser();
+    const trip = await db.prisma.trip.create({ data: { title: "Holiday", createdById } });
+    const stay = (title: string, startDate: string, endDate: string) =>
+      db.prisma.tripSegment.create({
+        data: { tripId: trip.id, type: "LODGING", title, startDate: new Date(`${startDate}T00:00:00.000Z`), endDate: new Date(`${endDate}T00:00:00.000Z`) },
+      });
+    // One began last week and is still going; one starts next month.
+    await stay("Beach hotel", "2026-12-26", "2027-01-05");
+    await stay("City hotel", "2027-02-01", "2027-02-03");
+    await addContract("Car policy", "2027-06-01");
+    const html = await render();
+    expect(html).not.toContain("hotel</a> on");
     expect(html).toMatch(/Next is <a [^>]*>Car policy<\/a> on 1 Jun 2027\./);
   });
 

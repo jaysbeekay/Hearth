@@ -3124,8 +3124,11 @@ function renderDashboard() {
     ...cache.inboxDocuments.filter((doc) => doc.status === "NEEDS_REVIEW"),
   ];
   const attention = buildAttentionItems();
-  // #943 — as the web dashboard: an empty list names the first dated entry ahead that isn't Snoozed.
-  const nextEvent = attention.length === 0 ? calendarEvents().find((event) => !event.inProgress && !event.snoozedUntil) : null;
+  // #943 — as the web dashboard (getNextDueEvent): with nothing Due, name the
+  // first Due entry ahead that isn't Snoozed. Housekeeping rows aren't Due.
+  const nothingDue = attention.every((item) => item.attention.tone === "neutral");
+  const nextEvent = nothingDue ? calendarEvents().find((event) => event.due && !event.snoozedUntil) : null;
+  const nextLine = nextEvent ? `Next is ${nextEvent.title} on ${readableDate(nextEvent.date)}.` : null;
   const monthlySpend = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
   const inventoryValue = moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
   const propertyValue = moduleEnabled("properties") ? activeRows(cache.properties).reduce((sum, row) => sum + (Number(row.estimated_value) || 0), 0) : 0;
@@ -3176,7 +3179,8 @@ function renderDashboard() {
         <button class="subtle-button" data-nav="records">View records</button>
       </div>
       <div class="list">
-        ${attention.length === 0 ? empty("Nothing due", nextEvent ? `Next is ${nextEvent.title} on ${readableDate(nextEvent.date)}.` : "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+        ${attention.length > 0 && nextLine ? `<p class="muted">Nothing due. ${escapeHtml(nextLine)}</p>` : ""}
+        ${attention.length === 0 ? empty("Nothing due", nextLine ?? "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
       </div>
     </section>
 
@@ -3336,14 +3340,14 @@ function calendarEvents() {
   const today = localTermToday();
   const ctx = dueContext();
   const events = [];
-  const add = (date, label, title, type, id, { tone = "neutral", lastDate = date, snoozedUntil = null } = {}) => {
+  const add = (date, label, title, type, id, { tone = "neutral", lastDate = date, snoozedUntil = null, due = false } = {}) => {
     if (!date) return;
     const days = daysUntil(date);
     const lastDays = daysUntil(lastDate);
     if (days == null || lastDays == null || lastDays < 0) return;
     const inProgress = days < 0;
     const day = String(date).slice(0, 10);
-    events.push({ date: day, sortDate: inProgress ? today : day, inProgress, label, title, type, id, days: Math.max(days, 0), tone: inProgress ? "neutral" : tone, snoozedUntil });
+    events.push({ date: day, sortDate: inProgress ? today : day, inProgress, label, title, type, id, days: Math.max(days, 0), tone: inProgress ? "neutral" : tone, snoozedUntil, due });
   };
   const held = (row) => Number(row.extraction_pending ?? 0) === 1;
   const addEntries = (type, row, { open = { type, id: row.id }, title = recordTitle(type, row) } = {}) => {
@@ -3351,7 +3355,7 @@ function calendarEvents() {
     for (const entry of dueEntriesFor(type, row, ctx)) {
       if (entry.daysLeft < 0) continue;
       const tone = entry.state === "due-soon" && !held(row) ? "warning" : "neutral";
-      add(entry.date, UPCOMING_LABELS[entry.field] ?? entry.field, title, open.type, open.id, { tone, snoozedUntil });
+      add(entry.date, UPCOMING_LABELS[entry.field] ?? entry.field, title, open.type, open.id, { tone, snoozedUntil, due: true });
     }
   };
   for (const row of cache.contracts) addEntries("contracts", row);
