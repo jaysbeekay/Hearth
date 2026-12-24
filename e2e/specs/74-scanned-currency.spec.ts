@@ -59,7 +59,8 @@ test.describe.serial("a scanned amount's currency", () => {
     await page.goto("/review");
     await expect(page.getByRole("region", { name: title }).getByLabel("Cost (EUR)")).toHaveValue("45.00");
     await page.getByRole("button", { name: /^Confirm all/ }).click();
-    await expect(page.getByText(/Nothing needs a check\./)).toBeVisible();
+    // Only this record: others that can't be confirmed may stay on the page.
+    await expect(page.getByRole("region", { name: title })).toHaveCount(0);
   });
 
   test("leaves Currency alone for an ambiguous sign", async ({ page }) => {
