@@ -14,6 +14,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   30 days or until a date you choose. Its reminders before that day are
   dropped, and renewing it or changing its dates ends the snooze. Backups keep
   snoozes.
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
 - **Every current currency can be picked** (#905). The currency lists had 20;
   they now have all 154 in use, with the same 20 at the top. This covers
   records, your own preference, the household currency and the phone app, where
@@ -38,6 +46,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The calendar feed shows the same events as Upcoming** (#674). It now
+  includes Vehicle service records of every type (repairs, modifications and
+  purchase documents too), past ones included, as it already did for a
+  Property's maintenance records. A Tenancy whose linked Contract ends on the
+  lease end has one event, the Contract's, instead of two on the same day.
+  Everything else in the feed is unchanged, and events your calendar already
+  has are updated in place.
 - **First-run setup asks for your currency** (#808), instead of assuming
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep

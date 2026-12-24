@@ -102,6 +102,12 @@ public class IntentsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         onBundledPage(call) {
             do {
+                // A summary worked out just before app lock was turned on.
+                guard !AppLockPlugin.isOn else {
+                    try DueSummary.clear(in: DueSummary.appFolder)
+                    call.resolve()
+                    return
+                }
                 try DueSummary.save(summary, in: DueSummary.appFolder)
                 call.resolve()
             } catch {

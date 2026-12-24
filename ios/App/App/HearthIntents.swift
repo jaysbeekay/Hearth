@@ -55,7 +55,7 @@ struct CheckWhatsDueIntent: AppIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let answer = DueSummary.answer(in: DueSummary.appFolder, now: Date(), timeZone: .current)
+        let answer = DueSummary.answer(in: DueSummary.appFolder, now: Date(), timeZone: .current, lockSetting: AppLockPlugin.setting)
         return .result(dialog: "\(answer)")
     }
 }

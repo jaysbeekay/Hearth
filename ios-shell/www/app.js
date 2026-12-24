@@ -24,6 +24,8 @@ const BackupFormat = window.HearthBackupFormat;
 const HearthScan = Plugins.HearthScan;
 const Intents = Plugins.Intents;
 const AppLifecycle = Plugins.App;
+// ios/App/App/AppLockPlugin.swift and its Android counterpart (#841).
+const AppLock = Plugins.AppLock;
 
 // RevenueCat public SDK keys — safe to embed client-side (same class of key
 // as a Stripe publishable key), but these are placeholders until a
@@ -51,6 +53,7 @@ const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // counterpart of the web's reminder.defaultDays setting.
 const DEFAULT_REMINDER_DAYS_KEY = "hearth.mobile.defaultReminderDays";
 const RETRY_DEBOUNCE_MS = 5000;
+const APP_LOCK_AFTER_MS = 60 * 1000;
 const CLEARTEXT_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
 const CLEARTEXT_SUFFIXES = [".local", ".home.arpa"];
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -470,6 +473,7 @@ const connectedScreen = $("connected-screen");
 const standaloneScreen = $("standalone-screen");
 const paywallScreen = $("paywall-screen");
 const currencyScreen = $("currency-screen");
+const lockScreen = $("lock-screen");
 const connectedStatus = $("connected-status");
 const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
@@ -504,6 +508,8 @@ const state = {
   // A restore journal this build can't read, with files still set aside.
   unreadableRestoreJournal: false,
   defaultReminderDays: null,
+  // What AppLock.getStatus() last said; null when it couldn't be read.
+  appLock: null,
   enabledStandaloneModules: [...DEFAULT_STANDALONE_MODULE_KEYS],
   detail: null,
   detailBack: null,
@@ -612,6 +618,8 @@ const UNDO_STATUS_MS = 10000;
 
 // `action` ({ run }) puts an Undo button on the toast.
 function showStandaloneStatus(message, ok = false, action = null) {
+  // It can name a record, and nobody would see it behind the lock screen.
+  if (appLocked) return;
   if (action) pendingUndos.push(action);
   showStatus(standaloneStatus, message, ok);
   if (pendingUndos.length > 0) {
@@ -658,6 +666,9 @@ function show(screen) {
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
   currencyScreen.hidden = screen !== "currency";
+  lockScreen.hidden = screen !== "lock";
+  // The native cover is only for standalone mode.
+  AppLock?.setActive({ active: screen === "standalone" || screen === "lock" }).catch((error) => console.error("[app lock] setActive failed:", error));
   $("mode-status").hidden = true;
 }
 
@@ -2539,6 +2550,7 @@ async function unlockFromPaywall(button, { step, busy, locked, failed, unlock })
 
 async function enterStandaloneApp() {
   await checkScannerAvailability();
+  if (await appLockEnabled()) await lockApp();
   show("standalone");
   await prefSet(MODE_KEY, "standalone");
   await initDb();
@@ -2643,7 +2655,8 @@ async function takePendingIntentRoute() {
 }
 
 async function handlePendingIntentRoute() {
-  if (!intentLaunchHandled) return;
+  // While locked the route stays with the native side; onAppReturned() asks again.
+  if (!intentLaunchHandled || appLocked) return;
   const intent = await takePendingIntentRoute();
   // On the connect screen autoConnectIfSaved() has already had its chance
   // (or the server is unreachable), so the route is dropped.
@@ -2664,6 +2677,137 @@ function onIntentWake() {
 
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
+
+// ---- App lock (#841) -----------------------------------------------------
+//
+// Standalone only, and off by default. The native plugin keeps the setting,
+// runs the phone's check and covers the app in the background. It reports
+// how long the app was away, and this decides whether to lock.
+
+let appLocked = false;
+let appUnlocked = null;
+let resolveAppUnlocked = null;
+// The screen from before locking. It is taken out of the page, not thrown
+// away, so a half-filled form is still there after unlocking.
+let lockedView = null;
+let renderAfterUnlock = false;
+
+// If the setting can't be read, lock: the check itself still opens it.
+async function appLockEnabled() {
+  if (!AppLock) return false;
+  return AppLock.getStatus().then(({ enabled }) => enabled !== false, () => true);
+}
+
+// Resolves once the person has unlocked it.
+function lockApp() {
+  if (appLocked) return appUnlocked;
+  hideStandaloneStatus();
+  appLocked = true;
+  renderAfterUnlock = false;
+  lockedView = document.createDocumentFragment();
+  lockedView.append(...mobileView.childNodes);
+  appUnlocked = new Promise((resolve) => {
+    resolveAppUnlocked = resolve;
+  });
+  show("lock");
+  uncoverApp();
+  askToUnlock();
+  return appUnlocked;
+}
+
+function uncoverApp() {
+  AppLock.uncover().catch((error) => console.error("[app lock] uncover failed:", error));
+}
+
+async function askToUnlock() {
+  const button = $("unlock-button");
+  const status = $("lock-status");
+  button.disabled = true;
+  button.textContent = "Unlock";
+  status.hidden = true;
+  let result = null;
+  try {
+    ({ result } = await AppLock.unlock());
+    if (result !== "unlocked" && result !== "noPasscode") throw new Error("Unexpected answer");
+  } catch (error) {
+    if (!isNativeCancel(error)) {
+      button.textContent = "Try again";
+      showStatus(status, "The check didn't work. Hearth is still locked.");
+    }
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  appLocked = false;
+  mobileView.append(lockedView);
+  lockedView = null;
+  show("standalone");
+  if (renderAfterUnlock) render().catch((error) => showStandaloneStatus(error.message || "Could not open screen."));
+  // Taking the passcode off a phone needs the passcode, so this doesn't let a
+  // stranger in, and refusing would lock the records away for good.
+  if (result === "noPasscode") showStandaloneStatus("App lock can't check who you are: this phone has no passcode. Set one to lock Hearth again.");
+  resolveAppUnlocked();
+}
+
+async function onAppReturned({ awayMs } = {}) {
+  if (appLocked || standaloneScreen.hidden || awayMs < APP_LOCK_AFTER_MS) {
+    uncoverApp();
+    return;
+  }
+  await lockApp();
+  onIntentWake();
+}
+
+async function loadAppLock() {
+  state.appLock = AppLock ? await AppLock.getStatus().catch(() => null) : null;
+}
+
+function renderAppLockCard() {
+  if (!AppLock) return "";
+  const { enabled, hasPasscode, blocksScreenshots } = state.appLock ?? {};
+  const note = !state.appLock
+    ? "Hearth couldn't read this setting. Go back and open Settings again."
+    : hasPasscode
+      ? ""
+      : enabled
+        ? "This phone has no passcode, so Hearth opens without asking. Set one in the phone's settings to lock it again."
+        : "This phone has no passcode. Set one in the phone's settings to use app lock.";
+  return `
+    <section id="app-lock-card" class="card form-card">
+      <h2>App lock</h2>
+      <p class="muted">Ask for your face, fingerprint or phone's passcode when Hearth opens, and after a minute in the background. Reminder notifications still name the record.${Intents?.setDueSummary ? " Siri only says that Hearth is locked." : ""}${blocksScreenshots ? " You can't take screenshots of Hearth while it is on." : ""}</p>
+      <div class="detail-grid">${detailLine("App lock", state.appLock ? (enabled ? "On" : "Off") : "Unknown")}</div>
+      ${note ? `<p>${escapeHtml(note)}</p>` : ""}
+      <div class="actions">
+        <button class="secondary" data-toggle-app-lock ${enabled || hasPasscode ? "" : "disabled"}>${enabled ? "Turn off app lock" : "Turn on app lock"}</button>
+      </div>
+    </section>
+  `;
+}
+
+// Redraws only this card, so a form open elsewhere in Settings keeps its input.
+async function refreshAppLockCard() {
+  if (!$("app-lock-card")) return;
+  await loadAppLock();
+  const card = $("app-lock-card");
+  if (card) card.outerHTML = renderAppLockCard();
+}
+
+async function toggleAppLock(button) {
+  button.disabled = true;
+  try {
+    await AppLock.setEnabled({ enabled: !state.appLock.enabled });
+  } catch (error) {
+    showStandaloneStatus(isNativeCancel(error) ? "App lock not changed." : "The check didn't work. App lock not changed.");
+  }
+  await refreshDueSummary();
+  await refreshAppLockCard();
+}
+
+$("unlock-button").addEventListener("click", askToUnlock);
+AppLock?.addListener("returned", onAppReturned);
+// A passcode may have been set in the phone's settings meanwhile.
+AppLifecycle?.addListener?.("resume", refreshAppLockCard);
 
 // What Siri answers to "What's due in Hearth" (#542). The Due rules stay
 // here: this writes one ready-made answer per day for the next month, and
@@ -2700,7 +2844,7 @@ function dueSummaryText(day, writtenOn) {
 }
 
 async function writeDueSummary(answers, otherwise) {
-  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), answers, otherwise });
+  const summary = JSON.stringify({ version: DUE_SUMMARY_VERSION, generatedAt: nowIso(), appLock: false, answers, otherwise });
   // The native side deletes the old summary when it can't save the new one,
   // so Siri then asks to open Hearth rather than giving an old answer.
   await Intents?.setDueSummary?.({ summary })?.catch((error) => {
@@ -2709,8 +2853,16 @@ async function writeDueSummary(answers, otherwise) {
   });
 }
 
-function refreshDueSummary() {
+async function refreshDueSummary() {
   if (!Intents?.setDueSummary || !dueSummaryReady || standaloneScreen.hidden) return;
+  // With app lock on, Siri only says that Hearth is locked, so no answers are
+  // kept (#841). An unreadable setting counts as on.
+  if (await appLockEnabled()) {
+    await deleteDueSummary();
+    return;
+  }
+  // It may have been cleared or left while the setting was read.
+  if (!dueSummaryReady || standaloneScreen.hidden) return;
   const today = localTermToday();
   const { contracts, products, vehicles, properties, rentalAgreements } = cache;
   const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
@@ -2722,11 +2874,15 @@ function refreshDueSummary() {
     answers[day] = dueSummaryText(day, today);
   }
   // With no "today" to compare to, dueDateText always gives the year.
-  void writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+  await writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
 }
 
 async function clearDueSummary() {
   dueSummaryReady = false;
+  await deleteDueSummary();
+}
+
+async function deleteDueSummary() {
   dueSummaryInput = null;
   await Intents?.clearDueSummary?.()?.catch((error) => console.warn("Siri summary not deleted:", error?.message));
 }
@@ -2744,6 +2900,13 @@ async function render() {
   dueSummaryReady = true;
   refreshDueSummary();
   const route = state.route;
+  const trashed = route === "trash" ? await query("SELECT * FROM documents WHERE deleted_at IS NOT NULL") : [];
+  if (route === "settings") await loadAppLock();
+  // Something that was still running when Hearth locked: draw it once unlocked.
+  if (appLocked) {
+    renderAfterUnlock = true;
+    return;
+  }
   const titleMap = {
     dashboard: "Dashboard",
     records: typeLabel(state.recordType),
@@ -2785,7 +2948,7 @@ async function render() {
   if (route === "assistant") mobileView.innerHTML = renderAssistant();
   if (route === "settings") mobileView.innerHTML = renderSettings();
   if (route === "help") mobileView.innerHTML = renderHelp();
-  if (route === "trash") mobileView.innerHTML = renderTrash(await query("SELECT * FROM documents WHERE deleted_at IS NOT NULL"));
+  if (route === "trash") mobileView.innerHTML = renderTrash(trashed);
   if (route === "detail") mobileView.innerHTML = renderDetail();
   if (route === "form") mobileView.innerHTML = renderForm();
   mobileView.focus({ preventScroll: true });
@@ -3716,6 +3879,7 @@ function renderSettings() {
         <button class="secondary" data-nav="trash">Open recently deleted documents</button>
       </div>
     </section>
+    ${renderAppLockCard()}
     ${renderBackupSettings()}
     <section class="card form-card">
       <h2>Connected-only baseline features</h2>
@@ -7993,6 +8157,10 @@ mobileView.addEventListener("click", async (event) => {
     await prefRemove(MODE_KEY);
     show("mode");
     await clearDueSummary();
+    return;
+  }
+  if (button.dataset.toggleAppLock !== undefined) {
+    await toggleAppLock(button);
     return;
   }
   if (button.dataset.enableLocalReminders !== undefined) {

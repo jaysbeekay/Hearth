@@ -5,6 +5,7 @@ import {
   dueEntries,
   householdDay,
   isDue,
+  noticeDeadline,
   renderDueLabel,
   resolveTimeZone,
   serverTimeZone,
@@ -126,5 +127,21 @@ describe("household day helpers", () => {
     for (const endDate of ["2026-10-24", "2026-10-29", "2026-10-04"]) {
       expect(dueEntries(record(endDate), ctx).some(isDue)).toBe(false);
     }
+  });
+});
+
+describe("noticeDeadline", () => {
+  const contract = { endDate: "2027-01-10", noticePeriodDays: 30, renewalType: "AUTO_RENEW" };
+
+  it("is the end date minus the notice period, across a year boundary and whether or not it has passed", () => {
+    expect(noticeDeadline(contract)).toBe("2026-12-11");
+    expect(noticeDeadline({ ...contract, endDate: new Date("2020-03-01T00:00:00Z"), noticePeriodDays: 1 })).toBe("2020-02-29");
+  });
+
+  it("is null with no end date or notice period, and for a fixed-term Contract", () => {
+    expect(noticeDeadline({ ...contract, endDate: null })).toBeNull();
+    expect(noticeDeadline({ ...contract, noticePeriodDays: null })).toBeNull();
+    expect(noticeDeadline({ ...contract, noticePeriodDays: 0 })).toBeNull();
+    expect(noticeDeadline({ ...contract, renewalType: "FIXED_TERM" })).toBeNull();
   });
 });
