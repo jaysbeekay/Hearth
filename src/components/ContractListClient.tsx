@@ -96,9 +96,9 @@ function contractRow(
     cost:
       contract.cost == null ? null : (
         <>
-          {formatCurrency(contract.cost, contract.currency, undefined, region)}
+          <span className="block whitespace-nowrap">{formatCurrency(contract.cost, contract.currency, undefined, region)}</span>
           {contract.billingFrequency && (
-            <span className="text-muted"> / {BILLING_LABELS[contract.billingFrequency]?.toLowerCase()}</span>
+            <span className="block text-xs text-muted">{BILLING_LABELS[contract.billingFrequency]?.toLowerCase()}</span>
           )}
         </>
       ),
@@ -387,7 +387,7 @@ export function ContractListClient({
       ) : (
         <>
           <RecordTable caption="Contracts" labels={TABLE_LABELS} rows={contracts.map((contract) => contractRow(contract, due, filters, dateFormat, region))} />
-        <div className={cn(cardGridClass, "md:hidden")}>
+        <div className={cn(cardGridClass, "lg:hidden")}>
           {contracts.map((contract) =>
             canWrite ? (
               <SwipeableListItem

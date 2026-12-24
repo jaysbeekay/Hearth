@@ -196,11 +196,15 @@ test("list cards stay readable with the assistant panel open (#772)", async ({ p
 
     await page.getByRole("button", { name: "Open assistant panel" }).click();
     await expect(panel).toBeVisible();
-    // About as much room for the title as with the panel closed, not one
-    // letter and an ellipsis.
+    // Not one letter and an ellipsis. #952: the table's title column gives
+    // up the room the panel takes, so it is narrower than with the panel
+    // closed, but the title keeps a readable width and the table never
+    // scrolls sideways.
     const openWidth = (await name.boundingBox())!.width;
-    expect(openWidth).toBeGreaterThan(100);
-    expect(openWidth).toBeGreaterThanOrEqual(closedWidth * 0.85);
+    expect(openWidth).toBeGreaterThan(150);
+    expect(openWidth).toBeLessThanOrEqual(closedWidth);
+    const table = page.getByRole("table", { name: "Contracts" });
+    expect(await table.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
 
     await panel.getByRole("button", { name: "Close assistant panel" }).click();
     await expect(panel).toHaveCount(0);

@@ -2,6 +2,7 @@
 // column. Pure, so the order is unit-tested apart from the table.
 
 import { monthlyEquivalent } from "@/lib/utils";
+import type { DueEntry } from "@/lib/duePolicy";
 
 export const SORT_COLUMNS = ["name", "provider", "ends", "cost"] as const;
 export type SortColumn = (typeof SORT_COLUMNS)[number];
@@ -72,4 +73,14 @@ export function contractCostSortKey(cost: number | null, billingFrequency: strin
   if (cost == null) return null;
   const monthly = monthlyEquivalent(cost, billingFrequency);
   return monthly === 0 && cost !== 0 ? cost : monthly;
+}
+
+/**
+ * Whether a record's headline Due badge already says its end date, so the
+ * Ends cell needn't repeat it: the entry is about the end date and its label
+ * names a date ("Renews 14 Jan 2027", "Lapsed 7 Jul"), not a count of days
+ * ("Expired 4 days ago") or a chore ("Needs new end date").
+ */
+export function badgeStatesEndDate(entry: Pick<DueEntry, "field" | "labelParts">, endField: DueEntry["field"]): boolean {
+  return entry.field === endField && "date" in entry.labelParts;
 }

@@ -9,12 +9,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
-- **Contracts and Warranties show as rows on a computer** (#952). At desktop
-  widths each record is one row with Name, Provider, Ends and Cost columns
-  that line up, and each column sorts when you click its header (or press
-  Enter or Space on it). The end date is said once per row. Phones keep the
-  cards, with the same search, filters and chips. A recurring cost sorts by
-  what it comes to a month.
+- **Contracts and Warranties show as rows on a computer** (#952). From 1024px
+  wide each record is one row with Name, Provider, Ends and Cost columns that
+  line up, and each column sorts when you click its header (or press Enter or
+  Space on it). The end date is said once per row. Phones and narrower
+  tablets keep the cards, with the same search, filters and chips. A
+  recurring cost sorts by what it comes to a month. Swipe to delete stays on
+  the cards; on the rows, delete from the record's page.
 
 ## [0.23.0] - 2026-12-24
 

@@ -78,7 +78,10 @@ function productRow(
         empty="No warranty end date"
       />
     ),
-    cost: product.price == null ? null : formatCurrency(product.price, product.currency, undefined, region),
+    cost:
+      product.price == null ? null : (
+        <span className="whitespace-nowrap">{formatCurrency(product.price, product.currency, undefined, region)}</span>
+      ),
   };
 }
 
@@ -274,7 +277,7 @@ export function ProductListClient({
       ) : (
         <>
           <RecordTable caption="Warranties" labels={TABLE_LABELS} rows={products.map((product) => productRow(product, due, filters, dateFormat, region))} />
-          <div className={cn(cardGridClass, "md:hidden")}>
+          <div className={cn(cardGridClass, "lg:hidden")}>
             {products.map((product) => (
               <ProductCard
                 key={product.id}

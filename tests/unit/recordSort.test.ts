@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  badgeStatesEndDate,
   contractCostSortKey,
   nextSort,
   sortAnnouncement,
@@ -84,5 +85,23 @@ describe("contractCostSortKey", () => {
     expect(contractCostSortKey(75, null)).toBe(75);
     expect(contractCostSortKey(0, "MONTHLY")).toBe(0);
     expect(contractCostSortKey(null, "MONTHLY")).toBeNull();
+  });
+});
+
+describe("badgeStatesEndDate", () => {
+  const today = "2026-12-24";
+  it("is true when the end date's own badge names the date", () => {
+    expect(badgeStatesEndDate({ field: "endDate", labelParts: { key: "renews", date: "2027-01-14", today } }, "endDate")).toBe(true);
+    expect(
+      badgeStatesEndDate({ field: "warrantyEndDate", labelParts: { key: "lapsed", date: "2026-07-07", today } }, "warrantyEndDate"),
+    ).toBe(true);
+  });
+
+  it("is false for a count of days, a chore, or another date", () => {
+    expect(badgeStatesEndDate({ field: "endDate", labelParts: { key: "expiredAgo", days: 4 } }, "endDate")).toBe(false);
+    expect(badgeStatesEndDate({ field: "endDate", labelParts: { key: "needsNewEndDate" } }, "endDate")).toBe(false);
+    expect(
+      badgeStatesEndDate({ field: "noticeDeadline", labelParts: { key: "cancelBy", date: "2027-01-01", today } }, "endDate"),
+    ).toBe(false);
   });
 });

@@ -48,4 +48,10 @@ test("clearing a Contract's end date on the edit form clears it", async ({ page 
   const row = page.getByRole("row", { name: new RegExp(title) });
   await expect(row).toBeVisible();
   await expect(row.getByText("No end date", { exact: true }).last()).toBeVisible();
+
+  // And on a phone, where the list is cards.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = page.locator("a", { hasText: title }).filter({ visible: true });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("No end date", { exact: true }).last()).toBeVisible();
 });
