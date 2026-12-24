@@ -9,7 +9,7 @@ import { buttonClass } from "@/lib/ui";
 // itself can stay a server component. Nothing for a file the browser can't
 // show. The Upload and Inbox review cards use it as "View document" (#942),
 // so the scanned values can be checked without leaving the form.
-/** A stored file by its URL, or a photo picked on Upload and not saved yet (#942). */
+/** A stored file by its URL, or one picked on Upload and not saved yet (#942). */
 type PreviewSource = { href: string; file?: never } | { file: File; href?: never };
 
 export function DocumentPreviewButton({

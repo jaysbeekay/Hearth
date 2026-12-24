@@ -29,7 +29,7 @@ async function noSideScroll(page: Page) {
   expect(scroll).toBeLessThanOrEqual(client);
 }
 
-test("Upload offers the picked photo, and the preview keeps typed edits", async ({ page }) => {
+test("Upload offers the picked photo and PDF, and the preview keeps typed edits", async ({ page }) => {
   const stamp = Date.now();
   await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
   await page.goto("/import");
@@ -45,10 +45,8 @@ test("Upload offers the picked photo, and the preview keeps typed edits", async 
 
   const photo = page.getByRole("button", { name: `View document: slip-${stamp}.png` });
   await expect(photo).toBeVisible();
-  // A PDF that isn't stored yet could only be framed from a blob: URL, which
-  // Safari draws blank, so Upload doesn't offer it; the Inbox does (below).
-  await expect(page.getByText(`policy-${stamp}.pdf`)).toBeVisible();
-  await expect(page.getByRole("button", { name: `View document: policy-${stamp}.pdf` })).toHaveCount(0);
+  const pdfButton = page.getByRole("button", { name: `View document: policy-${stamp}.pdf` });
+  await expect(pdfButton).toBeVisible();
   // A Word file can't be shown: the plain icon and name, as before.
   await expect(page.getByText(`notes-${stamp}.docx`)).toBeVisible();
   await expect(page.getByRole("button", { name: `View document: notes-${stamp}.docx` })).toHaveCount(0);
@@ -67,6 +65,78 @@ test("Upload offers the picked photo, and the preview keeps typed edits", async 
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/import$/);
   await expect(title).toHaveValue("Typed before the preview");
+
+  // A PDF that isn't stored yet has no URL to frame, and Safari draws a
+  // blob: frame blank, so its pages are drawn onto canvases (pdf.js).
+  const cspViolations: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) cspViolations.push(msg.text());
+  });
+  await pdfButton.click();
+  const pdfDialog = page.getByRole("dialog", { name: `Preview of policy-${stamp}.pdf` });
+  const pageOne = pdfDialog.getByRole("img", { name: `Page 1 of policy-${stamp}.pdf` });
+  await expect(pageOne).toBeVisible();
+  await expect(pdfDialog.locator("iframe")).toHaveCount(0);
+  await expect(pdfDialog.locator("canvas")).toHaveCount(1);
+  // The page's text was really drawn: not every pixel is the white background.
+  const inked = await pageOne.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < data.length; i += 4) if (data[i] < 128 && data[i + 3] > 0) return true;
+    return false;
+  });
+  expect(inked).toBe(true);
+  expect(cspViolations).toEqual([]);
+  await pdfDialog.getByRole("button", { name: "Close preview" }).click();
+  await expect(title).toHaveValue("Typed before the preview");
+});
+
+// A real PDF of `count` empty pages (byte-accurate xref, as pdf.js needs to open it).
+function blankPdf(count: number): Buffer {
+  const kids = Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ");
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Pages/Kids[${kids}]/Count ${count}>>`,
+    ...Array.from({ length: count }, () => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<<>>>>"),
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj${object}endobj\n`;
+    return at;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out);
+}
+
+test("a long PDF shows its first 20 pages and says how many more there are", async ({ page }) => {
+  const stamp = Date.now();
+  await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
+  await page.goto("/import");
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: `long-${stamp}.pdf`, mimeType: "application/pdf", buffer: blankPdf(22) });
+  await page.getByRole("button", { name: `View document: long-${stamp}.pdf` }).click();
+  const dialog = page.getByRole("dialog", { name: `Preview of long-${stamp}.pdf` });
+  await expect(dialog.getByText("Showing the first 20 pages. 2 more pages are in the file.")).toBeVisible();
+  await expect(dialog.locator("canvas")).toHaveCount(20);
+});
+
+test("a PDF that can't be read says so in the preview", async ({ page }) => {
+  const stamp = Date.now();
+  await page.route("**/api/import/extract", (route) => route.fulfill({ json: scanAnswer(`Scanned ${stamp}`) }));
+  await page.goto("/import");
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: `broken-${stamp}.pdf`, mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+  await page.getByRole("button", { name: `View document: broken-${stamp}.pdf` }).click();
+  await expect(
+    page.getByRole("dialog", { name: `Preview of broken-${stamp}.pdf` }).getByText("Couldn't load a preview for this file."),
+  ).toBeVisible();
 });
 
 test.describe("on a phone", () => {

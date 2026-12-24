@@ -59,6 +59,7 @@
     "node-cron": "^4.4.1",
     "nodemailer": "^10.2.1",
     "otpauth": "^9.6.0",
+    "pdfjs-dist": "6.5.438",
     "pdfkit": "^0.21.0",
     "prisma": "^7.10.1",
     "qrcode": "^1.5.4",

@@ -2,12 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { getOfflineDocument } from "@/lib/offlineDocuments";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { documentPreviewAlt, isPreviewable } from "@/lib/documents/documentList";
 import { inlineViewHref } from "@/lib/documents/inlineView";
 import { overlayClass, buttonClass } from "@/lib/ui";
+
+// pdf.js is large, so it's fetched only when an unsaved PDF's preview opens.
+const PickedPdfPreview = dynamic(
+  () => import("@/components/PickedPdfPreview").then((m) => m.PickedPdfPreview),
+  { ssr: false, loading: () => <p className="text-sm text-muted">Loading preview…</p> },
+);
 
 export interface PreviewableDoc {
   /** The Document's id, for Share (#374); absent for an Inbox file, which can't be shared. */
@@ -19,7 +26,7 @@ export interface PreviewableDoc {
   typeLabel?: string | null;
   /** The record the Document belongs to, for the image's alt text (#617). */
   ownerName?: string | null;
-  /** A photo picked on Upload and not saved yet (#942): previewed from itself, with no Download. */
+  /** A file picked on Upload and not saved yet (#942): previewed from itself, with no Download. */
   file?: Blob;
 }
 
@@ -52,10 +59,11 @@ export function DocumentPreviewModal({
       setFrameReady(false);
       setObjectUrl(null);
 
-      // A picked file is already here, with no stored copy to frame yet.
-      // Only a photo is passed: Safari won't draw a PDF from a blob: URL
-      // (inlineView.ts), so Upload doesn't offer one (ImportClient.tsx).
+      // A picked file is already here, with no stored copy to frame yet. A
+      // photo is shown from a blob: URL; a PDF is drawn by PickedPdfPreview,
+      // since Safari won't draw one framed from a blob: URL (inlineView.ts).
       if (doc.file) {
+        if (isPdf) return;
         url = URL.createObjectURL(doc.file);
         setObjectUrl(url);
         return;
@@ -113,7 +121,7 @@ export function DocumentPreviewModal({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc.downloadHref, doc.file, online, framesUrl]);
+  }, [doc.downloadHref, doc.file, isPdf, online, framesUrl]);
 
   return (
     <div
@@ -163,6 +171,8 @@ export function DocumentPreviewModal({
               title={doc.filename}
               className="h-[70vh] w-full border-0"
             />
+          ) : doc.file && isPdf ? (
+            <PickedPdfPreview file={doc.file} filename={doc.filename} />
           ) : !objectUrl ? (
             <p className="text-sm text-muted">Loading preview…</p>
           ) : isPdf ? (

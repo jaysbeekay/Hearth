@@ -21,7 +21,6 @@ import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, 
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
-import { isBrowserViewableImage } from "@/lib/documents/documentList";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
@@ -786,11 +785,8 @@ export function ImportClient({
                     </div>
                   </div>
 
-                  {/* #942 — the picked photo, over the form, to check the scanned values against.
-                      Not a PDF: it isn't stored yet, so it could only be framed from a blob: URL,
-                      which Safari and every iPhone draw blank (inlineView.ts). The Inbox, which
-                      frames the stored file, shows PDFs too. */}
-                  {row.status !== "saved" && isBrowserViewableImage(row.file.type) && (
+                  {/* #942 — the picked file, over the form, to check the scanned values against. */}
+                  {row.status !== "saved" && (
                     <div className="mb-3 empty:hidden">
                       <DocumentPreviewButton
                         file={row.file}
