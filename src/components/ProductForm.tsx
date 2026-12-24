@@ -36,6 +36,7 @@ import { DateInput } from "@/components/DateInput";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { bannerClass, buttonClass, disabledClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -331,13 +332,12 @@ export function ProductForm({
         </Field>
 
         <Field label="Price" htmlFor="price">
-          <input
+          <AmountInput
             ref={priceRef}
             id="price"
             name="price"
-            type="number"
             min={0}
-            step="0.01"
+            currency={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
             defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
             className={inputClass}
           />
