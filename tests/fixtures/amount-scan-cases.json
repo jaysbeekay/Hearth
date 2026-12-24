@@ -83,6 +83,14 @@
     { "text": "INV450 PLN", "expected": null },
     { "text": "Total GST 45.00", "expected": null },
     { "text": "Total PLN\n45.00", "expected": null },
-    { "text": "Total pln 45.00", "expected": null }
+    { "text": "Total pln 45.00", "expected": null },
+    { "name": "capitals that aren't a currency, before the amount", "text": "2 PCS 45.00 PLN", "expected": "45.00" },
+    { "text": "Total 12 PCS 1 234,56 PLN", "expected": "1234.56" },
+    { "text": "2 USD 45.00 PLN", "expected": "45.00" },
+    { "name": "malformed apostrophe groups", "text": "Total $1'234'56", "expected": null },
+    { "text": "Total CHF 1'23'456", "expected": null },
+    { "text": "Total CHF 1’234’56", "expected": null },
+    { "text": "1'234'56 CHF", "expected": null },
+    { "text": "Total CHF 1'234'567.50", "expected": "1234567.50" }
   ]
 }
