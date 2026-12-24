@@ -68,4 +68,17 @@ describe("a scan that failed (#827)", () => {
       autoFilled: { title: true, provider: false, cost: true },
     });
   });
+
+  it("keeps an edit that matches the field's starting value (#798)", () => {
+    const untouched = { label: "scan-1", category: "OTHER" };
+    expect(
+      keepTyped(
+        { label: "scan-1", category: "OTHER" },
+        untouched,
+        { label: "Scanned label", category: "APPLIANCE" },
+        { label: true, category: true },
+        { label: false, category: false },
+      ),
+    ).toEqual({ values: untouched, autoFilled: { label: false, category: false } });
+  });
 });
