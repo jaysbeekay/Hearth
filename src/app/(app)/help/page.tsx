@@ -39,7 +39,7 @@ export default function HelpPage() {
                 key={entry.q}
                 className={cardClass({}, "group open:pb-4")}
               >
-                <summary className="cursor-pointer list-none text-sm font-medium marker:content-none">
+                <summary className="cursor-pointer list-none text-sm font-medium marker:content-none pointer-coarse:-my-3 pointer-coarse:py-3">
                   <span className="flex items-center justify-between gap-3">
                     {entry.q}
                     <span className="text-muted transition-colors group-open:rotate-45">+</span>
