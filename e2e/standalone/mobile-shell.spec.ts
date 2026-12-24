@@ -943,6 +943,8 @@ test("standalone screens have no kicker above their titles and speak to the pers
   await expect(page.locator("#mobile-view")).not.toContainText("baseline");
   for (const nav of ["spend", "calendar", "reminders", "import", "assistant", "settings", "help"]) {
     await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await expect(page.locator("#view-title")).not.toHaveText("More");
+    await expect(page.locator("#mobile-view .hero-card h2").first()).toBeVisible();
     await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
     await expect(page.locator("#mobile-view")).not.toContainText(/baseline|0\.16|phone-first shell/);
     expect(await upperCased()).toEqual([]);

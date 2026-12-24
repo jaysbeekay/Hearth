@@ -3182,11 +3182,11 @@ function renderMore() {
     { title: "Spending", copy: "Monthly and yearly household cost view.", nav: "spend" },
     { title: "Upcoming", copy: "Renewals, warranties, trips and vehicle dates coming up.", nav: "calendar" },
     { title: "Reminders", copy: "What Hearth reminds you about, and when.", nav: "reminders" },
-    { title: "Import", copy: "Upload documents into the standalone inbox.", nav: "import" },
-    { title: "Assistant", copy: "Search-style local assistant for records on this phone.", nav: "assistant" },
+    { title: "Import", copy: "Add documents to the Inbox.", nav: "import" },
+    { title: "Assistant", copy: "Ask about the records on this phone.", nav: "assistant" },
     { title: "Recently deleted documents", copy: "Restore documents from Trash.", nav: "trash" },
-    { title: "Settings", copy: "Mode, storage, modules and standalone limitations.", nav: "settings" },
-    { title: "Help", copy: "Mobile guidance, privacy model, import limits and connected-mode notes.", nav: "help" },
+    { title: "Settings", copy: "Mode, storage, modules and backups.", nav: "settings" },
+    { title: "Help", copy: "How Hearth works on this phone.", nav: "help" },
   ];
   return `
     <section>
@@ -3229,7 +3229,7 @@ function renderSpend() {
   return `
     <section class="hero-card">
       <h2>${escapeHtml(money(monthly, currency) ?? `${currency} 0`)} / month</h2>
-      <p>Estimated from the active contracts on this phone. Amounts in other currencies are not converted.</p>
+      <p>Estimated from the active contracts on this phone. Amounts in other currencies are added as they are, not converted.</p>
     </section>
     <section class="grid-2">
       ${miniCard("Annualised contracts", money(monthly * 12, currency) ?? `${currency} 0`, "Recurring estimate")}
