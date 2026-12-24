@@ -56,6 +56,17 @@ export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+/**
+ * #939 — the only pages a member may open while an admin-chosen password is
+ * still theirs (public paths and /api/auth stay reachable as well). Shared by
+ * src/proxy.ts, which refuses everything else, and the (app) layout.
+ */
+export const CHANGE_PASSWORD_PATH = "/change-password";
+
+export function isAllowedWhilePasswordMustChange(pathname: string): boolean {
+  return pathname === CHANGE_PASSWORD_PATH || isPublicPath(pathname) || pathname.startsWith("/api/auth/");
+}
+
 export const authConfig: NextAuthConfig = {
   trustHost: true,
   session: { strategy: "jwt" },
@@ -75,7 +86,7 @@ export const authConfig: NextAuthConfig = {
       const appToken = token as typeof token & AppJwt;
       if (appToken.sub) session.user.id = appToken.sub;
       if (appToken.role) session.user.role = appToken.role;
-      if (appToken.mustChangePassword) session.user.mustChangePassword = true;
+      session.user.mustChangePassword = appToken.mustChangePassword === true;
       return session;
     },
   },

@@ -190,6 +190,10 @@ test.describe("password reset and invitation flows", () => {
       await expect(page.getByRole("heading", { name: "Choose your own password", level: 1 })).toBeVisible();
       await page.goto("/contracts");
       await expect(page).toHaveURL(/\/change-password$/);
+      // Not only pages: no API route acts as the member either.
+      expect((await page.request.get("/api/search?q=x")).status()).toBe(403);
+      // Nor a server action posted from another page.
+      expect((await page.request.post("/dashboard", { headers: { "next-action": "0" } })).status()).toBe(403);
 
       await replace("AdminChose!939", "AdminChose!939");
       await expect(page.locator("main")).toContainText("Choose a password different from the temporary one.");

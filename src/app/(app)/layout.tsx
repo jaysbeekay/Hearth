@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { CHANGE_PASSWORD_PATH } from "@/lib/auth.config";
 import { Sidebar } from "@/components/Sidebar";
 import { BackLinkProvider } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
@@ -29,7 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   // #939 — a password an admin chose is replaced before anything else.
   if (session.user.mustChangePassword) {
-    redirect("/change-password");
+    redirect(CHANGE_PASSWORD_PATH);
   }
 
   // Icon components can't cross the server/client boundary as props, so we

@@ -513,18 +513,20 @@ export async function setMemberPassword(
     return { ...issueState(parsed.error) };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
-  if (!target) return { error: "User not found." };
-
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  await prisma.$transaction([
-    prisma.user.update({
+  // One transaction, so a member removed meanwhile is "not found", not a throw.
+  const target = await prisma.$transaction(async (tx) => {
+    const found = await tx.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
+    if (!found) return null;
+    await tx.user.update({
       where: { id: userId },
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
-    }),
-    prisma.pushSubscription.deleteMany({ where: { userId } }),
-    prisma.passkeyCredential.deleteMany({ where: { userId } }),
-  ]);
+    });
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    await tx.passkeyCredential.deleteMany({ where: { userId } });
+    return found;
+  });
+  if (!target) return { error: "User not found." };
   await logSecurityEvent({
     type: "PASSWORD_SET_BY_ADMIN",
     userId,

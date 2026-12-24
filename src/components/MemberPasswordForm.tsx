@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { setMemberPassword, type ActionState } from "@/lib/actions/auth";
 import { SubmitButton } from "@/components/SubmitButton";
 import { FormMessage } from "@/components/FormMessage";
@@ -14,11 +14,25 @@ export function MemberPasswordForm({ userId, name }: { userId: string; name: str
     null,
   );
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const inputId = `member-password-${userId}`;
+  const hintId = `${inputId}-hint`;
+
+  function close() {
+    setOpen(false);
+    // Back to the button that opened it, once it has rendered again.
+    requestAnimationFrame(() => toggleRef.current?.focus());
+  }
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={buttonClass("quiet", {}, "-ml-3")}>
+      <button
+        ref={toggleRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Set new password for ${name}`}
+        className={buttonClass("quiet", {}, "-ml-3")}
+      >
         Set new password
       </button>
     );
@@ -36,15 +50,17 @@ export function MemberPasswordForm({ userId, name }: { userId: string; name: str
         required
         minLength={8}
         autoComplete="new-password"
+        autoFocus
+        aria-describedby={hintId}
         className={inputClass}
       />
-      <p className="text-xs text-muted">
+      <p id={hintId} className="text-xs text-muted">
         Signs {name} out everywhere and removes their passkeys. They choose their own password when they next sign in.
       </p>
       <FormMessage attempt={state} error={state?.error} success={state?.success} />
       <div className="flex gap-2">
         <SubmitButton variant="secondary">Set password</SubmitButton>
-        <button type="button" onClick={() => setOpen(false)} className={buttonClass("quiet")}>
+        <button type="button" onClick={close} className={buttonClass("quiet")}>
           Close
         </button>
       </div>

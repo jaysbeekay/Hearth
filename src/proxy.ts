@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import { NextResponse, type NextRequest } from "next/server";
-import { authConfig, isPublicPath } from "@/lib/auth.config";
+import { authConfig, isAllowedWhilePasswordMustChange, isPublicPath } from "@/lib/auth.config";
 import { hasMismatchedOrigin } from "@/lib/originCheck";
 import { env } from "@/lib/env";
 import { resolveMapTiles, tileImgSrc } from "@/lib/mapTiles";
@@ -146,6 +146,27 @@ export default auth((request) => {
     // accept same-origin paths back (#341, src/lib/callbackUrl.ts).
     signInUrl.searchParams.set("callbackUrl", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return withSecurityHeaders(NextResponse.redirect(signInUrl), csp, isHttps);
+  }
+
+  // #939 — until a member replaces a password an admin chose, the session
+  // reaches only the change-password page and its server actions (which post
+  // to that page's URL). API routes and server actions posted from any other
+  // page are refused here rather than route by route. Page loads go on to the
+  // (app) layout, which redirects them: a redirect from here broke the
+  // sign-in form's client-side navigation. The claim is fixed when the token
+  // is minted, and every change to it also bumps sessionVersion, so a stale
+  // token is already a dead one.
+  const { pathname } = request.nextUrl;
+  if (
+    request.auth?.user?.mustChangePassword &&
+    !isAllowedWhilePasswordMustChange(pathname) &&
+    (pathname.startsWith("/api/") || MUTATING_METHODS.has(request.method))
+  ) {
+    return withSecurityHeaders(
+      NextResponse.json({ error: "Choose a new password first." }, { status: 403 }),
+      csp,
+      isHttps,
+    );
   }
 
   // Passing headers through `request` is what makes the nonce visible to the
