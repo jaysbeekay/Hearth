@@ -50,14 +50,38 @@ const FIELD_KEYS = [
 ] as const;
 const AMOUNT_KEYS = ["cost"] as const;
 
-function findBillingFrequency(text: string): string | undefined {
+const FREQUENCY_WORDS: [string, RegExp][] = [
+  ["WEEKLY", /\bweekly\b/],
+  ["MONTHLY", /\bmonthly\b/],
+  ["QUARTERLY", /\bquarterly\b/],
+  ["ANNUALLY", /\b(annual(ly)?|yearly|per annum|p\.a\.)\b/],
+  ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
+];
+// A line that states the amount, as readCost ranks them.
+const AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
+
+function frequenciesIn(text: string): string[] {
   const lower = text.toLowerCase();
-  if (/\bweekly\b/.test(lower)) return "WEEKLY";
-  if (/\bmonthly\b/.test(lower)) return "MONTHLY";
-  if (/\bquarterly\b/.test(lower)) return "QUARTERLY";
-  if (/\b(annual(ly)?|yearly|per annum|p\.a\.)\b/.test(lower)) return "ANNUALLY";
-  if (/\bone[\s-]?(off|time)\b/.test(lower)) return "ONE_OFF";
-  return undefined;
+  return FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
+}
+
+/**
+ * The one billing frequency the document states. When it names several
+ * ("Annual premium … payable monthly"), the one on the amount's own line, and
+ * none when that doesn't settle it, so a wrong guess can't multiply the cost
+ * (#937). tests/fixtures/billing-frequency-scan-cases.json runs against this
+ * and scanBillingFrequency in ios-shell/www/app.js.
+ */
+export function findBillingFrequency(text: string): string | undefined {
+  const all = frequenciesIn(text);
+  if (all.length <= 1) return all[0];
+  const onAmountLines = frequenciesIn(
+    text
+      .split(/\r?\n/)
+      .filter((line) => AMOUNT_LINE.test(line))
+      .join("\n"),
+  );
+  return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 
 // Fills gaps left by the generic pass with lease/rental-specific heuristics

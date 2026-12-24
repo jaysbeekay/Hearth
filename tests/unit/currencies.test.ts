@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { CURRENCY_NAMES, capAmount, currencyDecimals } from "@/lib/currencies";
 import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isCurrencyCode, isOfferedCurrency } from "@/lib/currencyCodes";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, mixedCurrencyOptions } from "@/lib/utils";
 
 const codes = Object.keys(CURRENCY_NAMES);
 
@@ -103,5 +103,19 @@ describe("the phone app's copy", () => {
     expect(phone.money(1.234, "KWD")).toBe("KWD 1.234");
     expect(phone.money(1.236, "AUD")).toBe("AUD 1.24");
     expect(phone.money(500, "JPY")).toBe("JPY 500");
+  });
+});
+
+describe("mixedCurrencyOptions (#953)", () => {
+  it("formats the household currency as every other page does, and other currencies with their code", () => {
+    const fmt = (amount: number, currency: string) =>
+      formatCurrency(amount, currency, undefined, "en-AU", mixedCurrencyOptions(currency, "AUD"));
+    expect(fmt(1716279.17, "AUD")).toBe(formatCurrency(1716279.17, "AUD", undefined, "en-AU"));
+    expect(fmt(1716279.17, "AUD")).toBe("$1,716,279.17");
+    expect(fmt(12.5, "USD")).toBe("USD\u00a012.50");
+  });
+
+  it("keeps a code on the region's own currency when the household uses another", () => {
+    expect(formatCurrency(5, "AUD", undefined, "en-AU", mixedCurrencyOptions("AUD", "USD"))).toBe("AUD\u00a05.00");
   });
 });
