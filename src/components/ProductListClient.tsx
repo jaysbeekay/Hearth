@@ -6,6 +6,7 @@ import { ListPageHeader } from "@/components/ListPageHeader";
 import { useRouter } from "next/navigation";
 import { Plus, X, Upload } from "lucide-react";
 import { ProductCard } from "@/components/ProductCard";
+import { EndsCell, RecordTable, type RecordTableRow } from "@/components/RecordTable";
 import { InventoryCard } from "@/components/InventoryCard";
 import { PendingRecordCard } from "@/components/PendingRecordCard";
 import { ListFilterSheet } from "@/components/ListFilterSheet";
@@ -28,7 +29,8 @@ import { usePendingCreates } from "@/lib/usePendingCreates";
 import { buttonClass, chipClass, emptyStateClass, inputClass, sectionHeadingClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
+import { headlineEntry, warrantyDue } from "@/lib/dueRecords";
 import { uploadHref } from "@/lib/uploadOrigin";
 
 const CHIPS: { chip: ToggleableFilter; label: string; onlyWhenActive?: boolean }[] = [
@@ -41,8 +43,50 @@ const CHIPS: { chip: ToggleableFilter; label: string; onlyWhenActive?: boolean }
   { chip: "important", label: "Important", onlyWhenActive: true },
 ];
 
+const TABLE_LABELS = { name: "Warranty", provider: "Made by", ends: "Warranty ends", cost: "Price" };
+
+type ListProduct = ProductModel & { _count?: { documents: number } };
+
+// #952 — a warranty as a desktop table row: the card's facts, each once.
+function productRow(
+  product: ListProduct,
+  due: DueContext,
+  filters: ListFilters,
+  dateFormat?: string,
+  region?: string,
+): RecordTableRow {
+  const docs = product._count?.documents ?? 0;
+  const maker = product.manufacturer ?? product.vendor;
+  const details = [
+    product.serialNumber ? `S/N: ${product.serialNumber}` : null,
+    ...(filters.missingDetails ? productMissingParts(product) : []),
+    docs > 0 ? `${docs} ${docs === 1 ? "doc" : "docs"}` : null,
+  ].filter(Boolean);
+  return {
+    id: product.id,
+    href: `/products/${product.id}`,
+    title: product.description,
+    details: details.join(" · "),
+    keys: { name: product.description, provider: maker, ends: product.warrantyEndDate, cost: product.price },
+    provider: maker,
+    ends: (
+      <EndsCell
+        entry={headlineEntry(warrantyDue(product, due))}
+        endField="warrantyEndDate"
+        endDate={product.warrantyEndDate}
+        dateFormat={dateFormat}
+        empty="No warranty end date"
+      />
+    ),
+    cost:
+      product.price == null ? null : (
+        <span className="whitespace-nowrap">{formatCurrency(product.price, product.currency, undefined, region)}</span>
+      ),
+  };
+}
+
 interface Props {
-  products: ProductModel[];
+  products: ListProduct[];
   inventoryItems?: (InventoryItemModel & { _count: { documents: number } })[];
   inventoryEnabled?: boolean;
   /** From the server: each chip's list length, search and filters kept; never recounted here. */
@@ -231,18 +275,25 @@ export function ProductListClient({
           </div>
         )
       ) : (
-        <div className={cardGridClass}>
-          {products.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              due={due}
-              dateFormat={dateFormat}
-              region={region}
-              missing={filters.missingDetails ? productMissingParts(product) : undefined}
-            />
-          ))}
-        </div>
+        <>
+          <RecordTable
+            caption="Warranties"
+            labels={TABLE_LABELS}
+            rows={products.map((product) => productRow(product, due, filters, dateFormat, region))}
+          />
+          <div className={cn(cardGridClass, "lg:hidden")}>
+            {products.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                due={due}
+                dateFormat={dateFormat}
+                region={region}
+                missing={filters.missingDetails ? productMissingParts(product) : undefined}
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {showInventorySection && (
