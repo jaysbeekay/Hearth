@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Warranty length (months)** (#941). When a warranty has no end date yet,
+  type the length printed on the receipt ("24") beside Warranty end date, on
+  the Add and Edit warranty form and on both upload review cards. With a
+  purchase date, Hearth offers the end date it gives, and fills it in only
+  when you take it; without one, it says a purchase date is needed. The length
+  is only a calculator and isn't saved. A scanned length still fills it in.
+
 ### Changed
 
 - **Phone app: plainer standalone screens** (#947). The small capital line
