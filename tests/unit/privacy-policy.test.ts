@@ -16,6 +16,15 @@ describe("privacy policy (#834)", () => {
     expect(links).toEqual(Array(count).fill(URL));
   });
 
+  // Installed apps keep this address, so moving the file would break their links.
+  it("is still at the address the apps open", () => {
+    expect(read(URL.split("/blob/main/")[1])).toMatch(/^# /);
+  });
+
+  it("names the developer as the store listings do", () => {
+    expect(read("PRIVACY.md")).toContain("developed by CJAK Consulting");
+  });
+
   it("gives the contact address in words, out of reach of address scrapers", () => {
     const policy = read("PRIVACY.md");
     expect(policy).toMatch(/privacy \[at\] \S+/);

@@ -18,7 +18,7 @@ administrator has changed it, ask them directly.
 
 ## Who makes Hearth, and how to ask a question
 
-Hearth is developed by the owner of its public GitHub project,
+Hearth is developed by CJAK Consulting. Its source code is public, at
 [jaysbeekay/Hearth](https://github.com/jaysbeekay/Hearth).
 
 For privacy questions, write to: privacy [at] cjak.com.au
