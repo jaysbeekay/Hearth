@@ -157,7 +157,8 @@ export function ProductForm({
     applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
     applyScannedCurrency([priceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(priceRef.current, fields.price);
-    setWarrantyMonths(fields.warrantyMonths);
+    // A scan that found no length keeps one already typed.
+    if (fields.warrantyMonths) setWarrantyMonths(fields.warrantyMonths);
     readDates();
   }
 
@@ -331,6 +332,8 @@ export function ProductForm({
             onUse={(day) => {
               if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
               readDates();
+              // The offer goes once taken: keep the keyboard's place.
+              warrantyEndDateRef.current?.focus();
             }}
           />
         </Field>

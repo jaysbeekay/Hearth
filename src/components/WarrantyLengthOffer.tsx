@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { useDateFormat } from "@/components/DateFormatProvider";
 import { buttonClass, inputClass, mergeClasses } from "@/lib/ui";
 import { formatDate } from "@/lib/utils";
-import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
+import { MAX_WARRANTY_MONTHS, warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
 function monthsText(months: number): string {
   return `${months} ${months === 1 ? "month" : "months"}`;
@@ -13,9 +13,9 @@ function monthsText(months: number): string {
 /**
  * #788, #941 — while there's no end date yet, a "Warranty length (months)"
  * field that offers the end date it gives from the purchase date. A scanned
- * length ("24 months") starts it filled in. It is a calculator only: the field
- * has no name and no min or max, so the length is never saved and can't block
- * saving. The date is only offered: saving counts as reviewing (ADR 0004), so
+ * length ("24 months") starts it filled in. It is a calculator only: a text
+ * field with no name and no constraints, so the length is never saved and the
+ * browser never refuses a save over it. The date is only offered: saving counts as reviewing (ADR 0004), so
  * a worked-out date is never filled in for the person.
  */
 export function WarrantyLengthOffer({
@@ -45,6 +45,8 @@ export function WarrantyLengthOffer({
   const picked = warrantyMonths(typed);
   const day = picked === null ? null : warrantyEndFromLength(purchaseDate, picked);
   const needsPurchaseDate = picked !== null && day === null;
+  const unusable = typed.trim() !== "" && picked === null;
+  const noteId = needsPurchaseDate || unusable ? `${id}-note` : undefined;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <label htmlFor={`${id}-months`} className="text-xs text-muted">
@@ -52,11 +54,11 @@ export function WarrantyLengthOffer({
       </label>
       <input
         id={`${id}-months`}
-        type="number"
+        type="text"
         inputMode="numeric"
         value={typed}
         disabled={disabled}
-        aria-describedby={needsPurchaseDate ? `${id}-note` : undefined}
+        aria-describedby={noteId}
         onChange={(e) => {
           setTyped(e.target.value);
         }}
@@ -78,9 +80,11 @@ export function WarrantyLengthOffer({
           Use {formatDate(new Date(day), dateFormat)} ({monthsText(picked)} from purchase)
         </button>
       )}
-      {needsPurchaseDate && (
-        <p id={`${id}-note`} className="basis-full text-xs text-muted">
-          Add a purchase date to work out the end date.
+      {noteId && (
+        <p id={noteId} className="basis-full text-xs text-muted">
+          {unusable
+            ? `Enter a whole number of months, up to ${MAX_WARRANTY_MONTHS}.`
+            : "Add a purchase date to work out the end date."}
         </p>
       )}
     </div>

@@ -39,13 +39,18 @@ test("a typed length offers the end date, and fills it only when taken", async (
   // A leap day two years on lands on the last day of February.
   await expect(endDate(page)).toHaveValue("2030-02-28");
   await expect(length(page)).toHaveCount(0);
+  // The offer is gone, so the keyboard carries on from the end date.
+  await expect(endDate(page)).toBeFocused();
 });
 
 test("a length that isn't a whole number of months offers nothing", async ({ page }) => {
   await openForm(page);
   await page.locator("#purchaseDate").fill("2026-08-31");
-  await length(page).fill("0");
-  await expect(page.getByRole("button", { name: /from purchase/ })).toHaveCount(0);
+  for (const text of ["0", "1.5", "601"]) {
+    await length(page).fill(text);
+    await expect(page.getByRole("button", { name: /from purchase/ })).toHaveCount(0);
+    await expect(length(page)).toHaveAccessibleDescription("Enter a whole number of months, up to 600.");
+  }
   await length(page).fill("18");
   await page.getByRole("button", { name: /18 months from purchase/ }).click();
   await expect(endDate(page)).toHaveValue("2028-02-29");
@@ -55,7 +60,8 @@ test("the length is a calculator only: it never blocks or joins a save", async (
   await openForm(page);
   const name = `Length calculator ${Date.now()}`;
   await page.locator("#description").fill(name);
-  await length(page).fill("0");
+  // A length it can't use is never checked by the browser: the save goes ahead.
+  await length(page).fill("1e");
   await page.locator('main button[type="submit"]').last().click();
   await expect(page).not.toHaveURL(/\/products\/new$/);
   await expect(page.getByText(name).first()).toBeVisible();
