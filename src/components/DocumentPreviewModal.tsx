@@ -19,7 +19,7 @@ export interface PreviewableDoc {
   typeLabel?: string | null;
   /** The record the Document belongs to, for the image's alt text (#617). */
   ownerName?: string | null;
-  /** A file picked on Upload and not saved yet (#942): previewed from itself, with no Download. */
+  /** A photo picked on Upload and not saved yet (#942): previewed from itself, with no Download. */
   file?: Blob;
 }
 
@@ -52,8 +52,9 @@ export function DocumentPreviewModal({
       setFrameReady(false);
       setObjectUrl(null);
 
-      // A picked file is already here. Safari won't draw a PDF from its
-      // blob: URL (inlineView.ts), and there's no stored copy to frame yet.
+      // A picked file is already here, with no stored copy to frame yet.
+      // Only a photo is passed: Safari won't draw a PDF from a blob: URL
+      // (inlineView.ts), so Upload doesn't offer one (ImportClient.tsx).
       if (doc.file) {
         url = URL.createObjectURL(doc.file);
         setObjectUrl(url);

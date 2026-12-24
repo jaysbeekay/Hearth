@@ -9,6 +9,9 @@ import { buttonClass } from "@/lib/ui";
 // itself can stay a server component. Nothing for a file the browser can't
 // show. The Upload and Inbox review cards use it as "View document" (#942),
 // so the scanned values can be checked without leaving the form.
+/** A stored file by its URL, or a photo picked on Upload and not saved yet (#942). */
+type PreviewSource = { href: string; file?: never } | { file: File; href?: never };
+
 export function DocumentPreviewButton({
   documentId,
   href,
@@ -18,13 +21,9 @@ export function DocumentPreviewButton({
   ownerName,
   file,
   label,
-}: {
+}: PreviewSource & {
   /** For the modal's Share (#374). */
   documentId?: string;
-  /** The stored file; absent for one picked on Upload and not saved yet. */
-  href?: string;
-  /** That picked file, previewed from itself (#942). */
-  file?: File;
   /** Shown beside the icon; without it the button is the bare icon. */
   label?: string;
   filename: string;
