@@ -341,7 +341,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Plainer wording** (#820). "Rego" is now "Registration" everywhere, and a
   vehicle's dates read "Registration expires" and "Insurance expires". The
   contract number is called "Policy number" for car, home, strata, health and
-  life insurance. A vehicle's "Label" is now its "Name". Also reworded: the
+  life insurance, on the Assistant's cards too. A vehicle's "Label" is now its "Name". Also reworded: the
   strata insurance category, the default reminder choice, two-factor on a
   server without an encryption key ("Needs server setup") and who can see a
   record. Search no longer shows a "№" sign.

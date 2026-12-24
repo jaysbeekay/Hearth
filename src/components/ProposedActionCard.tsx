@@ -7,7 +7,7 @@ import {
   updateContractFromAssistant,
 } from "@/lib/actions/contracts";
 import { createProductFromAssistant, updateProductFromAssistant } from "@/lib/actions/products";
-import { formatDate, type DateFormat } from "@/lib/utils";
+import { contractNumberLabel, formatDate, type DateFormat } from "@/lib/utils";
 import { useDateFormat } from "@/components/DateFormatProvider";
 import { bannerClass, buttonClass, cardClass } from "@/lib/ui";
 import { FREE_TEXT_FIELDS } from "@/lib/chat/proposalReview";
@@ -20,6 +20,8 @@ export interface ProposedAction {
   // An update's record name, looked up when the proposal was made: an
   // update's data holds only the changing fields, so may have no title.
   label?: string;
+  // An updated Contract's saved category, which decides what its number is called.
+  recordCategory?: string;
   // A create's full record, or an update's changing fields only (#420).
   data: Record<string, unknown>;
   // How to show a field whose raw value is an id: a linked Property or
@@ -36,7 +38,6 @@ const FIELD_LABELS: Record<string, string> = {
   description: "Description",
   category: "Category",
   provider: "Provider",
-  contractNumber: "Contract number",
   startDate: "Start date",
   endDate: "End date",
   renewalType: "Renewal type",
@@ -144,6 +145,9 @@ export function ProposedActionCard({
   const titleValue = action.operation === "update" && action.label
     ? action.label
     : ((action.data.title ?? action.data.description) as string | undefined);
+  const category = typeof action.data.category === "string" ? action.data.category : action.recordCategory;
+  const fieldLabel = (key: string) =>
+    key === "contractNumber" ? contractNumberLabel(category) : (FIELD_LABELS[key] ?? key);
   const noDisplayValues = new Map<string, string>();
   const warnings = action.warnings ?? {};
   const flaggedCount = entries.filter(([key]) => (warnings[key]?.length ?? 0) > 0).length;
@@ -174,7 +178,7 @@ export function ProposedActionCard({
           const current = action.currentValues?.[key];
           return (
             <div key={key} className={freeText ? "flex min-w-0 flex-wrap gap-x-1 sm:col-span-2" : "flex min-w-0 flex-wrap gap-x-1"}>
-              <dt className="shrink-0 font-medium">{FIELD_LABELS[key] ?? key}:</dt>
+              <dt className="shrink-0 font-medium">{fieldLabel(key)}:</dt>
               <dd
                 className={
                   freeText

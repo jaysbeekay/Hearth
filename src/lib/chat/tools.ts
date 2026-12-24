@@ -403,6 +403,7 @@ const proposeUpdateContractTool = defineTool({
       operation: "update",
       entityId: contractId,
       label: contract.title,
+      recordCategory: contract.category,
       data: parsed.data,
       ...links,
       ...(await reviewUpdate(parsed.data, contract)),

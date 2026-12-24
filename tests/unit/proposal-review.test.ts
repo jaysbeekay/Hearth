@@ -143,6 +143,7 @@ describe("propose_update_contract", () => {
     expect(result.proposed).toBe(true);
     expect(result.currentValues).toEqual({ propertyId: "Old flat", notes: null });
     expect(result.displayValues).toEqual({ propertyId: "New house" });
+    expect(result.recordCategory).toBe("HOME_INSURANCE");
   });
 });
 
@@ -178,6 +179,15 @@ describe("ProposedActionCard", () => {
     // renderToStaticMarkup escapes the apostrophe in "isn't".
     expect(html).toContain(WARNINGS.aiAddressed);
     expect(html).toContain(WARNINGS.newEmail.replace(/'/g, "&#x27;"));
+  });
+
+  it("calls an insurance Contract's number its Policy number (#820)", () => {
+    const data = { contractNumber: "P-1" };
+    expect(render({ data, recordCategory: "CAR_INSURANCE" })).toContain("Policy number:");
+    expect(render({ operation: "create", data: { ...data, category: "HOME_INSURANCE" } })).toContain("Policy number:");
+    expect(render({ data, recordCategory: "INTERNET" })).toContain("Contract number:");
+    // The category it changes to wins over the one it has now.
+    expect(render({ data: { ...data, category: "OTHER" }, recordCategory: "CAR_INSURANCE" })).toContain("Contract number:");
   });
 
   it("shows no warning banner or shading note for a plain proposal", () => {

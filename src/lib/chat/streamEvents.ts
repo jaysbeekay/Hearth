@@ -19,6 +19,7 @@ export type ChatStreamEvent =
       operation: "create" | "update";
       entityId?: string;
       label?: string;
+      recordCategory?: string;
       data: Record<string, unknown>;
       displayValues?: Record<string, string>;
       currentValues?: Record<string, unknown>;
