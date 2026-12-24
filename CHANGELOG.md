@@ -43,6 +43,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **The most common passwords are refused** (#944). Setting up Hearth, adding a
+  member, changing a password, and a reset or invitation link all refuse about
+  a hundred of the passwords people reach for first (`password123`,
+  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
+  own email address as its password. Passwords already in use are not affected.
+
 - **A temporary password must be changed at first sign-in** (#939). When an
   admin adds a member and chooses a "Temporary password" for them (households
   without email set up), that member is now asked to choose their own password

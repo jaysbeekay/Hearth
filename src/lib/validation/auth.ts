@@ -1,9 +1,28 @@
 import { z } from "zod";
+import {
+  COMMON_PASSWORD_MESSAGE,
+  OWN_EMAIL_PASSWORD_MESSAGE,
+  isCommonPassword,
+  isOwnEmail,
+} from "@/lib/commonPasswords";
 import { offeredCurrencySchema } from "@/lib/currencyCodes";
 
+// #944 — every new password goes through this, so the common ones are refused
+// in one place. The length rule comes first and stops there, so a short
+// password is told it is short.
 export const passwordSchema = z
   .string()
-  .min(8, "Password must be at least 8 characters");
+  .min(8, { error: "Password must be at least 8 characters", abort: true })
+  .refine((password) => !isCommonPassword(password), COMMON_PASSWORD_MESSAGE);
+
+// #944 — for the forms that carry the email address beside the new password.
+// The others (change, reset, invitation) check it in the action, once they
+// know whose password it is.
+function refuseOwnEmail(value: { email: string; password: string }, ctx: z.RefinementCtx) {
+  if (isOwnEmail(value.password, value.email)) {
+    ctx.addIssue({ code: "custom", path: ["password"], message: OWN_EMAIL_PASSWORD_MESSAGE });
+  }
+}
 
 export const setupSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
@@ -11,7 +30,7 @@ export const setupSchema = z.object({
   password: passwordSchema,
   // #808 — never assumed: an absent or empty value is refused.
   currency: z.string({ error: "Choose a currency." }).min(1, "Choose a currency.").pipe(offeredCurrencySchema),
-});
+}).superRefine(refuseOwnEmail);
 
 export const createUserSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
@@ -23,7 +42,7 @@ export const createUserSchema = z.object({
 // password directly, since there's no way to deliver an invitation link.
 export const createUserWithPasswordSchema = createUserSchema.extend({
   password: passwordSchema,
-});
+}).superRefine(refuseOwnEmail);
 
 export const updateMemberRoleSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER", "READONLY"]),

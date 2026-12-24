@@ -139,6 +139,20 @@ describe("changing a temporary password (#939)", () => {
     expect(signOut).toHaveBeenLastCalledWith({ redirectTo: "/login?passwordChanged=1" });
   });
 
+  it("refuses the member's own email address or a common password as the new one (#944)", async () => {
+    const user = await memberWithTemporaryPassword();
+    expect(await change(TEMPORARY, user.email.toUpperCase())).toEqual({
+      error: "Your password can't be your email address.",
+      field: "newPassword",
+    });
+    expect((await change(TEMPORARY, "Qwerty123"))?.error).toMatch(/too common/);
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.mustChangePassword).toBe(true);
+    expect(await bcrypt.compare(TEMPORARY, after.passwordHash)).toBe(true);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   it("refuses a wrong temporary password and keeps the marker", async () => {
     const user = await memberWithTemporaryPassword();
     expect(await change("not-the-temporary-one", OWN)).toEqual({ error: "Current password is incorrect." });
