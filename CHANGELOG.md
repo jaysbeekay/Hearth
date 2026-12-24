@@ -46,6 +46,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   screen and Help. It now covers standalone mode, purchases, scanning,
   imports from AI tools, how long data is kept and how to delete it, and says
   who to contact.
+- **The calendar feed shows the same events as Upcoming** (#674). It now
+  includes Vehicle service records of every type (repairs, modifications and
+  purchase documents too), past ones included, as it already did for a
+  Property's maintenance records. A Tenancy whose linked Contract ends on the
+  lease end has one event, the Contract's, instead of two on the same day.
+  Everything else in the feed is unchanged, and events your calendar already
+  has are updated in place.
 - **First-run setup asks for your currency** (#808), instead of assuming
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
