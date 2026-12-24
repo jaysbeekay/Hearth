@@ -2,6 +2,7 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
 import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import { setPermission, stubPhoneApp } from "../phoneApp";
 import { turnWebhooksOff } from "../webhooks";
 
 // #800 — one member's push reaches only that member, so it doesn't tell
@@ -77,6 +78,35 @@ test("a member's push doesn't clear the reminder warning for an admin without on
   await expect(member.page.getByText("1 device", { exact: true })).toBeVisible();
   await expect(member.page.getByText(OTHERS)).toHaveCount(0);
   await member.context.close();
+});
+
+test("a member whose Phone reminders are on isn't told they get none", async ({ browser }) => {
+  const { context, page } = await pageFor(browser, ADMIN_AUTH_FILE);
+  await stubPhoneApp(page);
+  const warning = page.getByText(OTHERS);
+  const noReminders = page.locator("li", { hasText: "You don't get reminders yet" });
+  const onlyHere = "You get reminders only on this phone";
+  await page.goto("/reminders");
+  await expect(warning).toBeVisible();
+  await page.getByRole("button", { name: "Notify this phone" }).click();
+  await expect(page.getByTestId("device-reminders")).toContainText("Reminders are on for this phone");
+
+  for (const path of ["/reminders", "/settings/reminders"]) {
+    await page.goto(path);
+    await expect(page.getByText(`${onlyHere}.`)).toBeVisible();
+    await expect(warning).toHaveCount(0);
+  }
+  await page.goto("/dashboard");
+  await expect(page.locator("li", { hasText: onlyHere }).getByText("On for this phone", { exact: true })).toBeVisible();
+  await expect(noReminders).toHaveCount(0);
+
+  // Once the phone's Settings stop them, they get none again.
+  await setPermission(page, "denied");
+  await expect(noReminders.getByText("Off in the phone's Settings", { exact: true })).toBeVisible();
+  await page.goto("/settings/reminders");
+  await expect(page.getByText("Notifications are off for Hearth. Turn them on in the phone's Settings.").first()).toBeVisible();
+  await expect(page.getByText(`${onlyHere}.`)).toHaveCount(0);
+  await context.close();
 });
 
 test("a member who turned their reminder emails off isn't warned, only told on Turn on reminders", async ({ browser }) => {
