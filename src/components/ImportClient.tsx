@@ -1078,6 +1078,8 @@ export function ImportClient({
                             disabled={row.status === "saving"}
                             onUse={(day) => {
                               editRow(row.id, { product: { ...row.product, warrantyEndDate: day } });
+                              // The offer goes once taken: keep the keyboard's place.
+                              document.getElementById(`${row.id}-warrantyEndDate`)?.focus();
                             }}
                           />
                         </RowField>
