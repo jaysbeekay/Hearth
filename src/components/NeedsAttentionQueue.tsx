@@ -118,7 +118,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                     confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
                     actionLabel="Mark as cancelled"
                     dismissLabel="Keep contract"
-                    ariaLabel={`Cancel ${item.title}`}
+                    ariaLabel={`Mark cancelled: ${item.title}`}
                     className={buttonClass("secondary")}
                   >
                     {/* The longer label (#938) fits a phone's row without its icon. */}
