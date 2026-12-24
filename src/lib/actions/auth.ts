@@ -15,6 +15,7 @@ import {
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
+  setMemberPasswordSchema,
   setupSchema,
   updateMemberRoleSchema,
 } from "@/lib/validation/auth";
@@ -494,6 +495,63 @@ export async function updateMemberRole(
   });
   revalidatePath("/settings/users");
   return { success: "Role updated." };
+}
+
+/**
+ * #939 — an admin sets a new temporary password for a member or read-only
+ * user who can't sign in. The member is signed out everywhere and has to
+ * choose their own password at next sign-in; their passkeys and two-factor
+ * stay. Another admin's password is never set here: that is the server's
+ * reset-password command (#810).
+ */
+export async function setMemberPassword(
+  userId: string,
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (session?.user.role !== "ADMIN") {
+    return { error: "Only admins can set a member's password." };
+  }
+  if (typeof userId !== "string" || !userId) return { error: "User not found." };
+  if (session.user.id === userId) {
+    return { error: "Change your own password in Settings." };
+  }
+
+  const parsed = setMemberPasswordSchema.safeParse({ password: formData.get("password") });
+  if (!parsed.success) {
+    return { ...issueState(parsed.error) };
+  }
+
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  // One transaction, so a role change at the same moment can't turn the
+  // target into an admin between the check and the write.
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN") {
+      return { error: "An admin's password can't be set here. Use the server's reset-password command." };
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+    });
+    // #375 — signed out everywhere, so push stops on every device too.
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    return { email: target.email, name: target.name };
+  });
+  if (result.error !== undefined) return { error: result.error };
+
+  await logSecurityEvent({
+    type: "PASSWORD_CHANGED",
+    userId,
+    email: result.email,
+    detail: `temporary password set by an admin (${session.user.id})`,
+  });
+  revalidatePath("/settings/users");
+  return {
+    success: `${result.name} has a new temporary password. They'll choose their own when they next sign in.`,
+  };
 }
 
 export async function updateNotificationPreferences(

@@ -25,6 +25,9 @@ export const createUserWithPasswordSchema = createUserSchema.extend({
   password: passwordSchema,
 });
 
+// #939 — the temporary password an admin sets for a locked-out member.
+export const setMemberPasswordSchema = z.object({ password: passwordSchema });
+
 export const updateMemberRoleSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER", "READONLY"]),
 });

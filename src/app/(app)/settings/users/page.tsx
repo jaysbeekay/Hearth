@@ -8,6 +8,7 @@ import { isSmtpConfigured } from "@/lib/appSettings";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { CreateUserForm } from "@/components/CreateUserForm";
 import { MemberRoleForm } from "@/components/MemberRoleForm";
+import { SetMemberPasswordForm } from "@/components/SetMemberPasswordForm";
 import { formatTimestamp, ROLE_LABELS } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { BackLink } from "@/components/BackLink";
@@ -50,8 +51,10 @@ export default async function ManageUsersPage() {
                 </p>
               </div>
               {user.id !== session.user.id && (
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <MemberRoleForm userId={user.id} role={user.role} name={user.name} />
+                  {/* #939 — another admin is reset with the server command (#810). */}
+                  {user.role !== "ADMIN" && <SetMemberPasswordForm userId={user.id} name={user.name} />}
                   <ConfirmForm
                     removesRow
                     action={deleteUser.bind(null, user.id)}

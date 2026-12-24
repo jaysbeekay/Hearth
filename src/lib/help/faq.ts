@@ -109,7 +109,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
       },
       {
         q: "How do I reset a forgotten password?",
-        a: "If email (SMTP) is configured for your household, use \"Forgot your password?\" on the sign-in page. If it isn't, ask your household admin to set a new password for you from [[Household settings → Members]].",
+        a: "If email (SMTP) is configured for your household, use \"Forgot your password?\" on the sign-in page. If it isn't, ask your household admin to set a new password for you from [[Household settings → Members]]. You'll be signed out everywhere and asked to choose your own password when you next sign in. An admin who is locked out uses the server's reset-password command instead.",
       },
       {
         q: "Can I create my own account?",
