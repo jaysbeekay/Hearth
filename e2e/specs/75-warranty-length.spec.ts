@@ -68,7 +68,13 @@ test("the length is a calculator only: it never blocks or joins a save", async (
 });
 
 test("a later scan never replaces a length the person typed", async ({ page }) => {
-  const scans = [{ warrantyMonths: "12" }, { warrantyMonths: "36", model: "SECOND-SCAN" }];
+  // The second scan matches the typed length, which mustn't make it look
+  // like a scan's own from then on.
+  const scans = [
+    { warrantyMonths: "12" },
+    { warrantyMonths: "24", vendor: "SECOND-SCAN" },
+    { warrantyMonths: "36", model: "THIRD-SCAN" },
+  ];
   await page.route("**/api/products/extract", (route) =>
     route.fulfill({ json: { fields: scans.shift(), source: "heuristic" } }),
   );
@@ -79,8 +85,11 @@ test("a later scan never replaces a length the person typed", async ({ page }) =
   await expect(length(page)).toHaveValue("12");
   await length(page).fill("24");
   await scan("second.pdf");
-  // The second scan has landed once its model is in.
-  await expect(page.locator("#model")).toHaveValue("SECOND-SCAN");
+  // Each scan has landed once its own field is in.
+  await expect(page.locator("#vendor")).toHaveValue("SECOND-SCAN");
+  await expect(length(page)).toHaveValue("24");
+  await scan("third.pdf");
+  await expect(page.locator("#model")).toHaveValue("THIRD-SCAN");
   await expect(length(page)).toHaveValue("24");
 });
 

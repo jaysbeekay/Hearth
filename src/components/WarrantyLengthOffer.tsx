@@ -36,11 +36,13 @@ export function WarrantyLengthOffer({
   const id = useId();
   const [scanned, setScanned] = useState(months);
   const [typed, setTyped] = useState(months ?? "");
+  // Whether the length in the field is the person's own, not a scan's.
+  const [edited, setEdited] = useState(false);
   // A scan that lands after the form is open fills in its length, unless
   // the person has typed one of their own.
   if (months !== scanned) {
     setScanned(months);
-    if (typed === "" || typed === scanned) setTyped(months ?? "");
+    if (!edited) setTyped(months ?? "");
   }
   if (endDate) return null;
 
@@ -63,6 +65,8 @@ export function WarrantyLengthOffer({
         aria-describedby={noteId}
         onChange={(e) => {
           setTyped(e.target.value);
+          // Cleared, the field is free for the next scan again.
+          setEdited(e.target.value.trim() !== "");
         }}
         // A calculator, not a form field: Enter here doesn't save the form.
         onKeyDown={(e) => {
