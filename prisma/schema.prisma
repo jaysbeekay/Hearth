@@ -208,6 +208,10 @@ model User {
   // role change. Every JWT carries the value it was minted with; a mismatch
   // invalidates the token (see the jwt callback in src/lib/auth.ts).
   sessionVersion        Int                  @default(0)
+  // #939 — set when an admin chose this member's password (a "Temporary
+  // password"). While true the member can only reach /change-password
+  // (src/lib/passwordChangeDue.ts); setting their own password clears it.
+  mustChangePassword    Boolean              @default(false)
   // SHA-256 of the iCal feed token, never the token itself. Kept on the
   // original column name so no data migration is needed for the rename.
   icalTokenHash         String?              @unique @map("icalToken")

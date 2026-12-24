@@ -7,6 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Security
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. Members who already exist are not asked.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

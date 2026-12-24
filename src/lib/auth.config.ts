@@ -9,6 +9,8 @@ declare module "next-auth" {
     user: {
       id: string;
       role: Role;
+      // #939 — still on a temporary password an admin chose. Set only when true.
+      mustChangePassword?: boolean;
       name?: string | null;
       email?: string | null;
     };
@@ -18,7 +20,7 @@ declare module "next-auth" {
 // `next-auth/jwt`'s package exports map isn't resolvable by TS's ambient
 // `declare module` augmentation lookup, so the JWT token is narrowed with a
 // local type instead of global augmentation.
-type AppJwt = { role?: Role; sub?: string };
+type AppJwt = { role?: Role; sub?: string; mcp?: boolean };
 
 const PUBLIC_PATHS = [
   "/login",
@@ -73,6 +75,7 @@ export const authConfig: NextAuthConfig = {
       const appToken = token as typeof token & AppJwt;
       if (appToken.sub) session.user.id = appToken.sub;
       if (appToken.role) session.user.role = appToken.role;
+      if (appToken.mcp) session.user.mustChangePassword = true;
       return session;
     },
   },

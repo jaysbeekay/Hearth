@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import type { Client } from "@libsql/client";
-import { openTestDb } from "../db";
+import { openTestDb, passwordAlreadyChosen } from "../db";
 import { ADMIN_AUTH_FILE } from "../env";
 import { stubPushManager } from "../pushStub";
 
@@ -310,6 +310,7 @@ test.describe("read-only member (#400)", () => {
     await page.locator("#role").selectOption("READONLY");
     await page.locator("form:has(#password) button[type=submit]").click();
     await expect(page.locator("main")).toContainText(`${RO_NAME} was added.`);
+    await passwordAlreadyChosen(RO_EMAIL);
     const created = await db.execute({ sql: "SELECT role FROM users WHERE email = ?", args: [RO_EMAIL] });
     expect(created.rows.map((r) => r.role)).toEqual(["READONLY"]);
 
