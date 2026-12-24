@@ -18,6 +18,8 @@ type Boot = {
   route?: string;
   statusFails?: boolean;
   blocksScreenshots?: boolean;
+  /** Phone reminders are on, and this is what the phone says about notifications. */
+  notifications?: "granted" | "denied";
 };
 type LockTest = {
   enabled: boolean;
@@ -30,6 +32,8 @@ type LockTest = {
   finishCheck: (() => void) | null;
   releaseQueries: (() => void) | null;
   holdQueries: boolean;
+  notifications: string;
+  scheduled: number;
   leave: () => void;
   comeBack: () => void;
 };
@@ -41,6 +45,7 @@ async function boot(page: Page, options: Boot = {}) {
     ({ options: o, record }) => {
       const preferences = new Map<string, string>();
       if (o.mode !== null) preferences.set("hearth.mobile.runtimeMode", o.mode ?? "standalone");
+      if (o.notifications) preferences.set("hearth.mobile.localRemindersEnabled", "true");
       const listeners: Record<string, ((event?: unknown) => void)[]> = {};
       const listen = (event: string, listener: () => void) => {
         (listeners[event] ??= []).push(listener);
@@ -59,6 +64,8 @@ async function boot(page: Page, options: Boot = {}) {
         finishCheck: null,
         releaseQueries: null,
         holdQueries: false,
+        notifications: o.notifications ?? "granted",
+        scheduled: 0,
         leave: () => {
           if (!lock.enabled || !lock.active) return;
           lock.covered = true;
@@ -78,7 +85,7 @@ async function boot(page: Page, options: Boot = {}) {
         return answer;
       };
       (window as unknown as TestWindow).__lock = lock;
-      const contract = { id: "c1", title: record, category: "OTHER", status: "ACTIVE", provider: "Gym", cost: 10, currency: "AUD", billing_frequency: "MONTHLY" };
+      const contract = { id: "c1", title: record, category: "OTHER", status: "ACTIVE", provider: "Gym", end_date: "2027-03-01", reminder_days_before: "7,1", cost: 10, currency: "AUD", billing_frequency: "MONTHLY" };
       (window as unknown as TestWindow).Capacitor = {
         getPlatform: () => "ios",
         Plugins: {
@@ -106,6 +113,18 @@ async function boot(page: Page, options: Boot = {}) {
               leftAt = null;
             },
           },
+          ...(o.notifications
+            ? {
+                LocalNotifications: {
+                  checkPermissions: async () => ({ display: lock.notifications }),
+                  requestPermissions: async () => ({ display: lock.notifications }),
+                  createChannel: async () => undefined,
+                  cancel: async () => undefined,
+                  getPending: async () => ({ notifications: [] }),
+                  schedule: async ({ notifications }: { notifications: unknown[] }) => void (lock.scheduled += notifications.length),
+                },
+              }
+            : {}),
           App: { addListener: listen, minimizeApp: async () => undefined },
           Intents: {
             addListener: listen,
@@ -318,6 +337,60 @@ test.describe("coming back", () => {
     await lock(page, (t) => t.finishCheck?.());
     await expect(page.locator("#view-title")).toHaveText("Documents");
     await expect(page.locator("#mobile-view")).not.toBeEmpty();
+  });
+});
+
+// #934 — work can finish, and the phone's Settings can change, while it's locked.
+test.describe("what happened while it was locked", () => {
+  test("every message shows after unlocking, with its Undo", async ({ page }) => {
+    await boot(page, { enabled: true, answers: ["pass", "wait"] });
+    await openContracts(page);
+    await away(page, 60_000);
+    await expectLocked(page);
+    await page.evaluate(`
+      showStandaloneStatus("${RECORD} deleted.", true, { run: async () => { document.body.dataset.undone = "yes"; } });
+      showStandaloneStatus("Restore failed.");
+    `);
+    await expectLocked(page);
+    await lock(page, (t) => t.finishCheck?.());
+    await expect(page.locator("#standalone-status")).toContainText(`${RECORD} deleted. Restore failed.`);
+    await page.locator("#standalone-status").getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-undone", "yes");
+
+    // Shown once: the next unlock has nothing to say.
+    await page.evaluate("hideStandaloneStatus()");
+    await away(page, 60_000);
+    await expect(page.locator("#mobile-view")).toContainText(RECORD);
+    await expect(page.locator("#standalone-status")).toBeHidden();
+  });
+
+  test("a removed passcode is mentioned along with a message", async ({ page }) => {
+    await boot(page, { enabled: true, answers: ["pass", "cancel"] });
+    await openContracts(page);
+    await away(page, 60_000);
+    await expectLocked(page);
+    await page.evaluate('showStandaloneStatus("Restore failed.")');
+    await lock(page, (t) => { t.hasPasscode = false; });
+    await page.locator("#unlock-button").click();
+    await expect(page.locator("#standalone-status")).toContainText("Restore failed.");
+    await expect(page.locator("#standalone-status")).toContainText("this phone has no passcode");
+  });
+
+  test("notifications turned back on are noticed after unlocking", async ({ page }) => {
+    await boot(page, { enabled: true, answers: ["pass", "wait"], notifications: "denied" });
+    await openContracts(page);
+    expect(await page.evaluate("state.notificationsOff")).toBe(true);
+    await away(page, 60_000);
+    await expectLocked(page);
+    await lock(page, (t) => { t.notifications = "granted"; });
+    // Coming back more than once while locked still checks once.
+    for (let i = 0; i < 3; i += 1) await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await expectLocked(page);
+    await lock(page, (t) => t.finishCheck?.());
+    await expect.poll(() => lock(page, (t) => t.scheduled)).toBe(2);
+    await expect.poll(() => page.evaluate("state.notificationsOff")).toBe(false);
+    await page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))");
+    expect(await lock(page, (t) => t.scheduled)).toBe(2);
   });
 });
 

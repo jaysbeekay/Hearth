@@ -197,19 +197,29 @@ export default async function SpendPage({
       {renewals.contracts.length > 0 && (
         <details className={cardClass({ padding: "none" }, "group")}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+            {/* #937 — the with-renewal total itself, not an add-on to work out. */}
             <span>
               {renewals.amount > 0 && (
-                <>+ {formatCurrency(renewals.amount, preferredCurrency, undefined, region, { showCode: true })} from </>
+                <>
+                  Next 12 months if renewed:{" "}
+                  {formatCurrency(nextTwelveMonths + renewals.amount, preferredCurrency, undefined, region, {
+                    showCode: true,
+                  })}{" "}
+                  <span className="text-muted">· </span>
+                </>
               )}
-              {renewals.contracts.length === 1 ? "1 contract" : `${renewals.contracts.length} contracts`} ending within 12
-              months <span className="text-muted">(renew manually)</span>
+              <span className={renewals.amount > 0 ? "text-muted" : undefined}>
+                {renewals.contracts.length === 1
+                  ? "1 contract ends within 12 months and renews manually"
+                  : `${renewals.contracts.length} contracts end within 12 months and renew manually`}
+              </span>
             </span>
             <ChevronDown size={16} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           {/* #532 review — a scenario, not money already committed. */}
           <p className="border-t border-border px-4 py-2 text-xs text-muted">
-            Not in Next 12 months. The amount is what these would cost for the rest of the year if each is renewed at
-            its current price.
+            Next 12 months counts these only up to their end date. The total if renewed adds what each would cost for
+            the rest of the year at its current price.
           </p>
           <ul className="divide-y divide-border border-t border-border">
             {renewals.contracts.map((c) => (

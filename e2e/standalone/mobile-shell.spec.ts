@@ -3401,8 +3401,13 @@ type RuleCases = {
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
-// text-heuristics-cost.test.ts (#910) and scanned-currency.test.ts (#920).
-const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json", "currency-scan-cases.json"];
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+const RUN_ELSEWHERE = [
+  "invoice-scan-cases.json",
+  "amount-scan-cases.json",
+  "currency-scan-cases.json",
+  "billing-frequency-scan-cases.json",
+];
 for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
@@ -3708,6 +3713,39 @@ test("standalone notice deadlines feed Upcoming and Reminders; an auto-renew end
   expect(power.map((n) => n.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7]);
   expect(power.every((n) => n.body?.includes("Cancel by 2099-09-16"))).toBe(true);
   expect(scheduled.filter((n) => n.extra?.recordId === "contract-renews")).toEqual([]);
+});
+
+// #933 — nothing on the phone schedules more once the notice deadline has
+// passed, so the end date's Reminders after it are scheduled with it.
+test("standalone schedules a Contract's end date Reminders along with its notice deadline's (#933)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    const contract = { category: "OTHER", provider: "Gym", status: "ACTIVE", currency: "AUD", notice_period_days: 30, end_date: "2100-01-10", reminder_days_before: "30,14,7,1", created_at: updated_at, updated_at };
+    const snoozed = { snoozed_for: "contract:2100-01-10:30" };
+    rows.contracts.push(
+      { ...contract, id: "manual", title: "Manual gym", renewal_type: "MANUAL_RENEWAL" },
+      { ...contract, id: "auto", title: "Auto gym", renewal_type: "AUTO_RENEW" },
+      { ...contract, ...snoozed, id: "snoozed", title: "Snoozed gym", renewal_type: "MANUAL_RENEWAL", snoozed_until: "2100-01-01" },
+    );
+  });
+  await page.clock.setFixedTime(new Date("2099-11-20T12:00:00"));
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("scheduled");
+  const bodies = (id: string) =>
+    page.evaluate((recordId) => {
+      const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
+      return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
+    }, id);
+  const cancelBy = [1, 7, 14].map((days) => `Cancel by 2099-12-11 or it renews (${days} days to go).`);
+  const ends = [1, 7, 14].map((days) => `Contract is due 2100-01-10 (${days} days to go).`);
+  expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
+  expect(await bodies("auto")).toEqual(cancelBy);
+  // Back on 1 January: only the end date's last two are still ahead.
+  expect(await bodies("snoozed")).toEqual(ends.slice(0, 2));
 });
 
 test("standalone schedules no Vehicle Reminders while the Vehicles module is hidden (#674)", async ({ page }) => {
