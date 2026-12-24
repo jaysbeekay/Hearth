@@ -2175,13 +2175,14 @@ const SCAN_AMOUNT_PATTERN =
 
 // An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
 // straight after the code, which the code may belong to instead ("2 USD 45.00").
+// It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
 const SCAN_AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?:[^\S\r\n]*(\d[\d.,]*))?/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*))?)/g;
 
 const SCAN_AMOUNT_SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
-// An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567").
-const SCAN_MALFORMED_TAIL = /[.,]\d/y;
+// An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567", "CHF 1'23'456").
+const SCAN_MALFORMED_TAIL = /[.,'\u2019]\d/y;
 // "R2D2", "R2 D2": a reference, not an amount in rand.
 const SCAN_REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
 // "CAD 2D", "SEK 14/11/2026": a name or a date, not a whole amount.
