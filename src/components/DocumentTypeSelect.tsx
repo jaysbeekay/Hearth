@@ -39,7 +39,7 @@ export function DocumentTypeSelect({
   if (picked.server !== known) setPicked({ server: known, value: known });
 
   if (!canWrite) {
-    return label ? <span className={pillClass()}>{label}</span> : null;
+    return label ? <span className={pillClass("plain")}>{label}</span> : null;
   }
 
   return (

@@ -7,6 +7,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The web app looks more like Hearth** (#953). Sign-in and setup show the
+  Hearth flame and name, drawn from the app icon, which the sidebar and phone
+  header now use too. The name and page titles are set in Fraunces, a serif
+  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
+  are gone, with a gap between the groups instead. Kinds, types and places
+  and informational states (ETF, Media, Living room, Latest, Snoozed, Admin
+  only) are plain grey text rather than pills, so pills mark states that need
+  action. AI settings has a chip icon instead of
+  sparkles. Wealth and Spending show the household's own currency as other
+  pages do ("$1,716,279.17"), and other currencies with their code.
+
 ### Fixed
 
 - **Clearer wording when cancelling a contract** (#938). The dashboard button
@@ -25,6 +38,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with a cost but no frequency now says so on its page, with a link to add
   one. On Spending, the line about contracts that renew manually now leads
   with the Next 12 months total if they are renewed.
+
+### Security
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
 
 ## [0.23.0] - 2026-12-24
 

@@ -128,7 +128,7 @@ export function WealthImportClient({ portfolioId }: Props) {
                       {row.assetClass === "CRYPTO" && <span className="ml-1 font-sans text-xs font-normal text-muted">Crypto</span>}
                     </td>
                     <td className="px-3 py-2">
-                      <Pill>
+                      <Pill tone="plain">
                         {row.type}
                       </Pill>
                     </td>
