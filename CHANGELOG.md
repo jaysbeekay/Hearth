@@ -26,6 +26,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Phone app: readable dates, money and status** (#948). Standalone cards and
+  record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
+  "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money
+  follows the phone's region and each amount's currency; dates read "Jun 30,
+  2099" where the region puts the month first. Upload and deletion days are
+  the day on the phone's clock. Stored values don't change.
+
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The

@@ -1209,9 +1209,23 @@ function currencyForLocale(locale) {
   return Object.keys(CURRENCY_REGIONS).find((code) => CURRENCY_REGIONS[code].split(" ").includes(region)) ?? "";
 }
 
-function money(amount, currency = "AUD") {
+// #948: an amount with its currency's symbol and decimals, as formatCurrency
+// in src/lib/utils.ts writes it ("$89.00" for AUD on an Australian phone), in
+// the phone's region, as the household region is used on the web ("en-ZA"
+// writes R 1 234,56).
+function displayLocale() {
+  return (typeof navigator !== "undefined" && navigator.language) || "en-AU";
+}
+
+function money(amount, currency = "AUD", locale = displayLocale()) {
   if (amount == null || amount === "") return null;
-  return `${currency} ${Number(amount).toLocaleString(undefined, { maximumFractionDigits: currencyDecimals(currency) })}`;
+  const decimals = currencyDecimals(currency);
+  const value = Number(amount);
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value);
+  } catch {
+    return `${currency} ${value.toFixed(decimals)}`;
+  }
 }
 
 function defaultCurrency() {
@@ -1227,9 +1241,65 @@ function currencyOrDefault(value) {
   return text || defaultCurrency();
 }
 
-function readableDate(value) {
+// #948: how often a cost is paid, after the amount ("$89.00 a month"), and
+// labels for stored values, as on the web (src/lib/contractTerms.ts and
+// src/lib/utils.ts).
+const COST_PERIODS = {
+  WEEKLY: "a week",
+  FORTNIGHTLY: "a fortnight",
+  MONTHLY: "a month",
+  QUARTERLY: "a quarter",
+  ANNUALLY: "a year",
+  ONE_OFF: "one-off",
+};
+const BILLING_LABELS = { WEEKLY: "Weekly", FORTNIGHTLY: "Fortnightly", MONTHLY: "Monthly", QUARTERLY: "Quarterly", ANNUALLY: "Annually", ONE_OFF: "One-off" };
+const CONTRACT_STATUS_LABELS = { ACTIVE: "Active", CANCELLED: "Cancelled" };
+const OCCUPANCY_LABELS = { OWNER_OCCUPIED: "Owner-occupied", RENTED: "Rented", VACANT: "Vacant", OTHER: "Other" };
+
+function costPerPeriod(amount, billingFrequency) {
+  if (!amount) return amount;
+  const period = COST_PERIODS[billingFrequency];
+  return period ? `${amount} ${period}` : amount;
+}
+
+// A stored value's label, or the value itself when it has none.
+function valueLabel(labels, value) {
+  if (value == null || value === "") return null;
+  return Object.hasOwn(labels, value) ? labels[value] : String(value);
+}
+
+// "30 Jun 2099", or "Jun 30, 2099" where the phone's region writes the month
+// first, with English month names as on the web (formatDate in src/lib/utils.ts).
+function dayLabel(year, month, day, locale) {
+  let monthFirst = false;
+  try {
+    const order = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(2026, 0, 1));
+    monthFirst = order.find((part) => part.type === "month" || part.type === "day")?.type === "month";
+  } catch {
+    // An unknown region writes the day first.
+  }
+  const name = DUE_MONTHS[month - 1];
+  return monthFirst ? `${name} ${day}, ${year}` : `${day} ${name} ${year}`;
+}
+
+// A calendar date (an end date, purchase date and so on). These are days,
+// not moments, so the stored day is shown whatever the phone's time zone.
+function readableDate(value, locale = displayLocale()) {
   if (!value) return null;
-  return String(value).slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+  if (!match) return String(value);
+  return dayLabel(Number(match[1]), Number(match[2]), Number(match[3]), locale);
+}
+
+// The day a moment (an upload, a deletion, a sent reminder) fell on in the
+// phone's time zone, as formatTimestamp does on the web.
+function readableTimestamp(value, locale = displayLocale(), timeZone = undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return readableDate(value, locale);
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(date);
+  const part = (type) => Number(parts.find((p) => p.type === type)?.value);
+  return dayLabel(part("year"), part("month"), part("day"), locale);
 }
 
 function bytesLabel(size) {
@@ -3715,10 +3785,10 @@ function latestReminderLog(logs, status) {
 function reminderDeliverySummary(health) {
   const parts = [];
   if (health.lastScheduled) {
-    parts.push(`Last scheduled ${readableDate(health.lastScheduled.sent_at)} (${health.lastScheduled.threshold_days ?? "?"}d)`);
+    parts.push(`Last scheduled ${readableTimestamp(health.lastScheduled.sent_at)} (${health.lastScheduled.threshold_days ?? "?"}d)`);
   }
   if (health.lastFailure) {
-    parts.push(`Last failure ${readableDate(health.lastFailure.sent_at)}${health.lastFailure.error ? `: ${health.lastFailure.error}` : ""}`);
+    parts.push(`Last failure ${readableTimestamp(health.lastFailure.sent_at)}${health.lastFailure.error ? `: ${health.lastFailure.error}` : ""}`);
   }
   return parts.length > 0 ? parts.join(" · ") : "No local delivery history yet.";
 }
@@ -4935,7 +5005,7 @@ function renderBackupNudge() {
 
 function lastBackupLabel() {
   if (!state.lastBackupAt) return "Never";
-  return `${readableDate(state.lastBackupAt)}${backupAge(state.lastBackupAt) >= BACKUP_NUDGE_DAYS ? " (overdue)" : ""}`;
+  return `${readableTimestamp(state.lastBackupAt)}${backupAge(state.lastBackupAt) >= BACKUP_NUDGE_DAYS ? " (overdue)" : ""}`;
 }
 
 function renderBackupSettings() {
@@ -5271,7 +5341,7 @@ function renderRecordCard(type, row) {
 
 function recordMeta(type, row) {
   if (type === "contracts") {
-    return [row.provider, row.end_date ? `Ends ${readableDate(row.end_date)}` : null, money(row.cost, row.currency), row.status].filter(Boolean).join(" · ");
+    return [row.provider, row.end_date ? `Ends ${readableDate(row.end_date)}` : null, costPerPeriod(money(row.cost, row.currency), row.billing_frequency), valueLabel(CONTRACT_STATUS_LABELS, row.status)].filter(Boolean).join(" · ");
   }
   if (type === "products") {
     return [row.manufacturer, row.model, row.warranty_end_date ? `Warranty ${readableDate(row.warranty_end_date)}` : null, money(row.price, row.currency)].filter(Boolean).join(" · ");
@@ -5283,7 +5353,7 @@ function recordMeta(type, row) {
     return [row.type, row.provider, readableDate(row.date), money(row.cost, row.currency)].filter(Boolean).join(" · ");
   }
   if (type === "properties") {
-    return [[row.street, row.suburb, row.state].filter(Boolean).join(", "), row.is_rented ? "Rented" : row.occupancy_status, money(row.estimated_value, row.currency)].filter(Boolean).join(" · ");
+    return [[row.street, row.suburb, row.state].filter(Boolean).join(", "), row.is_rented ? "Rented" : valueLabel(OCCUPANCY_LABELS, row.occupancy_status), money(row.estimated_value, row.currency)].filter(Boolean).join(" · ");
   }
   if (type === "homeItems") {
     return [row.type, row.provider, readableDate(row.date), money(row.cost, row.currency), row.is_tax_deductible ? "Tax deductible" : null].filter(Boolean).join(" · ");
@@ -5350,7 +5420,7 @@ function renderDetail() {
         ${canArchive(type) ? `<button class="secondary" data-archive-record="${escapeAttr(type)}" data-archived="${isArchived(row) ? "0" : "1"}" data-id="${escapeAttr(id)}">${isArchived(row) ? "Restore" : "Archive"}</button>` : ""}
         <button class="secondary danger" data-delete-record="${escapeAttr(type)}" data-id="${escapeAttr(id)}">Delete</button>
       </div>
-      ${isArchived(row) ? `<p class="card-meta">Archived on ${escapeHtml(readableDate(row.archived_at))}. It no longer reminds you or shows in Needs attention.</p>` : ""}
+      ${isArchived(row) ? `<p class="card-meta">Archived on ${escapeHtml(readableTimestamp(row.archived_at))}. It no longer reminds you or shows in Needs attention.</p>` : ""}
       <div class="detail-grid">${renderDetailRows(type, row)}</div>
       ${renderRecordReminderHealth(type, row)}
     </section>
@@ -5453,23 +5523,23 @@ function renderDetailRows(type, row) {
   const thresholds = ["contracts", "products", "vehicles"].includes(type) ? thresholdsLine(type, row) : null;
   const rows = {
     contracts: [
-      ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
+      ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableTimestamp(row.extraction_confirmed_at)}` : null],
       ["Provider", row.provider],
       [contractNumberLabel(row.category), row.contract_number],
       ["Category", row.category],
-      ["Status", row.status],
+      ["Status", valueLabel(CONTRACT_STATUS_LABELS, row.status)],
       ["Start", readableDate(row.start_date)],
       ["End", readableDate(row.end_date)],
       ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
       ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
       ["Reminds you", thresholds],
       ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
-      ["Billing", row.billing_frequency],
+      ["Billing", valueLabel(BILLING_LABELS, row.billing_frequency)],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
       ["Notes", row.notes],
     ],
     products: [
-      ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableDate(row.extraction_confirmed_at)}` : null],
+      ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableTimestamp(row.extraction_confirmed_at)}` : null],
       ["Brand", row.manufacturer],
       ["Model", row.model],
       ["Vendor", row.vendor],
@@ -5504,7 +5574,7 @@ function renderDetailRows(type, row) {
     ],
     properties: [
       ["Address", [row.street, row.suburb, row.state, row.postcode, row.country].filter(Boolean).join(", ")],
-      ["Occupancy", row.occupancy_status],
+      ["Occupancy", valueLabel(OCCUPANCY_LABELS, row.occupancy_status)],
       ["Rented", row.is_rented ? "Yes" : "No"],
       ["Estimated value", money(row.estimated_value, row.currency)],
       ["Notes", row.notes],
@@ -5805,7 +5875,7 @@ function renderDocumentCard(doc) {
         ${versionCount > 1 ? `<span class="badge">${versionCount} versions</span>` : ""}
       </div>
       <h3>${escapeHtml(doc.filename)}</h3>
-      <p class="card-meta">${escapeHtml(ownerLabel(doc))} · ${escapeHtml(readableDate(doc.uploaded_at))}</p>
+      <p class="card-meta">${escapeHtml(ownerLabel(doc))} · ${escapeHtml(readableTimestamp(doc.uploaded_at))}</p>
       <div class="actions">
         <button class="secondary" data-open-document="${escapeAttr(doc.id)}">Open</button>
         <button class="secondary" data-toggle-important-document="${escapeAttr(doc.id)}">${important ? "Unstar" : "Mark important"}</button>
@@ -5828,7 +5898,7 @@ function renderInboxCard(doc) {
         <span class="badge">${escapeHtml(bytesLabel(doc.size))}</span>
       </div>
       <h3>${escapeHtml(doc.filename)}</h3>
-      <p class="card-meta">Inbox · ${escapeHtml(readableDate(doc.uploaded_at))}</p>
+      <p class="card-meta">Inbox · ${escapeHtml(readableTimestamp(doc.uploaded_at))}</p>
       ${duplicateMatches.length > 0 ? `<p class="card-meta">Likely duplicate of ${escapeHtml(duplicateMatches.map(ownerLabel).join(", "))}. File it to the same record to attach as a new version.</p>` : ""}
       <div class="actions">
         <button class="secondary" data-open-inbox-document="${escapeAttr(doc.id)}">Open</button>
@@ -5945,7 +6015,7 @@ function renderDocumentVersionHistory(doc) {
         ${chain.map((version, index) => `
           <article class="mini-row">
             <span>${index === 0 ? "Current" : `Previous v${chain.length - index}`}</span>
-            <span>${escapeHtml(version.filename)} · ${escapeHtml(readableDate(version.uploaded_at))}</span>
+            <span>${escapeHtml(version.filename)} · ${escapeHtml(readableTimestamp(version.uploaded_at))}</span>
           </article>
         `).join("")}
       </div>
@@ -7277,7 +7347,7 @@ function renderTrashedDocument(doc) {
     <article class="record-card">
       <h3>${escapeHtml(doc.filename)}</h3>
       <p class="card-meta">${owner ? escapeHtml(ownerLabel(doc)) : `${escapeHtml(typeLabel(doc.owner_type))} · Its record was deleted`}</p>
-      <p class="card-meta">Deleted ${escapeHtml(readableDate(doc.deleted_at) ?? "")} · ${days === 0 ? "Will be deleted soon" : `${days} day${days === 1 ? "" : "s"} left`}</p>
+      <p class="card-meta">Deleted ${escapeHtml(readableTimestamp(doc.deleted_at) ?? "")} · ${days === 0 ? "Will be deleted soon" : `${days} day${days === 1 ? "" : "s"} left`}</p>
       <div class="actions actions-wrap">
         ${owner ? `<button class="secondary" data-restore-document="${escapeAttr(doc.id)}" aria-label="Restore ${name}">Restore</button>` : ""}
         <button class="secondary danger" data-purge-document="${escapeAttr(doc.id)}" aria-label="Delete permanently, ${name}">Delete permanently</button>
@@ -7717,8 +7787,7 @@ function renderPreviousTerms(contractId) {
           const change = termCostChange(term, terms[index + 1]);
           const doc = term.document_id ? cache.documents.find((item) => item.id === term.document_id) : null;
           const meta = [
-            money(term.cost, term.currency) ?? "No cost",
-            term.billing_frequency,
+            costPerPeriod(money(term.cost, term.currency), term.billing_frequency) ?? "No cost",
             change == null ? null : formatTermCostChange(change),
           ].filter(Boolean).join(" · ");
           return `
