@@ -14,6 +14,7 @@ import { callGemini } from "@/lib/ai/providers/gemini";
 import { callOllama } from "@/lib/ai/providers/ollama";
 import { callOpenAi } from "@/lib/ai/providers/openai";
 import { callOpenRouter } from "@/lib/ai/providers/openrouter";
+import { PROVIDER_TIMEOUT_MS } from "@/lib/ai/providers/types";
 
 const PROVIDERS = [
   ["Anthropic", callAnthropic, { content: [{ type: "text", text: "{}" }] }, { content: [] }],
@@ -53,6 +54,24 @@ describe.each(PROVIDERS)("%s's reply (#798)", (_, call, full, empty) => {
     expect(await call(params)).toBeNull();
     providerFetch.mockResolvedValueOnce(new Response("<html>"));
     expect(await call(params)).toBeNull();
+  });
+
+  it("is a failure at the timeout when an error's body never arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      providerFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream({
+          start: (controller) => init.signal!.addEventListener("abort", () => controller.error(new Error("aborted"))),
+        });
+        return new Response(body, { status: 500 });
+      });
+      const settled = vi.fn();
+      void call(params).then(settled, settled);
+      await vi.advanceTimersByTimeAsync(PROVIDER_TIMEOUT_MS);
+      expect(settled).toHaveBeenCalledWith(null);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

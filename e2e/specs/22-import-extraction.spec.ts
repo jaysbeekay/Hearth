@@ -311,8 +311,10 @@ test.describe("bulk document import and extraction", () => {
       const { rescan } = route.request().postDataJSON() as { rescan: boolean };
       if (id && route.request().url().includes(id)) rescans.push(rescan);
       if (fail) return route.fulfill({ status: 500, json: { error: "No" } });
-      const title = rescan ? "Second title" : "First title";
-      return route.fulfill({ json: { fields: { title, provider: "Scanned Energy" }, source: "byok" } });
+      const fields = rescan
+        ? { title: "Second title", provider: "Scanned Energy", cost: "45.00", endDate: "2099-01-01" }
+        : { title: "First title", provider: "Scanned Energy", cost: "12.00" };
+      return route.fulfill({ json: { fields, source: "byok" } });
     });
     await page.goto("/dashboard");
     await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
@@ -332,10 +334,16 @@ test.describe("bulk document import and extraction", () => {
     expect(rescans.length).toBeGreaterThan(0);
     expect(rescans).not.toContain(true);
     await provider.fill("Typed Energy");
+    // Cleared because it was wrong: a repeat scan mustn't bring it back.
+    const cost = row.locator('input[id$="-cost"]');
+    await expect(cost).toHaveValue("12.00");
+    await cost.fill("");
 
     await row.getByRole("button", { name: "Repeat scan" }).click();
     await expect(title).toHaveValue("Second title");
     await expect(provider).toHaveValue("Typed Energy");
+    await expect(cost).toHaveValue("");
+    await expect(row.locator('input[id$="-endDate"]')).toHaveValue("2099-01-01");
     expect(rescans.filter(Boolean)).toHaveLength(1);
 
     fail = true;

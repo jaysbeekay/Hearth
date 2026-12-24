@@ -36,6 +36,7 @@ export function replyForError(status: number, body: string): "" | null {
   return null;
 }
 
+/** Await this inside the caller's try: reading the body can stall or fail too. */
 export async function errorReply(res: Response): Promise<"" | null> {
   return replyForError(res.status, await res.text());
 }
