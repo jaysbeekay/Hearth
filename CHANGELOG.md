@@ -11,7 +11,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **The web app looks more like Hearth** (#953). Sign-in and setup show the
   Hearth flame and name, drawn from the app icon, which the sidebar and phone
-  header now use too. The "Modules" and "Tools" headings in the navigation
+  header now use too. The name and page titles are set in Fraunces, a serif
+  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
   are gone, with a gap between the groups instead. Kinds, types and places
   (ETF, Media, Living room, Latest, Admin only) are plain grey text rather
   than pills, so pills mark states. AI settings has a chip icon instead of

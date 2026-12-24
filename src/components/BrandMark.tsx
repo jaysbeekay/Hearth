@@ -23,7 +23,7 @@ export function BrandLockup() {
   return (
     <div className="flex items-center gap-3">
       <BrandMark large />
-      <span className="text-xl font-medium text-foreground">Hearth</span>
+      <span className="font-display text-xl font-medium text-foreground">Hearth</span>
     </div>
   );
 }

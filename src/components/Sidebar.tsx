@@ -44,7 +44,7 @@ export function Sidebar({
     <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface pt-[env(safe-area-inset-top)] md:flex">
       <div className="flex items-center gap-2 px-6 py-4">
         <BrandMark />
-        <span className="text-xl font-medium">Hearth</span>
+        <span className="font-display text-xl font-medium">Hearth</span>
       </div>
 
       <div className="px-3 pb-3">

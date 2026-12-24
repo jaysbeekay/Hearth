@@ -13,7 +13,7 @@ export function TopBar() {
       <TopBarBackLink>
         <div className="flex items-center gap-2">
           <BrandMark />
-          <span className="font-medium">Hearth</span>
+          <span className="font-display font-medium">Hearth</span>
         </div>
       </TopBarBackLink>
       <div className="flex items-center gap-1">
