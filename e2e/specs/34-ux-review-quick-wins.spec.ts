@@ -51,7 +51,17 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Keep contract", exact: true })).toBeVisible();
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" }).click();
+  // Not the generic "Removed.": nothing was deleted.
+  await expect(page.getByText("Contract cancelled.")).toBeVisible();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+
+  // Marking it active again doesn't offer "Cancel" either. The ⋮ menu is
+  // still open after the status change.
+  await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as active", exact: true }).first().click();
+  const reactivate = page.getByRole("alertdialog");
+  await expect(reactivate.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await reactivate.getByRole("button", { name: "Keep cancelled", exact: true }).click();
+  await expect(reactivate).toHaveCount(0);
 });
 
 test("#371: deleting a contract from its page can be undone", async ({ page }) => {

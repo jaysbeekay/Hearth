@@ -47,6 +47,7 @@ import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -112,12 +113,8 @@ export default async function ContractDetailPage({
   const costChange = termCostChange(contract, contract.terms.at(0));
   const boundUpload = addDocumentAction.bind(null, "CONTRACT", contract.id);
   const statusAction = setContractStatus.bind(null, contract.id, cancelled ? "ACTIVE" : "CANCELLED");
-  const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
-  // #938 — "Cancel" there would read as the action.
-  const statusDismissLabel = cancelled ? undefined : "Keep contract";
-  const statusConfirmText = cancelled
-    ? "Mark this contract as active again?"
-    : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
+  const statusConfirm = contractStatusConfirm(cancelled);
+  const statusLabel = statusConfirm.actionLabel;
   // #456 - what this Contract does for its Vehicle: whether it Covers a date,
   // and, once it has stopped (cancelled, or just unlinked or re-categorised),
   // which of the Vehicle's own dates applies again.
@@ -195,9 +192,7 @@ export default async function ContractDetailPage({
                 )}
                 <ConfirmForm
                   action={statusAction}
-                  confirmText={statusConfirmText}
-                  actionLabel={statusLabel}
-                  dismissLabel={statusDismissLabel}
+                  {...statusConfirm}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -263,9 +258,7 @@ export default async function ContractDetailPage({
             fixedTerm ? undefined : (
               <ConfirmForm
                 action={statusAction}
-                confirmText={statusConfirmText}
-                actionLabel={statusLabel}
-                dismissLabel={statusDismissLabel}
+                {...statusConfirm}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />
