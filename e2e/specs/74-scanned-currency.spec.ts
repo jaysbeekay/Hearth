@@ -93,6 +93,7 @@ test.describe.serial("a scanned amount's currency", () => {
     await page.goto("/contracts/new");
     await page.locator("#title").fill(title);
     await page.locator("#provider").fill("Harbour");
+    await page.locator("#endDate").fill("2099-12-01");
     await page.locator("#category").selectOption("OTHER");
     await page.locator("main button[type=submit]").first().click();
     await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
