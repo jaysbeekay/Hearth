@@ -1,4 +1,4 @@
-import { PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
+import { errorReply, PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
 
 // OpenRouter mirrors OpenAI's chat/completions shape. PDF support depends on
@@ -26,10 +26,13 @@ export const callOpenRouter: ProviderCall = async ({ apiKey, model, buffer, mime
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return errorReply(res);
 
-    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    return json.choices?.[0]?.message?.content ?? null;
+    // An error from the routed model can come with a 200.
+    const json = (await res.json()) as { choices?: { error?: unknown; message?: { content?: string } }[] };
+    const choice = json.choices?.[0];
+    if (!choice || choice.error) return null;
+    return choice.message?.content ?? "";
   } catch {
     return null;
   } finally {

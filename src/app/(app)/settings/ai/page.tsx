@@ -125,8 +125,8 @@ export default async function AiSettingsPage({
               <p className="mt-2">
                 Opening the Inbox scans the documents waiting there. Hearth saves each answer until the
                 document is filed or discarded, so it&apos;s sent once for each type you try. It&apos;s
-                sent again if your provider gave no answer, or if you choose Repeat scan. Your provider
-                may charge each time.
+                sent again if the request to your provider failed, or if you choose Repeat scan. Your
+                provider may charge each time.
               </p>
             </div>
           </div>

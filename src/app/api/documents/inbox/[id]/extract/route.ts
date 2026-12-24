@@ -50,8 +50,8 @@ export async function POST(
   // a finished scan is reused, before the limits below, until the person asks
   // for another (`rescan`) or an AI it lacked is set up.
   const saved = readSavedScan(doc.scanResults, target);
-  const aiReady = await canAskAi(byokUser, doc.mimeType, text);
-  if (saved && !rescan && !(saved.aiMissing && aiReady)) return answer(saved);
+  const outdated = saved?.aiMissing && (await canAskAi(byokUser, doc.mimeType, text));
+  if (saved && !rescan && !outdated) return answer(saved);
 
   // Skips OCR, but field extraction can still escalate to a cloud AI call
   // (see fieldExtraction.ts's stage 3), so it bills the same as the other
@@ -70,7 +70,7 @@ export async function POST(
   const buffer = await readInboxDocument(doc.storedName);
   const options = { buffer, mimeType: doc.mimeType, byokUser };
 
-  const { fields, source, aiMissing } =
+  const { fields, source, ai } =
     target === "CONTRACT"
       ? await extractContractFields(text, options)
       : target === "PRODUCT"
@@ -78,9 +78,10 @@ export async function POST(
         : await extractInventoryItemFields(text, options);
   const found = Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === "string"));
 
-  // The AI was asked and gave no answer: not saved, so the next scan tries
-  // again. An earlier full answer is better than what the rules found alone.
-  if (aiMissing && aiReady) return answer(saved && !saved.aiMissing ? saved : { fields: found, source });
-  await saveInboxScanCommand(id, target, { fields: found, source, aiMissing });
-  return answer({ fields: found, source });
+  // Asking the AI failed: not saved, so the next scan tries again. An earlier
+  // full answer is better than what the rules found alone.
+  if (ai === "failed") return answer(saved && !saved.aiMissing ? saved : { fields: found, source });
+  const scan = { fields: found, source, ...(ai === "notAsked" && { aiMissing: true as const }) };
+  await saveInboxScanCommand(id, target, doc.extractedText, scan);
+  return answer(scan);
 }

@@ -58,8 +58,12 @@ beforeEach(async () => {
   await signIn();
 });
 
-const addDocument = async (name = "receipt.pdf") =>
-  (await addInboxDocumentCommand({ file: new File(["%PDF-1.4\n% scan\n"], name, { type: "application/pdf" }), uploadedById: null })).id;
+async function addDocument(name = "receipt.pdf") {
+  const file = name.endsWith(".png")
+    ? new File([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")], name, { type: "image/png" })
+    : new File(["%PDF-1.4\n% scan\n"], name, { type: "application/pdf" });
+  return (await addInboxDocumentCommand({ file, uploadedById: null })).id;
+}
 
 function request(id: string, body: object = { target: "PRODUCT" }) {
   const req = new NextRequest(`http://localhost/api/documents/inbox/${id}/extract`, { method: "POST", body: JSON.stringify(body) });
@@ -118,6 +122,89 @@ describe("when a document is scanned again (#798)", () => {
     expect(await savedScans(id)).toBeNull();
     expect((await scan(id)).source).toBe("byok");
     expect(callCloud).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([["no details", "{}"], ["no text, or the file was rejected", ""], ["no JSON", "I can't find any."]])(
+    "saves a reply with %s, and sends it again only when asked",
+    async (_, reply) => {
+      callCloud.mockResolvedValue(reply);
+      const id = await addDocument();
+      const first = await scan(id);
+      expect(first).toMatchObject({ source: "heuristic", fields: { description: "Dryer" } });
+      expect(await scan(id)).toEqual(first);
+      expect(callCloud).toHaveBeenCalledOnce();
+      await scan(id, { target: "PRODUCT", rescan: true });
+      expect(callCloud).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(["CONTRACT", "PRODUCT", "INVENTORY"])("saves a reply with no details for a %s", async (target) => {
+    callCloud.mockResolvedValue("{}");
+    const id = await addDocument();
+    await scan(id, { target });
+    await scan(id, { target });
+    expect(callCloud).toHaveBeenCalledOnce();
+  });
+
+  it("goes by the cloud provider's reply when Ollama is asked after it", async () => {
+    setup.ollama = { baseUrl: "http://ollama.test", model: "m" };
+    providerFetch.mockRejectedValue(new Error("down"));
+    callCloud.mockResolvedValue("{}");
+    const id = await addDocument();
+    for (let i = 0; i < 2; i++) await scan(id);
+    expect(callCloud).toHaveBeenCalledOnce();
+
+    providerFetch.mockImplementation(async () => Response.json({ response: "{}" }));
+    callCloud.mockReset().mockResolvedValue(null);
+    const other = await addDocument("other.pdf");
+    for (let i = 0; i < 2; i++) await scan(other);
+    expect(callCloud).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves Ollama's empty reply, and retries when it can't be reached", async () => {
+    setup.byok = NO_PROVIDER;
+    setup.ollama = { baseUrl: "http://ollama.test", model: "m" };
+    providerFetch.mockRejectedValueOnce(new Error("down")).mockImplementation(async () => Response.json({ response: "{}" }));
+    for (const target of ["CONTRACT", "PRODUCT", "INVENTORY"]) {
+      const id = await addDocument(`${target}.pdf`);
+      for (let i = 0; i < 3; i++) await scan(id, { target });
+    }
+    // One failure and its retry, then one call for each of the others.
+    expect(providerFetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks Ollama about a photo as the chosen provider, and never about a PDF without text", async () => {
+    setup.byok = { ...NO_PROVIDER, aiProvider: "OLLAMA" };
+    setup.ollama = { baseUrl: "http://ollama.test", model: "m" };
+    setup.text = "";
+    providerFetch
+      .mockRejectedValueOnce(new Error("down"))
+      .mockImplementation(async () => Response.json({ response: '{"description":"Dryer"}' }));
+    const photo = await addDocument("photo.png");
+    expect((await scan(photo)).source).toBe("heuristic");
+    for (let i = 0; i < 2; i++) expect(await scan(photo)).toMatchObject({ source: "byok", fields: { description: "Dryer" } });
+    expect(providerFetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(providerFetch.mock.calls[1][1].body).images).toHaveLength(1);
+
+    const pdf = await addDocument("scan.pdf");
+    for (let i = 0; i < 2; i++) await scan(pdf);
+    expect(providerFetch).toHaveBeenCalledTimes(2);
+    expect(await savedScans(pdf)).toContain("aiMissing");
+  });
+
+  it("doesn't save a scan of the old text once the text was read again", async () => {
+    const id = await addDocument();
+    await recordInboxExtractedTextCommand(id);
+    let reply: (text: string) => void = () => {};
+    callCloud.mockImplementationOnce(() => new Promise<string>((resolve) => { reply = resolve; }));
+    const slow = scan(id);
+    await vi.waitFor(() => expect(callCloud).toHaveBeenCalledOnce());
+    setup.text = RECEIPT.replace("Dryer", "Washer");
+    await recordInboxExtractedTextCommand(id);
+    reply('{"vendor":"Harbour"}');
+    expect((await slow).fields.description).toBe("Dryer");
+    expect(await savedScans(id)).toBeNull();
+    expect((await scan(id)).fields.description).toBe("Washer");
   });
 
   it("asks once a provider is set up, but not before", async () => {

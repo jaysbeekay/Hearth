@@ -5,7 +5,7 @@ import { callGemini } from "@/lib/ai/providers/gemini";
 import { callOpenAi } from "@/lib/ai/providers/openai";
 import { callOllama } from "@/lib/ai/providers/ollama";
 import { callOpenRouter } from "@/lib/ai/providers/openrouter";
-import type { ProviderCall } from "@/lib/ai/providers/types";
+import type { ProviderCall, ProviderReply } from "@/lib/ai/providers/types";
 import { UNTRUSTED_DOCUMENT_NOTICE } from "@/lib/ai/untrustedContent";
 import {
   AI_PROVIDER_DEFAULT_MODELS,
@@ -68,8 +68,8 @@ export async function extractWithByok(
   buffer: Buffer,
   mimeType: string,
   prompt: string,
-): Promise<string | null> {
-  if (!isByokConfigured(user) || !canReadDirectly(mimeType)) return null;
+): Promise<ProviderReply> {
+  if (!isByokConfigured(user) || !canReadDirectly(mimeType)) return undefined;
 
   let apiKey = "";
   try {

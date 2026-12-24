@@ -126,13 +126,19 @@ export async function recordInboxExtractedTextCommand(id: string): Promise<void>
 
 /**
  * Saves a finished scan for one type (#798). One statement, so scans of two
- * types at once both stay. A Document that left the Inbox meanwhile is
- * skipped. No revalidation: only the extract route reads it.
+ * types at once both stay. Skipped if the Document left the Inbox meanwhile,
+ * or its text is no longer the `textRead` by the scan. No revalidation: only
+ * the extract route reads it.
  */
-export async function saveInboxScanCommand(id: string, target: InboxTargetType, scan: SavedScan): Promise<void> {
+export async function saveInboxScanCommand(
+  id: string,
+  target: InboxTargetType,
+  textRead: string | null,
+  scan: SavedScan,
+): Promise<void> {
   await prisma.$executeRaw`UPDATE "inbox_documents"
     SET "scanResults" = json_set(CASE WHEN json_valid("scanResults") THEN "scanResults" ELSE '{}' END, ${`$.${target}`}, json(${JSON.stringify(scan)}))
-    WHERE "id" = ${id}`;
+    WHERE "id" = ${id} AND "extractedText" IS ${textRead}`;
 }
 
 /** Its extraction job used its last attempt (#763): leaves PENDING, unless an earlier run finished. */

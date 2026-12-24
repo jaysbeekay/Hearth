@@ -51,7 +51,7 @@ here's exactly what leaves your server and where it goes:
 | Email reminders | Reminder subject/body (contract or warranty details) | Your configured SMTP server |
 | Push reminders | Reminder text | Your configured [ntfy](https://ntfy.sh) server/topic |
 | Local AI document extraction | Extracted document text | Your own self-hosted Ollama server |
-| Bring-your-own-key AI extraction | Raw document bytes (PDF/photo), when the built-in rules miss something important (Settings lists when). For a document in the Inbox, the answer is saved in your own database until it's filed or discarded, so it isn't sent each time | Anthropic, Google, or OpenAI — whichever you configure, using your own API key |
+| Bring-your-own-key AI extraction | Raw document bytes (PDF/photo), when the built-in rules miss something important (Settings lists when). For a document in the Inbox, the answer is saved in your own database until it's filed or discarded, so it isn't sent each time; backups made before then can still contain it | Anthropic, Google, or OpenAI — whichever you configure, using your own API key |
 | Barcode lookup | Scanned UPC/EAN number | [UPCitemdb](https://www.upcitemdb.com) |
 | Property address lookup | Address text you type | [OpenStreetMap Nominatim](https://nominatim.org) |
 | Wealth price feeds | Ticker symbols / crypto IDs (no account or holding-size data) | Yahoo Finance, CoinGecko |

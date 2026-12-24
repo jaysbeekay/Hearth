@@ -7,7 +7,7 @@ import {
   leadingDate,
   MAX_LABELED_LINE_LENGTH,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, isRealDay, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
+import { type ClearLabels, isRealDay, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -164,11 +164,8 @@ async function llmExtract(text: string): Promise<ExtractedInvoiceFields | null> 
     if (!res.ok) return null;
 
     const data = (await res.json()) as { response?: string };
-    if (!data.response) return null;
-    const parsed = JSON.parse(data.response);
-    if (typeof parsed !== "object" || parsed === null) return null;
-
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    if (typeof data.response !== "string") return null;
+    return whitelistFields(parseJsonObject(data.response) ?? {}, FIELD_KEYS);
   } catch {
     return null;
   } finally {
@@ -180,12 +177,10 @@ async function byokExtract(
   byokUser: ByokUser,
   buffer: Buffer,
   mimeType: string,
-): Promise<ExtractedInvoiceFields | null> {
+): Promise<ExtractedInvoiceFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
-  if (!raw) return null;
-  const parsed = parseJsonObject(raw);
-  if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  if (raw === null || raw === undefined) return raw;
+  return whitelistFields(parseJsonObject(raw) ?? {}, FIELD_KEYS);
 }
 
 // Missing one of these sends the scan to the AI (#798).
@@ -225,7 +220,7 @@ function withAiFields(
 export async function extractInvoiceFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none"; aiMissing?: true }> {
+): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none"; ai?: AiOutcome }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
@@ -233,8 +228,11 @@ export async function extractInvoiceFields(
     return { fields: heuristic, source: "heuristic" };
   }
 
+  // The cloud provider's reply decides the outcome, if it was asked.
+  let reply: object | null | undefined;
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
+    reply = byok;
     if (byok && Object.keys(byok).length > 0) {
       return { fields: withAiFields(text, heuristic, byok), source: "byok" };
     }
@@ -243,11 +241,11 @@ export async function extractInvoiceFields(
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
+    if (reply === undefined) reply = llm;
     if (llm && Object.keys(llm).length > 0) {
       return { fields: withAiFields(text, heuristic, llm), source: "llm" };
     }
   }
 
-  // The AI was wanted, but none is set up or it gave no answer.
-  return { fields: heuristic, source: "heuristic", aiMissing: true };
+  return { fields: heuristic, source: "heuristic", ai: aiOutcome(reply) };
 }

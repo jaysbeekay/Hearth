@@ -852,7 +852,7 @@ review and correct them before saving.
 
 Opening the Inbox scans the documents waiting there. Hearth saves each answer
 in its database until the document is filed or discarded, so it's sent once for
-each type you try. It's sent again if the provider gave no answer, or if you
+each type you try. It's sent again if the request failed, or if you
 choose **Repeat scan**. Your provider may charge each time. Nothing is sent
 when no provider is configured.
 

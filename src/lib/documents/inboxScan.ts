@@ -29,7 +29,11 @@ export function readSavedScan(scanResults: string | null, target: InboxTargetTyp
   }
 }
 
-/** Whether an AI is set up that could be asked about this document. */
+/**
+ * Whether an AI is set up that could be asked about this document. It only
+ * decides whether a scan saved without one is worth repeating; the extractors
+ * report whether the AI was asked.
+ */
 export async function canAskAi(byokUser: ByokUser, mimeType: string, text: string): Promise<boolean> {
   if (isByokConfigured(byokUser) && canReadDirectly(mimeType)) {
     if (byokUser.aiProvider !== "OLLAMA") return true;

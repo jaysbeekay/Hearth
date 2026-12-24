@@ -25,6 +25,18 @@ export function needsAi<T extends object>(
   return keyFields.some((key) => !found.get(key));
 }
 
+/**
+ * How asking the AI ended when it gave no details (#798). "answered" is final:
+ * it replied but found nothing. "failed" is worth another try. "notAsked" is
+ * when none is set up that could read this document.
+ */
+export type AiOutcome = "answered" | "failed" | "notAsked";
+
+export function aiOutcome(reply: object | null | undefined): AiOutcome {
+  if (reply === undefined) return "notAsked";
+  return reply === null ? "failed" : "answered";
+}
+
 /** The labels that make a value certain, for the fields that have one. */
 export type ClearLabels<T> = Partial<Record<keyof T & string, RegExp>>;
 
