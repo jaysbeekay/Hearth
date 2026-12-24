@@ -18,6 +18,11 @@
 
     { "text": "Total $45.00 CAD", "cost": "45.00", "currency": "CAD" },
     { "text": "Total NZD $45.00", "cost": "45.00", "currency": "NZD" },
+    { "text": "Total USD  $45.00", "cost": "45.00", "currency": "USD" },
+    { "text": "Total USD          $45.00", "cost": "45.00", "currency": "USD" },
+    { "text": "Total 100  USD  $45.00", "cost": "45.00", "currency": null },
+    { "text": "Total 100      USD      $45.00", "cost": "45.00", "currency": null },
+    { "text": "Prices in USD\n  $45.00", "cost": "45.00", "currency": null },
     { "text": "Total ¥4500 JPY", "cost": "4500", "currency": "JPY" },
     { "text": "Total R 450 ZAR", "cost": "450", "currency": "ZAR" },
     { "text": "Total $45.00 QQQ", "cost": "45.00", "currency": null },

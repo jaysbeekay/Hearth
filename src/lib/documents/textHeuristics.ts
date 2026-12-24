@@ -135,7 +135,7 @@ const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG 
 // "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
 // with another number ("$45.00 USD 30.00").
 const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
-const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]?$/;
+const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
 
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
@@ -228,7 +228,7 @@ function currencyOfMark(mark: string, text: string, at: number, end: number): st
   if (mark === "€") return "EUR";
   if (Object.hasOwn(CURRENCY_NAMES, mark)) return mark;
   CODE_AFTER_AMOUNT.lastIndex = end;
-  const before = CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 8), at));
+  const before = CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
   const codes = [CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? undefined : before?.[2]];
   return codes.find((code) => code !== undefined && Object.hasOwn(CURRENCY_NAMES, code) && !WORD_CODES.has(code));
 }
