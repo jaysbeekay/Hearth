@@ -19,6 +19,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { getInboxCount } from "@/lib/documents/stats";
 import { DateFormatProvider } from "@/components/DateFormatProvider";
 import { CanWriteProvider } from "@/components/CanWriteProvider";
+import { MemberIdProvider } from "@/components/OnForThisPhone";
 import { canWrite } from "@/lib/readOnly";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -47,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <DateFormatProvider dateFormat={dateFormat} timeZone={displayTimeZone}>
     <CanWriteProvider canWrite={canWrite(session)}>
     <BackLinkProvider>
+    <MemberIdProvider userId={session.user.id}>
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only-focusable">
         Skip to content
@@ -93,6 +95,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <GlobalSearch />
       <ToastContainer />
     </div>
+    </MemberIdProvider>
     </BackLinkProvider>
     </CanWriteProvider>
     </DateFormatProvider>

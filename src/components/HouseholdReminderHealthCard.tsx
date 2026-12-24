@@ -31,10 +31,10 @@ export function HouseholdReminderHealthCard({
       <div>
         <h2 className={sectionHeadingClass("flex items-center gap-2")}>
           <BellRing size={16} className="text-muted" aria-hidden />
-          Reminder delivery health
+          Reminders
         </h2>
         <p className="mt-0.5 text-xs text-muted">
-          Household-wide view of whether reminders are actually reaching a channel.
+          Whether the household&apos;s reminders are getting through.
         </p>
       </div>
 
