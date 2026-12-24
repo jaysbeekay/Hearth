@@ -823,8 +823,16 @@ test.beforeEach(async ({ page }) => {
           },
         },
         LocalNotifications: {
-          checkPermissions: async () => ({ display: "granted" }),
-          requestPermissions: async () => ({ display: "granted" }),
+          // "hearth-test-notifications" is what the phone's Settings say.
+          checkPermissions: async () => {
+            const display = testFlag("hearth-test-notifications") ?? "granted";
+            if (display === "error") throw new Error("No answer");
+            return { display };
+          },
+          requestPermissions: async () => {
+            localStorage.setItem("hearth-test-asked", "true");
+            return { display: testFlag("hearth-test-notifications") ?? "granted" };
+          },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
             scheduledNotifications.push(...notifications);
@@ -1696,6 +1704,87 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
   expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
   expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
+});
+
+test("standalone says when notifications are off in the phone's Settings, and reschedules once they're back (#898)", async ({ page }) => {
+  const setPermission = (display: string) =>
+    page.evaluate((value) => {
+      localStorage.setItem("hearth-test-notifications", value);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, display);
+  const openReminders = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  };
+  const scheduled = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length);
+  const card = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Phone reminders", exact: true }) });
+  const off = card.getByText("Notifications are off for Hearth. Turn them on in the phone's Settings.", { exact: true });
+  const badge = card.locator(".section-title .badge");
+
+  await openReminders();
+  await expect(badge).toHaveText("Off");
+  await expect(off).toHaveCount(0);
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(badge).toHaveText("On");
+  const before = await scheduled();
+  expect(before).toBeGreaterThan(0);
+
+  for (const display of ["denied", "prompt"]) {
+    await setPermission(display);
+    await expect(off).toBeVisible();
+    await expect(badge).toHaveText("Off");
+    await setPermission("granted");
+    await expect(badge).toHaveText("On");
+    await expect(off).toHaveCount(0);
+  }
+  // A check that fails changes nothing, whichever it said before.
+  await setPermission("error");
+  await expect(badge).toHaveText("On");
+  await setPermission("prompt");
+  await expect(off).toBeVisible();
+  await setPermission("error");
+  await expect(badge).toHaveText("Off");
+
+  // Saving something doesn't make the phone ask; Resync reminders does.
+  const asked = () => page.evaluate(() => localStorage.getItem("hearth-test-asked"));
+  await setPermission("prompt");
+  await page.getByRole("button", { name: "Save default" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Notifications are off for Hearth.");
+  expect(await asked()).toBeNull();
+  await page.getByRole("button", { name: "Resync reminders" }).click();
+  await expect.poll(asked).toBe("true");
+  await expect(off).toBeVisible();
+
+  // Turned back on while the app was closed: opening it schedules them again.
+  await setPermission("denied");
+  await expect(off).toBeVisible();
+  // The saved settings outlive the app; the mock's are gone with the page.
+  await page.addInitScript(() => {
+    const saved = JSON.parse(localStorage.getItem("hearth-test-saved-settings") ?? "[]") as [string, string][];
+    const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+    for (const [key, value] of saved) preferences.set(key, value);
+  });
+  const restart = async () => {
+    await page.evaluate(() => {
+      const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+      const kept = [...preferences].filter(([key]) => key !== "hearth.mobile.runtimeMode");
+      localStorage.setItem("hearth-test-saved-settings", JSON.stringify(kept));
+    });
+    await reloadStandalone(page);
+  };
+  await restart();
+  await openReminders();
+  await expect(off).toBeVisible();
+  expect(await scheduled()).toBe(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await expect(page.locator(".detail-row").filter({ has: page.getByText("Phone reminders", { exact: true }) })).toContainText("Off in the phone's Settings");
+  await page.evaluate(() => localStorage.setItem("hearth-test-notifications", "granted"));
+  await restart();
+  await expect.poll(scheduled).toBe(before);
+  await openReminders();
+  await expect(badge).toHaveText("On");
 });
 
 test("standalone reminder setup states are neutral and counted once (#412)", async ({ page }) => {

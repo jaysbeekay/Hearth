@@ -11,7 +11,7 @@ import { Field } from "@/components/FormField";
 import { SelectWrapper, inputClass, selectClass } from "@/components/SelectWrapper";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
 import { BACKUP_DESTINATION_LABELS, type BackupDestinationChoice } from "@/lib/backupDestination";
-import { bannerClass, settingsActionRowClass } from "@/lib/ui";
+import { bannerClass, settingsActionRowClass, checkboxLabelClass } from "@/lib/ui";
 import { CurrencyOptions } from "@/components/CurrencySelect";
 import { smtpFromWarning } from "@/lib/smtpFrom";
 
@@ -80,7 +80,7 @@ export function SmtpForm({
         <Field label="" htmlFor="smtpSecure" hint="Enable for port 465 (implicit TLS)">
           <div className="flex items-center gap-2 pt-1">
             <input id="smtpSecure" name="smtpSecure" type="checkbox" defaultChecked={current.secure} className={checkboxClass} />
-            <label htmlFor="smtpSecure" className="text-sm">Use TLS</label>
+            <label htmlFor="smtpSecure" className={checkboxLabelClass}>Use TLS</label>
           </div>
         </Field>
       </div>
@@ -150,7 +150,7 @@ export function EmailIngestForm({
         <Field label="" htmlFor="emailIngestSecure" hint="Enable for implicit TLS (typically port 993)">
           <div className="flex items-center gap-2 pt-1">
             <input id="emailIngestSecure" name="emailIngestSecure" type="checkbox" defaultChecked={current.secure} className={checkboxClass} />
-            <label htmlFor="emailIngestSecure" className="text-sm">Use TLS</label>
+            <label htmlFor="emailIngestSecure" className={checkboxLabelClass}>Use TLS</label>
           </div>
         </Field>
       </div>
@@ -268,7 +268,7 @@ export function BarcodeForm({
         <Field label="" htmlFor="barcodeEnabled">
           <div className="flex items-center gap-2 pt-1">
             <input id="barcodeEnabled" name="barcodeEnabled" type="checkbox" defaultChecked={current.enabled} className={checkboxClass} />
-            <label htmlFor="barcodeEnabled" className="text-sm">Enable barcode lookup</label>
+            <label htmlFor="barcodeEnabled" className={checkboxLabelClass}>Enable barcode lookup</label>
           </div>
         </Field>
         <Field label="UPCitemdb API key" htmlFor="barcodeApiKey" hint="Optional — uses rate-limited free tier if unset">
@@ -369,7 +369,7 @@ export function BackupDestinationForm({
           <Field label="" htmlFor="s3ForcePathStyle">
             <div className="flex items-center gap-2 pt-1">
               <input id="s3ForcePathStyle" name="s3ForcePathStyle" type="checkbox" defaultChecked={current.s3.forcePathStyle} className={checkboxClass} />
-              <label htmlFor="s3ForcePathStyle" className="text-sm">Force path-style URLs</label>
+              <label htmlFor="s3ForcePathStyle" className={checkboxLabelClass}>Force path-style URLs</label>
             </div>
           </Field>
         </div>
