@@ -2,7 +2,7 @@
 //
 // Every server caller that needs to know what is Due (the Reminder
 // scheduler, Reminder health, the test Reminder, the dashboard and Search's
-// suggestions, and in later steps Search, the lists, Upcoming, iCal and MCP)
+// suggestions, Upcoming, iCal, and in later steps Search, the lists and MCP)
 // asks this module instead of
 // writing its own query. It owns everything that used to be repeated per
 // caller: the rough query, the Covers relations, picking a Property's current
