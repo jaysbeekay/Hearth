@@ -59,20 +59,21 @@ describe("emDashSentences", () => {
   });
 });
 
-// Text only a model reads (prompts, tool and MCP descriptions) and the date
-// regexes that must match an em dash in a scanned document.
+// Text only a model reads (prompts, tool and MCP descriptions), and a date
+// regex that must match an em dash in a scanned document.
 const NOT_USER_FACING = [
   path.join("lib", "ai", "untrustedContent.ts"),
   path.join("lib", "chat", "tools.ts"),
   path.join("lib", "mcp", "server.ts"),
-  path.join("lib", "documents") + path.sep,
+  path.join("lib", "documents", "rentalStatementExtraction.ts"),
+  path.join("lib", "documents", "textHeuristics.ts"),
 ];
 
 describe("user-facing copy (#946)", () => {
   it("has no em dash in a sentence under src/app, src/components or src/lib", () => {
     const offenders = ["app", "components", "lib"].flatMap((dir) =>
       sourceFiles(path.join(root, dir))
-        .filter((file) => !NOT_USER_FACING.some((skip) => path.relative(root, file).startsWith(skip)))
+        .filter((file) => !NOT_USER_FACING.includes(path.relative(root, file)))
         .flatMap((file) =>
           emDashSentences(readFileSync(file, "utf8")).map(({ line, text }) => `${path.relative(root, file)}:${line}: ${text.trim()}`),
         ),

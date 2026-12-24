@@ -38,8 +38,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Plainer messages and Help answers** (#946, part 2). Toasts and errors from
   settings, invites, imports and webhooks, the auto-fill notes on upload, and
   the Help answers no longer tack a clarification on with an em dash.
-  Reminder and calendar titles read "Hatch · Registration" instead of
-  "Hatch — Registration".
+  Calendar and Upcoming entries, and the reminder card's list of uncovered
+  records, read "Hatch · Registration" instead of "Hatch — Registration".
 
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along

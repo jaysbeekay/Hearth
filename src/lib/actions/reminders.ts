@@ -181,7 +181,7 @@ export async function sendTestReminder(target?: TestReminderTarget): Promise<Act
   }
 
   if (sent.length > 0 && failed.length === 0) return { success: `Test reminder sent via ${sent.join(" and ")}.` };
-  if (sent.length > 0) return { success: `Sent via ${sent.join(" and ")}, but ${failed.join("; ")} failed.` };
+  if (sent.length > 0) return { success: `Test reminder sent via ${sent.join(" and ")}. Some channels failed: ${failed.join("; ")}` };
   return { error: failed.join("; ") || "Failed to send test reminder.", link: TURN_ON_REMINDERS };
 }
 
