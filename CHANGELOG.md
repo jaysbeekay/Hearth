@@ -451,6 +451,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Reminders use ordinary alarms, so one may arrive a little after 9:00. In connected mode, update your server before the app:
   with an older server, Android can open its "Alarms & reminders" settings
   when reminders update, and there's nothing to allow there.
+- **Phone app: the launcher icon is blue, like the icon inside the app** (#629).
+  The home-screen icon and the splash screens were still the old violet, on
+  both iOS and Android. The Play Store images are blue too.
 
 ## [0.22.1] - 2026-12-20
 

@@ -43,10 +43,11 @@ describe("the browser tests' database (#926)", () => {
   });
 
   it("is only opened through openTestDb", () => {
-    // prepare-db.ts runs before the server starts; spec 16 opens its own restored copy.
-    const allowed = ["db.ts", "prepare-db.ts", "specs/16-backup-restore.spec.ts"];
+    // prepare-db.ts runs before the server starts. A spec's own database, such as
+    // spec 16's restored copy or one in memory, isn't shared with the app.
+    const allowed = ["db.ts", "prepare-db.ts"];
     const direct = readdirSync(path.join(ROOT, "e2e"), { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".ts") && /\bcreateClient\(/.test(readFileSync(path.join(ROOT, "e2e", name), "utf8")))
+      .filter((name) => name.endsWith(".ts") && /\bcreateClient\(\{[^}]*\bDATABASE_URL\b/.test(readFileSync(path.join(ROOT, "e2e", name), "utf8")))
       .map((name) => name.split(path.sep).join("/"));
     expect(direct.filter((name) => !allowed.includes(name))).toEqual([]);
   });
