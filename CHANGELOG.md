@@ -8,6 +8,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **The phone app connects to a home network IP address over http** (#799),
+  such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
+  encrypted, so others on the same network could read it, and asks again each
+  time the app starts: the same address can be someone else's device on
+  another network. This covers 10.x.x.x, 172.16.x.x to 172.31.x.x,
+  192.168.x.x and IPv6 fc00::/7. Public addresses still need https. Use https
+  where you can, and only connect to a server you trust.
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was
@@ -54,6 +61,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
+  such an address, but iOS then blocked the connection.
 - **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
 - **Clearer wording when cancelling a contract** (#938). The dashboard button
   says "Mark cancelled", and the confirmation's way out says "Keep contract"

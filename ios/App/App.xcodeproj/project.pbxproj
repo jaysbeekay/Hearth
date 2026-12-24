@@ -24,6 +24,7 @@
 		A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */; };
 		A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */; };
 		A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5420E0228D14A1B9C2F0001 /* DueSummary.swift */; };
+		A7990E0128D14A1B9C2F0001 /* ServerUrlRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */; };
 		A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 /* End PBXBuildFile section */
@@ -47,6 +48,7 @@
 		A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentsPlugin.swift; sourceTree = "<group>"; };
 		A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockPlugin.swift; sourceTree = "<group>"; };
 		A5420E0228D14A1B9C2F0001 /* DueSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DueSummary.swift; sourceTree = "<group>"; };
+		A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerUrlRules.swift; sourceTree = "<group>"; };
 		A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthIntents.swift; sourceTree = "<group>"; };
 		F3B468D7E3D20CDD89FA65AE /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -95,6 +97,7 @@
 				A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */,
 				A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */,
 				A5420E0228D14A1B9C2F0001 /* DueSummary.swift */,
+				A7990E0228D14A1B9C2F0001 /* ServerUrlRules.swift */,
 				A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
@@ -199,6 +202,7 @@
 				A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */,
 				A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */,
 				A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */,
+				A7990E0128D14A1B9C2F0001 /* ServerUrlRules.swift in Sources */,
 				A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

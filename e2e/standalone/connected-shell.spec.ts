@@ -175,13 +175,106 @@ test("typed and saved addresses connect on iOS 16, which has no URL.canParse (#7
   expect(saved.pageErrors).toEqual([]);
 });
 
-test("a LAN IP address over http is refused, and the message says what works (#794)", async ({ page }) => {
+test("http to an address outside the home network is refused, and the message says what works (#799)", async ({ page }) => {
   await bootConnectedShell(page);
-  await connectTo(page, "http://192.168.1.20:3000");
   const status = page.locator("#connected-status");
-  await expect(status).toContainText("names ending in .local or .home.arpa");
-  await expect(status).toContainText("Use https:// for 192.168.1.20");
+  for (const host of ["172.32.0.1", "169.254.1.1", "8.8.8.8"]) {
+    await page.evaluate(() => (window as unknown as { show: (screen: string) => void }).show("mode"));
+    await connectTo(page, `http://${host}:3000`);
+    await expect(status).toContainText("home network addresses such as 192.168.1.20, and names ending in .local or .home.arpa");
+    await expect(status).toContainText(`Use https:// for ${host}`);
+    await expect(page.locator("#http-warning-screen")).toBeHidden();
+  }
   expect(await savedUrls(page)).toEqual([]);
+});
+
+test("a home network address over http warns first, and Cancel connects to nothing (#799)", async ({ page }) => {
+  const { pageErrors } = await bootConnectedShell(page);
+  await connectTo(page, "http://192.168.1.20:3000");
+  const warning = page.locator("#http-warning-screen");
+  await expect(warning).toContainText(
+    "Traffic to http://192.168.1.20:3000 isn't encrypted, so others on the same network could read it, passwords included. Only connect to a server you trust.",
+  );
+  const cancel = page.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(warning).toBeHidden();
+  await expect(page.locator("#connected-status")).toHaveText("Not connected.");
+  expect(await savedUrls(page)).toEqual([]);
+  expect(await connectedNavigations(page)).toEqual([]);
+
+  // Turning it down isn't remembered.
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(warning).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+test("Connect anyway opens the address once, and the next try asks again (#799)", async ({ page }) => {
+  const { pageErrors } = await bootConnectedShell(page);
+  const warning = page.locator("#http-warning-screen");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await connectTo(page, "http://192.168.1.20:3000");
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://192.168.1.20:3000"]);
+  expect(await savedUrls(page)).toEqual(["http://192.168.1.20:3000"]);
+
+  // The pass was for that one connection.
+  await connect.click();
+  await expect(warning).toContainText("http://192.168.1.20:3000");
+  expect(await savedUrls(page)).toHaveLength(1);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  // A pass for one address doesn't open another: a port is part of the address.
+  await page.evaluate(() =>
+    (window as unknown as { Capacitor: { Plugins: { Preferences: { set(o: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences.set({
+      key: "hearth.mobile.httpPass",
+      value: JSON.stringify({ origin: "http://192.168.1.20:3000", at: Date.now() }),
+    }),
+  );
+  await page.locator("#server-url").fill("http://192.168.1.20:3001");
+  await connect.click();
+  await expect(warning).toContainText("http://192.168.1.20:3001");
+  expect(await savedUrls(page)).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
+});
+
+test("a saved home network address isn't opened at launch until its warning is accepted (#799)", async ({ page, context }) => {
+  const serverUrl = "http://10.0.0.5:3000";
+  const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl });
+  await expect(page.locator("#http-warning-screen")).toContainText(serverUrl);
+  expect(await connectedNavigations(page)).toEqual([]);
+  expect(pageErrors).toEqual([]);
+
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual([serverUrl]);
+
+  // The next start asks again: the pass was used up by that connection, and
+  // neither an old one left behind (a minute or more) nor an answer an
+  // earlier build remembered for the address counts.
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { Capacitor: { Plugins: { Preferences: { get(o: { key: string }): Promise<{ value: string | null }> } } } }).Capacitor.Plugins.Preferences.get({ key: "hearth.mobile.httpPass" }),
+    ),
+  ).toEqual({ value: null });
+  const nextStart = await context.newPage();
+  await nextStart.addInitScript(({ url, origin }) => {
+    if (window.name) return;
+    // A later start, not a retry: no attempt from the page above still counts.
+    localStorage.clear();
+    window.name = JSON.stringify({
+      preferences: [
+        ["hearth.mobile.runtimeMode", "connected"],
+        ["hearth.mobile.httpPass", JSON.stringify({ origin, at: Date.now() - 61_000 })],
+        [`hearth.mobile.httpAccepted:${origin}`, "yes"],
+      ],
+      url,
+      savedUrls: [],
+      navigations: [],
+    });
+  }, { url: serverUrl, origin: serverUrl });
+  await bootConnectedShell(nextStart);
+  await expect(nextStart.locator("#http-warning-screen")).toContainText(serverUrl);
+  expect(await connectedNavigations(nextStart)).toEqual([]);
 });
 
 test("an address that can't be one is refused in plain words (#794)", async ({ page }) => {
@@ -222,23 +315,37 @@ test("a local server that fails over https offers http, and never switches by it
   expect(pageErrors).toEqual([]);
 });
 
-test("an IP address that fails over https says why http can't be used (#794)", async ({ page }) => {
+async function failsOverHttps(page: Page, url: string) {
   await bootConnectedShell(page);
-  await connectTo(page, "192.168.1.20:3000");
-  await expect.poll(() => connectedNavigations(page)).toEqual(["https://192.168.1.20:3000"]);
+  await connectTo(page, url.replace("https://", ""));
+  await expect.poll(() => connectedNavigations(page)).toEqual([url]);
   // The native error path loads the shell again when the server can't be reached.
-  await page.evaluate(() => {
+  await page.evaluate((saved) => {
     window.name = JSON.stringify({
       preferences: [["hearth.mobile.runtimeMode", "connected"]],
-      url: "https://192.168.1.20:3000",
+      url: saved,
       savedUrls: [],
       navigations: [],
     });
-  });
+  }, url);
   await page.reload();
-  const status = page.locator("#connected-status");
-  await expect(status).toContainText("Could not reach https://192.168.1.20:3000");
-  await expect(status).toContainText("needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.");
+  await expect(page.locator("#connected-status")).toContainText(`Could not reach ${url}`);
+}
+
+test("a home network address that fails over https offers http, with the warning (#799)", async ({ page }) => {
+  await failsOverHttps(page, "https://192.168.1.20:3000");
+  await page.getByRole("button", { name: "Use http:// instead" }).click();
+  await expect(page.locator("#http-warning-screen")).toContainText("http://192.168.1.20:3000");
+  expect(await savedUrls(page)).toEqual([]);
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://192.168.1.20:3000"]);
+});
+
+test("another IP address that fails over https says why http can't be used (#794)", async ({ page }) => {
+  await failsOverHttps(page, "https://203.0.113.20:3000");
+  await expect(page.locator("#connected-status")).toContainText(
+    "needs https:// with this IP address. If your server doesn't use https, connect with its home network address or a name ending in .local or .home.arpa.",
+  );
   await expect(page.getByRole("button", { name: "Use http:// instead" })).toBeHidden();
 });
 

@@ -90,7 +90,7 @@ for (const marker of [
   "function normalizeUrl",
   "function navigateToConnectedServer",
   // Refuses http:// except where the shell allows it, whatever the message says (#794).
-  'parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)',
+  'parsed.protocol === "http:" && !mayUseHttp(trimmed)',
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
@@ -232,14 +232,13 @@ assertIncludes(androidManifest, 'android:usesCleartextTraffic="false"', "Android
 assertIncludes(androidManifest, 'android:networkSecurityConfig="@xml/network_security_config"', "Android manifest");
 
 const androidNetworkSecurity = text(join(root, "android/app/src/main/res/xml/network_security_config.xml"));
-for (const marker of [
-  '<base-config cleartextTrafficPermitted="false">',
-  '<domain includeSubdomains="true">localhost</domain>',
-  '<domain includeSubdomains="true">127.0.0.1</domain>',
-  '<domain includeSubdomains="true">local</domain>',
-  '<domain includeSubdomains="true">home.arpa</domain>',
+// #799: the config can't name address ranges, so the WebView client refuses http
+// to addresses that aren't local.
+for (const [source, marker, label] of [
+  [androidNetworkSecurity, '<base-config cleartextTrafficPermitted="true">', "Android network security config"],
+  [androidMtlsClient, "ServerUrlRules.refusesLoad(request.getUrl().toString())", "Android mTLS WebView client"],
 ]) {
-  assertIncludes(androidNetworkSecurity, marker, "Android network security config");
+  assertIncludes(source, marker, label);
 }
 
 const mergedManifestPath = join(
@@ -334,7 +333,7 @@ for (const marker of [
   "UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)",
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
-  "Self.validServerUrl(raw)",
+  "ServerUrlRules.validServerUrl(raw)",
   "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.

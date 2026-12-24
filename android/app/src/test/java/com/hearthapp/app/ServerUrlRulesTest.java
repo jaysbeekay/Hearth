@@ -6,6 +6,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.Test;
 
 /** #712: native server URL and client-certificate checks. */
@@ -151,5 +158,50 @@ public class ServerUrlRulesTest {
     public void theAppsOwnPageMayCallEveryPlugin() {
         assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost"));
         assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost"));
+    }
+
+    /** #799: the addresses the shell's and the iPhone app's copies are tested with too. */
+    private static List<String> addressCases(String list) throws Exception {
+        // Gradle runs unit tests from android/app.
+        String json = new String(Files.readAllBytes(new File("../../tests/fixtures/server-address-cases.json").toPath()), StandardCharsets.UTF_8);
+        String block = json.substring(json.indexOf("\"" + list + "\": ["));
+        List<String> urls = new ArrayList<>();
+        Matcher line = Pattern.compile("\n    \"([^\"]+)\"").matcher(block.substring(0, block.indexOf("\n  ]")));
+        while (line.find()) urls.add(line.group(1));
+        assertTrue(list + " has cases", urls.size() > 10);
+        return urls;
+    }
+
+    @Test
+    public void allowsHttpToHomeNetworkAddresses() throws Exception {
+        for (String url : addressCases("allowed")) {
+            assertEquals(url, ServerUrlRules.validServerUrl(url));
+            assertFalse(url, ServerUrlRules.refusesLoad(url));
+        }
+    }
+
+    @Test
+    public void refusesHttpToOtherAddresses() throws Exception {
+        List<String> urls = addressCases("refused");
+        urls.add("http://example.com\\.local");
+        urls.add("http://192.168.1.20\\@example.com");
+        for (String url : urls) assertNull(url, ServerUrlRules.validServerUrl(url));
+    }
+
+    // Android's settings allow http everywhere, so this is what refuses it.
+    @Test
+    public void refusesToLoadHttpPagesThatArentLocal() {
+        for (String url : new String[] {
+            "http://hearth.example.com/login", "HTTP://hearth.example.com/", "http://8.8.8.8/", "http://172.32.0.1:3000/",
+            "http://169.254.1.1/", "http://[fe80::1]/", "http://192.168.1.20@example.com/", "http://"
+        }) {
+            assertTrue(url, ServerUrlRules.refusesLoad(url));
+        }
+        for (String url : new String[] {
+            "http://192.168.1.20:3000/login?next=1", "http://hearth.local/", "http://localhost:3000/", "http://[fd00::1]/",
+            "https://hearth.example.com/", "https://localhost/index.html", "data:text/plain,x", "blob:https://localhost/1", null
+        }) {
+            assertFalse(url, ServerUrlRules.refusesLoad(url));
+        }
     }
 }

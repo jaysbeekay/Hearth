@@ -79,7 +79,7 @@ public class ServerConfigPlugin extends Plugin {
         // reachable from the server's own pages, so check it here as well.
         String url = ServerUrlRules.validServerUrl(raw);
         if (url == null) {
-            call.reject("Address must be https://, or http:// to a local hostname");
+            call.reject("Address must be https://, or http:// to a home network address");
             return;
         }
         onBundledPage(getBridge(), call, () -> {
