@@ -142,6 +142,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **One member's notifications no longer count for everyone** (#800). When one
+  member turned on push, Hearth treated reminders as set up for the whole
+  household and warned nobody else. Push now counts only for the member who has
+  it, and so do reminder emails. ntfy and webhooks reach the household, so they
+  still count for everyone, on the dashboard too. If others get reminders and
+  you don't, record pages, "Turn on reminders" and the dashboard's row say so.
+  In the phone app they say you get reminders only on this phone if its own
+  reminders are on.
+  If you turned your own reminder emails off, you aren't warned:
+  "Turn on reminders" just says "Reminders are off for you", with a link to
+  turn them on.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

@@ -11,7 +11,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { auth } from "@/lib/auth";
-import { isSmtpConfigured, isNtfyConfigured } from "@/lib/appSettings";
+import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
@@ -44,17 +44,17 @@ import { uploadHref } from "@/lib/uploadOrigin";
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const [enabledModules, { preferredCurrency, region }, session, smtpConfigured, ntfyConfigured, pushDevices] =
+  const [enabledModules, { preferredCurrency, region }, session, activeReminderChannels] =
     await Promise.all([
       getEnabledModuleKeys(),
       getUserPreferences(),
       auth(),
-      isSmtpConfigured(),
-      isNtfyConfigured(),
-      // #375 — a device with Web Push on is a delivery channel too.
-      prisma.pushSubscription.count(),
+      activeChannels(),
     ]);
-  const remindersConfigured = smtpConfigured || ntfyConfigured || pushDevices > 0;
+  // #800 — whether Reminders reach this member, as the health cards say.
+  const { state: reminderState } = await memberReach(activeReminderChannels, session?.user.id);
+  // Someone who turned their own off isn't asked to turn them on.
+  const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
   const [{ context: due, records: dueRecords }, contracts, products, vehiclesMissingDetails, trips, memberCount, documentStats] =
     await Promise.all([
@@ -138,7 +138,7 @@ export default async function DashboardPage() {
       warranties: products.flatMap(productMissingParts),
     }),
     // #793 — every member: anyone can turn on notifications for their own device.
-    ...(remindersConfigured ? [] : [buildReminderNudgeItem()]),
+    ...(nudgeReminders ? [buildReminderNudgeItem({ onlyOthers: reminderState === "others-only" })] : []),
   ]);
 
   // Trips are never Due: this is the next 30 days of the household's calendar.
@@ -184,7 +184,8 @@ export default async function DashboardPage() {
         <OnboardingChecklist
           enabledModules={[...enabledModules]}
           memberCount={memberCount}
-          remindersConfigured={remindersConfigured}
+          remindersConfigured={reminderState === "on"}
+          remindersOff={reminderState === "off"}
         />
       ) : (
         <p className="text-sm text-muted">
