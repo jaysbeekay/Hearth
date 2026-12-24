@@ -9,6 +9,7 @@ import {
   buildVehicleAttentionItems,
   buildWarrantyAttentionItems,
   groupAttentionItems,
+  vehicleUpdateField,
   type AttentionItem,
 } from "@/lib/needsAttention";
 import { addDays, type DueContext, type DueEntry } from "@/lib/duePolicy";
@@ -190,10 +191,21 @@ describe("Due rows follow the Due policy (#384)", () => {
       ],
       ctx,
     );
-    expect(items.map((i) => [i.entry?.field, i.entry?.state, i.action?.label])).toEqual([
-      ["regoExpiry", "overdue", "Renew registration"],
-      ["nextServiceDue", "due-soon", "Book service"],
+    // #936 — nothing is booked or renewed: each action opens Edit vehicle on
+    // the one date it is about, and says so.
+    expect(items.map((i) => [i.entry?.field, i.entry?.state, i.action?.label, i.action?.href])).toEqual([
+      ["regoExpiry", "overdue", "Update registration date", "/vehicles/v/edit?update=regoExpiry"],
+      ["nextServiceDue", "due-soon", "Update service date", "/vehicles/v/edit?update=nextServiceDue"],
     ]);
+  });
+
+  it("reads only a Vehicle date from Edit vehicle's ?update=", () => {
+    expect(vehicleUpdateField("nextServiceDue")).toBe("nextServiceDue");
+    expect(vehicleUpdateField("regoExpiry")).toBe("regoExpiry");
+    expect(vehicleUpdateField("insuranceExpiry")).toBe("insuranceExpiry");
+    expect(vehicleUpdateField("label")).toBeUndefined();
+    expect(vehicleUpdateField(["regoExpiry", "nextServiceDue"])).toBeUndefined();
+    expect(vehicleUpdateField(undefined)).toBeUndefined();
   });
 
   it("a Tenancy's lease end is Due, then Housekeeping once it passes", () => {

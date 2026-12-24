@@ -194,6 +194,37 @@ test.describe.serial("Vehicles module", () => {
     await expect(card.getByText(/^Service due \d{1,2} [A-Z][a-z]{2}( \d{4})?$/)).toBeVisible();
   });
 
+  // #936 — Hearth books and renews nothing, so each dashboard action opens
+  // Edit vehicle on its one date, focused and explained.
+  test("each dashboard Vehicle action opens Edit vehicle on its date", async ({ page }) => {
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    await page.goto(`/vehicles/${vehicleId}/edit`);
+    // All three inside the household's Due soon window. Later tests type over
+    // the insurance date and only need a rego date to be set.
+    await page.locator("#regoExpiry").fill(inDays(10));
+    await page.locator("#insuranceExpiry").fill(inDays(12));
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
+
+    for (const [label, field, hint] of [
+      ["Update registration date", "regoExpiry", "Renewed the registration? Enter its new expiry date and save."],
+      ["Update insurance date", "insuranceExpiry", "Renewed the insurance? Enter its new expiry date and save."],
+      ["Update service date", "nextServiceDue", "Had the service done? Enter the next service date and save."],
+    ]) {
+      await page.goto("/dashboard");
+      const row = page.locator("[data-focus-row]", { hasText: VEHICLE_LABEL }).filter({
+        has: page.getByRole("link", { name: label, exact: true }),
+      });
+      // Check the link, then follow it: a click right after goto() can land
+      // before React hydrates and do nothing (see 26-document-search.spec.ts).
+      const href = `/vehicles/${vehicleId}/edit?update=${field}`;
+      await expect(row.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+      await page.goto(href);
+      await expect(page.getByText(hint)).toBeVisible();
+      await expect(page.locator(`#${field}`)).toBeFocused();
+    }
+  });
+
   // #360 - one Reminder card per Vehicle, with a line per date it reminds about.
   const insuranceReminderLine = (page: Page) => page.locator("li", { hasText: /^Insurance: / });
 

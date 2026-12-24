@@ -21,6 +21,7 @@ import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { inputClass, textareaClass } from "@/components/SelectWrapper";
 import { DateInput } from "@/components/DateInput";
 import { bannerClass } from "@/lib/ui";
+import type { VehicleDueField } from "@/lib/duePolicy";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -55,12 +56,29 @@ function CoveredDate({ name, label, cover, manual }: { name: string; label: stri
   );
 }
 
+// #936 — what to do on arriving from a dashboard Due action: Hearth books and
+// renews nothing, so it says which date to change.
+const UPDATE_HINTS: Record<VehicleDueField, string> = {
+  regoExpiry: "Renewed the registration? Enter its new expiry date and save.",
+  insuranceExpiry: "Renewed the insurance? Enter its new expiry date and save.",
+  nextServiceDue: "Had the service done? Enter the next service date and save.",
+};
+
+function UpdateHint({ field, cover }: { field: VehicleDueField; cover?: FormCover }) {
+  return (
+    <p id="update-hint" className={bannerClass("neutral")}>
+      {cover ? `This date comes from ${cover.title}. Change it on that contract.` : UPDATE_HINTS[field]}
+    </p>
+  );
+}
+
 export function VehicleForm({
   action,
   cancelHref,
   defaultReminderDays,
   vehicle,
   covers = [],
+  updateField,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   /** Where Cancel goes: the same place as the page's BackLink. */
@@ -69,6 +87,8 @@ export function VehicleForm({
   defaultReminderDays: string;
   vehicle?: VehicleModel;
   covers?: FormCover[];
+  /** #936 — the one date the person came to change: its field is focused and explained. */
+  updateField?: VehicleDueField;
 }) {
   const offlineAwareAction = makeOfflineAwareAction(
     action,
@@ -85,6 +105,10 @@ export function VehicleForm({
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
   const regoCover = covers.find((c) => c.field === "regoExpiry");
   const insuranceCover = covers.find((c) => c.field === "insuranceExpiry");
+  const updateCover = covers.find((c) => c.field === updateField);
+  // The named date field takes focus and points at the hint.
+  const updating = (field: VehicleDueField) =>
+    field === updateField ? { autoFocus: true, "aria-describedby": "update-hint" } : {};
 
   const router = useRouter();
   const pendingOpId = useSearchParams().get("pendingOpId");
@@ -119,6 +143,7 @@ export function VehicleForm({
           Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
         </p>
       )}
+      {updateField && <UpdateHint field={updateField} cover={updateCover} />}
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Name" htmlFor="label" required>
           <input
@@ -153,6 +178,7 @@ export function VehicleForm({
             <DateInput
               id="regoExpiry"
               name="regoExpiry"
+              {...updating("regoExpiry")}
               defaultValue={effectiveValues?.regoExpiry ?? toDateInputValue(vehicle?.regoExpiry)}
               className={inputClass}
             />
@@ -171,6 +197,7 @@ export function VehicleForm({
             <DateInput
               id="insuranceExpiry"
               name="insuranceExpiry"
+              {...updating("insuranceExpiry")}
               defaultValue={
                 effectiveValues?.insuranceExpiry ?? toDateInputValue(vehicle?.insuranceExpiry)
               }
@@ -183,6 +210,7 @@ export function VehicleForm({
           <DateInput
             id="nextServiceDue"
             name="nextServiceDue"
+            {...updating("nextServiceDue")}
             defaultValue={
               effectiveValues?.nextServiceDue ?? toDateInputValue(vehicle?.nextServiceDue)
             }

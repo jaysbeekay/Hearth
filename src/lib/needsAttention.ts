@@ -1,5 +1,5 @@
 import type { Contract, Product, Vehicle } from "@/generated/prisma/client";
-import { dueEntries, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
+import { dueEntries, isDue, type DueContext, type DueEntry, type VehicleDueField } from "@/lib/duePolicy";
 import {
   contractDue,
   tenancyDue,
@@ -162,11 +162,20 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
   return items;
 }
 
+// #936 — Hearth books and renews nothing: each action opens Edit vehicle on
+// its one date (see vehicleUpdateField), so the label says what happens.
 const VEHICLE_ACTIONS = new Map<string, string>([
-  ["regoExpiry", "Renew registration"],
-  ["insuranceExpiry", "Renew insurance"],
-  ["nextServiceDue", "Book service"],
+  ["regoExpiry", "Update registration date"],
+  ["insuranceExpiry", "Update insurance date"],
+  ["nextServiceDue", "Update service date"],
 ]);
+
+const VEHICLE_DATES: VehicleDueField[] = ["regoExpiry", "insuranceExpiry", "nextServiceDue"];
+
+/** The date an Edit vehicle link's `?update=` names, or undefined for anything else. */
+export function vehicleUpdateField(value: string | string[] | undefined): VehicleDueField | undefined {
+  return VEHICLE_DATES.find((field) => field === value);
+}
 
 type AttentionVehicle = Pick<
   Vehicle,
@@ -189,7 +198,10 @@ export function buildVehicleAttentionItems(vehicles: AttentionVehicle[], ctx: Du
         title: vehicle.label,
         entry,
         href: `/vehicles/${vehicle.id}`,
-        action: { label: VEHICLE_ACTIONS.get(entry.field) ?? "Update", href: `/vehicles/${vehicle.id}/edit` },
+        action: {
+          label: VEHICLE_ACTIONS.get(entry.field) ?? "Update",
+          href: `/vehicles/${vehicle.id}/edit?update=${entry.field}`,
+        },
         snooze: { kind: "vehicle", recordId: vehicle.id },
       });
     }

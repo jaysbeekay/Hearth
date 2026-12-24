@@ -7,6 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dashboard vehicle buttons say what they do** (#936). "Book service",
+  "Renew registration" and "Renew insurance" booked and renewed nothing; they
+  opened the whole Edit vehicle form. They are now "Update service date",
+  "Update registration date" and "Update insurance date", and open Edit vehicle
+  with that date's field focused and a line saying what to enter.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

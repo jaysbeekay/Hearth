@@ -13,6 +13,7 @@ import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { recordMetadata } from "@/lib/recordTitles";
+import { vehicleUpdateField } from "@/lib/needsAttention";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,12 +22,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function EditVehiclePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ update?: string | string[] }>;
 }) {
   await requireModuleEnabled("VEHICLES");
 
   const { id } = await params;
+  // #936 — a dashboard Due action names the one date it is about.
+  const updateField = vehicleUpdateField((await searchParams).update);
   redirectIfReadOnly(await auth(), `/vehicles/${id}`);
   const [vehicle, { dateFormat }, { defaultDays }] = await Promise.all([
     prisma.vehicle.findUnique({ where: { id }, include: { contracts: COVERING_CONTRACTS } }),
@@ -50,6 +55,7 @@ export default async function EditVehiclePage({
           action={boundAction}
           vehicle={vehicle}
           defaultReminderDays={defaultDays}
+          updateField={updateField}
           covers={vehicleCovers(vehicle.contracts).map((c) => ({
             field: c.field,
             contractId: c.contract.id,
