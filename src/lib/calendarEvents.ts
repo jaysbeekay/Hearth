@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { calendarDayOf, noticeDeadline, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
+import { addDays, calendarDayOf, noticeDeadline, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { dayStart } from "@/lib/listDue";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { activeSnoozeUntil } from "@/lib/snooze";
@@ -57,17 +57,17 @@ export function calendarKindLabel(kind: CalendarKind): string {
   }
 }
 
-// The date's name only: the badge beside it says what's happening ("Rego
-// due 8 Nov"), from the Due policy.
+// The date's name only: the badge beside it says what's happening
+// ("Registration due 8 Nov"), from the Due policy.
 const VEHICLE_TITLES = new Map<string, string>([
-  ["regoExpiry", "Rego"],
+  ["regoExpiry", "Registration"],
   ["insuranceExpiry", "Insurance"],
   ["nextServiceDue", "Service"],
 ]);
 
 // A Vehicle date's event id, and its wording in the iCal feed.
 const VEHICLE_FEED = new Map<string, { id: string; summary: string }>([
-  ["regoExpiry", { id: "vehicle-rego", summary: "rego expires" }],
+  ["regoExpiry", { id: "vehicle-rego", summary: "registration expires" }],
   ["insuranceExpiry", { id: "vehicle-ins", summary: "insurance expires" }],
   ["nextServiceDue", { id: "vehicle-service", summary: "service due" }],
 ]);
@@ -270,4 +270,13 @@ async function collectEvents(
   }
 
   return events.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// How far ahead Upcoming looks for the next event when its range is empty.
+export const MAX_UPCOMING_DAYS = 36_500;
+
+/** #819 — the first event on or after today, however far off, for an empty range to name. */
+export async function getNextCalendarEvent(enabledModules: Set<string>, ctx: DueContext): Promise<CalendarEvent | null> {
+  const [next] = await getCalendarEvents(enabledModules, ctx, addDays(ctx.today, MAX_UPCOMING_DAYS));
+  return next ?? null;
 }

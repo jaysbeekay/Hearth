@@ -42,6 +42,8 @@ export interface AttentionItem {
   href: string;
   /** Absent when there's nothing to do but know about it (an expiring warranty). */
   action?: AttentionAction;
+  /** #793 — offered to read-only members too: its action isn't a write. */
+  forEveryone?: boolean;
   /** #357 — shown as a small badge, never as the row's main action. */
   noDocument?: boolean;
   /**
@@ -282,11 +284,12 @@ export function buildReminderNudgeItem(): AttentionItem {
     id: "system-reminders",
     kind: "system",
     group: "housekeeping",
-    title: "Reminders aren't configured",
-    subtitle: "Get a notification on this device, an email or an ntfy message before things come due.",
+    title: "Household reminders aren't set up",
+    subtitle: "Get a notification on this device or an email before things come due.",
     href: "/reminders",
     action: { label: "Turn on reminders", href: "/reminders" },
     badge: "Not configured",
+    forEveryone: true,
   };
 }
 
@@ -458,11 +461,23 @@ export function buildInboxItem(inboxCount: number): AttentionItem[] {
 // src/lib/recordFilters.ts and linking to the list filtered by the same rule.
 // A Contract's cost with no billing frequency (#303) is one of its key
 // details rather than a row of its own.
-export function buildMissingDetailsItems(counts: {
-  contracts: number;
-  warranties: number;
-  vehicles?: number;
-}): AttentionItem[] {
+/** #793 — "No end date" for one record, "3 with no end date, 1 with no billing frequency" for several. */
+function missingPartsText(records: number, parts: string[]): string {
+  const counts = new Map<string, number>();
+  for (const part of parts) counts.set(part, (counts.get(part) ?? 0) + 1);
+  const named = [...counts].map(([part, count]) => {
+    const missing = part.replace(/^No /, "no ");
+    return records === 1 ? missing : `${count} with ${missing}`;
+  });
+  const text = records === 1 ? named.join(" and ") : named.join(", ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
+/** `parts`: what each counted record is missing (contractMissingParts, productMissingParts), all together. */
+export function buildMissingDetailsItems(
+  counts: { contracts: number; warranties: number; vehicles?: number },
+  parts: { contracts: string[]; warranties: string[] },
+): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (counts.contracts > 0) {
     const href = listHref("/contracts", { missingDetails: true });
@@ -471,7 +486,7 @@ export function buildMissingDetailsItems(counts: {
       kind: "contract",
       group: "housekeeping",
       title: `${plural(counts.contracts, "contract is", "contracts are")} missing key details`,
-      subtitle: "No end date, or a cost with no billing frequency.",
+      subtitle: missingPartsText(counts.contracts, parts.contracts),
       href,
       action: { label: "Fill in", href },
     });
@@ -483,7 +498,7 @@ export function buildMissingDetailsItems(counts: {
       kind: "warranty",
       group: "housekeeping",
       title: `${plural(counts.warranties, "warranty is", "warranties are")} missing key details`,
-      subtitle: "No end date, or no serial number or barcode.",
+      subtitle: missingPartsText(counts.warranties, parts.warranties),
       href,
       action: { label: "Fill in", href },
     });

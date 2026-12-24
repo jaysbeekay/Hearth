@@ -557,7 +557,7 @@ export const TOOL_DESCRIPTIONS = {
     "unconvertedCurrencies.",
   whatsDue:
     "Everything Due within N days (default 30), soonest first: Contracts' notice deadlines and end dates, " +
-    "Warranties' end dates and, when those modules are enabled, Vehicles' rego, insurance and service " +
+    "Warranties' end dates and, when those modules are enabled, Vehicles' registration, insurance and service " +
     "dates and Tenancies' lease ends, the same entries Needs attention lists as Due. Each entry has kind, " +
     "id, title, field, date, daysLeft, state and label; state is due-soon (inside its due-soon window) or " +
     "overdue (an Expired Contract, a passed Vehicle date). Dates not yet in their due-soon window, an " +

@@ -414,7 +414,7 @@ export default async function RentalOverviewPage({
                     </div>
 
                     {/* Actuals vs expected */}
-                    <div className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                    <dl className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
                       <AmountCell
                         label="Gross rent"
                         actual={stmt.grossRent}
@@ -444,7 +444,7 @@ export default async function RentalOverviewPage({
                         highlight
                         region={region}
                       />
-                    </div>
+                    </dl>
 
                     {stmt.notes && (
                       <p className={proseClass("mt-3 whitespace-pre-wrap")}>{stmt.notes}</p>

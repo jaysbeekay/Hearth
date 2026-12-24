@@ -7,9 +7,11 @@ import { findDocumentsByHashBatch, type DocumentKind } from "@/lib/documents/doc
 import { InboxReviewClient, type DuplicateMatch } from "@/components/InboxReviewClient";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
+import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Inbox" };
@@ -91,6 +93,7 @@ export default async function InboxPage({
   }
 
   const importsCount = await pendingImportCount();
+  const { preferredCurrency } = await getUserPreferences();
 
   return (
     <PageShell width="list">
@@ -101,7 +104,7 @@ export default async function InboxPage({
             Documents saved without picking a destination yet. Classify each one, or discard it.
           </p>
         </div>
-        {canWrite && <DocumentsUploadActions />}
+        {canWrite && <DocumentsUploadActions from={DOCUMENTS_TABS.inbox.href} />}
       </div>
 
       <DocumentsTabs
@@ -113,6 +116,7 @@ export default async function InboxPage({
       />
 
       <InboxReviewClient
+        defaultCurrency={preferredCurrency}
         docs={docs.map((d) => ({
           id: d.id,
           filename: d.filename,
