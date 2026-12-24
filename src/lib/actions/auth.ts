@@ -548,6 +548,9 @@ export async function setMemberPassword(
     if (target.role === "ADMIN") {
       return { error: "An admin's password can't be set here. Use the server's reset-password command." };
     }
+    if (isOwnEmail(parsed.data.password, target.email)) {
+      return { error: "A password can't be the account's email address.", field: "password" };
+    }
     await tx.user.update({
       where: { id: userId },
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },

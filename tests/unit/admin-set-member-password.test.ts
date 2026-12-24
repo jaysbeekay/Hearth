@@ -69,6 +69,18 @@ beforeEach(() => {
 });
 
 describe("setMemberPassword (#939)", () => {
+  it("refuses the member's own email address or a common password, and changes nothing (#944)", async () => {
+    await signedInAs("ADMIN");
+    const target = await lockedOutMember();
+
+    expect(await setMemberPassword(target.id, null, password(target.email.toUpperCase()))).toEqual({
+      error: "A password can't be the account's email address.",
+      field: "password",
+    });
+    expect((await setMemberPassword(target.id, null, password("Password123")))?.error).toMatch(/too common/);
+    await expectUntouched(target.id);
+  });
+
   it("sets a temporary password for a member and a read-only user", async () => {
     const admin = await signedInAs("ADMIN");
     for (const role of ["MEMBER", "READONLY"] as const) {
