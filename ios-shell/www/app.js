@@ -81,7 +81,7 @@ const LEGACY_BACKUP_NOTICE_KEY = "hearth.mobile.legacyBackupNoticeDismissed";
 const REMINDER_CHANNEL_ID = "hearth-standalone-reminders";
 const REMINDER_HOUR = 9;
 // Bump with every ensureStandaloneSchema change; backups record it too.
-const STANDALONE_SCHEMA_VERSION = 11;
+const STANDALONE_SCHEMA_VERSION = 12;
 const MAX_IMPORTED_TRADES = 5000;
 const LAST_BACKUP_KEY = "hearth.mobile.lastBackupAt";
 const BACKUP_NUDGE_DAYS = 30;
@@ -124,6 +124,8 @@ const OPTIONAL_MODULES = [
   { key: "portfolios", title: "Wealth", copy: "Portfolios, holdings and local trade history.", recordType: "portfolios", countKey: "portfolios" },
 ];
 const DEFAULT_STANDALONE_MODULE_KEYS = OPTIONAL_MODULES.map((module) => module.key);
+// The record types that can be Snoozed (#914), named as their tables.
+const SNOOZE_TYPES = ["contracts", "products", "vehicles"];
 const RECORD_MODULE_ROOTS = {
   vehicles: "vehicles",
   vehicleItems: "vehicles",
@@ -172,6 +174,8 @@ CREATE TABLE IF NOT EXISTS contracts (
   extraction_confirmed_at TEXT,
   property_id TEXT,
   vehicle_id TEXT,
+  snoozed_until TEXT,
+  snoozed_for TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -194,6 +198,8 @@ CREATE TABLE IF NOT EXISTS products (
   extraction_pending INTEGER NOT NULL DEFAULT 0,
   extraction_confirmed_at TEXT,
   property_id TEXT,
+  snoozed_until TEXT,
+  snoozed_for TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -214,6 +220,8 @@ CREATE TABLE IF NOT EXISTS vehicles (
   reminder_days_before TEXT DEFAULT '30,14,7,1',
   notes TEXT,
   archived_at TEXT,
+  snoozed_until TEXT,
+  snoozed_for TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -516,10 +524,10 @@ let cache = emptyCache();
 
 const BACKUP_TABLES = [
   { key: "profile", table: "local_profile", columns: ["id", "display_name", "default_currency", "created_at", "updated_at", "version"] },
-  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "created_at", "updated_at", "deleted_at", "version"] },
+  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "contractTerms", table: "contract_terms", columns: ["id", "contract_id", "start_date", "end_date", "cost", "currency", "billing_frequency", "document_id", "created_at"] },
-  { key: "products", table: "products", columns: ["id", "description", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "warranty_end_date", "price", "currency", "notes", "reminder_days_before", "extraction_pending", "extraction_confirmed_at", "property_id", "created_at", "updated_at", "deleted_at", "version"] },
-  { key: "vehicles", table: "vehicles", columns: ["id", "label", "make", "model", "year", "colour", "license_plate", "vin", "rego_expiry", "insurance_expiry", "next_service_due", "reminder_days_before", "notes", "archived_at", "created_at", "updated_at", "deleted_at", "version"] },
+  { key: "products", table: "products", columns: ["id", "description", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "warranty_end_date", "price", "currency", "notes", "reminder_days_before", "extraction_pending", "extraction_confirmed_at", "property_id", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
+  { key: "vehicles", table: "vehicles", columns: ["id", "label", "make", "model", "year", "colour", "license_plate", "vin", "rego_expiry", "insurance_expiry", "next_service_due", "reminder_days_before", "notes", "archived_at", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "vehicleItems", table: "vehicle_items", columns: ["id", "vehicle_id", "type", "title", "provider", "date", "cost", "currency", "notes", "deleted_at", "created_at", "updated_at", "version"] },
   { key: "properties", table: "properties", columns: ["id", "label", "street", "suburb", "state", "postcode", "country", "notes", "is_rented", "occupancy_status", "estimated_value", "currency", "archived_at", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "homeItems", table: "home_items", columns: ["id", "property_id", "type", "title", "provider", "date", "cost", "currency", "is_tax_deductible", "notes", "created_at", "updated_at", "deleted_at", "version"] },
@@ -802,6 +810,11 @@ async function ensureStandaloneSchema() {
   // #355 — Archived: a Vehicle or Property the household no longer has.
   await ensureColumn("vehicles", "archived_at", "TEXT");
   await ensureColumn("properties", "archived_at", "TEXT");
+  // #914 — a Snooze: the day it ends, and the dates it was set against.
+  for (const table of SNOOZE_TYPES) {
+    await ensureColumn(table, "snoozed_until", "TEXT");
+    await ensureColumn(table, "snoozed_for", "TEXT");
+  }
   await run("INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('standalone_schema_version', ?)", [String(STANDALONE_SCHEMA_VERSION)]);
 }
 
@@ -1635,17 +1648,49 @@ function dueReminderEntries(record, ctx) {
 // Which Reminders a record gets, as the web's phone reminders
 // (upcomingReminderDays in src/lib/notifications/deviceReminders.ts): one per
 // threshold whose day is today or ahead, and none while it Needs review. Like
-// those, it has no catch-up for a threshold already passed.
+// those, it has no catch-up for a threshold already passed. While the record is
+// Snoozed it keeps only those from the day the Snooze ends: the web has none
+// then and adds them when it next syncs, but nothing here syncs by itself.
 // tests/fixtures/reminder-plan-cases.json pins both copies.
 function reminderPlan(record, ctx) {
   const held = record.extractionPending === true;
   const thresholds = dueThresholds(record.reminderDaysBefore, ctx.defaultReminderDays);
+  const from = activeSnoozeUntil(record, ctx) ?? ctx.today;
   const reminders = (held ? [] : dueReminderEntries(record, ctx)).flatMap((entry) =>
     thresholds
-      .filter((threshold) => threshold <= entry.daysLeft)
-      .map((threshold) => ({ field: entry.field, date: entry.date, threshold, day: dueAddDays(entry.date, -threshold) })),
+      .map((threshold) => ({ field: entry.field, date: entry.date, threshold, day: dueAddDays(entry.date, -threshold) }))
+      .filter((reminder) => reminder.day >= from),
   );
   return { held, thresholds, reminders };
+}
+
+// ─── Snooze (#914), hand-ported from src/lib/snooze.ts ────────────────────────
+// tests/fixtures/snooze-end-cases.json pins both copies.
+
+const MAX_SNOOZE_DAYS = 366;
+const SNOOZE_PRESETS = [
+  { days: 7, label: "1 week" },
+  { days: 30, label: "30 days" },
+];
+
+// The dates a Snooze is set against: change any of them and the Snooze ends.
+function snoozeKey(record) {
+  const day = (value) => dueDay(value) ?? "";
+  if (record.kind === "contract") return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}`;
+  if (record.kind === "warranty") return `warranty:${day(record.warrantyEndDate)}`;
+  return `vehicle:${day(record.regoExpiry)}:${day(record.insuranceExpiry)}:${day(record.nextServiceDue)}`;
+}
+
+// The day the record comes back while it's Snoozed, else null.
+function activeSnoozeUntil(record, ctx) {
+  if (record.kind === "tenancy") return null;
+  const until = dueDay(record.snoozedUntil);
+  if (!until || !record.snoozedFor || until <= ctx.today) return null;
+  return record.snoozedFor === snoozeKey(record) ? until : null;
+}
+
+function snoozedUntilFor(type, row, ctx = dueContext()) {
+  return SNOOZE_TYPES.includes(type) && !isArchived(row) ? activeSnoozeUntil(dueRecordFor(type, row), ctx) : null;
 }
 
 // ─── Local rows as Due records ────────────────────────────────────────────────
@@ -1658,6 +1703,10 @@ function rowDueDate(value) {
   return dueDay(String(value));
 }
 
+function snoozeFields(row) {
+  return { snoozedUntil: rowDueDate(row.snoozed_until), snoozedFor: row.snoozed_for ?? null };
+}
+
 function contractDueRecord(row) {
   return {
     kind: "contract",
@@ -1667,6 +1716,7 @@ function contractDueRecord(row) {
     status: row.status ?? "ACTIVE",
     reminderDaysBefore: row.reminder_days_before,
     extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    ...snoozeFields(row),
   };
 }
 
@@ -1676,20 +1726,31 @@ function warrantyDueRecord(row) {
     warrantyEndDate: rowDueDate(row.warranty_end_date),
     reminderDaysBefore: row.reminder_days_before,
     extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    ...snoozeFields(row),
   };
 }
 
-// A Covered rego/insurance date goes through vehicleOwnDates (#456/#487): null
-// while the Contract Covers it, or the fixed-term Contract's end once ended.
-function vehicleDueRecordFor(row, today = localTermToday()) {
-  const own = vehicleOwnDates(row, today);
+// As the web's vehicleDueRecord: a rego or insurance date a Contract Covers is
+// named rather than left out, since a Snooze is set against the Vehicle's own
+// dates (#456, #487, #914).
+function vehicleDueRecordFor(row) {
+  const covers = [...COVERED_VEHICLE_COLUMNS].flatMap(([field, column]) => {
+    const cover = vehicleCoverRows(row.id).get(column);
+    return cover ? [{ field, cover }] : [];
+  });
   return {
     kind: "vehicle",
-    regoExpiry: rowDueDate(own.rego_expiry),
-    insuranceExpiry: rowDueDate(own.insurance_expiry),
-    nextServiceDue: rowDueDate(own.next_service_due),
+    regoExpiry: rowDueDate(row.rego_expiry),
+    insuranceExpiry: rowDueDate(row.insurance_expiry),
+    nextServiceDue: rowDueDate(row.next_service_due),
     reminderDaysBefore: row.reminder_days_before,
+    coveredFields: covers.map(({ field }) => field),
+    // A fixed-term Contract just ends, so from then the Vehicle is Overdue.
+    fixedTermCoverEnds: Object.fromEntries(
+      covers.filter(({ cover }) => cover.renewal_type === "FIXED_TERM").map(({ field, cover }) => [field, rowDueDate(cover.end_date)]),
+    ),
     archivedAt: isArchived(row) ? row.archived_at : null,
+    ...snoozeFields(row),
   };
 }
 
@@ -1787,8 +1848,6 @@ function vehicleCoverRows(vehicleId) {
   return new Map(covers.map((cover) => [COVERED_VEHICLE_COLUMNS.get(cover.field), rows.find((row) => row.id === cover.contractId)]));
 }
 
-// The Vehicle's own dates with the Covered ones left out: those are the
-// Contract's to remind about, so the Vehicle has no Due entry for them.
 // The date the Vehicle shows for a field: the Covering Contract's end date, else its own.
 function vehicleDerivedDate(row, field) {
   return vehicleCoverRows(row.id).get(field)?.end_date ?? row[field];
@@ -1804,27 +1863,13 @@ function vehicleDateLine(row, field) {
   return row[field] ? `${date} · Add the ${thing} as a contract to track cost and documents` : date;
 }
 
-// #487 review — a fixed-term Covering Contract just ends (never Due), so once
-// its end date has passed the Vehicle is uncovered and its date is Overdue
-// from that day, as in the web's Due policy (fixedTermCoverEnds).
-function coverEnded(cover, today) {
-  if (!cover || cover.renewal_type !== "FIXED_TERM") return false;
-  const end = rowDueDate(cover.end_date);
-  return end != null && end < today;
-}
-
-function vehicleOwnDates(row, today) {
-  const own = { ...row };
-  for (const [field, cover] of vehicleCoverRows(row.id)) own[field] = coverEnded(cover, today) ? cover.end_date : null;
-  return own;
-}
-
 // Why a record is in Needs attention, split into Due and Housekeeping as on
 // the web (src/lib/needsAttention.ts): the fields of its Due entries, and
-// what needs tidying. Ended Contracts and Lapsed Warranties give neither.
+// what needs tidying. Ended Contracts and Lapsed Warranties give neither, and
+// a Snoozed record only Needs review.
 // tests/fixtures/attention-group-cases.json pins both copies.
 function attentionGroups(record, ctx) {
-  const entries = dueEntries(record, ctx);
+  const entries = activeSnoozeUntil(record, ctx) ? [] : dueEntries(record, ctx);
   return {
     due: entries.filter(isDueEntry).map((entry) => entry.field),
     housekeeping: [
@@ -1857,6 +1902,7 @@ function attentionRowsFor(type, row) {
       label: overdue ? "Overdue" : "Due soon",
       meta: due.map((entry) => entry.label).join(" · "),
       daysLeft: due[0].daysLeft,
+      canSnooze: SNOOZE_TYPES.includes(type),
     });
   }
   if (groups.housekeeping.includes("needs-new-end-date")) {
@@ -2876,7 +2922,7 @@ async function render() {
     help: "Help",
     trash: "Recently deleted documents",
     detail: "Details",
-    form: state.form?.type === "contractRenewal" ? "Renew contract" : state.form?.id ? "Edit record" : "Add record",
+    form: state.form?.type === "contractRenewal" ? "Renew contract" : state.form?.type === "snooze" ? "Snooze" : state.form?.id ? "Edit record" : "Add record",
   };
   viewTitle.textContent = titleMap[route] ?? "Hearth";
   viewKicker.textContent = route === "dashboard" ? "Standalone" : "Private local records";
@@ -3125,21 +3171,22 @@ function calendarEvents() {
   const today = localTermToday();
   const ctx = dueContext();
   const events = [];
-  const add = (date, label, title, type, id, { tone = "neutral", lastDate = date } = {}) => {
+  const add = (date, label, title, type, id, { tone = "neutral", lastDate = date, snoozedUntil = null } = {}) => {
     if (!date) return;
     const days = daysUntil(date);
     const lastDays = daysUntil(lastDate);
     if (days == null || lastDays == null || lastDays < 0) return;
     const inProgress = days < 0;
     const day = String(date).slice(0, 10);
-    events.push({ date: day, sortDate: inProgress ? today : day, inProgress, label, title, type, id, days: Math.max(days, 0), tone: inProgress ? "neutral" : tone });
+    events.push({ date: day, sortDate: inProgress ? today : day, inProgress, label, title, type, id, days: Math.max(days, 0), tone: inProgress ? "neutral" : tone, snoozedUntil });
   };
   const held = (row) => Number(row.extraction_pending ?? 0) === 1;
   const addEntries = (type, row, { open = { type, id: row.id }, title = recordTitle(type, row) } = {}) => {
+    const snoozedUntil = snoozedUntilFor(type, row, ctx);
     for (const entry of dueEntriesFor(type, row, ctx)) {
       if (entry.daysLeft < 0) continue;
       const tone = entry.state === "due-soon" && !held(row) ? "warning" : "neutral";
-      add(entry.date, UPCOMING_LABELS[entry.field] ?? entry.field, title, open.type, open.id, { tone });
+      add(entry.date, UPCOMING_LABELS[entry.field] ?? entry.field, title, open.type, open.id, { tone, snoozedUntil });
     }
   };
   for (const row of cache.contracts) addEntries("contracts", row);
@@ -3176,6 +3223,7 @@ function renderCalendarEvent(event) {
       <div class="badge-row">
         <span class="badge ${escapeAttr(badgeTone)}">${escapeHtml(relative)}</span>
         <span class="badge">${escapeHtml(event.label)}</span>
+        ${event.snoozedUntil ? `<span class="badge">Snoozed until ${escapeHtml(readableDate(event.snoozedUntil))}</span>` : ""}
       </div>
       <h3>${escapeHtml(event.title)}</h3>
       <p class="card-meta">${escapeHtml(when)}</p>
@@ -3276,7 +3324,22 @@ function recordReminderTargets(type, row, kind, ctx = dueContext()) {
   const entries = dueEntries(record, ctx);
   if (entries.length === 0) return [reminderTarget(type, row, kind, null, dateField)];
   const remindable = dueReminderEntries(record, ctx);
-  return entries.map((entry) => reminderTarget(type, row, kind, entry, dateField, remindable.some((candidate) => candidate.field === entry.field)));
+  const targets = entries.map((entry) => reminderTarget(type, row, kind, entry, dateField, remindable.some((candidate) => candidate.field === entry.field)));
+  return pauseWhileSnoozed(targets, activeSnoozeUntil(record, ctx));
+}
+
+// #914 — a Snoozed record's Reminders wait until it's back.
+function pauseWhileSnoozed(targets, until) {
+  if (!until) return targets;
+  return targets.map((target) =>
+    target.health.enabled
+      ? {
+          ...target,
+          snoozed: true,
+          health: { ...target.health, enabled: false, tone: "neutral", label: "Snoozed", summary: `Snoozed: reminders resume on ${readableDate(until)}.`, nextReminderDate: null, sortDate: until },
+        }
+      : target,
+  );
 }
 
 // Record types whose save or delete changes the scheduled local Reminders.
@@ -3303,9 +3366,9 @@ function currentTenancyFor(propertyId) {
 // A Vehicle's rego, insurance and service Reminders, leaving out a date a
 // Covering Contract supplies (#456): that Contract's own Reminder stands in.
 // Once a fixed-term Covering Contract has ended, the Vehicle reminds from
-// its end date again (vehicleOwnDates, #487).
+// its end date again (fixedTermCoverEnds, #487).
 function vehicleReminderTargets(type, row, ctx = dueContext()) {
-  const record = vehicleDueRecordFor(row, ctx.today);
+  const record = vehicleDueRecordFor(row);
   const entries = dueEntries(record, ctx);
   const remindable = dueReminderEntries(record, ctx);
   const covered = vehicleCoverRows(row.id);
@@ -3315,11 +3378,12 @@ function vehicleReminderTargets(type, row, ctx = dueContext()) {
     if (covered.has(field)) return null;
     return reminderTarget(type, row, kind, null, row[field]);
   };
-  return [
+  const targets = [
     target("rego_expiry", "regoExpiry", "Registration"),
     target("insurance_expiry", "insuranceExpiry", "Insurance"),
     target("next_service_due", "nextServiceDue", "Service"),
   ].filter(Boolean);
+  return pauseWhileSnoozed(targets, activeSnoozeUntil(record, ctx));
 }
 
 // A rented Property's current Tenancy, for its lease end (#388). While its
@@ -3497,7 +3561,7 @@ function reminderNotifications() {
 }
 
 function reminderNotificationPlans(target) {
-  if (!target.health.enabled || !target.dueDate) return [];
+  if (!(target.health.enabled || target.snoozed) || !target.dueDate) return [];
   const title = target.title ?? recordTitle(target.type, target.row);
   return reminderPlan(dueRecordFor(target.type, target.row), dueContext())
     .reminders.filter((reminder) => reminder.field === target.entry.field)
@@ -4207,6 +4271,17 @@ function restoreValue(value) {
   throw new Error("The backup contains a value Hearth cannot read.");
 }
 
+// Merge: the Snooze a merged record ends up with (#914). A Snooze changes neither
+// version nor updated_at, so the row that is kept doesn't say which side has it.
+// It's the phone's if that still runs for the record's dates, else the backup's.
+function mergedSnooze(type, record, local, backup) {
+  for (const { snoozed_until, snoozed_for } of [local, backup]) {
+    const until = activeSnoozeUntil(dueRecordFor(type, { ...record, snoozed_until, snoozed_for }), dueContext());
+    if (until) return { snoozed_until: until, snoozed_for };
+  }
+  return null;
+}
+
 // Validates every row and returns the statements that restore them. Merge
 // keeps a row already on this phone when its version is newer.
 async function buildRestoreStatements(tables, mode) {
@@ -4266,9 +4341,10 @@ async function buildRestoreStatements(tables, mode) {
     // phone doesn't have it.
     const versioned = table.columns.includes("version");
     const stamped = table.columns.includes("updated_at");
+    const snoozes = SNOOZE_TYPES.includes(table.table);
     const localRows = new Map();
     if (mode === "merge" && rows.length > 0) {
-      const sql = versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
+      const sql = snoozes ? `SELECT * FROM ${table.table}` : versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
       for (const row of await query(sql)) localRows.set(row.id, row);
     }
     const keepLocal = (row) => {
@@ -4289,8 +4365,13 @@ async function buildRestoreStatements(tables, mode) {
       if (row.storage_key != null && !BackupFormat.isSafeStorageKey(row.storage_key)) {
         throw new Error("The backup contains a document Hearth cannot read.");
       }
+      const local = localRows.get(row.id);
       if (keepLocal(row)) {
         kept += 1;
+        if (snoozes && !local.deleted_at && (Number(local.version) || 0) === (Number(row.version) || 0)) {
+          const snooze = mergedSnooze(table.table, local, local, row);
+          if (snooze) set.push({ statement: `UPDATE ${table.table} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, values: [snooze.snoozed_until, snooze.snoozed_for, row.id] });
+        }
         continue;
       }
       if (row.storage_key != null && !mayUseKey(table, row)) {
@@ -4300,7 +4381,7 @@ async function buildRestoreStatements(tables, mode) {
       // Only the columns the row has: a backup from an older schema has
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
-      const fields = new Map(Object.entries(row));
+      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(table.table, row, local, row) : null) }));
       if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({
@@ -4844,13 +4925,18 @@ function miniCard(title, value, meta) {
 }
 
 function renderAttentionCard(item) {
-  return `
+  const card = `
     <button class="record-card ${item.attention.tone === "danger" ? "danger-card" : item.attention.tone === "warning" ? "warning-card" : ""}" data-open-record="${escapeAttr(item.type)}" data-id="${escapeAttr(item.row.id)}">
       <span class="badge ${escapeAttr(item.attention.tone === "neutral" ? "" : item.attention.tone)}">${escapeHtml(item.attention.label)}</span>
       <h3>${escapeHtml(recordTitle(item.type, item.row))}</h3>
       <p class="card-meta">${escapeHtml(item.attention.meta)}</p>
     </button>
   `;
+  return item.attention.canSnooze ? `<div class="attention-item">${card}${snoozeButton(item.type, item.row)}</div>` : card;
+}
+
+function snoozeButton(type, row) {
+  return `<button type="button" class="secondary" data-snooze-record="${escapeAttr(type)}" data-id="${escapeAttr(row.id)}" aria-label="Snooze ${escapeAttr(recordTitle(type, row))}">Snooze</button>`;
 }
 
 function renderRecords() {
@@ -4989,6 +5075,7 @@ function renderRecordCard(type, row) {
       <div class="badge-row">
         ${attention ? `<span class="badge ${escapeAttr(attention.tone === "neutral" ? "" : attention.tone)}">${escapeHtml(attention.label)}</span>` : ""}
         ${isArchived(row) ? '<span class="badge">Archived</span>' : ""}
+        ${snoozedUntilFor(type, row) ? '<span class="badge">Snoozed</span>' : ""}
         <span class="badge">${docCount} doc${docCount === 1 ? "" : "s"}</span>
       </div>
       <h3>${escapeHtml(recordTitle(type, row))}</h3>
@@ -5070,10 +5157,12 @@ function renderDetail() {
       <p>${escapeHtml(recordMeta(type, row) || "Private standalone record")}</p>
     </section>
     ${renderNeedsReviewBanner(type, row)}
+    ${renderSnoozedNotice(type, row)}
     <section class="card form-card">
       <div class="actions">
         <button class="secondary" data-form-type="${escapeAttr(type)}" data-id="${escapeAttr(id)}">Edit</button>
         ${type === "contracts" && canRenewContract(row) ? `<button class="secondary" data-form-type="contractRenewal" data-id="${escapeAttr(id)}">Renew</button>` : ""}
+        ${attentionRowsFor(type, row).some((attention) => attention.canSnooze) ? snoozeButton(type, row) : ""}
         ${canArchive(type) ? `<button class="secondary" data-archive-record="${escapeAttr(type)}" data-archived="${isArchived(row) ? "0" : "1"}" data-id="${escapeAttr(id)}">${isArchived(row) ? "Restore" : "Archive"}</button>` : ""}
         <button class="secondary danger" data-delete-record="${escapeAttr(type)}" data-id="${escapeAttr(id)}">Delete</button>
       </div>
@@ -5143,6 +5232,19 @@ function renderNeedsReviewBanner(type, row) {
       <p class="card-meta">This mirrors the connected app's extraction confirmation gate. Review the critical fields, then confirm them here.</p>
       <div class="actions">
         <button data-confirm-details="${escapeAttr(type)}" data-id="${escapeAttr(row.id)}">Confirm details</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderSnoozedNotice(type, row) {
+  const until = snoozedUntilFor(type, row);
+  if (!until) return "";
+  return `
+    <section class="record-card">
+      <p>Snoozed until ${escapeHtml(readableDate(until))}. Its reminders resume then.</p>
+      <div class="actions">
+        <button class="secondary" data-unsnooze-record="${escapeAttr(type)}" data-id="${escapeAttr(row.id)}">Unsnooze</button>
       </div>
     </section>
   `;
@@ -5767,6 +5869,7 @@ function renderForm() {
   if (!state.form) return empty("No form selected", "Choose something to add.");
   const type = state.form.type;
   if (type === "contractRenewal") return renderContractRenewalForm(getRecord("contracts", state.form.id));
+  if (type === "snooze") return renderSnoozeForm(state.form.recordType, state.form.id);
   const row = state.form.id ? getRecord(type, state.form.id) : null;
   const title = state.form.id ? `Edit ${typeLabel(type).toLowerCase()}` : `Add ${typeLabel(type).toLowerCase()}`;
   const recordTypesWithoutInlineFiles = new Set(["vehicleItems", "homeItems", "tripSegments", "holdings", "trades"]);
@@ -7517,6 +7620,66 @@ async function renewContract(form) {
   }
 }
 
+function renderSnoozeForm(type, id) {
+  const row = getRecord(type, id);
+  if (!row) return empty("Record not found", "It may have been removed.");
+  const preset = ({ days, label }) => `<button type="button" class="secondary" data-snooze-days="${days}">${escapeHtml(label)}</button>`;
+  return `
+    <form class="form-card" data-snooze-form="${escapeAttr(type)}" data-id="${escapeAttr(id)}">
+      <h2>Snooze ${escapeHtml(recordTitle(type, row))}</h2>
+      <p class="muted">It leaves Needs attention and its reminders pause until then. Renewing it or changing its dates ends the snooze.</p>
+      <div class="actions">${SNOOZE_PRESETS.map(preset).join("")}</div>
+      <div class="field-grid">
+        <label>Or until a date<input name="until" type="date" /></label>
+      </div>
+      <div class="actions">
+        <button type="submit">Snooze until date</button>
+        <button type="button" class="secondary" data-cancel-form>Cancel</button>
+      </div>
+    </form>
+  `;
+}
+
+// Why `until` can't be the day a Snooze ends, as on the web, or null.
+function snoozeRefusal(until, today) {
+  if (!until) return "Choose a date.";
+  const days = dueDaysBetween(today, until);
+  if (days < 1) return "Choose a day after today.";
+  if (days > MAX_SNOOZE_DAYS) return `A snooze can run for a year at most (until ${readableDate(dueAddDays(today, MAX_SNOOZE_DAYS))}).`;
+  return null;
+}
+
+// Snoozes the record until that day, or ends its Snooze when `until` is null.
+// Not an edit, as on the web: updated_at and version stay as they are.
+async function writeSnooze(type, id, until) {
+  const [row] = await query(`SELECT * FROM ${type} WHERE id = ? AND deleted_at IS NULL`, [id]);
+  if (!row) throw new Error("That record no longer exists.");
+  const key = until ? snoozeKey(dueRecordFor(type, row)) : null;
+  await run(`UPDATE ${type} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, [until, key, id]);
+  if (!state.localRemindersEnabled) return true;
+  return syncLocalReminders(false).then(() => true, (error) => {
+    console.warn("Reminders not rescheduled:", error?.message);
+    return false;
+  });
+}
+
+async function snoozeFromForm(form, until) {
+  const refusal = snoozeRefusal(until, localTermToday());
+  if (refusal) throw new Error(refusal);
+  const rescheduled = await writeSnooze(form.dataset.snoozeForm, form.dataset.id, until);
+  const done = `Snoozed until ${readableDate(until)}`;
+  showStandaloneStatus(rescheduled ? `${done}.` : `${done}, but reminders could not be rescheduled.`, rescheduled);
+  state.route = state.backTo ?? "dashboard";
+  state.form = null;
+  await render();
+}
+
+async function unsnoozeRecord(type, id) {
+  const rescheduled = await writeSnooze(type, id, null);
+  showStandaloneStatus(rescheduled ? "Snooze ended." : "Snooze ended, but reminders could not be rescheduled.", rescheduled);
+  await render();
+}
+
 async function confirmDetails(type, id) {
   const table = type === "contracts" ? "contracts" : type === "products" ? "products" : null;
   if (!table) return;
@@ -7617,6 +7780,11 @@ function openForm(type, id = "", parentId = "", defaultCategory = "") {
   state.backTo = state.route === "detail" ? "detail" : state.route;
   state.route = "form";
   render().catch((error) => showStandaloneStatus(error.message || "Could not open form."));
+}
+
+function openSnoozeForm(type, id) {
+  openForm("snooze", id);
+  state.form.recordType = type;
 }
 
 $("choose-standalone").addEventListener("click", async () => {
@@ -7966,6 +8134,19 @@ mobileView.addEventListener("click", async (event) => {
     await confirmDetails(button.dataset.confirmDetails, button.dataset.id);
     return;
   }
+  if (button.dataset.snoozeRecord) {
+    openSnoozeForm(button.dataset.snoozeRecord, button.dataset.id);
+    return;
+  }
+  if (button.dataset.snoozeDays) {
+    const until = dueAddDays(localTermToday(), Number(button.dataset.snoozeDays));
+    await snoozeFromForm(button.closest("form"), until).catch((error) => showStandaloneStatus(error.message || "Could not snooze."));
+    return;
+  }
+  if (button.dataset.unsnoozeRecord) {
+    await unsnoozeRecord(button.dataset.unsnoozeRecord, button.dataset.id).catch((error) => showStandaloneStatus(error.message || "Could not end the snooze."));
+    return;
+  }
   if (button.dataset.cancelForm !== undefined) {
     goBack();
     return;
@@ -8078,6 +8259,10 @@ mobileView.addEventListener("submit", async (event) => {
   try {
     if (form.dataset.saveType) {
       await saveForm(form);
+      return;
+    }
+    if (form.dataset.snoozeForm) {
+      await snoozeFromForm(form, dueDay(fieldValue(form, "until")));
       return;
     }
     if (form.dataset.attachOwnerType) {

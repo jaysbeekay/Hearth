@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
 - **Phone app: optional app lock in standalone mode** (#841). Turn it on in
   Settings to have Hearth ask for your face, fingerprint or phone's passcode
   when it opens, and again after a minute in the background. While it is on,
