@@ -1,10 +1,9 @@
 import { Timestamp } from "@/components/Timestamp";
 import { FileText, History } from "lucide-react";
 import { setDocumentImportantAction } from "@/lib/actions/documents";
-import { DocumentDeleteButton } from "@/components/DocumentDeleteButton";
 import { DocumentLink } from "@/components/DocumentLink";
 import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
-import { DocumentShareButton } from "@/components/DocumentShareButton";
+import { DocumentRowMenu } from "@/components/DocumentRowMenu";
 import { DocumentThumbnail } from "@/components/DocumentThumbnail";
 import { DocumentTypeSelect } from "@/components/DocumentTypeSelect";
 import { ImportantToggle } from "@/components/ImportantToggle";
@@ -21,8 +20,8 @@ import { humanFileSize } from "@/lib/utils";
 import { Pill } from "@/components/ui/Pill";
 
 // #397 — the one Document list, for every kind of record. Each Document
-// shows its type, a star, a preview where the browser can show the file,
-// and a delete to Trash with Undo; re-uploads are grouped under the latest
+// shows its type, a star, a preview where the browser can show the file, and
+// a ⋮ menu with Share and a delete to Trash with Undo (#795); re-uploads are grouped under the latest
 // version (#206). A server component, so the page (and its offline copy)
 // renders the list without a client fetch.
 
@@ -116,7 +115,7 @@ export function DocumentList({
                     )}
                   </span>
                 </DocumentLink>
-                <div className="flex flex-wrap items-center @xl:shrink-0">
+                <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                   {/* #405 — the type is set here, outside the file link, so an
                       "Add document" upload can be typed afterwards. A Warranty
                       Document's type is fixed at upload (it drives the hero photo). */}
@@ -137,9 +136,15 @@ export function DocumentList({
                     typeLabel={documentTypeLabel(doc, productKind(doc))}
                     ownerName={ownerName}
                   />
-                  <DocumentShareButton documentId={doc.id} href={href} filename={doc.filename} mimeType={doc.mimeType} />
                   {star(doc)}
-                  <DocumentDeleteButton kind={kind} documentId={doc.id} ownerId={ownerId} filename={doc.filename} />
+                  <DocumentRowMenu
+                    kind={kind}
+                    ownerId={ownerId}
+                    documentId={doc.id}
+                    href={href}
+                    filename={doc.filename}
+                    mimeType={doc.mimeType}
+                  />
                 </div>
               </div>
 
@@ -165,7 +170,7 @@ export function DocumentList({
                           <TypePill label={documentTypeLabel(v, productKind(v))} />
                         </span>
                       </DocumentLink>
-                      <div className="flex flex-wrap items-center @xl:shrink-0">
+                      <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                         <DocumentPreviewButton
                           documentId={v.id}
                           href={documentFileHref(v.id)}
@@ -174,14 +179,15 @@ export function DocumentList({
                           typeLabel={documentTypeLabel(v, productKind(v))}
                           ownerName={ownerName}
                         />
-                        <DocumentShareButton
+                        {olderVersionShowsStar(v) && star(v)}
+                        <DocumentRowMenu
+                          kind={kind}
+                          ownerId={ownerId}
                           documentId={v.id}
                           href={documentFileHref(v.id)}
                           filename={v.filename}
                           mimeType={v.mimeType}
                         />
-                        {olderVersionShowsStar(v) && star(v)}
-                        <DocumentDeleteButton kind={kind} documentId={v.id} ownerId={ownerId} filename={v.filename} />
                       </div>
                     </li>
                   ))}

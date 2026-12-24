@@ -32,9 +32,9 @@ export function PropertyCard({
       </div>
 
       {property._count != null && (
-        <div className="mt-3 flex items-center justify-between text-sm text-muted">
-          <span>{linkedCount} linked</span>
-          <span>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted">
+          <span className="whitespace-nowrap">{linkedCount} linked</span>
+          <span className="whitespace-nowrap">
             {property._count.items} {property._count.items === 1 ? "maintenance record" : "maintenance records"}
           </span>
         </div>

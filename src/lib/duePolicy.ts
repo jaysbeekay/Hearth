@@ -266,7 +266,7 @@ function upcomingVerb(key: DatedLabelKey): string {
     case "ends":
       return "Ends";
     case "regoDue":
-      return "Rego due";
+      return "Registration due";
     case "insuranceDue":
       return "Insurance due";
     case "serviceDue":
@@ -290,7 +290,7 @@ export function renderDueLabel(label: DueLabel, format: DueLabelFormat = PLAIN_D
     case "expiredAgo":
       return `Expired ${ago(label.days)}`;
     case "regoExpiredAgo":
-      return `Rego expired ${ago(label.days)}`;
+      return `Registration expired ${ago(label.days)}`;
     case "insuranceExpiredAgo":
       return `Insurance expired ${ago(label.days)}`;
     case "serviceOverdue":

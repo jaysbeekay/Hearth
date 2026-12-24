@@ -114,6 +114,25 @@ test("assistant side panel opens beside any page, chats, and remembers open/clos
 
 // #617 — under reduced motion the chat jumps to the newest message instead of
 // scrolling smoothly. Records the behaviour every scrollTo asks for.
+test("the Assistant's message box is 16px on a touch screen, so iOS doesn't zoom (#790)", async ({ page, browser }) => {
+  const mock = await startMockOllama();
+  try {
+    await configureMockAssistant(page, mock.url);
+    const phone = await browser.newContext({
+      storageState: ADMIN_AUTH_FILE,
+      viewport: { width: 375, height: 812 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touch = await phone.newPage();
+    await touch.goto("/assistant");
+    await expect(touch.locator("main textarea")).toHaveCSS("font-size", "16px");
+    await phone.close();
+  } finally {
+    await mock.close();
+  }
+});
+
 test("the chat scrolls instantly under reduced motion", async ({ page }) => {
   const mock = await startMockOllama();
   try {
@@ -140,6 +159,50 @@ test("the chat scrolls instantly under reduced motion", async ({ page }) => {
     const behaviors = await page.evaluate(() => (window as unknown as { __scrollBehaviors: string[] }).__scrollBehaviors);
     expect(behaviors.length).toBeGreaterThan(0);
     expect(behaviors).not.toContain("smooth");
+  } finally {
+    await mock.close();
+  }
+});
+
+// #772 — the list grid picked its columns from the window width, so with the
+// panel open at 1280px three cards shared about 600px and titles and
+// providers were cut to one letter.
+test("list cards stay readable with the assistant panel open (#772)", async ({ page }) => {
+  const mock = await startMockOllama();
+  try {
+    await configureMockAssistant(page, mock.url);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    const title = `Panel Width Contract ${Date.now()}`;
+    await page.goto("/contracts/new");
+    await page.locator("#title").fill(title);
+    await page.locator("#category").selectOption("OTHER");
+    await page.locator("#provider").fill("Panel Width Provider");
+    await page.locator("#endDate").fill("2027-02-14");
+    await Promise.all([
+      page.waitForURL(/\/contracts\/(?!new$)[^/]+$/),
+      page.locator("main button[type=submit]").click(),
+    ]);
+
+    await page.goto("/contracts");
+    const panel = page.getByRole("complementary", { name: "Assistant" });
+    if (await panel.isVisible()) await panel.getByRole("button", { name: "Close assistant panel" }).click();
+    await expect(panel).toHaveCount(0);
+
+    const name = page.getByRole("link", { name: new RegExp(title) }).locator("p.truncate.font-medium");
+    await expect(name).toBeVisible();
+    const closedWidth = (await name.boundingBox())!.width;
+
+    await page.getByRole("button", { name: "Open assistant panel" }).click();
+    await expect(panel).toBeVisible();
+    // About as much room for the title as with the panel closed, not one
+    // letter and an ellipsis.
+    const openWidth = (await name.boundingBox())!.width;
+    expect(openWidth).toBeGreaterThan(100);
+    expect(openWidth).toBeGreaterThanOrEqual(closedWidth * 0.85);
+
+    await panel.getByRole("button", { name: "Close assistant panel" }).click();
+    await expect(panel).toHaveCount(0);
   } finally {
     await mock.close();
   }

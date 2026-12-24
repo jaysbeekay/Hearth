@@ -11,6 +11,7 @@ import {
   changePasswordSchema,
   createUserSchema,
   createUserWithPasswordSchema,
+  deleteOwnAccountSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -38,6 +39,7 @@ import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
+import { findOtherAdmin, LastAdminError, removeMember } from "@/lib/removeMember";
 import { safeCallbackPath } from "@/lib/callbackUrl";
 import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
@@ -79,12 +81,15 @@ export async function setupAdmin(
     return { error: "Setup has already been completed." };
   }
 
+  // Shown again after a refusal, so the form doesn't go back to the suggestion.
+  const values = formDataToStringValues(formData, ["currency"]);
+
   // A server exposed to the network before anyone has registered is claimable
   // by whoever reaches /setup first. Setting SETUP_TOKEN closes that window.
   if (isSetupTokenRequired()) {
     const provided = formData.get("setupToken");
     if (typeof provided !== "string" || !secretsMatch(provided, env.setupToken)) {
-      return { error: "Invalid setup token." };
+      return { error: "Invalid setup token.", values };
     }
   }
 
@@ -92,9 +97,10 @@ export async function setupAdmin(
     name: formData.get("name"),
     email: formData.get("email"),
     password: formData.get("password"),
+    currency: formData.get("currency"),
   });
   if (!parsed.success) {
-    return { ...issueState(parsed.error) };
+    return { ...issueState(parsed.error), values };
   }
 
   const selectedModules = formData
@@ -120,7 +126,12 @@ export async function setupAdmin(
           email: parsed.data.email,
           passwordHash,
           role: "ADMIN",
+          preferredCurrency: parsed.data.currency,
         },
+      });
+
+      await tx.appSetting.create({
+        data: { key: "household.currency", value: parsed.data.currency },
       });
 
       if (selectedModules.length > 0) {
@@ -378,25 +389,70 @@ export async function deleteUser(userId: string): Promise<ActionState> {
     return { error: "You can't remove your own account." };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
-      return { error: "At least one admin must remain." };
-    }
+  let removed: Awaited<ReturnType<typeof removeMember>>;
+  try {
+    removed = await removeMember(userId);
+  } catch (error) {
+    if (error instanceof LastAdminError) return { error: "At least one admin must remain." };
+    throw error;
   }
+  if (!removed) return { error: "User not found." };
 
-  await prisma.user.delete({ where: { id: userId } });
   await logSecurityEvent({
     type: "USER_DELETED",
     userId,
-    email: target.email,
+    email: removed.email,
     detail: `deleted by ${session.user.id}`,
   });
   revalidatePath("/settings/users");
   return { success: "User removed." };
+}
+
+/**
+ * #836 — a member deletes their own account. Open to every role, READONLY
+ * included: it changes the member's own account, not the household's records.
+ */
+export async function deleteOwnAccount(
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+
+  const parsed = deleteOwnAccountSchema.safeParse({ password: formData.get("password") });
+  if (!parsed.success) return { ...issueState(parsed.error) };
+
+  const userId = session.user.id;
+  const confirmation = await confirmCurrentPassword(
+    userId,
+    parsed.data.password,
+    await headers(),
+    "delete your account",
+  );
+  if (!confirmation.ok) return { error: confirmation.error };
+
+  let removed: Awaited<ReturnType<typeof removeMember>>;
+  try {
+    removed = await removeMember(userId);
+  } catch (error) {
+    if (error instanceof LastAdminError) {
+      return { error: "You're the only admin. Make someone else an admin first, then delete your account." };
+    }
+    throw error;
+  }
+  if (removed) {
+    await logSecurityEvent({
+      type: "USER_DELETED",
+      userId,
+      email: removed.email,
+      detail: "deleted their own account",
+    });
+  }
+
+  // Every other device is signed out by the row being gone (the jwt callback
+  // in src/lib/auth.ts); this one also drops its cookie.
+  await signOut({ redirect: false });
+  return { success: "Your account was deleted." };
 }
 
 export async function updateMemberRole(
@@ -417,27 +473,29 @@ export async function updateMemberRole(
     return { ...issueState(parsed.error) };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN" && parsed.data.role !== "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
+  // One transaction, so an admin deleting their own account at the same
+  // moment can't be the one this check counts on (#836).
+  const { role } = parsed.data;
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN" && role !== "ADMIN" && !(await findOtherAdmin(tx, userId))) {
       return { error: "At least one admin must remain." };
     }
-  }
-
-  // A demotion has to take effect immediately, not whenever the target's JWT
-  // happens to expire — their token carries the old role until reissued.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { role: parsed.data.role, sessionVersion: { increment: 1 } },
+    // A demotion has to take effect immediately, not whenever the target's JWT
+    // happens to expire — their token carries the old role until reissued.
+    await tx.user.update({
+      where: { id: userId },
+      data: { role, sessionVersion: { increment: 1 } },
+    });
+    return { email: target.email };
   });
+  if (result.error !== undefined) return { error: result.error };
   await logSecurityEvent({
     type: "ROLE_CHANGED",
     userId,
-    email: target.email,
-    detail: `role → ${parsed.data.role} (by ${session.user.id})`,
+    email: result.email,
+    detail: `role → ${role} (by ${session.user.id})`,
   });
   revalidatePath("/settings/users");
   return { success: "Role updated." };
@@ -665,6 +723,13 @@ export async function requestPasswordReset(
     await logResetRequest(user.email, address, "SMTP is not configured; nothing sent", user.id);
     return { success: GENERIC_RESET_MESSAGE };
   }
+  // Without APP_URL the link would point at http://localhost:3000, which
+  // opens nothing on the user's own device (#227, #773). The page hides its
+  // form then too.
+  if (!isAppUrlConfigured()) {
+    await logResetRequest(user.email, address, "APP_URL is not set; nothing sent", user.id);
+    return { success: GENERIC_RESET_MESSAGE };
+  }
 
   const token = generateToken();
   await prisma.passwordResetToken.create({
@@ -674,20 +739,11 @@ export async function requestPasswordReset(
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     },
   });
-  // env.appUrl falls back to http://localhost:3000, so this always builds.
+  // APP_URL is set (checked above), so this always builds.
   const resetUrl = buildConfiguredAppUrl(env.appUrl, `/reset-password/${token}`)!;
   try {
     await sendPasswordResetEmail(user.email, resetUrl);
-    await logResetRequest(
-      user.email,
-      address,
-      // #227: without APP_URL the link falls back to http://localhost:3000,
-      // which is broken for anyone not on the server itself.
-      isAppUrlConfigured()
-        ? "Reset email handed to the SMTP server"
-        : "Reset email sent, but APP_URL is not set so its link points at localhost",
-      user.id,
-    );
+    await logResetRequest(user.email, address, "Reset email handed to the SMTP server", user.id);
   } catch (error) {
     // The response stays identical whether or not the account exists, so the
     // failure is only visible to admins: in Settings > Security and the

@@ -11,7 +11,7 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { inTrashLabel } from "@/lib/trashWording";
 
-export const metadata: Metadata = { title: "Edit Item" };
+export const metadata: Metadata = { title: "Edit item" };
 
 export default async function EditInventoryItemPage({
   params,

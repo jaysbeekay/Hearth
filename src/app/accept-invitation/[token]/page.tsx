@@ -5,7 +5,7 @@ import { hashToken } from "@/lib/crypto";
 import { AcceptInvitationForm } from "@/components/AcceptInvitationForm";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { inlineLinkClass } from "@/lib/ui";
+import { inlineLinkClass, centeredPageClass, tapAreaClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Accept invitation" };
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function AcceptInvitationPage({
   const valid = isTokenValid(inviteToken);
 
   return (
-    <div className="flex flex-1 items-center justify-center px-4 py-8">
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Welcome to Hearth</h1>
@@ -51,12 +51,12 @@ export default async function AcceptInvitationPage({
           </Card>
         ) : (
           <p className="text-center text-sm text-muted">
-            <Link href="/login" className={inlineLinkClass}>
+            <Link href="/login" className={`${inlineLinkClass} ${tapAreaClass}`}>
               Back to sign in
             </Link>
           </p>
         )}
       </PageShell>
-    </div>
+    </main>
   );
 }

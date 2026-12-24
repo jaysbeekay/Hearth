@@ -9,6 +9,7 @@ import {
   type TenancyDueRow,
   type VehicleDueRow,
 } from "@/lib/dueRecords";
+import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
 
@@ -41,16 +42,19 @@ export interface AttentionItem {
   href: string;
   /** Absent when there's nothing to do but know about it (an expiring warranty). */
   action?: AttentionAction;
+  /** #793 — offered to read-only members too: its action isn't a write. */
+  forEveryone?: boolean;
   /** #357 — shown as a small badge, never as the row's main action. */
   noDocument?: boolean;
   /**
-   * Whether this item can also be marked cancelled directly from the queue —
-   * true only for overdue contracts. Kept as a flag rather than a bound
+   * The Contract this row can also mark cancelled directly from the queue,
+   * set only on overdue Contract rows. Kept as an id rather than a bound
    * action here: this module stays data-only, and the rendering component
-   * binds `setContractStatus` itself using `id`, the same server action the
-   * contract detail page's own "Mark as cancelled" button uses.
+   * binds `setContractStatus` itself, the same server action the contract
+   * detail page's own "Mark as cancelled" button uses. Not `id`, which is
+   * the row's (#651).
    */
-  canMarkCancelled?: boolean;
+  cancelContractId?: string;
   /** Short status pill shown instead of/alongside the expiry badge — e.g. "Not configured", "Needs review", "Reminder failed" (#200/#201). */
   badge?: string;
   /**
@@ -98,7 +102,8 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
       }
       if (!isDue(entry)) continue;
       items.push({
-        id: contract.id,
+        // #651: one row per Due entry, so the entry is part of its key.
+        id: `${contract.id}-${entry.field}`,
         kind: "contract",
         group: "due",
         title: contract.title,
@@ -106,7 +111,7 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
         entry,
         href: `/contracts/${contract.id}`,
         // An end date opens the Renew form (#353), and an Expired Contract
-        // also offers Cancel beside it (canMarkCancelled). A notice deadline
+        // also offers Cancel beside it (cancelContractId). A notice deadline
         // is a choice between letting it renew and cancelling, so it opens
         // the detail page, whose banner has both. A fixed-term Contract is
         // meant to end, so there's nothing to renew: like an expiring
@@ -118,7 +123,7 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
               ? { label: "Renew", href: renewHref }
               : { label: "Renew or cancel", href: `/contracts/${contract.id}` },
         noDocument: contract._count.documents === 0,
-        canMarkCancelled: entry.state === "overdue",
+        cancelContractId: entry.state === "overdue" ? contract.id : undefined,
         snooze: { kind: "contract", recordId: contract.id },
       });
     }
@@ -242,16 +247,49 @@ export function buildTenancyAttentionItems(tenancies: AttentionTenancy[], ctx: D
   return items;
 }
 
+function attentionTenancy({ propertyId, propertyLabel, tenancy }: DueTenancy): AttentionTenancy {
+  return {
+    propertyId,
+    propertyLabel,
+    agreementId: tenancy.id,
+    tenantName: tenancy.tenantName,
+    leaseEnd: tenancy.leaseEnd,
+    reminderDaysBefore: tenancy.reminderDaysBefore,
+    contract: tenancy.contract,
+  };
+}
+
+/** The loaded Due records' rows by kind, as the builders here take them (#674). */
+export function attentionRows(records: LoadedDueRecord[]) {
+  return {
+    contracts: records.flatMap((r) => (r.kind === "contract" ? [r.row] : [])),
+    products: records.flatMap((r) => (r.kind === "warranty" ? [r.row] : [])),
+    vehicles: records.flatMap((r) => (r.kind === "vehicle" ? [r.row] : [])),
+    tenancies: records.flatMap((r) => (r.kind === "tenancy" ? [attentionTenancy(r.row)] : [])),
+  };
+}
+
+/** Every row a Due entry gives, for the dashboard and Search's suggestions: Due ones, and a passed date that needs a new one. */
+export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext): AttentionItem[] {
+  return [
+    ...buildContractAttentionItems(rows.contracts, ctx),
+    ...buildWarrantyAttentionItems(rows.products, ctx),
+    ...buildVehicleAttentionItems(rows.vehicles, ctx),
+    ...buildTenancyAttentionItems(rows.tenancies, ctx),
+  ];
+}
+
 export function buildReminderNudgeItem(): AttentionItem {
   return {
     id: "system-reminders",
     kind: "system",
     group: "housekeeping",
-    title: "Reminders aren't configured",
-    subtitle: "Get a notification on this device, an email or an ntfy message before things come due.",
+    title: "Household reminders aren't set up",
+    subtitle: "Get a notification on this device or an email before things come due.",
     href: "/reminders",
     action: { label: "Turn on reminders", href: "/reminders" },
     badge: "Not configured",
+    forEveryone: true,
   };
 }
 
@@ -423,11 +461,23 @@ export function buildInboxItem(inboxCount: number): AttentionItem[] {
 // src/lib/recordFilters.ts and linking to the list filtered by the same rule.
 // A Contract's cost with no billing frequency (#303) is one of its key
 // details rather than a row of its own.
-export function buildMissingDetailsItems(counts: {
-  contracts: number;
-  warranties: number;
-  vehicles?: number;
-}): AttentionItem[] {
+/** #793 — "No end date" for one record, "3 with no end date, 1 with no billing frequency" for several. */
+function missingPartsText(records: number, parts: string[]): string {
+  const counts = new Map<string, number>();
+  for (const part of parts) counts.set(part, (counts.get(part) ?? 0) + 1);
+  const named = [...counts].map(([part, count]) => {
+    const missing = part.replace(/^No /, "no ");
+    return records === 1 ? missing : `${count} with ${missing}`;
+  });
+  const text = records === 1 ? named.join(" and ") : named.join(", ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
+/** `parts`: what each counted record is missing (contractMissingParts, productMissingParts), all together. */
+export function buildMissingDetailsItems(
+  counts: { contracts: number; warranties: number; vehicles?: number },
+  parts: { contracts: string[]; warranties: string[] },
+): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (counts.contracts > 0) {
     const href = listHref("/contracts", { missingDetails: true });
@@ -436,7 +486,7 @@ export function buildMissingDetailsItems(counts: {
       kind: "contract",
       group: "housekeeping",
       title: `${plural(counts.contracts, "contract is", "contracts are")} missing key details`,
-      subtitle: "No end date, or a cost with no billing frequency.",
+      subtitle: missingPartsText(counts.contracts, parts.contracts),
       href,
       action: { label: "Fill in", href },
     });
@@ -448,7 +498,7 @@ export function buildMissingDetailsItems(counts: {
       kind: "warranty",
       group: "housekeeping",
       title: `${plural(counts.warranties, "warranty is", "warranties are")} missing key details`,
-      subtitle: "No end date, or no serial number or barcode.",
+      subtitle: missingPartsText(counts.warranties, parts.warranties),
       href,
       action: { label: "Fill in", href },
     });

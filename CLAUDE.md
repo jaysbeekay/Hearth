@@ -176,12 +176,24 @@ encrypts it (AES-256-GCM, `ENCRYPTION_KEY`), then `s3.ts`/`sftp.ts` upload to wh
 destinations are configured; `scheduler.ts` runs this on `BACKUP_CRON_SCHEDULE` and prunes
 past `BACKUP_RETENTION_COUNT`. Also triggerable from Settings (admin) or `POST /api/backup`.
 
-**MCP server** (`src/lib/mcp/server.ts`, mounted at `/api/mcp`): read-only tools
-(`list_contracts`, `get_contract`, `search_contracts`, `upcoming_renewals`,
-`spend_summary`, `whats_due`) for LLM agents to query household data. The queries live in
-`src/lib/domainQueries.ts`, shared with the Assistant's read tools. Gated on `MCP_TOKEN`
-(`Authorization: Bearer` — endpoint 404s if unset, same pattern as `CRON_SECRET`). Never
-add a write tool here or return credentials/raw document bytes.
+**MCP server** (`src/lib/mcp/server.ts`, mounted at `/api/mcp`): tools for LLM agents to
+query household data. Gated on `MCP_TOKEN`, or `MCP_TOKENS` for one revocable
+`label:token` pair per client (`Authorization: Bearer`; the endpoint 404s if neither is
+set, same pattern as `CRON_SECRET`), and rate-limited.
+- Read-only, always on: `list_contracts`, `get_contract`, `search_contracts`,
+  `upcoming_renewals`, `spend_summary`, `whats_due`, `list_products`.
+- Read-only, only while their module is enabled: `list_trips` (TRAVEL), `list_vehicles`
+  (VEHICLES), `list_properties` (HOME), `list_inventory_items` (INVENTORY), `net_worth`
+  (WEALTH).
+- Import proposals, only for token labels in `MCP_IMPORT_LABELS`:
+  `propose_import_contract`, `propose_import_product`, `propose_import_inventory_item`
+  (INVENTORY). These validate against the form's schema and stage an
+  `McpImportProposal` (`src/lib/mcp/imports.ts`); nothing is written until a household
+  member approves it in Documents → Imports.
+
+The read queries live in `src/lib/domainQueries.ts`, shared with the Assistant's read
+tools. Never add a tool that writes a record directly (staged proposals only), and never
+return credentials or raw document bytes.
 
 **Wealth module** (`src/lib/wealth.ts`, `src/lib/prices.ts`): live price feeds from Yahoo
 Finance (equities) and CoinGecko (crypto), cached and refreshed every 15 min. Cost basis is
@@ -221,9 +233,15 @@ cap:sync`. Two runtime modes, chosen at first launch:
 
 Because this shell duplicates app logic by hand rather than sharing code with `src/`, a
 change to a shared concept (a new field, a new module, a new record type) needs a matching
-update in `ios-shell/www/app.js` to keep the standalone shell in sync — `npm run
-test:mobile-packages` checks native dependency/config sync but not feature parity, so treat
-shell parity as a manual review item on any cross-cutting change. `CHANGELOG.md` entries for
+update in `ios-shell/www/app.js` to keep the standalone shell in sync. For the rules it
+ports, the parity check is the shared case files, `tests/fixtures/*-cases.json` (Due policy,
+Covers, Missing key details, Reminder plan, Due versus Housekeeping): each runs against `src`
+in Vitest and against the shell in `npm run test:standalone`. The Snooze end cases run against
+`src` only, since the shell has no Snooze; the standalone suite fails if it gains a snooze
+function, so its cases get run there too. Change a rule's case file with the rule, and add a
+file (plus its line in `tests/unit/sharedRuleCases.test.ts`) when porting another. `npm run
+test:mobile-packages` checks native dependency/config sync but not feature parity, so
+anything without a case file is still a manual review item. `CHANGELOG.md` entries for
 shell sync changes are how past parity work has been tracked.
 
 **Env config** (`src/lib/env.ts`, `.env.example`): almost every optional feature

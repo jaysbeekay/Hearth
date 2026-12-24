@@ -58,7 +58,7 @@ const { POST: cronPOST } = await import("@/app/api/cron/route");
 const { extractTextDetailed, getExtractionCapabilities } = await import("@/lib/documents/textExtraction");
 const { queueDocumentExtraction } = await import("@/lib/documents/queueExtraction");
 const { runDocumentTextBackfill } = await import("@/lib/documents/documentText");
-const { documentStoreFor } = await import("@/lib/storage");
+const { documentStoreFor, saveInboxDocument } = await import("@/lib/storage");
 
 const OPT_IN_MODULES: ModuleKey[] = ["TRAVEL", "HOME", "VEHICLES", "INVENTORY", "WEALTH"];
 
@@ -440,6 +440,183 @@ describe("Extraction on upload", () => {
     expect(extractTextDetailed).not.toHaveBeenCalled();
     const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
     expect(ocr.map((j) => [j.status, j.attempts, j.lastError])).toEqual([["DONE", 1, null]]);
+  });
+});
+
+// #679 — Contract and Product Documents record their extracted text
+// through the Document command, like every other Document write. A purged
+// one finishes its job quietly, as the kinds above do, instead of failing
+// three times over a file that's gone.
+describe("Contract and Product Document extraction (#679)", () => {
+  async function contract() {
+    return db.prisma.contract.create({
+      data: { title: "Broadband", category: "OTHER", provider: "ISP", renewalType: "FIXED_TERM", createdById: actorId },
+    });
+  }
+  async function product() {
+    return db.prisma.product.create({ data: { description: "TV", createdById: actorId } });
+  }
+
+  it("stores a Contract Document's text", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("early termination fee") });
+    await drainJobs();
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "early termination fee"]);
+  });
+
+  it("stores a Product invoice's text", async () => {
+    const p = await product();
+    const doc = await addDocumentCommand("PRODUCT", p.id, { file: pdf("model 55X90L"), productKind: "INVOICE" });
+    await drainJobs();
+    const row = await db.prisma.productDocument.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "model 55X90L"]);
+  });
+
+  it("reads the file the Document row names, not a stale name in the job", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("cooling-off period") });
+    const job = await db.prisma.backgroundJob.findFirstOrThrow({ where: { type: "OCR_DOCUMENT" } });
+    const payload = { ...JSON.parse(job.payload), storedName: "not-the-file.pdf" };
+    await db.prisma.backgroundJob.update({ where: { id: job.id }, data: { payload: JSON.stringify(payload) } });
+
+    await drainJobs();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "cooling-off period"]);
+  });
+
+  it.each([
+    ["CONTRACT", contract, (id: string) => db.prisma.document.update({ where: { id }, data: { deletedAt: new Date() } })],
+    ["PRODUCT", product, (id: string) => db.prisma.productDocument.update({ where: { id }, data: { deletedAt: new Date() } })],
+  ] as const)("finishes quietly when a %s Document was purged before its turn", async (kind, owner, trash) => {
+    const o = await owner();
+    const doc = await addDocumentCommand(kind, o.id, { file: pdf("gone"), productKind: "INVOICE" });
+    await trash(doc.id);
+    await purgeDocument(kind, doc.id);
+
+    await drainJobs();
+
+    const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+    expect(ocr.map((j) => [j.status, j.attempts, j.lastError])).toEqual([["DONE", 1, null]]);
+  });
+
+  // #763 — a job that used its last attempt leaves the Document FAILED, as
+  // the other kinds do, instead of PENDING with nothing queued for it.
+  // Here the row names a file that isn't on disk, as after a half-restored backup.
+  it.each(["CONTRACT", "PRODUCT"] as const)(
+    "marks a %s Document FAILED once its file couldn't be read three times",
+    async (kind) => {
+      const o = kind === "CONTRACT" ? await contract() : await product();
+      const doc = await addDocumentCommand(kind, o.id, { file: pdf("missing"), productKind: "INVOICE" });
+      const args = { where: { id: doc.id }, data: { storedName: "not-on-disk.pdf" } };
+      const row = kind === "CONTRACT" ? await db.prisma.document.update(args) : await db.prisma.productDocument.update(args);
+      expect(row.extractionStatus).toBe("PENDING");
+
+      await drainJobsOverTime();
+
+      const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+      expect(ocr.map((j) => [j.status, j.attempts])).toEqual([["FAILED", 3]]);
+      const read = { where: { id: doc.id } };
+      const after =
+        kind === "CONTRACT" ? await db.prisma.document.findUniqueOrThrow(read) : await db.prisma.productDocument.findUniqueOrThrow(read);
+      expect(after.extractionStatus).toBe("FAILED");
+    },
+  );
+
+  // #767 review: the staged Item copy can't be resynced when the file is
+  // missing, so giving up writes its status directly.
+  it("marks a Product Document's staged Item copy FAILED too when its file is missing", async () => {
+    const p = await product();
+    await db.prisma.item.create({ data: { description: "TV", createdById: actorId, legacyProductId: p.id } });
+    const doc = await addDocumentCommand("PRODUCT", p.id, { file: pdf("missing"), productKind: "INVOICE" });
+    const staged = { sourceKind: "PRODUCT", sourceDocumentId: doc.id };
+    expect((await db.prisma.itemDocument.findFirstOrThrow({ where: staged })).extractionStatus).toBe("PENDING");
+    await db.prisma.productDocument.update({ where: { id: doc.id }, data: { storedName: "not-on-disk.pdf" } });
+
+    await drainJobsOverTime();
+
+    expect((await db.prisma.productDocument.findUniqueOrThrow({ where: { id: doc.id } })).extractionStatus).toBe("FAILED");
+    expect((await db.prisma.itemDocument.findFirstOrThrow({ where: staged })).extractionStatus).toBe("FAILED");
+  });
+
+  it("marks a Contract Document FAILED when its last attempt's lease runs out", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("lease") });
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect(row.extractionStatus).toBe("FAILED");
+  });
+
+  it("leaves a Contract Document that finished on an earlier run as it is", async () => {
+    const c = await contract();
+    const doc = await addDocumentCommand("CONTRACT", c.id, { file: pdf("done already") });
+    await drainJobs();
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    const row = await db.prisma.document.findUniqueOrThrow({ where: { id: doc.id } });
+    expect([row.extractionStatus, row.extractedText]).toEqual(["COMPLETED", "done already"]);
+  });
+
+  // Sibling of #763: an Inbox Document's job settles it the same way.
+  it("marks an Inbox Document FAILED once its file couldn't be read three times", async () => {
+    const row = await db.prisma.inboxDocument.create({
+      data: { filename: "scan.pdf", storedName: "not-on-disk.pdf", mimeType: "application/pdf", size: 10, uploadedById: actorId },
+    });
+    await queueDocumentExtraction({ kind: "inbox", id: row.id, storedName: row.storedName, mimeType: row.mimeType });
+
+    await drainJobsOverTime();
+
+    const ocr = await db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
+    expect(ocr.map((j) => [j.status, j.attempts])).toEqual([["FAILED", 3]]);
+    expect((await db.prisma.inboxDocument.findUniqueOrThrow({ where: { id: row.id } })).extractionStatus).toBe("FAILED");
+  });
+
+  async function inboxRow(storedName: string) {
+    const file = pdf("inbox scan");
+    const saved = storedName === "saved" ? await saveInboxDocument(file) : { storedName };
+    return db.prisma.inboxDocument.create({
+      data: { filename: "scan.pdf", storedName: saved.storedName, mimeType: "application/pdf", size: 10, uploadedById: actorId },
+    });
+  }
+
+  it("marks an Inbox Document FAILED when its last attempt's lease runs out", async () => {
+    const row = await inboxRow("not-on-disk.pdf");
+    await queueDocumentExtraction({ kind: "inbox", id: row.id, storedName: row.storedName, mimeType: row.mimeType });
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    expect((await db.prisma.inboxDocument.findUniqueOrThrow({ where: { id: row.id } })).extractionStatus).toBe("FAILED");
+  });
+
+  it("leaves an Inbox Document that finished on an earlier run as it is", async () => {
+    const row = await inboxRow("saved");
+    await queueDocumentExtraction({ kind: "inbox", id: row.id, storedName: row.storedName, mimeType: row.mimeType });
+    await drainJobs();
+    await db.prisma.backgroundJob.updateMany({
+      where: { type: "OCR_DOCUMENT" },
+      data: { status: "RUNNING", attempts: 3, leasedUntil: new Date(Date.now() - 1_000) },
+    });
+
+    await runOneJob();
+
+    const after = await db.prisma.inboxDocument.findUniqueOrThrow({ where: { id: row.id } });
+    expect([after.extractionStatus, after.extractedText]).toEqual(["COMPLETED", "inbox scan"]);
   });
 });
 

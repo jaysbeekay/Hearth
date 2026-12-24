@@ -1,16 +1,20 @@
 import { Flame, Search } from "lucide-react";
+import { TopBarBackLink } from "@/components/BackLink";
 import { openGlobalSearch } from "@/components/GlobalSearch";
 import { buttonClass } from "@/lib/ui";
 
 // Phones only. Navigation lives in the bottom bar and its More sheet (#407),
-// so this bar carries just the name and Search.
+// so this bar carries just the name and Search. On a page with a BackLink, Back
+// takes the name's place (#816).
 export function TopBar() {
   return (
-    <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
-      <div className="flex items-center gap-2">
-        <Flame size={20} className="text-accent" />
-        <span className="font-medium">Hearth</span>
-      </div>
+    <header className="flex items-center justify-between border-b border-border bg-surface px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
+      <TopBarBackLink>
+        <div className="flex items-center gap-2">
+          <Flame size={20} className="text-accent" />
+          <span className="font-medium">Hearth</span>
+        </div>
+      </TopBarBackLink>
       <div className="flex items-center gap-1">
         <button
           type="button"

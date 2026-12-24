@@ -14,7 +14,7 @@ import { formatDistance } from "@/lib/utils";
 import type { DistanceSummary } from "@/lib/integrations/flightDistance";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { Card } from "@/components/ui/Card";
-import { emptyStateClass, sectionHeadingClass } from "@/lib/ui";
+import { emptyStateClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 type TripWithCount = TripModel & { _count: { segments: number } };
@@ -80,7 +80,7 @@ export function TravelListClient({ trips, dateFormat, canWrite = true, distanceS
       )}
 
       {pendingOps.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {pendingOps.map((op) => (
             <PendingRecordCard
               key={op.id}
@@ -101,7 +101,7 @@ export function TravelListClient({ trips, dateFormat, canWrite = true, distanceS
           </p>
         )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {trips.map((trip) => (
             <TripCard key={trip.id} trip={trip} dateFormat={dateFormat} />
           ))}

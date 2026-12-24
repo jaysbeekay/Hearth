@@ -179,7 +179,7 @@ export default async function VehicleDetailPage({
         <ArchivedNotice
           archivedAt={vehicle.archivedAt}
           dateFormat={dateFormat}
-          effect="Reminders and Needs attention no longer include its rego, insurance or service dates."
+          effect="Reminders and Needs attention no longer include its registration, insurance or service dates."
           activeContracts={linkedContracts.filter((c) => c.status === "ACTIVE")}
         >
           {canWrite && (
@@ -224,7 +224,7 @@ export default async function VehicleDetailPage({
           )}
           {withCovers.regoExpiry && (
             <Detail
-              label="Rego expiry"
+              label="Registration expires"
               value={formatDate(withCovers.regoExpiry, dateFormat)}
               note={regoCover ? `From ${regoCover.contract.title} →` : undefined}
               noteHref={regoCover ? `/contracts/${regoCover.contract.id}` : undefined}
@@ -232,7 +232,7 @@ export default async function VehicleDetailPage({
           )}
           {withCovers.insuranceExpiry && (
             <Detail
-              label="Insurance expiry"
+              label="Insurance expires"
               value={formatDate(withCovers.insuranceExpiry, dateFormat)}
               note={insuranceCover ? `From ${insuranceCover.contract.title} →` : undefined}
               noteHref={insuranceCover ? `/contracts/${insuranceCover.contract.id}` : undefined}
@@ -443,6 +443,7 @@ export default async function VehicleDetailPage({
 
       <RecordMeta
         createdByName={vehicle.createdBy.name}
+        creatorRemoved={vehicle.creatorRemoved}
         updatedByName={vehicle.updatedBy?.name}
         createdAt={vehicle.createdAt}
         updatedAt={vehicle.updatedAt}

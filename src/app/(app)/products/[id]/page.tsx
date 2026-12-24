@@ -22,6 +22,7 @@ import { ProductDocumentUploadForm } from "@/components/ProductDocumentUploadFor
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
@@ -200,12 +201,14 @@ export default async function ProductDetailPage({
         </Card>
       )}
 
-      {product.warrantyEndDate && (
+      {product.warrantyEndDate ? (
         <ReminderHealthCard
           health={reminderHealth}
           dateFormat={dateFormat}
           testTarget={{ kind: "warranty", id: product.id }}
         />
+      ) : (
+        <AddEndDateCard editHref={`/products/${product.id}/edit#warrantyEndDate`} canWrite={canWrite} />
       )}
 
       {(product.property || product.warrantyForItems.length > 0) && (
@@ -262,6 +265,7 @@ export default async function ProductDetailPage({
 
       <RecordMeta
         createdByName={product.createdBy.name}
+        creatorRemoved={product.creatorRemoved}
         updatedByName={product.updatedBy?.name}
         createdAt={product.createdAt}
         updatedAt={product.updatedAt}

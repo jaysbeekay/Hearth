@@ -100,7 +100,7 @@ export function DetailOverflowMenu({
             open={open}
             onClose={() => setOpen(false)}
             label={label}
-            backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden"
+            backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 sheet-inset md:hidden"
             panelClassName={sheetClass("p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]")}
           >
             <>

@@ -369,6 +369,53 @@ export interface DocumentScope {
   ownerId?: string;
 }
 
+// ── Extraction results ─────────────────────────────────────────────────────
+
+/**
+ * #679 — an OCR_DOCUMENT job for a Contract or Product Document records what
+ * it found here, as every Document write is recorded (ADR 0003). A Document
+ * purged since its job was queued is skipped before its file is read:
+ * nothing to extract and no error to retry, as the search-text kinds do.
+ * `extract` reads the Document's file (by the row's own owner and stored
+ * name) and extracts its text; it's passed in so this module doesn't load
+ * the extraction tools.
+ */
+export async function recordExtractedTextCommand(
+  kind: "CONTRACT" | "PRODUCT",
+  id: string,
+  extract: (doc: DocumentRecord) => Promise<string | null>,
+): Promise<void> {
+  const doc = await findDocument(kind, id);
+  if (!doc) return;
+  const text = await extract(doc);
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({
+    where: { id },
+    data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
+  });
+  // Purged while its text was being extracted: nothing left to mirror.
+  if (count === 0) return;
+  // Not caught (#445 review): a failed mirror fails the job, so it is
+  // retried rather than leaving the staged copy with stale text.
+  if (kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
+}
+
+/**
+ * A Contract or Product Document whose extraction job used its last attempt
+ * (#763) leaves PENDING, so it isn't shown as still in progress with nothing
+ * queued for it. One that finished on an earlier run is left as it is.
+ */
+export async function giveUpExtractedTextCommand(kind: "CONTRACT" | "PRODUCT", id: string): Promise<void> {
+  const pending = { extractionStatus: "PENDING" };
+  const failed = { extractionStatus: "FAILED" };
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({ where: { id, ...pending }, data: failed });
+  // Only the status changes, so the staged Item copy is updated directly: a
+  // full resync copies the file first, and the file may be what's missing
+  // (#767 review).
+  if (count > 0 && kind === "PRODUCT") {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+  }
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /** A Document of a known kind, or null. No module gate: callers decide. */
@@ -581,7 +628,7 @@ export async function setDocumentCategoryCommand(
   category: string | null,
   scope: DocumentScope = {},
 ) {
-  if (kind === "PRODUCT") throw new Error("A Warranty Document's type is set when it's uploaded");
+  if (kind === "PRODUCT") throw new Error("A warranty document's type is set when it's uploaded");
   await gate(kind);
   const config = KINDS[kind];
   const owner = await prisma.$transaction(async (tx) => {

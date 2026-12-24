@@ -71,11 +71,7 @@ export default async function AssistantPage({
       <AssistantClient
         threads={threads}
         activeThreadId={activeThreadId}
-        initialMessages={(rawMessages ?? []).map((m) => ({
-          id: m.id,
-          role: m.role as "USER" | "ASSISTANT",
-          content: m.content,
-        }))}
+        initialMessages={rawMessages ?? []}
       />
     </div>
   );

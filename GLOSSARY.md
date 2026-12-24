@@ -14,6 +14,10 @@ _Avoid_: Account, family, team
 Something the household owns, such as a fridge, a laptop or a bike.
 _Avoid_: Product, purchase, possession, inventory item
 
+**Brand**:
+The name an Item is sold under, such as Bosch. This is the word people see; the stored field and its history keep the name manufacturer.
+_Avoid_: Manufacturer, make (when describing an Item to people)
+
 **Warranty**:
 The coverage an Item has against faults, with an end date, either included with the purchase or bought once as an extension. A Warranty always belongs to an Item. Cover billed on a recurring basis is a Contract that Covers the Item instead.
 _Avoid_: Product, guarantee
@@ -32,6 +36,14 @@ _Avoid_: Home, house
 
 **Vehicle**:
 A car, motorbike or other registered vehicle the household owns.
+
+**Registration**:
+A Vehicle's right to be on the road, which runs out on a date. This is the word people see, whatever the country; the stored field keeps the name regoExpiry. The Contract that pays for it has Category registration.
+_Avoid_: Rego, licence disc, road tax
+
+**Policy number**:
+What an insurance-category Contract's contract number is called on its form and its page, because that is what the document says. Search and CSV exports call it Contract number for every Category.
+_Avoid_: Reference, №
 
 **Service record**:
 A record of work done or money spent on a Vehicle, such as a service, repair, roadworthy or modification.
@@ -127,11 +139,16 @@ _Avoid_: Review queue, batch review
 ### Views
 
 **Reminder**:
-A message sent ahead of a Due entry's date, by email, push or webhook. Reminders stop once the date has passed; anything Overdue stays in Needs attention instead. If several Reminder thresholds are crossed at once, one catch-up Reminder goes out, not one per threshold.
+A message sent ahead of a Due entry's date, by email, push or webhook, or shown by a member's own phone (a Phone reminder). Reminders stop once the date has passed; anything Overdue stays in Needs attention instead. If several Reminder thresholds are crossed at once, one catch-up Reminder goes out, not one per threshold.
 _Avoid_: Alert, notification (as the domain term)
+
+**Phone reminder**:
+A Reminder the phone app schedules on one member's own phone. It is the one kind Hearth doesn't send, so it is not the same as push, which Hearth sends to a browser. It reaches only that member, so it doesn't mean the household has Reminders set up.
+_Avoid_: Device reminder, local notification, push (for this kind)
 
 **Reminder threshold**:
 How many days before a Due entry's date a Reminder goes out. Each record can set its own list, otherwise the household default applies. Moving the date resets which thresholds count as sent.
+On screen, a list of them reads "30, 14, 7 and 1 days before".
 _Avoid_: Reminder days, alert offset
 
 **Needs attention**:
@@ -139,17 +156,17 @@ The household's queue of things to act on, split into Due and Housekeeping.
 _Avoid_: Alerts, tasks, to-do
 
 **Due**:
-A Needs attention entry whose date is within its due-soon window or has passed and still needs action. Only Contracts (the notice deadline, then the end date unless the Contract auto-renews, or a Cost review), Warranties, a Vehicle's rego, insurance and service dates, and a Tenancy's lease end before it passes can be Due; Cancelled Contracts, Ended Contracts and Lapsed Warranties never are. Days are counted in the household's day, not any one person's.
+A Needs attention entry whose date is within its due-soon window or has passed and still needs action. Only Contracts (the notice deadline, then the end date unless the Contract auto-renews, or a Cost review), Warranties, a Vehicle's registration, insurance and service dates, and a Tenancy's lease end before it passes can be Due; Cancelled Contracts, Ended Contracts and Lapsed Warranties never are. Days are counted in the household's day, not any one person's.
 
 **Due entry**:
-One dated obligation of a record: a Contract's notice deadline, end date or Cost review, a Warranty's end date, one of a Vehicle's rego, insurance or service dates, or a Tenancy's lease end. A record has one Due entry per such date, each with its own state.
+One dated obligation of a record: a Contract's notice deadline, end date or Cost review, a Warranty's end date, one of a Vehicle's registration, insurance or service dates, or a Tenancy's lease end. A record has one Due entry per such date, each with its own state.
 
 **Due-soon window**:
 How far ahead of its date a record becomes Due: its largest Reminder threshold, so a record enters Needs attention when its first Reminder goes out.
 _Avoid_: Expiring soon (as a fixed 30 days)
 
 **Overdue**:
-A Due entry whose date has passed, such as an Expired Contract or a Vehicle's rego that has run out.
+A Due entry whose date has passed, such as an Expired Contract or a Vehicle's registration that has run out.
 
 **Housekeeping**:
 A Needs attention entry about a record that needs tidying rather than a date, such as missing details, a Document waiting in the Inbox, a record that Needs review, an auto-renewing Contract past its end date that needs its new end date, or a Tenancy past its lease end that needs its new lease end.

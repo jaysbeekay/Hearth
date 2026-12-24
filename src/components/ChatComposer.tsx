@@ -57,7 +57,7 @@ export function ChatComposer({
         rows={1}
         placeholder="Ask about your household data…"
         disabled={disabled || pending}
-        className={cn(textareaClass, "max-h-40 flex-1 resize-none")}
+        className={cn(textareaClass, "max-h-40 flex-1 resize-none pointer-coarse:min-h-11")}
       />
       {pending ? (
         <button

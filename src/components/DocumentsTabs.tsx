@@ -3,12 +3,13 @@ import { Upload } from "lucide-react";
 import { TakePhotoButton } from "@/components/TakePhotoButton";
 import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { buttonClass } from "@/lib/ui";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 // Shared tab strip connecting /documents and /documents/inbox, so the two
 // routes read as one workflow (upload → inbox → filed) instead of a page
 // with a disconnected "Needs review" pill bolted on (#171).
 function tabClass(active: boolean) {
-  return `border-b-2 px-1 pb-2 text-sm font-medium ${
+  return `border-b-2 px-1 pb-2 text-sm font-medium pointer-coarse:-mt-3.5 pointer-coarse:pt-3.5 ${
     active ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"
   }`;
 }
@@ -50,11 +51,11 @@ export function DocumentsTabs({
 // Header actions shared by every Documents tab (#401): Upload opens the
 // /import queue, and on phones Take photo saves a camera shot to the Inbox.
 // In the page flow rather than floating, so they never cover a row.
-export function DocumentsUploadActions() {
+export function DocumentsUploadActions({ from }: { from: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <TakePhotoButton />
-      <Link href="/import" className={`${buttonClass("secondary")} gap-2`}>
+      <Link href={uploadHref(from)} className={`${buttonClass("secondary")} gap-2`}>
         <Upload size={16} />
         Upload
       </Link>

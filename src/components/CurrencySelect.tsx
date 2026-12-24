@@ -29,21 +29,35 @@ export function currencyLabel(code: string): string {
   return CURRENCY_LABELS[code] ?? code;
 }
 
+/** The offered codes, with `current` first when it isn't one of them, so it isn't changed unseen. */
+export function currencyOptions(current?: string | null): string[] {
+  const codes: string[] = [...POPULAR_CURRENCIES];
+  return !current || codes.includes(current) ? codes : [current, ...codes];
+}
+
 export function CurrencySelect({
   id,
   name,
   defaultValue,
+  required,
 }: {
   id?: string;
   name: string;
   defaultValue?: string | null;
+  /** Offers "Choose a currency" first, selected when `defaultValue` is "". */
+  required?: boolean;
 }) {
   return (
     <SelectWrapper>
-      <select id={id ?? name} name={name} defaultValue={defaultValue ?? "AUD"} className={selectClass}>
-        {POPULAR_CURRENCIES.map((code) => (
+      <select id={id ?? name} name={name} defaultValue={defaultValue ?? "AUD"} required={required} className={selectClass}>
+        {required && (
+          <option value="" disabled>
+            Choose a currency
+          </option>
+        )}
+        {currencyOptions(defaultValue).map((code) => (
           <option key={code} value={code}>
-            {CURRENCY_LABELS[code]}
+            {currencyLabel(code)}
           </option>
         ))}
       </select>

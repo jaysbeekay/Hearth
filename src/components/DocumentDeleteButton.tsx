@@ -3,23 +3,20 @@ import { deleteDocumentAction, restoreDocumentAction } from "@/lib/actions/docum
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { WriteOnly } from "@/components/CanWriteProvider";
 import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import { menuItemClass } from "@/lib/ui";
 
 // #396 — the same delete for a Document of every kind: to Trash, with Undo,
-// and queued as a `document` sync op when offline.
+// and queued as a `document` sync op when offline. An item of the row's ⋮ menu (#795).
 export function DocumentDeleteButton({
   kind,
   documentId,
   ownerId,
   filename,
-  className = "inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:text-danger",
-  iconSize = 16,
 }: {
   kind: OwnedDocumentKind;
   documentId: string;
   ownerId: string;
   filename: string;
-  className?: string;
-  iconSize?: number;
 }) {
   // #400 — read-only members don't get a delete they can't use.
   return (
@@ -29,8 +26,7 @@ export function DocumentDeleteButton({
         action={deleteDocumentAction.bind(null, kind, documentId, ownerId)}
         undo={{ action: restoreDocumentAction.bind(null, kind, documentId) }}
         confirmText={`Delete ${filename}? You can restore it within 30 days from Household settings → Recently deleted.`}
-        ariaLabel={`Delete ${filename}`}
-        className={className}
+        className={menuItemClass({ destructive: true })}
         offline={{
           entity: "document",
           kind,
@@ -39,7 +35,8 @@ export function DocumentDeleteButton({
           label: `Delete ${filename}`,
         }}
       >
-        <Trash2 size={iconSize} />
+        <Trash2 size={16} aria-hidden />
+        Delete
       </ConfirmForm>
     </WriteOnly>
   );

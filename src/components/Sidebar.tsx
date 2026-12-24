@@ -10,7 +10,7 @@ import type { ModuleKey } from "@/lib/modules/registry";
 import { AccountMenu } from "@/components/AccountMenu";
 import { accountCurrentClass, buttonClass, sidebarActiveClass } from "@/lib/ui";
 import { openGlobalSearch } from "@/components/GlobalSearch";
-import { InboxCountBadge, inboxLinkLabel } from "@/components/InboxCountBadge";
+import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 
 function isActive(href: string, pathname: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -40,7 +40,7 @@ export function Sidebar({
   // Pinned to the viewport, so the account menu stays at the bottom-left
   // however long the page is; z-30 keeps its popover above the page.
   return (
-    <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface md:flex">
+    <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface pt-[env(safe-area-inset-top)] md:flex">
       <div className="flex items-center gap-2 px-6 py-4">
         <Flame size={20} className="text-accent" />
         <span className="text-xl font-medium">Hearth</span>
@@ -113,7 +113,6 @@ export function Sidebar({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              aria-label={documents ? inboxLinkLabel(label, inboxCount) : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                 active
@@ -124,6 +123,7 @@ export function Sidebar({
               <Icon size={20} />
               {label}
               {documents && <InboxCountBadge count={inboxCount} className="ml-auto" />}
+              {documents && <InboxCountText count={inboxCount} />}
             </Link>
           );
         })}

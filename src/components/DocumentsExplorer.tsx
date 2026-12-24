@@ -12,9 +12,10 @@ import { documentFileHref } from "@/lib/documents/kinds";
 
 import { humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
-import { buttonClass, emptyStateClass, selectClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, selectClass, tapAreaClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 // #374 — a Document attached to a record can be shared; an Inbox file
 // (served from its own route) can't.
@@ -102,7 +103,7 @@ export function DocumentsExplorer({
     return (
       <div className={emptyStateClass("flex flex-col items-center gap-3")}>
         <p className="text-sm text-muted">No documents uploaded yet.</p>
-        <Link href="/import" className={buttonClass("primary")}>
+        <Link href={uploadHref("/documents")} className={buttonClass("primary")}>
           <Upload size={16} />
           Upload a document
         </Link>
@@ -142,6 +143,7 @@ export function DocumentsExplorer({
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as SortKey)}
+            aria-label="Sort documents"
             className={selectClass}
           >
             {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
@@ -170,7 +172,9 @@ export function DocumentsExplorer({
                   <th className="px-4 py-2 font-medium">Belongs to</th>
                   <th className="px-4 py-2 font-medium">Uploaded</th>
                   <th className="px-4 py-2 text-right font-medium">Size</th>
-                  <th className="px-4 py-2" />
+                  <th className="px-4 py-2">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -194,7 +198,7 @@ export function DocumentsExplorer({
                     <td className="max-w-xs px-4 py-2">
                       <div className="flex items-center gap-2">
                         <Pill className="shrink-0">{doc.type}</Pill>
-                        <Link href={doc.parentHref} className="truncate text-accent hover:underline">
+                        <Link href={doc.parentHref} className="truncate text-accent hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
                           {doc.parentTitle}
                         </Link>
                       </div>
@@ -250,7 +254,7 @@ export function DocumentsExplorer({
                     <FileIcon mimeType={doc.mimeType} />
                     <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                   </DocumentLink>
-                  <div className="flex shrink-0 items-center">
+                  <div className="flex shrink-0 items-center pointer-coarse:gap-2">
                     {isPreviewable(doc.mimeType) && (
                       <button
                         type="button"
@@ -275,9 +279,9 @@ export function DocumentsExplorer({
                   <dt className="text-muted">Document type</dt>
                   <dd>{documentTypeLabel(doc.category)}</dd>
                   <dt className="text-muted">Belongs to</dt>
-                  <dd className="min-w-0 truncate">
+                  <dd className="min-w-0 truncate pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
                     {doc.type} ·{" "}
-                    <Link href={doc.parentHref} className="text-accent hover:underline">
+                    <Link href={doc.parentHref} className={`text-accent hover:underline ${tapAreaClass}`}>
                       {doc.parentTitle}
                     </Link>
                   </dd>
