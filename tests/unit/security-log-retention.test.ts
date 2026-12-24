@@ -126,6 +126,17 @@ describe("when it fails", () => {
     expect(await entries()).toEqual([[null, `by ${DELETED_MEMBER}`], [DELETED_MEMBER, null]]);
     expect(await scrubFailing()).toBe(false);
   });
+
+  it("still replaces the other addresses, and reports the failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await log("USER_DELETED", EMAIL, DELETED_AT);
+    await log("USER_DELETED", "bob@example.test", new Date(+DELETED_AT + 1000));
+    await db.prisma.$executeRawUnsafe(
+      `CREATE TRIGGER refuse_scrub BEFORE UPDATE OF "email" ON "security_event_logs" WHEN OLD."email" = '${EMAIL}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+    );
+    await expect(scrubDeletedEmails(new Date(+EXPIRES + DAY))).rejects.toThrow("Couldn't replace");
+    expect(await entries()).toEqual([[EMAIL, null], [DELETED_MEMBER, null]]);
+  });
 });
 
 describe("replaceEmail", () => {

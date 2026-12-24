@@ -62,19 +62,22 @@ async function scrub(tx: Prisma.TransactionClient, email: string): Promise<void>
  * is replaced too, so a second run finds nothing to do.
  */
 export async function scrubDeletedEmails(now: Date = new Date()): Promise<void> {
-  try {
-    for (const email of await expiredDeletedEmails(prisma, now)) {
+  let failed = false;
+  for (const email of await expiredDeletedEmails(prisma, now)) {
+    try {
       await prisma.$transaction(
         async (tx) => {
           if ((await expiredDeletedEmails(tx, now)).includes(email)) await scrub(tx, email);
         },
         { timeout: 60_000 },
       );
+    } catch (error) {
+      // The other addresses are still replaced; the job fails at the end.
+      failed = true;
+      console.error("[security] couldn't replace a deleted member's email address in the Security log:", error);
     }
-  } catch (error) {
-    console.error("[security] couldn't replace a deleted member's email address in the Security log:", error);
-    throw new Error("Couldn't replace a deleted member's email address in the Security log");
   }
+  if (failed) throw new Error("Couldn't replace a deleted member's email address in the Security log");
 }
 
 /** Whether the latest run to finish an attempt failed, for the Security page. */
