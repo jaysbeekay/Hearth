@@ -12,9 +12,9 @@ import { sessionUnlessPasswordChangeDue } from "@/lib/passwordChangeDue";
 
 // #939 — "must change password", carried in the token so src/proxy.ts (which
 // can't read the database) can send the member to /change-password.
-function stampPasswordChangeDue(token: { mcp?: boolean }, due: boolean | undefined) {
-  if (due) token.mcp = true;
-  else delete token.mcp;
+function stampPasswordChangeDue(token: { mustChangePassword?: boolean }, due: boolean | undefined) {
+  if (due) token.mustChangePassword = true;
+  else delete token.mustChangePassword;
 }
 
 const nextAuth = NextAuth({
@@ -50,7 +50,7 @@ const nextAuth = NextAuth({
     // page and server action calls auth() from here, which is what actually
     // gates data.
     jwt: async ({ token, user }) => {
-      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number; mcp?: boolean };
+      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number; mustChangePassword?: boolean };
 
       if (user) {
         appToken.role = user.role;

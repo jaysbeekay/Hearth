@@ -120,6 +120,8 @@ test("a read-only member is held the same way, and can still sign out", async ({
   await signIn(page, READONLY, TEMPORARY, /\/change-password$/);
   await expectOnlyTheChangeStep(page);
 
+  // Enabled once the page is hydrated; Sign out is a client-side button.
+  await expect(page.getByRole("button", { name: "Update password" })).toBeEnabled();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   await page.goto("/dashboard");

@@ -1,19 +1,14 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { authIncludingPasswordChangeDue, signOut } from "@/lib/auth";
+import { authIncludingPasswordChangeDue } from "@/lib/auth";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
-import { SubmitButton } from "@/components/SubmitButton";
+import { SignOutButton } from "@/components/SignOutButton";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { centeredPageClass } from "@/lib/ui";
+import { buttonClass, centeredPageClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Choose your password" };
 export const dynamic = "force-dynamic";
-
-async function signOutFromHere() {
-  "use server";
-  await signOut({ redirectTo: "/login" });
-}
 
 // #939 — the only page open to a member who is still on the temporary
 // password an admin chose for them (src/lib/passwordChangeDue.ts).
@@ -37,11 +32,9 @@ export default async function ChangePasswordPage() {
           <ChangePasswordForm currentPasswordLabel="Temporary password" />
         </Card>
 
-        <form action={signOutFromHere} className="flex justify-center">
-          <SubmitButton variant="quiet" pendingText="Signing out…">
-            Sign out
-          </SubmitButton>
-        </form>
+        <div className="flex justify-center">
+          <SignOutButton className={buttonClass("quiet")} />
+        </div>
       </PageShell>
     </main>
   );

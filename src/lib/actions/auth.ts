@@ -204,14 +204,6 @@ export async function login(
     formData.get("callbackUrl"),
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host"),
   );
-  // #939 — straight to the change-password step, so that page has its own
-  // address: the proxy's redirect alone would show it under `redirectTo`'s.
-  // Only followed after a successful sign-in, so it says nothing to a guesser.
-  const passwordChangeDue = await prisma.user.findUnique({
-    where: { email: parsed.data.email },
-    select: { mustChangePassword: true },
-  });
-  const landing = passwordChangeDue?.mustChangePassword ? CHANGE_PASSWORD_PATH : redirectTo;
   const throttle = credentialsThrottle(parsed.data.email, address, totpCode);
   if (throttle) {
     await logSecurityEvent({
@@ -227,6 +219,15 @@ export async function login(
     };
   }
 
+  // #939 — straight to the change-password step, so that page has its own
+  // address: the proxy's redirect alone would show it under `redirectTo`'s.
+  // Only followed after a successful sign-in, so it says nothing to a
+  // guesser, and read below the throttle so a refused attempt costs no query.
+  const passwordChangeDue = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+    select: { mustChangePassword: true },
+  });
+  const landing = passwordChangeDue?.mustChangePassword ? CHANGE_PASSWORD_PATH : redirectTo;
   try {
     await signIn("credentials", {
       email: parsed.data.email,

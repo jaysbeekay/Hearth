@@ -1,6 +1,7 @@
 // #939 — while a member still has the temporary password an admin chose,
 // only the change-password step is open to them.
 import { describe, expect, it } from "vitest";
+import { authConfig } from "@/lib/auth.config";
 import { passwordChangeGate, sessionUnlessPasswordChangeDue } from "@/lib/passwordChangeDue";
 
 const due = { mustChangePassword: true };
@@ -45,5 +46,30 @@ describe("sessionUnlessPasswordChangeDue (#939)", () => {
     const session: { user: { id: string; mustChangePassword?: boolean } } = { user: { id: "u1" } };
     expect(sessionUnlessPasswordChangeDue(session)).toBe(session);
     expect(sessionUnlessPasswordChangeDue(null)).toBeNull();
+  });
+});
+
+// The proxy has no database: it sees the marker only as the token's claim,
+// through this session callback (src/lib/auth.config.ts).
+describe("from the token to the proxy's gate (#939)", () => {
+  type SessionCallback = (args: { session: { user: object }; token: object }) => { user: { mustChangePassword?: boolean } };
+  const userFor = (token: object) =>
+    (authConfig.callbacks!.session as unknown as SessionCallback)({ session: { user: {} }, token }).user;
+
+  it("carries the claim to session.user, which the gate then holds", () => {
+    const user = userFor({ sub: "u1", role: "MEMBER", mustChangePassword: true });
+    expect(user).toMatchObject({ id: "u1", role: "MEMBER", mustChangePassword: true });
+    expect(passwordChangeGate("/dashboard", "GET", user)).toBe("redirect");
+    expect(passwordChangeGate("/api/sync", "POST", user)).toBe("refuse");
+  });
+
+  it("leaves a token without the claim unmarked", () => {
+    const user = userFor({ sub: "u1", role: "MEMBER" });
+    expect(user.mustChangePassword).toBeUndefined();
+    expect(passwordChangeGate("/dashboard", "GET", user)).toBe("allow");
+  });
+
+  it("doesn't read the marker from a claim named for something else", () => {
+    expect(userFor({ sub: "u1", role: "MEMBER", mcp: true }).mustChangePassword).toBeUndefined();
   });
 });
