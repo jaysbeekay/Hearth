@@ -23,7 +23,7 @@ export const COMMON_PASSWORD_MESSAGE = "That password is too common. Choose one 
 export const OWN_EMAIL_PASSWORD_MESSAGE = "Your password can't be your email address.";
 
 export function isCommonPassword(password: string): boolean {
-  return COMMON_PASSWORDS.has(password.toLowerCase());
+  return COMMON_PASSWORDS.has(password.trim().toLowerCase());
 }
 
 export function isOwnEmail(password: string, email: string): boolean {

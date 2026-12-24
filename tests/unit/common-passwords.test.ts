@@ -24,10 +24,11 @@ describe("common passwords (#944)", () => {
     }
   });
 
-  it("matches whatever the capitals", () => {
+  it("matches whatever the capitals or spaces around it", () => {
     expect(isCommonPassword("password123")).toBe(true);
     expect(isCommonPassword("PassWord123")).toBe(true);
     expect(isCommonPassword("QWERTYUIOP")).toBe(true);
+    expect(isCommonPassword(" Password123 ")).toBe(true);
     expect(isCommonPassword("correct horse battery")).toBe(false);
   });
 
