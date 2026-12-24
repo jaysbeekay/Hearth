@@ -3,7 +3,7 @@ import type { InventoryItemModel } from "@/generated/prisma/models";
 import { formatDate, formatCurrency } from "@/lib/utils";
 import { cardClass } from "@/lib/ui";
 
-const CATEGORY_LABELS: Record<string, string> = {
+const CATEGORY_LABELS: Partial<Record<string, string>> = {
   APPLIANCE: "Appliance",
   ELECTRONICS: "Electronics",
   FURNITURE: "Furniture",
