@@ -44,6 +44,17 @@ export const createUserWithPasswordSchema = createUserSchema.extend({
   password: passwordSchema,
 }).superRefine(refuseOwnEmail);
 
+// #939 — the temporary password an admin sets for a locked-out member.
+// The admin's own password is asked for again, as for adding a passkey.
+const ADMIN_PASSWORD_REQUIRED = "Enter your own password.";
+export const setMemberPasswordSchema = z.object({
+  password: passwordSchema,
+  adminPassword: z
+    .string({ error: ADMIN_PASSWORD_REQUIRED })
+    .min(1, ADMIN_PASSWORD_REQUIRED)
+    .max(1024, ADMIN_PASSWORD_REQUIRED),
+});
+
 export const updateMemberRoleSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER", "READONLY"]),
 });
