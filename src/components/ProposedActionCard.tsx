@@ -33,7 +33,7 @@ export interface ProposedAction {
   warnings?: Record<string, string[]>;
 }
 
-const FIELD_LABELS: Record<string, string> = {
+const FIELD_LABELS = new Map(Object.entries({
   title: "Title",
   description: "Description",
   category: "Category",
@@ -62,7 +62,7 @@ const FIELD_LABELS: Record<string, string> = {
   price: "Price",
   propertyId: "Property",
   vehicleId: "Vehicle",
-};
+}));
 
 // The SSE turns Dates into ISO strings; show these as calendar dates.
 const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
@@ -147,7 +147,7 @@ export function ProposedActionCard({
     : ((action.data.title ?? action.data.description) as string | undefined);
   const category = typeof action.data.category === "string" ? action.data.category : action.recordCategory;
   const fieldLabel = (key: string) =>
-    key === "contractNumber" ? contractNumberLabel(category) : (FIELD_LABELS[key] ?? key);
+    key === "contractNumber" ? contractNumberLabel(category) : (FIELD_LABELS.get(key) ?? key);
   const noDisplayValues = new Map<string, string>();
   const warnings = action.warnings ?? {};
   const flaggedCount = entries.filter(([key]) => (warnings[key]?.length ?? 0) > 0).length;
