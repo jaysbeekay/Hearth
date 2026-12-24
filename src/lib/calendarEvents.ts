@@ -34,7 +34,12 @@ export interface CalendarEvent {
   /** #354 — the day a Snoozed record comes back: Upcoming still lists its dates, marked Snoozed. */
   snoozedUntil?: CalendarDay;
   /** The iCal feed's wording, which has no badge or record-type tag beside it to say what the date is. */
-  feed: { summary: string; description?: string };
+  feed: {
+    summary: string;
+    description?: string;
+    /** A Trip booking's own start and end, which can carry times. Other events last the whole day. */
+    times?: { start: Date; end: Date };
+  };
 }
 
 /** The record-type tag Upcoming shows, in the glossary's nouns. */
@@ -235,7 +240,7 @@ async function collectEvents(
       const end = calendarDayOf(s.endDate) ?? undefined;
       // A Trip segment shows while any of it is still ahead: a stay that
       // began last week and ends tomorrow is upcoming, one that ended isn't.
-      if (!start || (until && start > until) || (from && (end ?? start) < from)) continue;
+      if (!s.startDate || !start || (until && start > until) || (from && (end ?? start) < from)) continue;
       events.push({
         id: `segment-${s.id}`,
         date: from && start < from ? from : start,
@@ -244,7 +249,10 @@ async function collectEvents(
         subtitle: s.trip.title,
         href: `/travel/${s.trip.id}`,
         kind: "trip",
-        feed: { summary: `${s.title} (${s.trip.title})` },
+        feed: {
+          summary: `${s.title} (${s.trip.title})`,
+          times: { start: s.startDate, end: s.endDate ?? new Date(s.startDate.getTime() + 86_400_000) },
+        },
       });
     }
   }

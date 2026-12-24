@@ -35,7 +35,7 @@ describe("the currency at first-run setup", () => {
     ["left on the empty option", "", "Choose a currency."],
     ["not a currency", "XQQ", "Must be an ISO 4217 currency code, such as AUD or USD."],
     ["not text a currency could be", "<script>".repeat(1000), "Must be an ISO 4217 currency code, such as AUD or USD."],
-    ["a real currency the app doesn't offer", "PLN", "Pick one of the listed currencies."],
+    ["a real currency the app doesn't offer", "HRK", "Pick one of the listed currencies."],
   ])("is refused when it is %s, and nothing is created", async (_case, currency, error) => {
     expect(await setupAdmin(null, form(currency))).toMatchObject({ error, field: "currency" });
     expect(await prisma.user.count()).toBe(0);

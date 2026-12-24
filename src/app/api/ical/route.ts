@@ -37,14 +37,12 @@ export async function GET(request: NextRequest) {
 
   // The same events as Upcoming, plus past ones (#674).
   for (const event of await getCalendarFeedEvents(enabledModules, await getDueContext())) {
-    const start = dayStart(event.date);
-    const nextDay = dayStart(addDays(event.date, 1));
-    const isTrip = event.kind === "trip";
+    const { times } = event.feed;
     calendar.createEvent({
       id: event.id,
-      start,
-      end: isTrip && event.endDate ? dayStart(event.endDate) : nextDay,
-      allDay: !isTrip,
+      start: times?.start ?? dayStart(event.date),
+      end: times?.end ?? dayStart(addDays(event.date, 1)),
+      allDay: !times,
       summary: event.feed.summary,
       description: event.feed.description,
       url: link(event.href),

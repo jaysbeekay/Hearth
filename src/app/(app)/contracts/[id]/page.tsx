@@ -61,7 +61,8 @@ export default async function ContractDetailPage({
 }) {
   const { id } = await params;
   const { docFallback, resumed, covered } = await searchParams;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [contract, { dateFormat, region }, memberCount, due] = await Promise.all([
     prisma.contract.findUnique({
       where: { id },
@@ -135,6 +136,7 @@ export default async function ContractDetailPage({
     ownerType: "CONTRACT",
     ownerId: contract.id,
     record: { kind: "contract", ...contract },
+    userId: session?.user.id,
   });
 
   return (
