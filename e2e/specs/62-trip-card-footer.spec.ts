@@ -108,8 +108,10 @@ test("a trip card keeps its date range and segment count apart and whole (#774)"
 
 // #774 — the same footer on a warranty card ran its end date into a long price.
 test("a warranty card keeps its end date and price apart and whole (#774)", async ({ page }) => {
-  // The narrowest three-column width: on main the end date wrapped here.
-  await page.setViewportSize({ width: 1024, height: 900 });
+  // On main the end date wrapped in a narrow multi-column card. Since #952
+  // the list is a table from lg up, so check the narrowest two-column card
+  // left: just past 2 × 18rem below md, each card at about the 18rem minimum.
+  await page.setViewportSize({ width: 624, height: 900 });
   const description = `Footer Warranty ${Date.now()}`;
   await addWarranty(page, description);
 

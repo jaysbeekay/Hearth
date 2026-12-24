@@ -73,7 +73,7 @@ test.describe.serial("Completeness filters", () => {
     );
     await expect(page.getByRole("button", { name: "Clear all" })).toBeVisible();
     await expect(page.getByText(new RegExp(`^${dashboardCount} contracts?$`))).toBeVisible();
-    await expect(page.locator('main a[href^="/contracts/c"]')).toHaveCount(dashboardCount);
+    await expect(page.locator('main a[href^="/contracts/c"]').filter({ visible: true })).toHaveCount(dashboardCount);
 
     const body = page.locator("main");
     await expect(body).toContainText(noEndDate);
@@ -82,8 +82,9 @@ test.describe.serial("Completeness filters", () => {
     await expect(body).not.toContainText(autoRenews);
     await expect(body).not.toContainText(cancelled);
     // Each row says which part is missing.
-    await expect(page.locator("a", { hasText: noEndDate }).getByText("No end date", { exact: true }).last()).toBeVisible();
-    await expect(page.locator("a", { hasText: noFrequency }).getByText("No billing frequency")).toBeVisible();
+    // #952 — a table row on desktop: the end date has its own cell.
+    await expect(page.getByRole("row", { name: new RegExp(noEndDate) }).getByText("No end date", { exact: true }).last()).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(noFrequency) }).getByText("No billing frequency")).toBeVisible();
 
     await page.getByRole("button", { name: "Clear all" }).click();
     await page.waitForURL(/\/contracts$/);
@@ -235,7 +236,7 @@ test("a zero-count active chip turns off", async ({ page }) => {
   await active.click();
   await expect(page).not.toHaveURL(/[?&]missing=details/);
   await expect(main.getByRole("button", { name: "Missing key details · 0", pressed: false }).first()).toBeVisible();
-  await expect(main.getByText(`Chip Zero Complete ${stamp}`)).toBeVisible();
+  await expect(main.getByText(`Chip Zero Complete ${stamp}`).filter({ visible: true })).toBeVisible();
 });
 
 // #517 review — a search still waiting to auto-submit must not fire after a
