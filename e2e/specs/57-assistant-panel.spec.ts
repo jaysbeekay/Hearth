@@ -189,7 +189,7 @@ test("list cards stay readable with the assistant panel open (#772)", async ({ p
     if (await panel.isVisible()) await panel.getByRole("button", { name: "Close assistant panel" }).click();
     await expect(panel).toHaveCount(0);
 
-    const name = page.getByRole("link", { name: new RegExp(title) }).locator("p.truncate.font-medium");
+    const name = page.getByRole("link", { name: new RegExp(title) }).locator("p.line-clamp-2.font-medium");
     await expect(name).toBeVisible();
     const closedWidth = (await name.boundingBox())!.width;
 
