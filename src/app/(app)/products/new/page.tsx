@@ -39,7 +39,7 @@ export default async function NewProductPage() {
           Warranties cover things you&apos;ve bought. Looking for insurance, a phone plan or
           another recurring cost instead? Try{" "}
           <Link href="/contracts/new" className={inlineLinkClass}>
-            add a contract
+            adding a contract
           </Link>
           .
           {enabledModules.has("INVENTORY") && (

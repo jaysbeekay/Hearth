@@ -107,7 +107,7 @@ test("a trip card keeps its date range and segment count apart and whole (#774)"
 });
 
 // #774 — the same footer on a warranty card ran its end date into a long price.
-test("a warranty card keeps its end date and price apart and whole (#774)", async ({ page }) => {
+test("a warranty card names its end date once and keeps its price whole (#774, #944)", async ({ page }) => {
   // The narrowest three-column width: on main the end date wrapped here.
   await page.setViewportSize({ width: 1024, height: 900 });
   const description = `Footer Warranty ${Date.now()}`;
@@ -115,16 +115,13 @@ test("a warranty card keeps its end date and price apart and whole (#774)", asyn
 
   await page.goto("/products");
   const card = page.getByRole("link", { name: new RegExp(description) });
-  const ends = card.getByText(/^Warranty ends /);
+  // #944 — the badge names the end date, so the footer no longer repeats it
+  // beside the price.
   const price = card.getByText(/12,345,678\.90/);
-  await expect(ends).toBeVisible();
+  await expect(card.getByText("24 Dec 2029")).toHaveCount(1);
+  await expect(card.getByText(/^Warranty ends /)).toHaveCount(0);
   await expect(price).toBeVisible();
-  const endText = (await ends.textContent())!.replace("Warranty ends ", "");
-  const priceText = (await price.textContent())!;
-
-  await expectOneLine(ends, endText);
-  await expectOneLine(price, priceText);
-  await expectApart(ends, endText, price, priceText);
+  await expectOneLine(price, (await price.textContent())!);
 
   await page.setViewportSize({ width: 360, height: 800 });
   await expectNoOverflow(card);

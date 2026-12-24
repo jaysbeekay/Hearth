@@ -21,7 +21,10 @@ test.describe("password reset and invitation flows", () => {
     await page.locator("#password").fill("TestPassword123!");
     await page.locator('form:has(#password) button[type=submit]').click();
 
-    await expect(page.locator("body")).toContainText("Auth Flow Test User was added.");
+    // #944 — and says how they get in.
+    await expect(page.locator("body")).toContainText(
+      "Auth Flow Test User was added. To sign in they need this site's address, their email address and the temporary password.",
+    );
     await expect(page.locator("body")).toContainText("auth-flow-test@e2e.local");
   });
 
