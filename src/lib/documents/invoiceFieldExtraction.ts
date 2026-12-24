@@ -225,7 +225,7 @@ function withAiFields(
 export async function extractInvoiceFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedInvoiceFields; source: "byok" | "heuristic" | "llm" | "none"; aiMissing?: true }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
@@ -248,5 +248,6 @@ export async function extractInvoiceFields(
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  // The AI was wanted, but none is set up or it gave no answer.
+  return { fields: heuristic, source: "heuristic", aiMissing: true };
 }

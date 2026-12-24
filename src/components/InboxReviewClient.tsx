@@ -314,15 +314,20 @@ function RowField({
 type ScanAnswer = Awaited<ReturnType<typeof previewFields>>;
 
 /** What a scan's answer changes on its row. */
-function scannedRow(row: RowState, type: EntityType, filename: string, answer: ScanAnswer): Partial<RowState> {
+function scannedRow(row: RowState, type: EntityType, filename: string, answer: ScanAnswer, rescan: boolean): Partial<RowState> {
   const fields: Partial<Record<string, string>> = answer.fields;
   const { source, textUnavailable, failure } = answer;
+  const failedBefore = row.failedScans.includes(type);
+  // Asked to scan a row that was already filled in, and couldn't: leave it be.
+  if (rescan && !failedBefore && failure !== undefined) return { status: "ready", scanMessage: failure };
   const untouched = emptyRowState(row.currency);
   const baseName = filename.replace(/\.[^.]+$/, "");
-  // After a failed scan for this type, its fields hold only what the person
-  // typed since (#827). Otherwise the scan replaces them, as when the type changes.
-  const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A) =>
-    row.failedScans.includes(type) ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
+  // A repeat scan keeps what the person typed (#827). Otherwise the scan
+  // replaces the fields, as when the type changes.
+  const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A, wasAutoFilled: A) =>
+    failedBefore || rescan
+      ? keepTyped(current, before, scanned, autoFilled, wasAutoFilled)
+      : { values: scanned, autoFilled };
   const base = {
     status: "ready" as const,
     source,
@@ -348,6 +353,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         startDate: Boolean(fields.startDate),
         endDate: Boolean(fields.endDate),
       },
+      row.contractAutoFilled,
     );
     return { ...base, contract: values, contractAutoFilled: autoFilled };
   }
@@ -375,6 +381,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         serialNumber: Boolean(fields.serialNumber),
         vendor: Boolean(fields.vendor),
       },
+      row.productAutoFilled,
     );
     return { ...base, product: values, warrantyMonths: fields.warrantyMonths, productAutoFilled: autoFilled };
   }
@@ -393,15 +400,16 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
       brand: Boolean(fields.brand),
       purchasePrice: Boolean(fields.purchasePrice),
     },
+    row.inventoryAutoFilled,
   );
   return { ...base, inventory: values, inventoryAutoFilled: autoFilled };
 }
 
-async function previewFields(docId: string, type: EntityType) {
+async function previewFields(docId: string, type: EntityType, rescan: boolean) {
   const res = await fetch(`/api/documents/inbox/${docId}/extract`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ target: type }),
+    body: JSON.stringify({ target: type, rescan }),
   }).catch(() => undefined);
   if (!res?.ok) {
     return { fields: {}, source: "none" as ExtractionSource, failure: scanFailureMessage(res) };
@@ -486,17 +494,19 @@ export function InboxReviewClient({
   // that answers late would overwrite what the member has typed since.
   const scanCounts = useRef(new Map<string, number>());
 
-  async function scan(id: string, type: EntityType, filename: string) {
+  // `rescan` is the person asking for a new scan; otherwise the server may
+  // answer from the last one (#798).
+  async function scan(id: string, type: EntityType, filename: string, rescan = false) {
     const scanNumber = (scanCounts.current.get(id) ?? 0) + 1;
     scanCounts.current.set(id, scanNumber);
     updateRow(id, { status: "scanning" });
-    const answer = await previewFields(id, type);
+    const answer = await previewFields(id, type, rescan);
     if (scanCounts.current.get(id) !== scanNumber) return;
     setRows((prev) =>
       Object.fromEntries(
         Object.entries(prev).map(([rowId, row]) => [
           rowId,
-          rowId === id ? { ...row, ...scannedRow(row, type, filename, answer) } : row,
+          rowId === id ? { ...row, ...scannedRow(row, type, filename, answer, rescan) } : row,
         ]),
       ),
     );
@@ -763,13 +773,13 @@ export function InboxReviewClient({
               </p>
             )}
 
-            {!isDuplicatePending && row.failedScans.includes(row.type) && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && (row.status === "ready" || row.status === "error") && (
               <button
                 type="button"
-                onClick={() => void scan(doc.id, row.type, doc.filename)}
-                className={buttonClass("secondary", {}, "mb-2")}
+                onClick={() => void scan(doc.id, row.type, doc.filename, true)}
+                className={buttonClass(row.failedScans.includes(row.type) ? "secondary" : "quiet", {}, "mb-2")}
               >
-                Scan again
+                {row.failedScans.includes(row.type) ? "Scan again" : "Repeat scan"}
               </button>
             )}
 

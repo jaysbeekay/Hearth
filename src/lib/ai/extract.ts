@@ -25,6 +25,11 @@ const SUPPORTED_MIME_TYPES = new Set([
   "image/heic",
 ]);
 
+/** Whether a provider can be sent this kind of file at all. */
+export function canReadDirectly(mimeType: string): boolean {
+  return SUPPORTED_MIME_TYPES.has(mimeType);
+}
+
 const PROVIDER_CALLS: Record<AiProviderId, ProviderCall> = {
   ANTHROPIC: callAnthropic,
   GEMINI: callGemini,
@@ -64,7 +69,7 @@ export async function extractWithByok(
   mimeType: string,
   prompt: string,
 ): Promise<string | null> {
-  if (!isByokConfigured(user) || !SUPPORTED_MIME_TYPES.has(mimeType)) return null;
+  if (!isByokConfigured(user) || !canReadDirectly(mimeType)) return null;
 
   let apiKey = "";
   try {

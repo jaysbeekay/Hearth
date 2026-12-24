@@ -127,7 +127,7 @@ const CLEAR_LABELS: ClearLabels<ExtractedInventoryItemFields> = {
 export async function extractInventoryItemFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedInventoryItemFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedInventoryItemFields; source: "byok" | "heuristic" | "llm" | "none"; aiMissing?: true }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
@@ -150,5 +150,6 @@ export async function extractInventoryItemFields(
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  // The AI was wanted, but none is set up or it gave no answer.
+  return { fields: heuristic, source: "heuristic", aiMissing: true };
 }

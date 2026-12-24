@@ -31,6 +31,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   documents and can cost more; Household settings → AI & privacy lists exactly
   when. Details printed next to a clear label are kept over the AI's. A local
   Ollama server is asked in the same cases. Nothing is sent without a provider.
+  A document waiting in the Inbox is sent once for each type you try, not each
+  time the Inbox is opened; "Repeat scan" sends it again.
 - **First-run setup asks for your currency** (#808), instead of assuming
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
