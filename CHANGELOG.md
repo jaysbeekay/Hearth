@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Documents on a phone: filters behind one button** (#944). The "Belongs to"
+  chips and the document type and sort menus filled the first screen. Below
+  tablet width they are in the Filters sheet the Contracts and Warranties
+  lists use, beside the search box, so the first document shows straight away.
+
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The

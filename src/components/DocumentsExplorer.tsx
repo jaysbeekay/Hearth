@@ -8,6 +8,7 @@ import { SelectWrapper, inputClass } from "@/components/SelectWrapper";
 import { DocumentLink } from "@/components/DocumentLink";
 import { DocumentPreviewModal, isPreviewable } from "@/components/DocumentPreviewModal";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
+import { ListFilterSheet } from "@/components/ListFilterSheet";
 import { documentFileHref } from "@/lib/documents/kinds";
 
 import { humanFileSize } from "@/lib/utils";
@@ -56,10 +57,15 @@ const SORT_LABELS: Record<SortKey, string> = {
 export function DocumentsExplorer({
   docs,
   emptyMessage,
+  belongsTo,
+  belongsToActive = false,
 }: {
   docs: DocRow[];
   /** Shown when a type filter has no matches; null means no documents exist at all. */
   emptyMessage: string | null;
+  /** #944 — the page's "Belongs to" chips, for the phone's Filters sheet. */
+  belongsTo?: React.ReactNode;
+  belongsToActive?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("date-desc");
@@ -95,9 +101,13 @@ export function DocumentsExplorer({
   if (docs.length === 0) {
     if (emptyMessage) {
       return (
-        <p className={emptyStateClass()}>
-          {emptyMessage}
-        </p>
+        <div className="space-y-3">
+          {/* On a phone the chips live in the sheet, so an empty "Belongs to" still needs its way back. */}
+          {belongsTo && <ListFilterSheet active={belongsToActive ? 1 : 0}>{belongsTo}</ListFilterSheet>}
+          <p className={emptyStateClass()}>
+            {emptyMessage}
+          </p>
+        </div>
       );
     }
     return (
@@ -111,9 +121,43 @@ export function DocumentsExplorer({
     );
   }
 
+  // #944 — below `md` these sit in the Filters sheet with the page's "Belongs
+  // to" chips, so the first document is on the first screen.
+  const selects = (
+    <>
+      <SelectWrapper>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value as "ALL" | DocumentCategory)}
+          aria-label="Filter by document type"
+          className={selectClass}
+        >
+          <option value="ALL">All document types</option>
+          {DOCUMENT_CATEGORIES.map((key) => (
+            <option key={key} value={key}>{DOCUMENT_CATEGORY_LABELS[key]}</option>
+          ))}
+        </select>
+      </SelectWrapper>
+      <SelectWrapper>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as SortKey)}
+          aria-label="Sort documents"
+          className={selectClass}
+        >
+          {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+            <option key={key} value={key}>
+              {SORT_LABELS[key]}
+            </option>
+          ))}
+        </select>
+      </SelectWrapper>
+    </>
+  );
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-2 md:justify-between">
         <input
           type="search"
           value={query}
@@ -123,37 +167,13 @@ export function DocumentsExplorer({
           // what's currently loaded — the global search bar (⌘K) covers
           // every document regardless of page.
           placeholder="Search this page by filename or record…"
-          className={`${inputClass} sm:max-w-xs`}
+          className={`${inputClass} min-w-0 flex-1 md:max-w-xs`}
         />
-        <div className="flex flex-wrap gap-2">
-          <SelectWrapper>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as "ALL" | DocumentCategory)}
-              aria-label="Filter by document type"
-              className={selectClass}
-            >
-              <option value="ALL">All document types</option>
-              {DOCUMENT_CATEGORIES.map((key) => (
-                <option key={key} value={key}>{DOCUMENT_CATEGORY_LABELS[key]}</option>
-              ))}
-            </select>
-          </SelectWrapper>
-          <SelectWrapper>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
-            aria-label="Sort documents"
-            className={selectClass}
-          >
-            {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-              <option key={key} value={key}>
-                {SORT_LABELS[key]}
-              </option>
-            ))}
-          </select>
-          </SelectWrapper>
-        </div>
+        <ListFilterSheet active={(belongsToActive ? 1 : 0) + (category === "ALL" ? 0 : 1)}>
+          {belongsTo}
+          <div className="flex flex-col gap-2">{selects}</div>
+        </ListFilterSheet>
+        <div className="hidden flex-wrap gap-2 md:flex">{selects}</div>
       </div>
 
       {visible.length === 0 ? (
