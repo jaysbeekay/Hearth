@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
 - **The web app looks more like Hearth** (#953). Sign-in and setup show the
   Hearth flame and name, drawn from the app icon, which the sidebar and phone
   header now use too. The name and page titles are set in Fraunces, a serif
