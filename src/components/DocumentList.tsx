@@ -115,7 +115,7 @@ export function DocumentList({
                     )}
                   </span>
                 </DocumentLink>
-                <div className="flex flex-wrap items-center @xl:shrink-0">
+                <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                   {/* #405 — the type is set here, outside the file link, so an
                       "Add document" upload can be typed afterwards. A Warranty
                       Document's type is fixed at upload (it drives the hero photo). */}
@@ -170,7 +170,7 @@ export function DocumentList({
                           <TypePill label={documentTypeLabel(v, productKind(v))} />
                         </span>
                       </DocumentLink>
-                      <div className="flex flex-wrap items-center @xl:shrink-0">
+                      <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                         <DocumentPreviewButton
                           documentId={v.id}
                           href={documentFileHref(v.id)}

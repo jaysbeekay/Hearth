@@ -10,7 +10,7 @@ import {
 import { humanFileSize } from "@/lib/utils";
 import { showToast } from "@/components/Toast";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, sectionHeadingClass } from "@/lib/ui";
+import { buttonClass, sectionHeadingClass, tapAreaClass } from "@/lib/ui";
 
 // `inRow`: rendered inside its My account row, which already shows the name,
 // so there's no card chrome and no heading.
@@ -48,7 +48,7 @@ export function OfflineDocumentsPanel({ inRow = false }: { inRow?: boolean }) {
           <button
             type="button"
             onClick={handleRemoveAll}
-            className="text-xs font-medium text-danger hover:underline"
+            className={`text-xs font-medium text-danger hover:underline ${tapAreaClass}`}
           >
             Remove all
           </button>

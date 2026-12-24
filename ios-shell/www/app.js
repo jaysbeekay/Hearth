@@ -42,6 +42,10 @@ const MODE_KEY = "hearth.mobile.runtimeMode";
 const LAST_ATTEMPT_KEY = "lastConnectAttempt";
 const LOCAL_REMINDERS_KEY = "hearth.mobile.localRemindersEnabled";
 const SCHEDULED_REMINDERS_KEY = "hearth.mobile.scheduledReminderIds";
+// #898 — set while the phone's Settings have notifications off for Hearth, so
+// reminders are scheduled again once they're back on.
+const NOTIFICATIONS_OFF_KEY = "hearth.mobile.notificationsOff";
+const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings."; // as in src/lib/notifications/reminderSummary.ts
 const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
@@ -476,6 +480,7 @@ const state = {
   searchQuery: "",
   assistantQuery: "",
   localRemindersEnabled: false,
+  notificationsOff: false,
   pendingNotificationCount: null,
   lastBackupAt: null,
   legacyPlaintextBackups: [],
@@ -938,6 +943,33 @@ async function loadReminderDeliveryState() {
   }
   state.pendingNotificationCount = await pendingStandaloneReminderCount();
 }
+
+// #898 — whether the phone's Settings have notifications off for Hearth, for
+// someone who turned phone reminders on. Android answers "prompt" for a
+// permission taken away there. A check that fails changes nothing.
+async function refreshNotificationsOff() {
+  if (!LocalNotifications || !state.localRemindersEnabled) {
+    state.notificationsOff = false;
+    return;
+  }
+  const display = await LocalNotifications.checkPermissions().then((status) => status.display, () => null);
+  if (!display) return;
+  state.notificationsOff = display !== "granted";
+  if (state.notificationsOff) {
+    await prefSet(NOTIFICATIONS_OFF_KEY, "true");
+  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
+    // Back on: schedule what changed meanwhile.
+    await syncLocalReminders(false);
+  }
+}
+
+// Coming back from the phone's Settings.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || standaloneScreen.hidden) return;
+  const before = state.notificationsOff;
+  await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
+  if (state.notificationsOff !== before && ["reminders", "settings"].includes(state.route)) await render();
+});
 
 async function loadStandaloneModuleSettings() {
   const raw = await prefGet(STANDALONE_MODULES_KEY);
@@ -2459,6 +2491,7 @@ async function openStandaloneRecords() {
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
   await loadReminderDeliveryState();
+  await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   await loadBackupState().catch(() => undefined);
   await render();
 }
@@ -2767,7 +2800,7 @@ function renderMore() {
     { title: "Reminders", copy: "What Hearth reminds you about, and when.", nav: "reminders" },
     { title: "Import", copy: "Upload documents into the standalone inbox.", nav: "import" },
     { title: "Assistant", copy: "Search-style local assistant for records on this phone.", nav: "assistant" },
-    { title: "Recently deleted documents", copy: "Restore Documents from Trash.", nav: "trash" },
+    { title: "Recently deleted documents", copy: "Restore documents from Trash.", nav: "trash" },
     { title: "Settings", copy: "Mode, storage, modules and standalone limitations.", nav: "settings" },
     { title: "Help", copy: "Mobile guidance, privacy model, import limits and connected-mode notes.", nav: "help" },
   ];
@@ -2969,8 +3002,9 @@ function renderReminders() {
     <section class="card form-card">
       <div class="section-title">
         <h2>Phone reminders</h2>
-        <span class="badge">${state.localRemindersEnabled ? "On" : "Off"}</span>
+        <span class="badge">${state.localRemindersEnabled && !state.notificationsOff ? "On" : "Off"}</span>
       </div>
+      ${state.notificationsOff ? `<p>${NOTIFICATIONS_OFF}</p>` : ""}
       <div class="detail-grid">
         ${detailLine("Pending notifications", state.pendingNotificationCount == null ? "—" : String(state.pendingNotificationCount))}
         ${detailLine("Ready to schedule", String(scheduleable))}
@@ -2989,7 +3023,7 @@ function renderReminders() {
     </section>
     <section class="card form-card">
       <h2>Default reminder thresholds</h2>
-      <p class="muted">Used by records with no thresholds of their own, for Due soon and phone reminders. Leave blank for 30,14,7,1.</p>
+      <p class="muted">Used by records with no thresholds of their own, to work out what's due soon, and for phone reminders. Leave blank for 30,14,7,1.</p>
       <form data-save-default-reminder-days class="field-grid">
         <label>Days before due date<input name="defaultReminderDays" inputmode="numeric" value="${escapeAttr(householdDefaultReminderDays())}" placeholder="${escapeAttr(DEFAULT_REMINDER_DAYS)}" /></label>
         <div class="actions"><button type="submit" class="secondary">Save default</button></div>
@@ -3316,12 +3350,20 @@ function notificationId(value) {
   return Math.abs(hash % 2000000000) + 1000;
 }
 
-async function ensureLocalNotificationPermission() {
+async function ensureLocalNotificationPermission(tapped) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   const checked = await LocalNotifications.checkPermissions();
   if (checked.display === "granted") return;
-  const requested = await LocalNotifications.requestPermissions();
-  if (requested.display !== "granted") throw new Error("Notifications are not allowed for Hearth.");
+  // #898: once they're off in the phone's Settings, saving a record doesn't ask.
+  if (tapped || !state.notificationsOff) {
+    const requested = await LocalNotifications.requestPermissions();
+    if (requested.display === "granted") return;
+  }
+  if (state.localRemindersEnabled) {
+    state.notificationsOff = true;
+    await prefSet(NOTIFICATIONS_OFF_KEY, "true");
+  }
+  throw new Error(NOTIFICATIONS_OFF);
 }
 
 async function ensureReminderChannel() {
@@ -3362,7 +3404,7 @@ async function cancelStoredLocalReminders() {
 async function syncLocalReminders(showToast = true) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   await loadData();
-  await ensureLocalNotificationPermission();
+  await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
   await cancelStoredLocalReminders();
   const notifications = reminderNotifications();
@@ -3380,7 +3422,9 @@ async function syncLocalReminders(showToast = true) {
   const ids = notifications.map((notification) => notification.id);
   await writeScheduledReminderIds(ids);
   await prefSet(LOCAL_REMINDERS_KEY, "true");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = true;
+  state.notificationsOff = false;
   state.pendingNotificationCount = ids.length;
   if (showToast) showStandaloneStatus(`${ids.length} reminder${ids.length === 1 ? "" : "s"} scheduled.`, true);
 }
@@ -3407,7 +3451,9 @@ async function recordReminderScheduleAttempt(notifications, status, error) {
 async function disableLocalReminders() {
   await cancelStoredLocalReminders();
   await prefSet(LOCAL_REMINDERS_KEY, "false");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = false;
+  state.notificationsOff = false;
   showStandaloneStatus("Phone reminders turned off.", true);
 }
 
@@ -3431,7 +3477,7 @@ function renderImport() {
     <section class="card form-card">
       <h2>Standalone import limits</h2>
       <div class="detail-grid">
-        ${detailLine("Document extraction", HearthScan ? "Text is read on this device, and a scan fills empty Contract and Warranty fields. AI classification needs connected mode." : "Connected mode only.")}
+        ${detailLine("Document extraction", HearthScan ? "Text is read on this device, and a scan fills empty contract and warranty fields. AI classification needs connected mode." : "Connected mode only.")}
         ${detailLine("Broker CSV trades", "Supported locally for CommSec, SelfWealth, Stake and generic trade CSV files.")}
         ${detailLine("Email inbox polling", "Connected server only; this phone can import files selected locally.")}
       </div>
@@ -3485,7 +3531,7 @@ function renderAssistantHints() {
 function renderHelp() {
   const helpItems = [
     ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server — the full household app, users, integrations and server automation — is always free."],
-    ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or Documents to import a file first and file it later."],
+    ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or the Documents page to import a file first and file it later."],
     ["Documents", "Standalone stores PDF, Word and image files in app-protected storage and keeps document metadata in encrypted SQLite."],
     ["Reminders", "Standalone can schedule phone reminders for contracts, warranties, vehicles and leases. Reminders by email or ntfy, a free notification app, need a server."],
     ["Backups", "Settings exports an encrypted backup, protected by a password you choose, that you can save to Files, iCloud Drive or Google Drive. Hearth never sees your backups, and a lost password cannot be reset."],
@@ -3538,7 +3584,7 @@ function renderSettings() {
         ${detailLine("Default currency", defaultCurrency())}
         ${detailLine("Sharing", "Off — records stay on this device")}
         ${detailLine("Storage", "Encrypted SQLite plus protected document files")}
-        ${detailLine("Phone reminders", LocalNotifications ? `${state.localRemindersEnabled ? "On" : "Off"}${state.pendingNotificationCount == null ? "" : ` · ${state.pendingNotificationCount} pending`}` : "Unavailable in this build")}
+        ${detailLine("Phone reminders", state.notificationsOff ? "Off in the phone's Settings" : LocalNotifications ? `${state.localRemindersEnabled ? "On" : "Off"}${state.pendingNotificationCount == null ? "" : ` · ${state.pendingNotificationCount} pending`}` : "Unavailable in this build")}
       </div>
       <div class="actions">
         <button class="secondary" data-switch-runtime-mode>Switch mode</button>
@@ -3566,7 +3612,7 @@ function renderSettings() {
     </section>
     <section class="card form-card">
       <h2>Recently deleted documents</h2>
-      <p class="muted">Deleted Documents stay on this phone for ${TRASH_RETENTION_DAYS} days, and can be restored until then.</p>
+      <p class="muted">Deleted documents stay on this phone for ${TRASH_RETENTION_DAYS} days, and can be restored until then.</p>
       <div class="actions">
         <button class="secondary" data-nav="trash">Open recently deleted documents</button>
       </div>
@@ -6714,7 +6760,7 @@ function renderTrash(trashed) {
   const docs = [...trashed].sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
   return `
     <section>
-      <p class="muted">Deleted Documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
+      <p class="muted">Deleted documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
     </section>
     <h2 class="sr-only">Documents</h2>
     <section class="list" aria-label="Recently deleted documents">

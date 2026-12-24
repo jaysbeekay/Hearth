@@ -13,7 +13,7 @@ import { recordMetadata } from "@/lib/recordTitles";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return recordMetadata("item", id, (name) => `Edit ${name}`, "Edit Item");
+  return recordMetadata("item", id, (name) => `Edit ${name}`, "Edit item");
 }
 
 export default async function EditItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,7 +34,7 @@ export default async function EditItemPage({ params }: { params: Promise<{ id: s
     .map((product) => ({ id: product.id, description: product.deletedAt ? inTrashLabel(product.description) : product.description }));
   return <div className="max-w-xl space-y-6">
     <BackLink href={`/items/${id}`} label={item.description} />
-    <header><h1 className="text-2xl font-medium">Edit Item</h1>{inventory.length > 1 && <p className="text-sm text-muted">This Item combines {inventory.length} inventory records. Edits apply to the oldest linked record; review its merge conflicts after saving.</p>}</header>
+    <header><h1 className="text-2xl font-medium">Edit item</h1>{inventory.length > 1 && <p className="text-sm text-muted">This item combines {inventory.length} inventory records. Edits apply to the oldest linked record; review its merge conflicts after saving.</p>}</header>
     <InventoryItemForm action={updateCatalogItem.bind(null, source.id)} cancelHref={`/items/${id}`} item={source} products={products} itemRoute />
     {item.legacyProductId && <Link className="text-sm underline" href={`/products/${item.legacyProductId}/edit`}>Edit warranty details</Link>}
   </div>;

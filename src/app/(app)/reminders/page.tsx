@@ -7,6 +7,7 @@ import { isAppUrlConfigured } from "@/lib/env";
 import { getNtfyConfig, isSmtpConfigured } from "@/lib/appSettings";
 import { getVapidPublicKey, ownPushDevices } from "@/lib/notifications/push";
 import { getHouseholdReminderHealth } from "@/lib/notifications/health";
+import { NOTIFICATIONS_OFF } from "@/lib/notifications/reminderSummary";
 import { sendChannelTest } from "@/lib/actions/reminders";
 import { NotifyThisDevice } from "@/components/DeviceReminderToggle";
 import { NotificationPreferencesForm } from "@/components/NotificationPreferencesForm";
@@ -90,7 +91,7 @@ export default async function TurnOnRemindersPage() {
         </p>
         {/* #800 — they turned their own reminder emails off, so a plain line, not a warning. */}
         {health.memberState === "off" && (
-          <UnlessOnForThisPhone className="mt-2 block text-sm">
+          <UnlessOnForThisPhone className="mt-2 block text-sm" offLabel={NOTIFICATIONS_OFF}>
             <p className="mt-2 text-sm">
               Reminders are off for you.{" "}
               <Link href={smtpConfigured ? "#emailReminders" : "#notify-this-device"} className={inlineLinkClass}>

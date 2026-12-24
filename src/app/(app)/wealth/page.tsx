@@ -6,7 +6,7 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getNetWorth, netWorthExclusionNote } from "@/lib/wealth";
 import { refreshPricesForTickers } from "@/lib/prices";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { HoldingCard } from "@/components/HoldingCard";
 import { ListPageHeader, type ListPageAction } from "@/components/ListPageHeader";
@@ -15,7 +15,7 @@ import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass, cardGridClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, inlineLinkClass, sectionHeadingClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Wealth" };
@@ -95,7 +95,7 @@ export default async function WealthPage() {
             {canWrite && data.portfolios.length === 1 && (
               <Link
                 href={`/wealth/portfolios/${data.portfolios[0].portfolioId}/holdings/new`}
-                className="flex items-center gap-1 text-sm text-accent hover:underline"
+                className={cn("flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
               >
                 <Plus size={16} />
                 Add holding
