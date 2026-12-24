@@ -515,7 +515,7 @@ export async function GET(request: NextRequest) {
             title: r.label,
             subtitle: withArchived(formatPropertyAddress(r) || undefined, r.archivedAt),
             href: `/home/${r.id}`,
-            group: "Property",
+            group: "Properties",
           })),
         ),
     );
@@ -538,7 +538,7 @@ export async function GET(request: NextRequest) {
             title: r.title,
             subtitle: r.property.label,
             href: `/home/${r.propertyId}`,
-            group: "Property",
+            group: "Properties",
           })),
         ),
     );

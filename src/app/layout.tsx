@@ -1,4 +1,7 @@
 import type { Metadata, Viewport } from "next";
+// #953 — Fraunces for the wordmark and page titles, bundled with the app
+// (no Google Fonts request), so it works offline and under the CSP.
+import "@fontsource-variable/fraunces";
 import "./globals.css";
 import { bannerClass } from "@/lib/ui";
 

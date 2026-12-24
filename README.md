@@ -183,9 +183,9 @@ _The property detail screenshot was captured without network access, so it doesn
 | --- | --- |
 | ![Settings — Reminders & channels](docs/screenshots/settings-reminders.png) | ![Settings — reminder schedule](docs/screenshots/settings-reminders-schedule.png) |
 
-| Turn on reminders | |
+| Turn on reminders | Sign in |
 | --- | --- |
-| ![Turn on reminders](docs/screenshots/turn-on-reminders.png) | |
+| ![Turn on reminders](docs/screenshots/turn-on-reminders.png) | ![Sign in](docs/screenshots/sign-in.png) |
 
 | Settings — Members | Settings — AI & privacy |
 | --- | --- |

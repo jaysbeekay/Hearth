@@ -6,8 +6,9 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getNetWorth, netWorthExclusionNote } from "@/lib/wealth";
 import { refreshPricesForTickers } from "@/lib/prices";
 import { prisma } from "@/lib/prisma";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency, mixedCurrencyOptions } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { HoldingCard } from "@/components/HoldingCard";
 import { ListPageHeader, type ListPageAction } from "@/components/ListPageHeader";
 import type { ModuleKey } from "@/lib/modules/registry";
@@ -24,7 +25,7 @@ export default async function WealthPage() {
   await requireModuleEnabled("WEALTH");
   const canWrite = sessionCanWrite(await auth());
   const enabledModules = await getEnabledModuleKeys();
-  const { region } = await getUserPreferences();
+  const [{ region }, householdCurrency] = await Promise.all([getUserPreferences(), getHouseholdCurrency()]);
 
   // Refresh prices before rendering. Not distinct by ticker: a crypto and an
   // equity can share one (#404) and are priced separately.
@@ -71,7 +72,7 @@ export default async function WealthPage() {
       <section className="space-y-3" aria-label="Net worth">
         <Card>
           <p className="text-xs text-muted">Total net worth</p>
-          <p className="mt-1 text-2xl font-medium" data-testid="net-worth-total" data-value={total}>{formatCurrency(total, data.currency, undefined, region, { showCode: true })}</p>
+          <p className="mt-1 text-2xl font-medium" data-testid="net-worth-total" data-value={total}>{formatCurrency(total, data.currency, undefined, region, mixedCurrencyOptions(data.currency, householdCurrency))}</p>
         </Card>
         <Card as="ul" padding="none" className="divide-y divide-border" data-testid="net-worth-components">
           {data.components.map((c) => (
@@ -79,7 +80,7 @@ export default async function WealthPage() {
               <span>{c.label}</span>
               <span className="flex items-center gap-3">
                 <span className="text-muted">{percentOf(c.value)}</span>
-                <span className="font-medium" data-testid="net-worth-component-value" data-value={c.value}>{formatCurrency(c.value, data.currency, undefined, region, { showCode: true })}</span>
+                <span className="font-medium" data-testid="net-worth-component-value" data-value={c.value}>{formatCurrency(c.value, data.currency, undefined, region, mixedCurrencyOptions(data.currency, householdCurrency))}</span>
               </span>
             </li>
           ))}
@@ -107,7 +108,7 @@ export default async function WealthPage() {
               const portfolio = data.portfolios.find((p) =>
                 p.holdings.some((ph) => ph.holdingId === h.holdingId),
               )!;
-              return <HoldingCard key={h.holdingId} holding={h} portfolioId={portfolio.portfolioId} region={region} />;
+              return <HoldingCard key={h.holdingId} holding={h} portfolioId={portfolio.portfolioId} region={region} householdCurrency={householdCurrency} />;
             })}
           </div>
           {allHoldings.length > 6 && (
