@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { LocalNotificationSchema, LocalNotificationsPlugin } from "@capacitor/local-notifications";
 import type { DeviceReminder } from "@/lib/notifications/deviceReminders";
+import { NOTIFICATIONS_OFF } from "@/lib/notifications/reminderSummary";
 
 // #375 — Reminders in the phone app. Its WebView (connected to this server)
 // has no Web Push, so the app schedules the household's Reminders for the
@@ -260,6 +261,56 @@ export function cancelDeviceReminders(onLateCancel?: () => void): Promise<void> 
   return done;
 }
 
+// #898 — notifications can be turned off for Hearth in the phone's Settings
+// after Reminders were turned on here. Nothing shows then, though "on" is
+// still saved and the notifications are still scheduled.
+let notificationsOff = false;
+const offListeners = new Set<() => void>();
+
+/** Whether the phone's Settings had notifications off for Hearth when last checked. */
+export function deviceNotificationsOff(): boolean {
+  return notificationsOff;
+}
+
+/**
+ * Asks the phone. Anything but "granted" is off: Android answers "prompt" for
+ * a permission taken away in Settings. A check that fails says nothing new, so
+ * the last answer stands.
+ */
+async function checkNotificationsOff(): Promise<boolean> {
+  const display = await localNotifications()
+    .checkPermissions()
+    .then((status) => status.display, () => null);
+  const off = display ? display !== "granted" : notificationsOff;
+  if (off !== notificationsOff) {
+    notificationsOff = off;
+    offListeners.forEach((listener) => listener());
+  }
+  return off;
+}
+
+/** Checks now and each time the app comes back into view, and calls `onChange` when the answer changes. Returns a stopper. */
+export function watchDeviceNotifications(onChange: () => void): () => void {
+  if (!deviceRemindersAvailable()) return () => {};
+  function onVisible() {
+    if (document.visibilityState === "visible") void checkNotificationsOff();
+  }
+  offListeners.add(onChange);
+  onVisible();
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    offListeners.delete(onChange);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
+/** Thrown when a sync finds notifications off for Hearth in the phone's Settings. */
+export class DeviceNotificationsOff extends Error {
+  constructor() {
+    super(NOTIFICATIONS_OFF);
+  }
+}
+
 /** Asks for notification permission. Whether it's granted. */
 export async function allowDeviceNotifications(): Promise<boolean> {
   if ((await nativePermission()) === "granted") return true;
@@ -285,6 +336,8 @@ export function scheduleDeviceReminders(
 ): Promise<number> {
   return serial(async () => {
     if (superseded(ticket)) throw new DeviceRemindersSuperseded();
+    // Android would ask for the permission here, in the middle of anything.
+    if (await checkNotificationsOff()) throw new DeviceNotificationsOff();
     const ln = localNotifications();
     await ln
       .createChannel({ id: CHANNEL_ID, name: "Hearth reminders", description: "Reminders before things come due.", importance: 4, visibility: 1 })
@@ -368,8 +421,9 @@ export function keepDeviceRemindersCurrent(
   let retryMs = RETRY_MS;
   let stopped = false;
   function failed(error?: unknown) {
-    if (error instanceof DeviceRemindersSuperseded) {
-      // Not a failure: something else changed them. The next view syncs.
+    if (error instanceof DeviceRemindersSuperseded || error instanceof DeviceNotificationsOff) {
+      // Not a failure: something else changed them, or the phone's Settings
+      // have notifications off. The next view syncs.
       nextAt = 0;
       return;
     }

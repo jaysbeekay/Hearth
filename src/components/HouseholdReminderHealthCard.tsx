@@ -115,10 +115,10 @@ export function HouseholdReminderHealthCard({
             {health.uncovered.length} record{health.uncovered.length === 1 ? "" : "s"} due within
             90 days {health.uncovered.length === 1 ? "has" : "have"} no working reminder coverage:
           </p>
-          <ul className="space-y-1">
+          <ul className="space-y-1 pointer-coarse:space-y-0">
             {health.uncovered.map((item, i) => (
               <li key={i} className="flex items-center justify-between gap-2 text-sm">
-                <Link href={item.href} className="min-w-0 truncate text-accent hover:underline">
+                <Link href={item.href} className="min-w-0 truncate text-accent hover:underline pointer-coarse:py-3">
                   {item.title}
                 </Link>
                 <span className="shrink-0 text-xs text-muted">{item.reason}</span>

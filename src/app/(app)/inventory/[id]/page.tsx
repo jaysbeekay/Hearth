@@ -159,6 +159,7 @@ export default async function InventoryItemPage({
 
       <RecordMeta
         createdByName={item.createdBy.name}
+        creatorRemoved={item.creatorRemoved}
         createdAt={item.createdAt}
         updatedAt={item.updatedAt}
         updatedByName={item.updatedBy?.name}

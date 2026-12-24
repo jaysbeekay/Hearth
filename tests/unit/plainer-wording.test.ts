@@ -51,13 +51,13 @@ describe("labels", () => {
     expect(render("1")).toContain("Default (1 day before)");
     // Only whole days count, as in the hint below the choices.
     expect(render("30,1.5")).toContain("Default (30 days before)");
-    expect(render("soon")).toContain("Default (no Reminders)");
+    expect(render("soon")).toContain("Default (no reminders)");
   });
 
   it("says a one-person household's record is visible to the whole household", () => {
     const now = new Date("2026-12-01T00:00:00.000Z");
     const render = (memberCount: number) =>
-      renderToStaticMarkup(createElement(RecordMeta, { createdByName: "Ada", createdAt: now, updatedAt: now, memberCount }));
+      renderToStaticMarkup(createElement(RecordMeta, { createdByName: "Ada", creatorRemoved: false, createdAt: now, updatedAt: now, memberCount }));
     expect(render(1)).toContain("Visible to your whole household");
     expect(render(3)).toContain("Visible to all 3 household members");
   });

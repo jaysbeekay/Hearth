@@ -5,7 +5,7 @@ import { hashToken } from "@/lib/crypto";
 import { AcceptInvitationForm } from "@/components/AcceptInvitationForm";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
-import { inlineLinkClass, centeredPageClass } from "@/lib/ui";
+import { inlineLinkClass, centeredPageClass, tapAreaClass } from "@/lib/ui";
 
 export const metadata: Metadata = { title: "Accept invitation" };
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function AcceptInvitationPage({
           </Card>
         ) : (
           <p className="text-center text-sm text-muted">
-            <Link href="/login" className={inlineLinkClass}>
+            <Link href="/login" className={`${inlineLinkClass} ${tapAreaClass}`}>
               Back to sign in
             </Link>
           </p>

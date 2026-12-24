@@ -20,6 +20,9 @@ export function channelSummary(channels: ReminderHealth["channels"]): string {
 /** Where every "can't be delivered" message sends people (#809): any member can turn on push there. */
 export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders" } as const;
 
+/** #898 — what to do when the phone's Settings have notifications off (also in ios-shell/www/app.js). */
+export const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings.";
+
 export type ReminderTone = "neutral" | "warning" | "danger";
 
 /**
@@ -38,7 +41,7 @@ export function reminderSummary(
   }
   if (health.lastFailure) {
     const error = health.lastFailure.error ? ` — ${health.lastFailure.error}` : "";
-    return { tone: "danger", text: `The last Reminder failed via ${channelLabel(health.lastFailure.channel)}${error}.` };
+    return { tone: "danger", text: `The last reminder failed via ${channelLabel(health.lastFailure.channel)}${error}.` };
   }
   // #806 — nothing to be reminded of, and why.
   switch (health.noReminder?.kind) {
@@ -58,9 +61,9 @@ export function reminderSummary(
   }
   // #516 review — these three aren't "all sent", so each says what it is.
   if (health.thresholds.length === 0) {
-    return { tone: "warning", text: "No Reminder thresholds are set, so no Reminders will be sent." };
+    return { tone: "warning", text: "No reminder thresholds are set, so no reminders will be sent." };
   }
-  if (!health.enabled) return { tone: "neutral", text: "No Reminder is scheduled for this date." };
+  if (!health.enabled) return { tone: "neutral", text: "No reminder is scheduled for this date." };
 
   const when =
     health.nextReminder?.kind === "next-check"
@@ -68,8 +71,8 @@ export function reminderSummary(
       : health.nextReminder
         ? `Next reminder ${formatDate(health.nextReminder.date, dateFormat)}`
         : health.lastSent
-          ? "All Reminders for this date have been sent"
-          : "No more Reminders for this date";
+          ? "All reminders for this date have been sent"
+          : "No more reminders for this date";
   // Only the channels sending this one: one that has already sent at this
   // threshold, or is retrying, is on a different schedule (#516 review).
   const by =
