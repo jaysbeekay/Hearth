@@ -24,7 +24,7 @@ import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { DATE_FORMAT_OPTIONS, REGION_OPTIONS } from "@/lib/utils";
 import { isUserTimeZoneOption } from "@/lib/timezones";
-import { POPULAR_CURRENCIES } from "@/lib/currencyCodes";
+import { isOfferedCurrency } from "@/lib/currencyCodes";
 import { env, isAppUrlConfigured, isSetupTokenRequired } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { buildConfiguredAppUrl, isUsableOneTimeToken } from "@/lib/authTokens";
@@ -262,7 +262,7 @@ export async function login(
 // preferences select offers it (otherwise the schema default applies).
 async function newMemberCurrency(): Promise<string | undefined> {
   const currency = await getHouseholdCurrency();
-  return (POPULAR_CURRENCIES as readonly string[]).includes(currency) ? currency : undefined;
+  return isOfferedCurrency(currency) ? currency : undefined;
 }
 
 export async function createUser(
@@ -534,10 +534,7 @@ export async function updateUserPreferences(
   ) {
     return { error: "Invalid date format." };
   }
-  if (
-    typeof preferredCurrency !== "string" ||
-    !POPULAR_CURRENCIES.includes(preferredCurrency as (typeof POPULAR_CURRENCIES)[number])
-  ) {
+  if (!isOfferedCurrency(preferredCurrency)) {
     return { error: "Invalid currency." };
   }
   if (!isUserTimeZoneOption(timezone)) {

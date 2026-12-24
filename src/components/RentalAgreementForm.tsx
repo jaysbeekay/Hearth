@@ -17,6 +17,7 @@ import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -125,13 +126,12 @@ export function RentalAgreementForm({
 
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Weekly rent" htmlFor="weeklyRent" required>
-          <input
+          <AmountInput
             ref={weeklyRentRef}
             id="weeklyRent"
             name="weeklyRent"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? agreement?.currency ?? defaultCurrency}
             required
             defaultValue={state?.values?.weeklyRent ?? moneyInputValue(agreement?.weeklyRent, agreement?.currency)}
             placeholder="e.g. 650"
@@ -167,13 +167,12 @@ export function RentalAgreementForm({
         </Field>
 
         <Field label="Bond amount" htmlFor="bondAmount">
-          <input
+          <AmountInput
             ref={bondAmountRef}
             id="bondAmount"
             name="bondAmount"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? agreement?.currency ?? defaultCurrency}
             defaultValue={state?.values?.bondAmount ?? moneyInputValue(agreement?.bondAmount, agreement?.currency)}
             placeholder="e.g. 2600"
             className={inputClass}

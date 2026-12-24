@@ -25,6 +25,7 @@ import {
 import { DateInput } from "@/components/DateInput";
 import { bannerClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 const CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
@@ -260,12 +261,11 @@ export function InventoryItemForm({
 
       <div className="grid grid-cols-2 gap-4">
         <Field label="Purchase price" htmlFor="purchasePrice">
-          <input
+          <AmountInput
             ref={purchasePriceRef}
             id="purchasePrice"
             name="purchasePrice"
-            type="number"
-            step="0.01"
+            currency={item?.currency}
             min="0"
             defaultValue={effectiveValues?.purchasePrice ?? moneyInputValue(item?.purchasePrice, item?.currency)}
             placeholder="0.00"

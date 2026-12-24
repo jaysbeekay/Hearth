@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 
 export const INVENTORY_ITEM_CATEGORIES = [
   "APPLIANCE",
@@ -29,6 +30,6 @@ export const inventoryItemSchema = z.object({
   warrantyRegistered: z.coerce.boolean().default(false),
   warrantyExtended: z.coerce.boolean().default(false),
   warrantyProductId: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
-});
+}).overwrite(capAmounts("purchasePrice"));
 
 export type InventoryItemInput = z.infer<typeof inventoryItemSchema>;

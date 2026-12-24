@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
 - **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
   "What's due in Hearth" now says what's overdue and due in the next 30 days
   without opening the app, once the phone is unlocked. In connected mode it
