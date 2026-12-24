@@ -29,6 +29,11 @@ export function addMonths(day: CalendarDay, months: number): CalendarDay {
   return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
 }
 
+/** Whether `value` is a YYYY-MM-DD day that exists (not 30 February). */
+export function isRealDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
+}
+
 /** Whole months from `from` to `to` when `to` falls on the same day of the month, else null. */
 function wholeMonthsBetween(from: CalendarDay, to: CalendarDay): number | null {
   const [fy, fm, fd] = parts(from);

@@ -180,7 +180,7 @@ test.describe.serial("Archive a Property", () => {
 
     const res = await page.request.get("/api/search?q=Archive%20Test%20House");
     const body = (await res.json()) as { groups: Record<string, { title: string; subtitle?: string }[]> };
-    expect(body.groups.Property?.find((r) => r.title === label)?.subtitle).toContain("Archived");
+    expect(body.groups.Properties?.find((r) => r.title === label)?.subtitle).toContain("Archived");
 
     await page.goto(`/home/${propertyId}`);
     await page.getByTestId("archived-notice").getByRole("button", { name: "Restore" }).click();

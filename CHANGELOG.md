@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **Warranty length (months)** (#941). When a warranty has no end date yet,
+  type the length printed on the receipt ("24") beside Warranty end date, on
+  the Add and Edit warranty form and on both upload review cards. With a
+  purchase date, Hearth offers the end date it gives, and fills it in only
+  when you take it; without one, it says a purchase date is needed. The length
+  is only a calculator and isn't saved. A scanned length still fills it in.
+
 ### Changed
 
 - **Contract and warranty cards say their date once** (#944). The badge
@@ -18,6 +27,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **After adding a member with a temporary password** (#944), the message
   also says what they need to sign in: this site's address, their email
   address and the temporary password.
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
 - **The web app looks more like Hearth** (#953). Sign-in and setup show the
   Hearth flame and name, drawn from the app icon, which the sidebar and phone
   header now use too. The name and page titles are set in Fraunces, a serif
@@ -31,6 +48,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
   the frequency the document states ("Monthly premium"), marked Auto. When a
