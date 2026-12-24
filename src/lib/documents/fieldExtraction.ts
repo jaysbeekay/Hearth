@@ -8,7 +8,7 @@ import {
   findLabeledValue,
   findPhone,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, mergeAiFields, needsAi, TOTAL_LABEL } from "@/lib/documents/aiFallback";
+import { type ClearLabels, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -159,7 +159,8 @@ const CLEAR_LABELS: ClearLabels<ExtractedFields> = {
     /(start date|commencement|effective date|policy start|contract start|term start|cover start|starting\s+on|lease\s+start)/i,
   endDate:
     /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end|ending\s+on|lease\s+end)/i,
-  cost: new RegExp(`${TOTAL_LABEL.source}|rent\\s+is|weekly\\s+rent|rent\\s+per\\s+week`, "i"),
+  // TOTAL_LABEL, or a lease's rent.
+  cost: /(?<!sub[\s-]?)\btotal\b(?!\s*(?:gst|tax|vat|discount|savings)\b)|\b(?:amount due|balance due|amount payable|monthly fee|premium)\b|rent\s+is|weekly\s+rent|rent\s+per\s+week/i,
   contactPhone: /\b(?:phone|tel(?:ephone)?|mobile)\b\.?(?:\s*(?:no\.?|number))?/i,
   contactEmail: /\be-?mail\b/i,
 };
