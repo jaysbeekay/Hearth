@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CurrencySelect } from "@/components/CurrencySelect";
-import { CURRENCY_NAMES, currencyDecimals } from "@/lib/currencies";
+import { CURRENCY_NAMES, capAmount, currencyDecimals } from "@/lib/currencies";
 import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isCurrencyCode, isOfferedCurrency } from "@/lib/currencyCodes";
 import { formatCurrency } from "@/lib/utils";
 
@@ -70,17 +70,33 @@ describe("decimals", () => {
   });
 });
 
+const HALVES = [[1.005, "AUD"], [-1.125, "AUD"], [8.165, "AUD"], [-0.5, "JPY"], [1.0005, "KWD"], [0.0000004, "AUD"], [1234.5, "AUD"], [0, "AUD"]] as const;
+const ROUNDED = [1.01, -1.13, 8.17, -1, 1.001, 0, 1234.5, 0];
+
+describe("rounding", () => {
+  it("saves halves as they're shown, whichever way binary fractions lean", () => {
+    expect(HALVES.map(([amount, currency]) => capAmount(amount, currency))).toEqual(ROUNDED);
+    for (const [amount, currency] of HALVES) {
+      expect(formatCurrency(capAmount(amount, currency), currency)).toBe(formatCurrency(amount, currency));
+    }
+  });
+});
+
 // The phone app has no build step, so it carries its own copy of the list.
 describe("the phone app's copy", () => {
   const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
   const block = /const CURRENCIES = \{[\s\S]*?\nfunction money\([\s\S]*?\n\}/.exec(source)?.[0];
   if (!block) throw new Error("currency block not found in ios-shell/www/app.js");
-  const phone = new Function(`${block}; return { CURRENCIES, POPULAR_CURRENCIES, currencyDecimals, money };`)();
+  const phone = new Function(`${block}; return { CURRENCIES, POPULAR_CURRENCIES, currencyDecimals, capAmount, money };`)();
 
   it("offers the same currencies, with the same decimals", () => {
     expect(phone.CURRENCIES).toEqual(CURRENCY_NAMES);
     expect(phone.POPULAR_CURRENCIES).toEqual([...POPULAR_CURRENCIES]);
     expect(codes.map(phone.currencyDecimals)).toEqual(codes.map(currencyDecimals));
+  });
+
+  it("rounds amounts the same way", () => {
+    expect(HALVES.map(([amount, currency]) => phone.capAmount(amount, currency))).toEqual(ROUNDED);
   });
 
   it("shows amounts with their decimals", () => {

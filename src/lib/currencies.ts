@@ -184,10 +184,19 @@ function isListed(currency: string): boolean {
   return Object.hasOwn(CURRENCY_NAMES, currency.toUpperCase());
 }
 
-/** `n` rounded to the currency's decimals (2 for AUD, 0 for JPY, 3 for KWD). */
+/** Moves the decimal point in the number as written, which multiplying doesn't do exactly (1.005 * 100 is 100.49…). */
+function shiftPoint(n: number, places: number): number {
+  const [digits, exponent = "0"] = String(n).split("e");
+  return Number(`${digits}e${Number(exponent) + places}`);
+}
+
+/**
+ * `n` rounded to the currency's decimals (2 for AUD, 0 for JPY, 3 for KWD).
+ * Halves round away from zero, as formatCurrency shows them.
+ */
 export function roundMoney(n: number, currency: string): number {
-  const scale = 10 ** currencyDecimals(currency);
-  return Math.round(n * scale) / scale || 0;
+  const decimals = currencyDecimals(currency);
+  return Math.sign(n) * shiftPoint(Math.round(shiftPoint(Math.abs(n), decimals)), -decimals) || 0;
 }
 
 /**

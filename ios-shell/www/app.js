@@ -1087,11 +1087,16 @@ function currencyDecimals(currency) {
 }
 
 // An amount as it's saved, rounded to its currency's decimals, and the step of
-// its field. Both mirror src/lib/currencies.ts, which says why.
+// its field. These mirror src/lib/currencies.ts, which says why.
+function shiftPoint(n, places) {
+  const [digits, exponent = "0"] = String(n).split("e");
+  return Number(`${digits}e${Number(exponent) + places}`);
+}
+
 function capAmount(amount, currency) {
   if (amount == null || !Object.hasOwn(CURRENCIES, currency.toUpperCase())) return amount;
-  const scale = 10 ** currencyDecimals(currency);
-  return Math.round(amount * scale) / scale || 0;
+  const decimals = currencyDecimals(currency);
+  return Math.sign(amount) * shiftPoint(Math.round(shiftPoint(Math.abs(amount), decimals)), -decimals) || 0;
 }
 
 function amountStep(currency, saved) {
