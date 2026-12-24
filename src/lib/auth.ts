@@ -8,6 +8,14 @@ import { authConfig } from "@/lib/auth.config";
 import type { Role } from "@/generated/prisma/enums";
 import { credentialsProviderOptions } from "@/lib/credentialsAuth";
 import { authorizePasskey, challengeFromCookieHeader } from "@/lib/passkeyAuth";
+import { sessionUnlessPasswordChangeDue } from "@/lib/passwordChangeDue";
+
+// #939 — "must change password", carried in the token so src/proxy.ts (which
+// can't read the database) can send the member to /change-password.
+function stampPasswordChangeDue(token: { mustChangePassword?: boolean }, due: boolean | undefined) {
+  if (due) token.mustChangePassword = true;
+  else delete token.mustChangePassword;
+}
 
 const nextAuth = NextAuth({
   ...authConfig,
@@ -42,15 +50,16 @@ const nextAuth = NextAuth({
     // page and server action calls auth() from here, which is what actually
     // gates data.
     jwt: async ({ token, user }) => {
-      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number };
+      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number; mustChangePassword?: boolean };
 
       if (user) {
         appToken.role = user.role;
         const fresh = await prisma.user.findUnique({
           where: { id: user.id },
-          select: { sessionVersion: true },
+          select: { sessionVersion: true, mustChangePassword: true },
         });
         appToken.sv = fresh?.sessionVersion ?? 0;
+        stampPasswordChangeDue(appToken, fresh?.mustChangePassword);
         return appToken;
       }
 
@@ -58,7 +67,7 @@ const nextAuth = NextAuth({
 
       const current = await prisma.user.findUnique({
         where: { id: appToken.sub },
-        select: { role: true, sessionVersion: true },
+        select: { role: true, sessionVersion: true, mustChangePassword: true },
       });
 
       // Account deleted, or the session was explicitly invalidated by a
@@ -67,6 +76,7 @@ const nextAuth = NextAuth({
 
       // Pick up role changes that didn't warrant invalidation.
       appToken.role = current.role;
+      stampPasswordChangeDue(appToken, current.mustChangePassword);
       return appToken;
     },
     // Sign-up is invite-only (every User row is admin-created with a
@@ -95,6 +105,12 @@ const nextAuth = NextAuth({
 export const { handlers, signIn, signOut } = nextAuth;
 
 /**
+ * The session even while a password change is due (#939). Only for the
+ * change-password step itself and signing out; everything else uses auth().
+ */
+export const authIncludingPasswordChangeDue = cache(async (): Promise<Session | null> => nextAuth.auth());
+
+/**
  * The signed-in session, or null. Memoised per server render with React's
  * cache(), so the (app) layout and the page it wraps share one lookup (and
  * one jwt-callback database read) per request instead of one each (#400).
@@ -102,5 +118,11 @@ export const { handlers, signIn, signOut } = nextAuth;
  * memoise, so each call still sees the current cookie. Only the no-argument
  * form is exported: src/proxy.ts builds its own middleware auth from
  * auth.config.ts.
+ *
+ * #939 — gives no session while the member still has a temporary password
+ * an admin chose, so every page, action and API route treats them as signed
+ * out until they have set their own.
  */
-export const auth = cache(async (): Promise<Session | null> => nextAuth.auth());
+export const auth = cache(async (): Promise<Session | null> =>
+  sessionUnlessPasswordChangeDue(await authIncludingPasswordChangeDue()),
+);

@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { Plus, Upload, Pencil } from "lucide-react";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, mixedCurrencyOptions } from "@/lib/utils";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getNetWorth, unpricedHoldingsNote } from "@/lib/wealth";
 import { refreshPricesForTickers } from "@/lib/prices";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { HoldingCard } from "@/components/HoldingCard";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { COST_METHOD_LABELS } from "@/lib/validation/wealth";
@@ -41,9 +42,10 @@ export default async function PortfolioPage({
     await refreshPricesForTickers(holdingTickers).catch(() => {});
   }
 
-  const [enabledModules, { region }] = await Promise.all([
+  const [enabledModules, { region }, householdCurrency] = await Promise.all([
     getEnabledModuleKeys(),
     getUserPreferences(),
+    getHouseholdCurrency(),
   ]);
   const netWorth = await getNetWorth(enabledModules as Set<ModuleKey>);
   const portfolioValue = netWorth.portfolios.find((p) => p.portfolioId === id);
@@ -80,23 +82,23 @@ export default async function PortfolioPage({
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Card>
             <p className="text-xs text-muted">Market value</p>
-            <p className="mt-1 text-xl font-medium">{formatCurrency(portfolioValue.totalValue, portfolio.currency, undefined, region, { showCode: true })}</p>
+            <p className="mt-1 text-xl font-medium">{formatCurrency(portfolioValue.totalValue, portfolio.currency, undefined, region, mixedCurrencyOptions(portfolio.currency, householdCurrency))}</p>
           </Card>
           <Card>
             <p className="text-xs text-muted">
               Cost basis <span className="text-muted">({COST_METHOD_LABELS[portfolio.costMethod]})</span>
             </p>
-            <p className="mt-1 text-xl font-medium">{formatCurrency(portfolioValue.pricedCost, portfolio.currency, undefined, region, { showCode: true })}</p>
+            <p className="mt-1 text-xl font-medium">{formatCurrency(portfolioValue.pricedCost, portfolio.currency, undefined, region, mixedCurrencyOptions(portfolio.currency, householdCurrency))}</p>
             {excludedCost > 0.005 && (
               <p className="text-xs text-muted" data-testid="excluded-cost">
-                Plus {formatCurrency(excludedCost, portfolio.currency, undefined, region, { showCode: true })} not counted
+                Plus {formatCurrency(excludedCost, portfolio.currency, undefined, region, mixedCurrencyOptions(portfolio.currency, householdCurrency))} not counted
               </p>
             )}
           </Card>
           <Card>
             <p className="text-xs text-muted">Total gain / loss</p>
             <p className={`mt-1 text-xl font-medium ${pricedGainLoss >= 0 ? "text-success" : "text-danger"}`}>
-              {formatCurrency(pricedGainLoss, portfolio.currency, undefined, region, { showCode: true })}
+              {formatCurrency(pricedGainLoss, portfolio.currency, undefined, region, mixedCurrencyOptions(portfolio.currency, householdCurrency))}
             </p>
           </Card>
         </div>
@@ -137,7 +139,7 @@ export default async function PortfolioPage({
         ) : (
           <div className={cardGridClass}>
             {portfolioValue.holdings.map((h) => (
-              <HoldingCard key={h.holdingId} holding={h} portfolioId={id} region={region} />
+              <HoldingCard key={h.holdingId} holding={h} portfolioId={id} region={region} householdCurrency={householdCurrency} />
             ))}
           </div>
         )}
