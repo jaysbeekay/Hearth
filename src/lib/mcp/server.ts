@@ -155,7 +155,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       description: TOOL_DESCRIPTIONS.whatsDue,
       inputSchema: withinDaysInput,
     },
-    async ({ withinDays }) => textResult(await whatsDue(enabledModules, withinDays)),
+    async ({ withinDays }) => textResult(await whatsDue(withinDays)),
   );
 
   server.registerTool(
@@ -163,9 +163,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
     {
       title: "List products",
       annotations: READ_ONLY,
-      description:
-        "List tracked products/purchases and their warranty status, optionally filtered by " +
-        "a search term over description/manufacturer/model/vendor.",
+      description: TOOL_DESCRIPTIONS.listProducts,
       inputSchema: { query: z.string().min(1).optional() },
     },
     async ({ query }) => textResult(await queryProducts(query)),
@@ -190,10 +188,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       {
         title: "List vehicles",
         annotations: READ_ONLY,
-        description:
-          "List vehicles with registration/insurance expiry, optionally only ones needing " +
-          "attention (expiring within 30 days or already expired). Archived vehicles (no longer owned) " +
-          "are left out.",
+        description: TOOL_DESCRIPTIONS.listVehicles,
         inputSchema: { attentionOnly: z.boolean().optional() },
       },
       async ({ attentionOnly }) => textResult(await queryVehicles(attentionOnly)),

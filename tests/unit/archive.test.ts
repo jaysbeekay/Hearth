@@ -289,7 +289,7 @@ describe("Archived records drop out of what's Due, Upcoming and the lists the As
     );
     const modules = new Set<ModuleKey>(["VEHICLES", "HOME"]);
 
-    expect((await whatsDue(modules)).map((i) => i.title).sort()).toEqual(["Daily car", "Sold car", "Sold flat"]);
+    expect((await whatsDue()).map((i) => i.title).sort()).toEqual(["Daily car", "Sold car", "Sold flat"]);
     const upcomingTitles = async () =>
       (
         await getCalendarEvents(
@@ -305,7 +305,7 @@ describe("Archived records drop out of what's Due, Upcoming and the lists the As
     await archiveVehicleCommand(vehicle.id, actorId);
     await archivePropertyCommand(property.id, actorId);
 
-    expect((await whatsDue(modules)).map((i) => i.title)).toEqual(["Daily car"]);
+    expect((await whatsDue()).map((i) => i.title)).toEqual(["Daily car"]);
     expect((await queryVehicles()).map((v) => v.label)).toEqual(["Daily car"]);
     expect(await queryProperties()).toEqual([]);
     const upcoming = await upcomingTitles();
