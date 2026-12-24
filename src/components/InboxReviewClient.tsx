@@ -311,6 +311,7 @@ function RowField({
   );
 }
 
+type AutoFilled = Partial<Record<string, boolean>>;
 type ScanAnswer = Awaited<ReturnType<typeof previewFields>>;
 
 /** What a scan's answer changes on its row. */
@@ -324,10 +325,13 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
   const baseName = filename.replace(/\.[^.]+$/, "");
   // A repeat scan keeps what the person typed (#827). Otherwise the scan
   // replaces the fields, as when the type changes.
-  const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A, wasAutoFilled: A) =>
-    failedBefore || rescan
-      ? keepTyped(current, before, scanned, autoFilled, wasAutoFilled)
-      : { values: scanned, autoFilled };
+  const keep = <F extends object>(current: F, before: F, scanned: F, found: AutoFilled, wasAutoFilled: AutoFilled) => {
+    // Only what the scan filled in, so that false always means a person's edit.
+    const autoFilled: AutoFilled = Object.fromEntries(Object.entries(found).filter(([, filled]) => filled));
+    if (!failedBefore && !rescan) return { values: scanned, autoFilled };
+    // After a failed scan there was nothing to clear, so blanks are filled.
+    return keepTyped(current, before, scanned, autoFilled, failedBefore ? {} : wasAutoFilled);
+  };
   const base = {
     status: "ready" as const,
     source,

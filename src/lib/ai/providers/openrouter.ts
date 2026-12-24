@@ -26,7 +26,7 @@ export const callOpenRouter: ProviderCall = async ({ apiKey, model, buffer, mime
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return errorReply(res);
+    if (!res.ok) return await errorReply(res);
 
     const json = (await res.json()) as {
       error?: { code?: number };

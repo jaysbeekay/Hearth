@@ -30,7 +30,7 @@ export const callOllama: ProviderCall = async ({ model, buffer, mimeType, prompt
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return errorReply(res);
+    if (!res.ok) return await errorReply(res);
 
     const json = (await res.json()) as { response?: string };
     return json.response ?? null;
