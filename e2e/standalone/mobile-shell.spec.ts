@@ -924,6 +924,38 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
 });
 
+test("standalone screens have no kicker above their titles and speak to the person (#947)", async ({ page }) => {
+  const upperCased = () =>
+    page.locator("#standalone-screen").evaluate((root) =>
+      [...root.querySelectorAll("*")]
+        .filter((el) => getComputedStyle(el).textTransform === "uppercase" && (el.textContent ?? "").trim() !== "")
+        .map((el) => (el.textContent ?? "").trim()),
+    );
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+  await expect(page.locator("#view-kicker")).toHaveCount(0);
+  await expect(page.locator(".mobile-header p")).toHaveCount(0);
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+  expect(await upperCased()).toEqual([]);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  await expect(page.getByRole("heading", { name: "More Hearth" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).not.toContainText("baseline");
+  for (const nav of ["spend", "calendar", "reminders", "import", "assistant", "settings", "help"]) {
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+    await expect(page.locator("#mobile-view")).not.toContainText(/baseline|0\.16|phone-first shell/);
+    expect(await upperCased()).toEqual([]);
+    await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  }
+
+  // The attention line agrees with its count.
+  const summary = (count: number) => page.evaluate((n) => (window as unknown as { attentionSummary: (n: number) => string }).attentionSummary(n), count);
+  expect(await summary(0)).toBe("Nothing needs attention.");
+  expect(await summary(1)).toBe("1 thing needs a look.");
+  expect(await summary(2)).toBe("2 things need a look.");
+});
+
 test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   for (const colorScheme of ["light", "dark"] as const) {

@@ -7,6 +7,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
