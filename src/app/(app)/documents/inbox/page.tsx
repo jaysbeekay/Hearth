@@ -123,6 +123,7 @@ export default async function InboxPage({
           id: d.id,
           filename: d.filename,
           size: d.size,
+          mimeType: d.mimeType,
           uploadedAt: d.uploadedAt.toISOString(),
           downloadHref: `/api/documents/inbox/${d.id}`,
           fromAddress: d.fromAddress,

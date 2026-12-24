@@ -22,6 +22,7 @@ import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
 import { Banner } from "@/components/ui/Banner";
 import { CurrencyOptions } from "@/components/CurrencySelect";
 import { countScannedFields } from "@/lib/documents/scannedCurrency";
@@ -129,6 +130,7 @@ export interface InboxDocSummary {
   id: string;
   filename: string;
   size: number;
+  mimeType: string;
   uploadedAt: string;
   downloadHref: string;
   // Set for documents ingested by email (#195) — never for web uploads.
@@ -742,6 +744,16 @@ export function InboxReviewClient({
                   <X size={16} />
                 </button>
               </div>
+            </div>
+
+            {/* #942 — the file, over the form, to check the scanned values against. */}
+            <div className="mb-3 empty:hidden">
+              <DocumentPreviewButton
+                href={doc.downloadHref}
+                filename={doc.filename}
+                mimeType={doc.mimeType}
+                label="View document"
+              />
             </div>
 
             {isDuplicatePending && (
