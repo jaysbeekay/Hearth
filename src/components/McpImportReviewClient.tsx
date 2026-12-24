@@ -173,7 +173,7 @@ export function McpImportReviewClient({
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Pill>{KIND_LABELS[proposal.kind]}</Pill>
+                  <Pill tone="plain">{KIND_LABELS[proposal.kind]}</Pill>
                   <span className="font-medium">{proposal.summary || "(untitled)"}</span>
                 </div>
                 <p className="text-xs text-muted">

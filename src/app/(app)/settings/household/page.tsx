@@ -4,13 +4,13 @@ import { redirect } from "next/navigation";
 import {
   BellRing,
   Coins,
+  Cpu,
   DatabaseBackup,
   Globe,
   History,
   Inbox,
   LayoutGrid,
   Plug,
-  Sparkles,
   Trash2,
   Users,
   type LucideIcon,
@@ -129,7 +129,7 @@ export default async function HouseholdSettingsPage() {
     },
     {
       route: SETTINGS_ROUTES.ai,
-      icon: Sparkles,
+      icon: Cpu,
       summary: aiLabel ? `AI: ${aiLabel}` : "Local extraction only",
       adminOnly: true,
     },
