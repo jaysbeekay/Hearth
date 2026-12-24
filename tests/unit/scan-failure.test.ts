@@ -52,4 +52,20 @@ describe("a scan that failed (#827)", () => {
     );
     expect(values).toEqual({ title: "New title", provider: "Typed Energy", cost: "45" });
   });
+
+  it("keeps a field the person cleared blank, but fills one the last scan left blank (#798)", () => {
+    const untouched = { title: "scan-1", provider: "", cost: "" };
+    expect(
+      keepTyped(
+        { title: "Old title", provider: "", cost: "" },
+        untouched,
+        { title: "New title", provider: "Wrong Energy", cost: "45" },
+        { title: true, provider: true, cost: true },
+        { title: true, provider: false },
+      ),
+    ).toEqual({
+      values: { title: "New title", provider: "", cost: "45" },
+      autoFilled: { title: true, provider: false, cost: true },
+    });
+  });
 });

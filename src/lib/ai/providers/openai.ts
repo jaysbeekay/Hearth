@@ -25,7 +25,7 @@ export const callOpenAi: ProviderCall = async ({ apiKey, model, buffer, mimeType
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return errorReply(res);
+    if (!res.ok) return await errorReply(res);
 
     const json = (await res.json()) as {
       status?: string;

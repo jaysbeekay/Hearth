@@ -27,7 +27,7 @@ export const callAnthropic: ProviderCall = async ({ apiKey, model, buffer, mimeT
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return errorReply(res);
+    if (!res.ok) return await errorReply(res);
 
     const json = (await res.json()) as { content?: { type: string; text?: string }[] };
     if (!json.content) return null;
