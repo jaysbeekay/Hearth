@@ -63,6 +63,7 @@ describe("the Delete my account row", () => {
     expect(html).toContain(PASSWORD_FIELD);
     expect(html).toContain("on any device");
     expect(html).toContain("a former member");
+    expect(html.replace(/\s+/g, " ")).toContain("keeps your email address for 90 days");
   });
 
   it("sends a GitHub member who never set a password to Forgot password", async () => {

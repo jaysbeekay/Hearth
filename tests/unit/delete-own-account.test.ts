@@ -273,7 +273,7 @@ describe("two admins acting at the same moment (#836)", () => {
   // compare would space the two out and hide a missing transaction.
   it("lets only one of two leaving admins go", async () => {
     const [a, b] = [await member("ADMIN"), await member("ADMIN")];
-    const results = await Promise.allSettled([removeMember(a.id), removeMember(b.id)]);
+    const results = await Promise.allSettled([removeMember(a.id, "left"), removeMember(b.id, "left")]);
     expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: expect.any(LastAdminError) });
     expect(await admins()).toBe(1);
@@ -282,7 +282,7 @@ describe("two admins acting at the same moment (#836)", () => {
   it("keeps an admin when one leaves while demoting the other", async () => {
     const [a, b] = [await member("ADMIN"), await member("ADMIN")];
     signInAs(a);
-    await Promise.allSettled([updateMemberRole(b.id, null, form({ role: "MEMBER" })), removeMember(a.id)]);
+    await Promise.allSettled([updateMemberRole(b.id, null, form({ role: "MEMBER" })), removeMember(a.id, "left")]);
     expect(await admins()).toBe(1);
   });
 

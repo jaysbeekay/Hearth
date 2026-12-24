@@ -117,7 +117,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
       },
       {
         q: "How do I delete my account?",
-        a: "Open [[My account]], then Delete my account, and confirm with your password. The household's records stay. If you're the only admin, make someone else an admin first.",
+        a: "Open [[My account]], then Delete my account, and confirm with your password. The household's records stay, and the Security log keeps your email address for 90 days. If you're the only admin, make someone else an admin first.",
       },
     ],
   },

@@ -2934,7 +2934,7 @@ function renderMore() {
     { title: "Reminders", copy: "What Hearth reminds you about, and when.", nav: "reminders" },
     { title: "Import", copy: "Upload documents into the standalone inbox.", nav: "import" },
     { title: "Assistant", copy: "Search-style local assistant for records on this phone.", nav: "assistant" },
-    { title: "Recently deleted documents", copy: "Restore Documents from Trash.", nav: "trash" },
+    { title: "Recently deleted documents", copy: "Restore documents from Trash.", nav: "trash" },
     { title: "Settings", copy: "Mode, storage, modules and standalone limitations.", nav: "settings" },
     { title: "Help", copy: "Mobile guidance, privacy model, import limits and connected-mode notes.", nav: "help" },
   ];
@@ -3157,7 +3157,7 @@ function renderReminders() {
     </section>
     <section class="card form-card">
       <h2>Default reminder thresholds</h2>
-      <p class="muted">Used by records with no thresholds of their own, for Due soon and phone reminders. Leave blank for 30,14,7,1.</p>
+      <p class="muted">Used by records with no thresholds of their own, to work out what's due soon, and for phone reminders. Leave blank for 30,14,7,1.</p>
       <form data-save-default-reminder-days class="field-grid">
         <label>Days before due date<input name="defaultReminderDays" inputmode="numeric" value="${escapeAttr(householdDefaultReminderDays())}" placeholder="${escapeAttr(DEFAULT_REMINDER_DAYS)}" /></label>
         <div class="actions"><button type="submit" class="secondary">Save default</button></div>
@@ -3611,7 +3611,7 @@ function renderImport() {
     <section class="card form-card">
       <h2>Standalone import limits</h2>
       <div class="detail-grid">
-        ${detailLine("Document extraction", HearthScan ? "Text is read on this device, and a scan fills empty Contract and Warranty fields. AI classification needs connected mode." : "Connected mode only.")}
+        ${detailLine("Document extraction", HearthScan ? "Text is read on this device, and a scan fills empty contract and warranty fields. AI classification needs connected mode." : "Connected mode only.")}
         ${detailLine("Broker CSV trades", "Supported locally for CommSec, SelfWealth, Stake and generic trade CSV files.")}
         ${detailLine("Email inbox polling", "Connected server only; this phone can import files selected locally.")}
       </div>
@@ -3665,7 +3665,7 @@ function renderAssistantHints() {
 function renderHelp() {
   const helpItems = [
     ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server — the full household app, users, integrations and server automation — is always free."],
-    ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or Documents to import a file first and file it later."],
+    ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or the Documents page to import a file first and file it later."],
     ["Documents", "Standalone stores PDF, Word and image files in app-protected storage and keeps document metadata in encrypted SQLite."],
     ["Reminders", "Standalone can schedule phone reminders for contracts, warranties, vehicles and leases. Reminders by email or ntfy, a free notification app, need a server."],
     ["Backups", "Settings exports an encrypted backup, protected by a password you choose, that you can save to Files, iCloud Drive or Google Drive. Hearth never sees your backups, and a lost password cannot be reset."],
@@ -3746,7 +3746,7 @@ function renderSettings() {
     </section>
     <section class="card form-card">
       <h2>Recently deleted documents</h2>
-      <p class="muted">Deleted Documents stay on this phone for ${TRASH_RETENTION_DAYS} days, and can be restored until then.</p>
+      <p class="muted">Deleted documents stay on this phone for ${TRASH_RETENTION_DAYS} days, and can be restored until then.</p>
       <div class="actions">
         <button class="secondary" data-nav="trash">Open recently deleted documents</button>
       </div>
@@ -6909,7 +6909,7 @@ function renderTrash(trashed) {
   const docs = [...trashed].sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
   return `
     <section>
-      <p class="muted">Deleted Documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
+      <p class="muted">Deleted documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
     </section>
     <h2 class="sr-only">Documents</h2>
     <section class="list" aria-label="Recently deleted documents">
