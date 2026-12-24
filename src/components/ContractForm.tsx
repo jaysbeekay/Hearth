@@ -37,7 +37,8 @@ import {
   serializeFormData,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
-import { applyIfEmpty, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
 import { bannerClass, checkboxLabelClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
@@ -59,7 +60,8 @@ type ExtractedFields = Partial<
     | "billingFrequency"
     | "contactName"
     | "contactPhone"
-    | "contactEmail",
+    | "contactEmail"
+    | "currency",
     string
   >
 >;
@@ -212,6 +214,7 @@ export function ContractForm({
     applyIfEmpty(contractNumberRef.current, fields.contractNumber, highlight);
     applyIfEmpty(startDateRef.current, fields.startDate, highlight);
     applyIfEmpty(endDateRef.current, fields.endDate, highlight);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency, highlight);
     applyIfEmpty(costRef.current, fields.cost, highlight);
     applyIfEmpty(billingFrequencyRef.current, fields.billingFrequency, highlight);
     applyIfEmpty(contactNameRef.current, fields.contactName, highlight);
@@ -243,7 +246,7 @@ export function ContractForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) {
         applyExtractedFields(fields, source);
         setExtractionUsed(true);

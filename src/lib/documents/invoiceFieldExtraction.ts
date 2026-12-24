@@ -2,6 +2,7 @@ import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import {
   findCompanyLine,
   findCost,
+  findCostCurrency,
   findLabeledDate,
   findLabeledValue,
   matchDate,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/documents/textHeuristics";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import { addMonths } from "@/lib/contractTerms";
 import type { ByokUser } from "@/lib/ai/types";
@@ -29,6 +31,8 @@ export interface ExtractedInvoiceFields {
    * because saving counts as reviewing (ADR 0004).
    */
   warrantyMonths?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -41,6 +45,7 @@ const FIELD_KEYS = [
   "price",
   "warrantyEndDate",
 ] as const;
+const AMOUNT_KEYS = ["price"] as const;
 
 function findProductDescription(text: string): string | undefined {
   return findLabeledValue(
@@ -128,6 +133,7 @@ export function heuristicExtract(text: string): ExtractedInvoiceFields {
       /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i,
     ),
     price: findCost(text),
+    currency: findCostCurrency(text),
     warrantyEndDate: findWarrantyEndDate(text),
     warrantyMonths: findWarrantyMonths(text),
   };
@@ -164,7 +170,7 @@ const EXTRACTION_INSTRUCTIONS =
   "Extract product purchase details from this invoice or receipt as a single JSON object " +
   "with these optional keys: description (what the product is, e.g. '6kg Vented Dryer'), " +
   "manufacturer (brand), model (model number/code), vendor (retailer/seller), serialNumber, " +
-  "purchaseDate (YYYY-MM-DD), price (number only, no currency symbol), warrantyEndDate " +
+  `purchaseDate (YYYY-MM-DD), price (number only, no currency symbol), ${CURRENCY_INSTRUCTION}, warrantyEndDate ` +
   "(YYYY-MM-DD, only if the end date itself is printed; never work it out from a length). " +
   "Omit keys you cannot determine. Respond with JSON only, no other text.";
 
@@ -188,7 +194,8 @@ async function llmExtract(text: string): Promise<ExtractedInvoiceFields | null> 
     const parsed = JSON.parse(data.response);
     if (typeof parsed !== "object" || parsed === null) return null;
 
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    const answer = parsed as Record<string, unknown>;
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -205,7 +212,7 @@ async function byokExtract(
   if (!raw) return null;
   const parsed = parseJsonObject(raw);
   if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
 // Below this many matched fields, the regex pass is considered unreliable
@@ -226,7 +233,7 @@ export async function extractInvoiceFields(
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && Object.keys(byok).length > 0) {
-      return { fields: withAiFields(heuristic, byok), source: "byok" };
+      return { fields: withAmountCurrency(withAiFields(heuristic, byok), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -234,7 +241,7 @@ export async function extractInvoiceFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && Object.keys(llm).length > 0) {
-      return { fields: withAiFields(heuristic, llm), source: "llm" };
+      return { fields: withAmountCurrency(withAiFields(heuristic, llm), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

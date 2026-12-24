@@ -851,8 +851,8 @@ test.beforeEach(async ({ page }) => {
         // "no-scanner" mimics a device without a document camera (or, on
         // Android, without Play services): text recognition only.
         // "slow-ocr" holds recognizeText until the test calls
-        // window.__hearthReleaseOcr().
-        ...(!["1", "no-scanner", "slow-ocr"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
+        // window.__hearthReleaseOcr(). "euros" scans an amount in EUR.
+        ...(!["1", "no-scanner", "slow-ocr", "euros"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
           HearthScan: {
             isAvailable: async () => ({
               scanner: testFlag("hearth-test-hearth-scan") !== "no-scanner",
@@ -867,7 +867,7 @@ test.beforeEach(async ({ page }) => {
                 "Policy number: POL-12345",
                 "Start date: 01/07/2099",
                 "Expiry date: 30/06/2100",
-                "Annual premium $1234.50",
+                testFlag("hearth-test-hearth-scan") === "euros" ? "Annual premium EUR 1234.50" : "Annual premium $1234.50",
                 "claims@acme.example",
               ].join("\n"),
             }),
@@ -3350,9 +3350,9 @@ type RuleCases = {
   cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788)
-// and text-heuristics-cost.test.ts (#910).
-const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json"];
+// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
+// text-heuristics-cost.test.ts (#910) and scanned-currency.test.ts (#920).
+const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json", "currency-scan-cases.json"];
 // The names of the shell's functions, methods and arrow functions, nested ones
 // included. Each has to start its line, so comments and copy don't count.
 function shellFunctionNames(): string[] {
@@ -4207,7 +4207,7 @@ test("standalone purge keeps the row when the file can't be deleted, and retries
   await expect.poll(async () => deletedDocuments((await shellTestState(page)).runs)).toEqual(["version-3", "version-2"]);
 });
 
-async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" = "1") {
+async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" | "euros" = "1") {
   await reloadWithTestFlags(page, { "hearth-test-hearth-scan": mode });
 }
 
@@ -4256,6 +4256,34 @@ test("standalone scan fills an empty contract form, holds it for review, and sto
     run.values.some((value) => typeof value === "string" && value.startsWith("Scan ") && value.endsWith(".pdf")) &&
     run.values.some((value) => typeof value === "string" && value.includes("Policy number: POL-12345")),
   )).toBe(true);
+});
+
+// #920 — these forms save in the default currency, so a different one is named.
+for (const { type, button, field } of [
+  { type: "contracts", button: "Contract", field: "cost" },
+  { type: "products", button: "Warranty", field: "price" },
+]) {
+  test(`standalone scan says when the document's ${field} is in another currency`, async ({ page }) => {
+    await withHearthScan(page, "euros");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    const form = page.locator(`form[data-save-type='${type}']`);
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+
+    await expect(form.locator(`input[name='${field}']`)).toHaveValue("1234.50");
+    await expect(form.locator("[data-scan-summary]")).toContainText(`The document's ${field} is in EUR, but Hearth will save it in AUD.`);
+  });
+}
+
+test("standalone scan doesn't mention the currency of an amount it didn't fill in", async ({ page }) => {
+  await withHearthScan(page, "euros");
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  const form = page.locator("form[data-save-type='contracts']");
+  await form.locator("input[name='cost']").fill("99");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(form.locator("input[name='provider']")).toHaveValue("Acme Insurance Ltd");
+  await expect(form.locator("input[name='cost']")).toHaveValue("99");
+  await expect(form.locator("[data-scan-summary]")).not.toContainText("EUR");
 });
 
 test("standalone scan never overwrites what the person already typed", async ({ page }) => {

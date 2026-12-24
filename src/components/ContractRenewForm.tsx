@@ -135,7 +135,14 @@ export function ContractRenewForm({
         setValues(next);
         setVersion((v) => v + 1);
       }
-      setScanMessage(extractionMessage(source, found.size, textUnavailable));
+      const message = extractionMessage(source, found.size, textUnavailable);
+      // A renewal keeps the contract's currency (#920).
+      const otherCurrency = replaced.includes("cost") && fields.currency && fields.currency !== currency;
+      setScanMessage(
+        otherCurrency
+          ? `${message} The document's cost is in ${fields.currency}, but this contract is in ${currency}.`
+          : message,
+      );
     } catch {
       setScanMessage("Couldn't scan this document. You can still attach it and fill in the dates yourself.");
     } finally {

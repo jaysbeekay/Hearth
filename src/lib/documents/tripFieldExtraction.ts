@@ -3,11 +3,13 @@ import { TRIP_SEGMENT_TYPES } from "@/lib/validation/travel";
 import {
   findCompanyLine,
   findCost,
+  findCostCurrency,
   findLabeledDate,
   findLabeledValue,
 } from "@/lib/documents/textHeuristics";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
@@ -21,6 +23,8 @@ export interface ExtractedTripSegmentFields {
   endDate?: string;
   location?: string;
   cost?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -33,6 +37,7 @@ const FIELD_KEYS = [
   "location",
   "cost",
 ] as const;
+const AMOUNT_KEYS = ["cost"] as const;
 
 // Ordered most-specific-first; treated as a suggestion the user can
 // override in the form, never silently auto-selected.
@@ -65,18 +70,20 @@ function heuristicExtract(text: string): ExtractedTripSegmentFields {
     ),
     endDate: findLabeledDate(text, /(arrival|check-?out|return date|end date)/i),
     cost: findCost(text),
+    currency: findCostCurrency(text),
   };
 }
 
 function countFound(fields: ExtractedTripSegmentFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract travel itinerary segment details from this document as a single JSON object " +
   `with these optional keys: type (one of ${TRIP_SEGMENT_TYPES.join(", ")}), title, provider, ` +
   "confirmationCode, startDate (YYYY-MM-DD), endDate (YYYY-MM-DD), location, cost (number only, " +
-  "no currency symbol). Omit keys you cannot determine. Respond with JSON only, no other text.";
+  `no currency symbol), ${CURRENCY_INSTRUCTION}. ` +
+  "Omit keys you cannot determine. Respond with JSON only, no other text.";
 
 async function llmExtract(text: string): Promise<ExtractedTripSegmentFields | null> {
   const ollama = await getOllamaConfig();
@@ -98,7 +105,8 @@ async function llmExtract(text: string): Promise<ExtractedTripSegmentFields | nu
     const parsed = JSON.parse(data.response);
     if (typeof parsed !== "object" || parsed === null) return null;
 
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    const answer = parsed as Record<string, unknown>;
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -115,7 +123,7 @@ async function byokExtract(
   if (!raw) return null;
   const parsed = parseJsonObject(raw);
   if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
 // Below this many matched fields, the regex pass is considered unreliable
@@ -136,7 +144,7 @@ export async function extractTripSegmentFields(
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAmountCurrency({ ...heuristic, ...byok }, heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -144,7 +152,7 @@ export async function extractTripSegmentFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAmountCurrency({ ...heuristic, ...llm }, heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

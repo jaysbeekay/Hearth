@@ -14,7 +14,8 @@ import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/compone
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
-import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { AmountInput } from "@/components/AmountInput";
@@ -24,7 +25,7 @@ function toDateInputValue(date: Date | null | undefined) {
   return new Date(date).toISOString().slice(0, 10);
 }
 
-type ExtractedFields = Partial<Record<"type" | "title" | "provider" | "date" | "cost", string>>;
+type ExtractedFields = Partial<Record<"type" | "title" | "provider" | "date" | "cost" | "currency", string>>;
 
 export function VehicleItemForm({
   action,
@@ -73,6 +74,7 @@ export function VehicleItemForm({
     applyIfEmpty(titleRef.current, fields.title);
     applyIfEmpty(providerRef.current, fields.provider);
     applyIfEmpty(dateRef.current, fields.date);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(costRef.current, fields.cost);
   }
 
@@ -92,7 +94,7 @@ export function VehicleItemForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {

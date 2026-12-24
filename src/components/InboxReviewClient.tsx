@@ -24,6 +24,7 @@ import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { CurrencyOptions } from "@/components/CurrencySelect";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
@@ -183,8 +184,10 @@ interface RowState {
   source?: ExtractionSource;
   // #359 — the person changed a field or link on this row before saving.
   edited?: boolean;
-  /** #817 — starts as the member's own currency, whichever type the row is. */
-  currency: string;
+  /** #817 — the one the person picked; until then see currencyOf. */
+  currency?: string;
+  /** #920 — the scanned amount's, when the document said which. */
+  scannedCurrency?: string;
   contract: ContractFields;
   // #327 — link a filed policy/warranty to a home or vehicle during review.
   // Kept outside ContractFields/ProductFields since it's a user selection,
@@ -201,12 +204,20 @@ interface RowState {
   inventoryAutoFilled: Partial<Record<keyof InventoryFields, boolean>>;
 }
 
-function emptyRowState(currency: string, initialType: EntityType = "CONTRACT"): RowState {
+/** The row's currency: the one picked, else the scanned amount's, else the member's own (#920). */
+function currencyOf(row: RowState, own: string): string {
+  return row.currency ?? row.scannedCurrency ?? own;
+}
+
+function currencyIsScanned(row: RowState): boolean {
+  return row.currency === undefined && row.scannedCurrency !== undefined;
+}
+
+function emptyRowState(initialType: EntityType = "CONTRACT"): RowState {
   return {
     status: "scanning",
     type: initialType,
     failedScans: [],
-    currency,
     contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
     contractPropertyId: "",
     contractVehicleId: "",
@@ -317,7 +328,7 @@ type ScanAnswer = Awaited<ReturnType<typeof previewFields>>;
 function scannedRow(row: RowState, type: EntityType, filename: string, answer: ScanAnswer): Partial<RowState> {
   const fields: Partial<Record<string, string>> = answer.fields;
   const { source, textUnavailable, failure } = answer;
-  const untouched = emptyRowState(row.currency);
+  const untouched = emptyRowState();
   const baseName = filename.replace(/\.[^.]+$/, "");
   // After a failed scan for this type, its fields hold only what the person
   // typed since (#827). Otherwise the scan replaces them, as when the type changes.
@@ -327,7 +338,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
     status: "ready" as const,
     source,
     failedScans: [...row.failedScans.filter((t) => t !== type), ...(failure === undefined ? [] : [type])],
-    scanMessage: failure ?? extractionMessage(source, Object.keys(fields).length, textUnavailable),
+    scanMessage: failure ?? extractionMessage(source, countScannedFields(fields), textUnavailable),
   };
   if (type === "CONTRACT") {
     const { values, autoFilled } = keep(
@@ -349,7 +360,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         endDate: Boolean(fields.endDate),
       },
     );
-    return { ...base, contract: values, contractAutoFilled: autoFilled };
+    return { ...base, contract: values, contractAutoFilled: autoFilled, scannedCurrency: autoFilled.cost ? fields.currency : undefined };
   }
   if (type === "PRODUCT") {
     const { values, autoFilled } = keep(
@@ -376,7 +387,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         vendor: Boolean(fields.vendor),
       },
     );
-    return { ...base, product: values, warrantyMonths: fields.warrantyMonths, productAutoFilled: autoFilled };
+    return { ...base, product: values, warrantyMonths: fields.warrantyMonths, productAutoFilled: autoFilled, scannedCurrency: autoFilled.price ? fields.currency : undefined };
   }
   const { values, autoFilled } = keep(
     row.inventory,
@@ -394,7 +405,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
       purchasePrice: Boolean(fields.purchasePrice),
     },
   );
-  return { ...base, inventory: values, inventoryAutoFilled: autoFilled };
+  return { ...base, inventory: values, inventoryAutoFilled: autoFilled, scannedCurrency: autoFilled.purchasePrice ? fields.currency : undefined };
 }
 
 async function previewFields(docId: string, type: EntityType) {
@@ -437,7 +448,7 @@ export function InboxReviewClient({
 }) {
   const [visibleIds, setVisibleIds] = useState(() => docs.map((d) => d.id));
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
-    Object.fromEntries(docs.map((d) => [d.id, emptyRowState(defaultCurrency, d.guessedType ?? "CONTRACT")])),
+    Object.fromEntries(docs.map((d) => [d.id, emptyRowState(d.guessedType ?? "CONTRACT")])),
   );
   const [statusFilter, setStatusFilter] = useState<InboxDocumentStatus | "ALL">("ALL");
   // Rows the user explicitly chose "keep as separate" for this session —
@@ -506,7 +517,7 @@ export function InboxReviewClient({
     const row = rows[doc.id];
     updateRow(doc.id, { status: "saving", error: undefined });
     const fields = new FormData();
-    fields.append("currency", row.currency);
+    fields.append("currency", currencyOf(row, defaultCurrency));
     if (row.type === "CONTRACT") {
       fields.append("title", row.contract.title);
       fields.append("provider", row.contract.provider);
@@ -844,15 +855,15 @@ export function InboxReviewClient({
                       className={fieldClass(row.contractAutoFilled.cost, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`} autoFilled={currencyIsScanned(row)} isAi={rowIsAi}>
                     <select
                       id={`${doc.id}-currency`}
-                      value={row.currency}
+                      value={currencyOf(row, defaultCurrency)}
                       disabled={row.status === "saving"}
                       onChange={(e) => { editRow(doc.id, { currency: e.target.value }); }}
-                      className={fieldClass(false)}
+                      className={fieldClass(currencyIsScanned(row), rowIsAi)}
                     >
-                      <CurrencyOptions current={row.currency} />
+                      <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                     </select>
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
@@ -952,17 +963,17 @@ export function InboxReviewClient({
                       className={fieldClass(row.productAutoFilled.price, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`} autoFilled={currencyIsScanned(row)} isAi={rowIsAi}>
                     <select
                       id={`${doc.id}-currency`}
-                      value={row.currency}
+                      value={currencyOf(row, defaultCurrency)}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
                         editRow(doc.id, { currency: e.target.value });
                       }}
-                      className={fieldClass(false)}
+                      className={fieldClass(currencyIsScanned(row), rowIsAi)}
                     >
-                      <CurrencyOptions current={row.currency} />
+                      <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                     </select>
                   </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
@@ -1105,17 +1116,17 @@ export function InboxReviewClient({
                       className={fieldClass(row.inventoryAutoFilled.purchasePrice, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`} autoFilled={currencyIsScanned(row)} isAi={rowIsAi}>
                     <select
                       id={`${doc.id}-currency`}
-                      value={row.currency}
+                      value={currencyOf(row, defaultCurrency)}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
                         editRow(doc.id, { currency: e.target.value });
                       }}
-                      className={fieldClass(false)}
+                      className={fieldClass(currencyIsScanned(row), rowIsAi)}
                     >
-                      <CurrencyOptions current={row.currency} />
+                      <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
                     </select>
                   </RowField>
                 </div>

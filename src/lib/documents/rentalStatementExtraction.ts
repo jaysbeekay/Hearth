@@ -1,13 +1,15 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import {
   findCompanyLine,
-  findCost,
-  findLabeledAmount,
   findLabeledDate,
   findLabeledValue,
+  readCost,
+  readLabeledAmount,
+  sharedCurrency,
 } from "@/lib/documents/textHeuristics";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
@@ -20,6 +22,8 @@ export interface ExtractedRentalStatementFields {
   managementFee?: string;
   otherDeductions?: string;
   netAmount?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -31,6 +35,7 @@ const FIELD_KEYS = [
   "otherDeductions",
   "netAmount",
 ] as const;
+const AMOUNT_KEYS = ["grossRent", "managementFee", "otherDeductions", "netAmount"] as const;
 
 // A bare amount must have cents ("2600.00"), so a statement number, account
 // number or date on the labelled line isn't read as money.
@@ -39,33 +44,44 @@ const DECIMAL_AMOUNT_PATTERN = /(?<![\d.,])((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?
 // A currency-marked amount ("$2,600.00", "€2.600,00", "R 2 600,00") comes back
 // already normalised; a bare one has its thousands commas stripped ("2,600.00"
 // → "2600.00"), as the form's number inputs would otherwise blank it out.
-function labeledAmount(text: string, label: RegExp): string | undefined {
-  return (
-    findLabeledAmount(text, label) ?? findLabeledValue(text, label, DECIMAL_AMOUNT_PATTERN)?.replace(/,/g, "")
-  );
+function bareAmount(text: string, label: RegExp): string | undefined {
+  return findLabeledValue(text, label, DECIMAL_AMOUNT_PATTERN)?.replace(/,/g, "");
 }
 
+const GROSS_RENT = /(gross rent|rent received|rental income|\brent\b)/i;
+const MANAGEMENT_FEE = /(management fee|mgmt fee|management commission)/i;
+const DEDUCTIONS = /(other deductions?|deductions?|repairs?|water|council)/i;
+const NET_AMOUNT = /(net (amount|proceeds|remittance)|amount (payable|remitted)|total payable)/i;
+
 export function heuristicExtract(text: string): ExtractedRentalStatementFields {
+  const grossRent = readLabeledAmount(text, GROSS_RENT);
+  const managementFee = readLabeledAmount(text, MANAGEMENT_FEE);
+  const otherDeductions = readLabeledAmount(text, DEDUCTIONS);
+  const bareNet = bareAmount(text, NET_AMOUNT);
+  const netAmount = readLabeledAmount(text, NET_AMOUNT) ?? (bareNet ? undefined : readCost(text));
   return {
     statementDate: findLabeledDate(text, /(statement date|invoice date|date|issued)/i),
     periodStart: findLabeledDate(text, /(period (from|start)|from|rental period start)/i),
     periodEnd: findLabeledDate(text, /(period (to|end)|to|rental period end)/i),
-    grossRent: labeledAmount(text, /(gross rent|rent received|rental income|\brent\b)/i),
-    managementFee: labeledAmount(text, /(management fee|mgmt fee|management commission)/i),
-    otherDeductions: labeledAmount(text, /(other deductions?|deductions?|repairs?|water|council)/i),
-    netAmount: labeledAmount(text, /(net (amount|proceeds|remittance)|amount (payable|remitted)|total payable)/i) ?? findCost(text),
+    grossRent: grossRent?.value ?? bareAmount(text, GROSS_RENT),
+    managementFee: managementFee?.value ?? bareAmount(text, MANAGEMENT_FEE),
+    otherDeductions: otherDeductions?.value ?? bareAmount(text, DEDUCTIONS),
+    netAmount: netAmount?.value ?? bareNet,
+    // An amount with no mark at all doesn't count against the others' currency.
+    currency: sharedCurrency([grossRent, managementFee, otherDeductions, netAmount]),
   };
 }
 
 function countFound(fields: ExtractedRentalStatementFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract rental statement/property management invoice details from this document as a single JSON object " +
   "with these optional keys: statementDate (YYYY-MM-DD), periodStart (YYYY-MM-DD), periodEnd (YYYY-MM-DD), " +
   "grossRent (number, no currency symbol), managementFee (number), otherDeductions (number), " +
-  "netAmount (number — the amount paid to the owner after all deductions). " +
+  "netAmount (number — the amount paid to the owner after all deductions), " +
+  `${CURRENCY_INSTRUCTION}. ` +
   "Omit keys you cannot determine. Respond with JSON only, no other text.";
 
 async function llmExtract(text: string): Promise<ExtractedRentalStatementFields | null> {
@@ -88,7 +104,8 @@ async function llmExtract(text: string): Promise<ExtractedRentalStatementFields 
     const parsed = JSON.parse(data.response);
     if (typeof parsed !== "object" || parsed === null) return null;
 
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    const answer = parsed as Record<string, unknown>;
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -105,7 +122,7 @@ async function byokExtract(
   if (!raw) return null;
   const parsed = parseJsonObject(raw);
   if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
 const LOW_CONFIDENCE_THRESHOLD = 2;
@@ -127,7 +144,7 @@ export async function extractRentalStatementFields(
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAmountCurrency({ ...heuristic, ...byok }, heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -135,7 +152,7 @@ export async function extractRentalStatementFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAmountCurrency({ ...heuristic, ...llm }, heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

@@ -4,6 +4,7 @@ import { createContractCommand } from "@/lib/commands/contracts";
 import * as contractCommands from "@/lib/commands/contracts";
 import { contractSchema } from "@/lib/validation/contract";
 import { confirmAllExtractions } from "@/lib/actions/review";
+import { getPendingExtractionReview } from "@/lib/documents/extractionReview";
 import { auth } from "@/lib/auth";
 
 // #358 — "Confirm all" on the Quick check screen against a real database:
@@ -136,4 +137,17 @@ describe("Confirm all", () => {
     expect(await pending(b.id)).toBe(false);
     confirm.mockRestore();
   });
+});
+
+// #920 — the review screens show the currency beside the amount.
+it("gives the record's currency with its amount, and with nothing else", async () => {
+  const contract = await pendingContract("Power", "2026-06-01");
+  await db.prisma.contract.update({ where: { id: contract.id }, data: { cost: 45, currency: "EUR" } });
+  await db.prisma.extractionReviewField.create({
+    data: { ownerType: "CONTRACT", ownerId: contract.id, contractId: contract.id, fieldName: "cost", value: "45", source: "heuristic" },
+  });
+  const pending = await getPendingExtractionReview("CONTRACT", contract.id);
+  expect(new Map(pending.map((field) => [field.fieldName, field.currency]))).toEqual(
+    new Map([["cost", "EUR"], ["endDate", undefined]]),
+  );
 });

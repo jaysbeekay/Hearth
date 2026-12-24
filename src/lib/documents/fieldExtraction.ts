@@ -3,6 +3,7 @@ import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 import {
   findCompanyLine,
   findCost,
+  findCostCurrency,
   findEmail,
   findLabeledDate,
   findLabeledValue,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/documents/textHeuristics";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import {
@@ -29,6 +31,8 @@ export interface ExtractedFields {
   contactName?: string;
   contactPhone?: string;
   contactEmail?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -43,6 +47,7 @@ const FIELD_KEYS = [
   "contactPhone",
   "contactEmail",
 ] as const;
+const AMOUNT_KEYS = ["cost"] as const;
 
 function findBillingFrequency(text: string): string | undefined {
   const lower = text.toLowerCase();
@@ -90,6 +95,7 @@ export function heuristicExtract(text: string): ExtractedFields {
       /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i,
     ),
     cost: findCost(text),
+    currency: findCostCurrency(text),
     billingFrequency: findBillingFrequency(text),
     contactPhone: findPhone(text),
     contactEmail: findEmail(text),
@@ -98,13 +104,13 @@ export function heuristicExtract(text: string): ExtractedFields {
 }
 
 export function countFound(fields: ExtractedFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract contract details from this document as a single JSON object " +
   "with these optional keys: title, provider, contractNumber, startDate (YYYY-MM-DD), " +
-  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), billingFrequency (one of ` +
+  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), ${CURRENCY_INSTRUCTION}, billingFrequency (one of ` +
   `${BILLING_FREQUENCIES.join(", ")}), contactName, contactPhone, contactEmail. Omit keys ` +
   "you cannot determine. Respond with JSON only, no other text.";
 
@@ -128,7 +134,8 @@ async function llmExtract(text: string): Promise<ExtractedFields | null> {
     const parsed = JSON.parse(data.response);
     if (typeof parsed !== "object" || parsed === null) return null;
 
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    const answer = parsed as Record<string, unknown>;
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -145,7 +152,7 @@ async function byokExtract(
   if (!raw) return null;
   const parsed = parseJsonObject(raw);
   if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
 // Below this many matched fields, the regex pass is considered unreliable
@@ -166,7 +173,7 @@ export async function extractContractFields(
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAmountCurrency({ ...heuristic, ...byok }, heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -174,7 +181,7 @@ export async function extractContractFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAmountCurrency({ ...heuristic, ...llm }, heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

@@ -156,6 +156,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   "kr 450" were left blank. "KWD 1.234" is now read as 1.234. Codes that are
   also words, such as ALL and TRY, count only beside an amount with
   decimals or thousands separators.
+- **A scanned amount comes with its currency** (#920). A receipt for EUR 45.00
+  was filled in as 45.00 in your own currency. When the document gives a
+  currency code, £ or €, the scan now fills in Currency too, and marks it like
+  the other fields. A sign that several currencies share, such as `$`, leaves
+  Currency as it was, and a currency you picked is never replaced. Renewing a
+  contract keeps its currency, so a scan there says when the document's is
+  different, and so do the phone app's contract and warranty forms, which save
+  in your default currency. Quick check and the panel for reviewing a scan
+  later show the currency beside the amount.
+- **Currency stays as chosen when a form can't be saved** (#920). After an
+  error such as an end date before the start date, Currency went back to its
+  first value without saying so, and the next save used that.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.
