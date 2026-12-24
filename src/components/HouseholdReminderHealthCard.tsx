@@ -3,8 +3,8 @@ import { BellRing, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Timestamp } from "@/components/Timestamp";
 import type { HouseholdReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
-import { bannerClass, sectionHeadingClass } from "@/lib/ui";
-import { channelSummary } from "@/lib/notifications/reminderSummary";
+import { bannerClass, inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
+import { channelSummary, TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
 
 function pushSummary({ total, failing }: HouseholdReminderHealth["pushDevices"]) {
   const devices = `${total} ${total === 1 ? "device" : "devices"}`;
@@ -18,20 +18,23 @@ function pushSummary({ total, failing }: HouseholdReminderHealth["pushDevices"])
 export function HouseholdReminderHealthCard({
   health,
   appUrlConfigured = true,
+  onSetupPage = false,
 }: {
   health: HouseholdReminderHealth;
   /** #352 — without APP_URL, reminders can't link back to the record. */
   appUrlConfigured?: boolean;
+  /** On the Turn on reminders page, which needs no link to itself (#809). */
+  onSetupPage?: boolean;
 }) {
   return (
     <Card as="section" className="space-y-4">
       <div>
         <h2 className={sectionHeadingClass("flex items-center gap-2")}>
           <BellRing size={16} className="text-muted" aria-hidden />
-          Reminder delivery health
+          Reminders
         </h2>
         <p className="mt-0.5 text-xs text-muted">
-          Household-wide view of whether reminders are actually reaching a channel.
+          Whether the household&apos;s reminders are getting through.
         </p>
       </div>
 
@@ -93,8 +96,18 @@ export function HouseholdReminderHealthCard({
       {!health.deliveryReady ? (
         <p className={bannerClass("neutral", "flex items-start gap-2")}>
           <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
-          No delivery channel configured — every record that comes due has no working reminder
-          coverage until push, email or ntfy is turned on, or a webhook is added under Integrations.
+          <span>
+            Reminders can&apos;t be delivered yet. Turn on notifications on a device, or set up
+            email.
+            {!onSetupPage && (
+              <>
+                {" "}
+                <Link href={TURN_ON_REMINDERS.href} className={inlineLinkClass}>
+                  {TURN_ON_REMINDERS.label}
+                </Link>
+              </>
+            )}
+          </span>
         </p>
       ) : health.uncovered.length > 0 ? (
         <div className="space-y-2">

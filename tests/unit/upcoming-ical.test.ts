@@ -97,7 +97,7 @@ describe("the iCal feed", () => {
       "segment-flight | 20261104T000000Z–20261105T000000Z | Flight home (Hobart) |  | /travel/trip",
       "segment-past-flight | 20261029T000000Z–20261029T000000Z | Flight out (Hobart) |  | /travel/trip",
       "segment-stay | 20261030T000000Z–20261102T000000Z | Hotel (Hobart) |  | /travel/trip",
-      "vehicle-rego-car | 20261030–20261031 | Car rego expires |  | /vehicles/car",
+      "vehicle-rego-car | 20261030–20261031 | Car registration expires |  | /vehicles/car",
       "vehicle-service-car | 20261225–20261226 | Car service due |  | /vehicles/car",
       "vehicleitem-car-past | 20260901–20260902 | Oil change (Car) |  | /vehicles/car",
       "vehicleitem-car-receipt | 20261201–20261202 | Purchase receipt (Car) |  | /vehicles/car",

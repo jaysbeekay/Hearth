@@ -162,6 +162,292 @@ test.describe("bulk document import and extraction", () => {
     expect(scans).toBe(1);
   });
 
+  // #788 — the warranty line used to be read as the brand, and the end date,
+  // model, serial number and vendor were dropped on save.
+  test("a receipt's warranty end date, model, serial number and vendor are shown and saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const receipt = [
+      "Harbour Appliances",
+      "TAX INVOICE",
+      "Invoice date: 14/11/2026",
+      "Model: WAN28281AU",
+      "Serial number: FD0123456789",
+      "Total: $1,149.00",
+      "Manufacturer warranty: 24 months",
+    ];
+    const upload = async (name: string, lines: string[]) => {
+      await page.goto("/import");
+      await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "application/pdf", buffer: textPdfBytes(lines) });
+      await expect(page.getByRole("combobox", { name: `File as ${name}` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    };
+    const endDate = page.getByLabel(/^Warranty end date/);
+    const offer = page.getByRole("button", { name: /24 months from purchase/ });
+
+    await upload(`receipt-dated-${Date.now()}.pdf`, [...receipt, "Warranty expires: 14/11/2028"]);
+    await expect(page.locator('input[id$="-manufacturer"]')).toHaveValue("");
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+
+    // Only a length printed: the end date is offered, not filled in.
+    await upload(`receipt-length-${Date.now()}.pdf`, receipt);
+    await expect(endDate).toHaveValue("");
+    await offer.click();
+    await expect(endDate).toHaveValue("2028-11-14");
+    await expect(offer).toHaveCount(0);
+    await expect(page.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: /view/i }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
+  // #827 — a refused or failed scan used to read as one that found nothing.
+  test("the Inbox says a scan was refused or failed, and scanning again keeps what was typed", async ({ page }) => {
+    const filename = `inbox-refused-${Date.now()}.pdf`;
+    const property = `Inbox link ${Date.now()}`;
+    await page.goto("/home/new");
+    await page.locator("#label").fill(property);
+    await page.locator("main button[type=submit]").click();
+    await page.waitForURL(/\/home\/(?!new$)[^/]+$/);
+    let answer: "refused" | "failed" | "scanned" = "refused";
+    await page.route("**/api/documents/inbox/*/extract", (route) => {
+      if (answer === "refused") return route.fulfill({ status: 429, headers: { "Retry-After": "240" }, json: { error: "Too many" } });
+      if (answer === "failed") return route.fulfill({ status: 500, json: { error: "No" } });
+      return route.fulfill({ json: { fields: { title: "Power plan", provider: "Scanned Energy", cost: "45" }, source: "heuristic" } });
+    });
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([filename]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    await row.getByLabel(/File .* as/).selectOption("CONTRACT");
+    await expect(row.getByText(/too many documents were scanned just now\. Scan again in about 4 minutes/)).toBeVisible();
+    await expect(row.getByText(/Couldn't confidently detect/)).toHaveCount(0);
+    await row.locator('input[id$="-provider"]').fill("Typed Energy");
+    const link = row.locator('select[id$="-contractLink"]');
+    await link.selectOption({ label: property });
+
+    answer = "failed";
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+    await expect(link.locator("option:checked")).toHaveText(property);
+
+    // A warranty's link is a field of its own, and stays too.
+    const type = row.getByLabel(/File .* as/);
+    await type.selectOption("PRODUCT");
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    const warrantyLink = row.locator('select[id$="-productLink"]');
+    await warrantyLink.selectOption({ label: property });
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(warrantyLink.locator("option:checked")).toHaveText(property);
+    await type.selectOption("CONTRACT");
+    await expect(link.locator("option:checked")).toHaveText(property);
+
+    answer = "scanned";
+    await row.getByRole("button", { name: "Scan again" }).click();
+    await expect(row.locator('input[id$="-title"]')).toHaveValue("Power plan");
+    await expect(row.locator('input[id$="-cost"]')).toHaveValue("45");
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+    await expect(row.getByRole("button", { name: "Scan again" })).toHaveCount(0);
+  });
+
+  test("a failed Inbox scan for one type doesn't make another type's scanned values look typed", async ({ page }) => {
+    const filename = `inbox-types-${Date.now()}.pdf`;
+    let brand = "First Brand";
+    let failContract = true;
+    await page.route("**/api/documents/inbox/*/extract", (route) => {
+      const { target } = route.request().postDataJSON() as { target: string };
+      if (target === "PRODUCT") {
+        return route.fulfill({ json: { fields: { description: "Dishwasher", manufacturer: brand }, source: "heuristic" } });
+      }
+      if (failContract) return route.fulfill({ status: 500, json: { error: "No" } });
+      return route.fulfill({ json: { fields: { title: "Power plan", provider: "Scanned Energy" }, source: "heuristic" } });
+    });
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([filename]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    const type = row.getByLabel(/File .* as/);
+    const manufacturer = row.locator('input[id$="-manufacturer"]');
+    await type.selectOption("PRODUCT");
+    await expect(manufacturer).toHaveValue("First Brand");
+    await type.selectOption("CONTRACT");
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    await row.locator('input[id$="-provider"]').fill("Typed Energy");
+
+    brand = "Second Brand";
+    await type.selectOption("PRODUCT");
+    await expect(manufacturer).toHaveValue("Second Brand");
+    await expect(row.locator("label", { has: page.locator("span") }).filter({ hasText: "auto-filled from document" })).toHaveCount(2);
+
+    // What was typed after the failed Contract scan is still kept.
+    failContract = false;
+    await type.selectOption("CONTRACT");
+    await expect(row.locator('input[id$="-title"]')).toHaveValue("Power plan");
+    await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
+  });
+
+  test("Upload says a scan was refused, and scanning again keeps the type and what was typed", async ({ page }) => {
+    let refuse = true;
+    await page.route("**/api/import/extract", (route) =>
+      refuse
+        ? route.fulfill({ status: 429, headers: { "Retry-After": "240" }, json: { error: "Too many" } })
+        : route.fulfill({
+            json: {
+              guessedType: "CONTRACT",
+              textUnavailable: false,
+              results: { PRODUCT: { fields: { description: "Dishwasher", manufacturer: "Bosch", price: "1299" }, source: "heuristic" } },
+            },
+          }),
+    );
+    await page.goto("/import");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "refused.pdf",
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["refused"]),
+    });
+    await expect(page.getByText(/too many documents were scanned just now\. Scan again in about 4 minutes/)).toBeVisible();
+    const type = page.locator('select[id$="-type"]');
+    await type.selectOption("PRODUCT");
+    await page.locator('input[id$="-manufacturer"]').fill("Typed Brand");
+
+    refuse = false;
+    await page.getByRole("button", { name: "Scan again" }).click();
+    await expect(page.locator('input[id$="-description"]')).toHaveValue("Dishwasher");
+    await expect(page.locator('input[id$="-price"]')).toHaveValue("1299");
+    await expect(page.locator('input[id$="-manufacturer"]')).toHaveValue("Typed Brand");
+    await expect(type).toHaveValue("PRODUCT");
+    await expect(page.getByRole("button", { name: "Scan again" })).toHaveCount(0);
+  });
+
+  test("the Inbox shows and saves a receipt's warranty details, and offers the printed length", async ({ page }) => {
+    const filename = `inbox-receipt-${Date.now()}.pdf`;
+    // The answers are the test's own: the Inbox scans every waiting row, and
+    // that would use up the server's scan limit.
+    await page.route("**/api/documents/inbox/*/extract", (route) =>
+      route.fulfill({
+        json: {
+          fields: { description: filename, purchaseDate: "2026-11-14", model: "WAN28281AU", serialNumber: "FD0123456789", vendor: "Harbour Appliances", warrantyMonths: "24" },
+          source: "heuristic",
+        },
+      }),
+    );
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([`Harbour Appliances ${filename}`]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    await row.getByLabel(/File .* as/).selectOption("PRODUCT");
+    await expect(row.locator('input[id$="-model"]')).toHaveValue("WAN28281AU");
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("");
+    await row.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(row.locator('input[id$="-warrantyEndDate"]')).toHaveValue("2028-11-14");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/documents/inbox", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
+    await expect(page.getByText(`Filed ${filename}`)).toBeVisible();
+
+    await page.goto("/products");
+    await page.getByRole("link", { name: filename }).first().click();
+    await page.waitForURL(/\/products\/[^/]+$/);
+    for (const text of ["WAN28281AU", "FD0123456789", "Harbour Appliances"]) {
+      await expect(page.locator("main")).toContainText(text);
+    }
+  });
+
+  // #788 — the full form used to set the end date to 12 months after purchase.
+  test("Add warranty offers the printed length and never guesses an end date", async ({ page }) => {
+    await page.goto("/products/new");
+    await page.locator("#purchaseDate").fill("2026-11-14");
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Harbour Appliances", "Model: WAN28281AU", "Warranty: 24 months"]),
+    });
+    await page.getByRole("button", { name: /24 months from purchase/ }).click();
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("2028-11-14");
+  });
+
+  // #789 — a record saved with no end date gets no Reminders. The note says so
+  // before saving, after "Save all", and on the record, and never blocks.
+  test("a missing end date is pointed out before and after saving", async ({ page }) => {
+    test.setTimeout(120_000);
+    const note = "Without an end date, Hearth can't remind you.";
+    const names = [`undated-a-${Date.now()}`, `undated-b-${Date.now()}`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({
+        name: `${name}.pdf`,
+        mimeType: "application/pdf",
+        buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Serial number: FD9911", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+      })),
+    );
+    for (const name of names) {
+      await expect(page.getByRole("combobox", { name: `File as ${name}.pdf` })).toHaveValue("PRODUCT", { timeout: 30_000 });
+    }
+    await expect(page.getByText(note)).toHaveCount(2);
+    const end = page.locator('input[id$="-warrantyEndDate"]').first();
+    await end.fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(1);
+    await end.fill("");
+    await expect(page.getByText(note)).toHaveCount(2);
+
+    await page.getByRole("combobox", { name: `File as ${names[1]}.pdf` }).selectOption("CONTRACT");
+    await expect(page.getByText(note)).toHaveCount(2);
+    await page.locator('input[id$="-provider"]').first().fill("Bosch");
+
+    await page.getByRole("button", { name: /^Save all/ }).click();
+    await expect(page.getByText("2 saved without an end date. Hearth can't remind you about them.")).toBeVisible({ timeout: 30_000 });
+
+    await page.goto(`/products?q=${names[0]}`);
+    await page.getByRole("link", { name: names[0] }).first().click();
+    await page.getByRole("link", { name: "Add end date" }).click();
+    await expect(page).toHaveURL(/\/products\/[^/]+\/edit#warrantyEndDate$/);
+    await expect(page.getByText(note)).toBeVisible();
+    await page.locator("#warrantyEndDate").fill("2028-11-14");
+    await expect(page.getByText(note)).toHaveCount(0);
+    await page.locator("main button[type=submit]").first().click();
+    await page.waitForURL(/\/products\/(?!new$)[^/]+$/);
+    await expect(page.getByRole("link", { name: "Add end date" })).toHaveCount(0);
+  });
+
+  test("a contract that auto-renews isn't asked for an end date", async ({ page }) => {
+    const note = page.getByText("Without an end date, Hearth can't remind you.");
+    await page.goto("/contracts/new");
+    await expect(note).toBeVisible();
+    await page.locator("details:has(#renewalType)").evaluate((el) => ((el as HTMLDetailsElement).open = true));
+    await page.locator("#renewalType").selectOption("AUTO_RENEW");
+    await expect(note).toBeHidden();
+    await page.locator("#renewalType").selectOption("FIXED_TERM");
+    await expect(note).toBeVisible();
+  });
+
   // #358 — "Apply to selected" sets a field on several files at once, and
   // "Save all" lands on one Quick check screen with every record whose scan
   // was too thin to count as reviewed (#359), confirmed together.
@@ -291,6 +577,109 @@ test.describe("bulk document import and extraction", () => {
       const box = await page.getByText(name, { exact: true }).boundingBox();
       expect(box?.width ?? 0).toBeGreaterThan(40);
     }
+  });
+
+  // #792 — "File as" used to show Contract and then switch, Save vanished
+  // while saving, and a saved row still said to review it.
+  test("a row says what is happening while it scans, saves and is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const name = `states-${Date.now()}`;
+    let release = () => {};
+    const hold = () => new Promise<void>((resolve) => (release = resolve));
+    let held = hold();
+    await page.route("**/api/import/extract", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: `${name}.pdf`,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["Tax invoice", "Brand: Bosch", "Model: SMS6HCI01A", "Invoice date: 14/11/2026", "Total: $1,299.00"]),
+    });
+    const fileAs = page.getByRole("combobox", { name: `File as ${name}.pdf` });
+    await expect(page.getByText("Scanning…")).toBeVisible();
+    await expect(page.getByText("1 file queued")).toBeVisible();
+    await expect(fileAs).toHaveCount(0);
+    release();
+    await expect(fileAs).toHaveValue("PRODUCT", { timeout: 30_000 });
+    await expect(page.getByLabel(/^Brand/)).toHaveValue("Bosch");
+    await expect(page.getByText(/before saving\.?$/).first()).toBeVisible();
+
+    held = hold();
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release();
+    await expect(page.getByText("1 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/queued/)).toHaveCount(0);
+    await expect(page.locator("main").getByText(/before saving/)).toHaveCount(0);
+  });
+
+  test("Save all stays, as Saving…, until every file is saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    const names = [`all-a-${Date.now()}.pdf`, `all-b-${Date.now()}.pdf`];
+    await page.goto("/import");
+    await page.locator('input[type="file"]').setInputFiles(
+      names.map((name) => ({ name, mimeType: "application/pdf", buffer: pdfBytes() })),
+    );
+    for (const name of names) {
+      await page.getByRole("combobox", { name: `File as ${name}` }).selectOption("INBOX", { timeout: 30_000 });
+    }
+    let posts = 0;
+    let release = () => {};
+    let releaseFirst = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const heldFirst = new Promise<void>((resolve) => (releaseFirst = resolve));
+    await page.route("**/import", async (route) => {
+      if (route.request().method() === "POST") {
+        posts += 1;
+        if (posts === 1) await heldFirst;
+        if (posts === 2) await held;
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save all (2)" }).click();
+    // The row still waiting its turn can't be saved a second time by hand.
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    releaseFirst();
+    await expect(page.getByText("1 file queued · 1 saved")).toBeVisible({ timeout: 30_000 });
+    // Save all's own button, and the second row's.
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(2);
+    release();
+    await expect(page.getByText("2 saved", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Saving…" })).toHaveCount(0);
+  });
+
+  // #792 — nothing can be dragged on a phone.
+  test("the upload area suits the screen: drag on a computer, a button on a phone", async ({ page, browser }) => {
+    const drag = "Drag a file here or click to browse";
+    const choose = "Choose a photo or PDF";
+    await page.goto("/import");
+    await expect(page.getByText(drag)).toBeVisible();
+    await expect(page.getByText(choose)).toBeHidden();
+
+    const phone = await browser.newContext({
+      storageState: ADMIN_AUTH_FILE,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touch = await phone.newPage();
+    for (const path of ["/import", "/products/new"]) {
+      await touch.goto(path);
+      await expect(touch.getByText(choose).first()).toBeVisible();
+      await expect(touch.getByText(drag).first()).toBeHidden();
+    }
+    await expect(touch.getByText("Choose a photo", { exact: true })).toBeAttached();
+    await touch.goto("/import");
+    const picker = touch.waitForEvent("filechooser");
+    await touch.getByText(choose).tap();
+    expect((await picker).isMultiple()).toBe(true);
+    await phone.close();
   });
 
   test("import page is reachable from the dashboard", async ({ page }) => {

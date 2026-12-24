@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Bot, FileText } from "lucide-react";
 import { setupAdmin, type ActionState } from "@/lib/actions/auth";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -16,6 +16,7 @@ const SETUP_MODULE_ORDER: ModuleKey[] = ["HOME", "VEHICLES", "INVENTORY", "WEALT
 
 export function SetupForm({ setupTokenRequired = false }: { setupTokenRequired?: boolean }) {
   const [state, formAction] = useActionState<ActionState, FormData>(setupAdmin, null);
+  const [showPassword, setShowPassword] = useState(false);
 
   return (
     <form action={formAction} className="space-y-4">
@@ -72,13 +73,27 @@ export function SetupForm({ setupTokenRequired = false }: { setupTokenRequired?:
         <input
           id="password"
           name="password"
-          type="password"
+          type={showPassword ? "text" : "password"}
           required
           minLength={8}
           autoComplete="new-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           className={inputClass}
         />
         <p className="text-xs text-muted">At least 8 characters.</p>
+        <label className="flex min-h-11 w-fit items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={showPassword}
+            onChange={(event) => {
+              setShowPassword(event.target.checked);
+            }}
+            className="size-4 rounded border-border accent-accent"
+          />
+          Show password
+        </label>
       </div>
 
       <fieldset className="space-y-2">

@@ -120,7 +120,7 @@ export function VehicleForm({
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Label" htmlFor="label" required>
+        <Field label="Name" htmlFor="label" required>
           <input
             id="label"
             name="label"
@@ -144,12 +144,12 @@ export function VehicleForm({
         {regoCover ? (
           <CoveredDate
             name="regoExpiry"
-            label="Rego expiry"
+            label="Registration expires"
             cover={regoCover}
             manual={effectiveValues?.regoExpiry ?? toDateInputValue(vehicle?.regoExpiry)}
           />
         ) : (
-          <Field label="Rego expiry" htmlFor="regoExpiry">
+          <Field label="Registration expires" htmlFor="regoExpiry">
             <DateInput
               id="regoExpiry"
               name="regoExpiry"
@@ -162,12 +162,12 @@ export function VehicleForm({
         {insuranceCover ? (
           <CoveredDate
             name="insuranceExpiry"
-            label="Insurance expiry"
+            label="Insurance expires"
             cover={insuranceCover}
             manual={effectiveValues?.insuranceExpiry ?? toDateInputValue(vehicle?.insuranceExpiry)}
           />
         ) : (
-          <Field label="Insurance expiry" htmlFor="insuranceExpiry">
+          <Field label="Insurance expires" htmlFor="insuranceExpiry">
             <DateInput
               id="insuranceExpiry"
               name="insuranceExpiry"

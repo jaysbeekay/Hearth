@@ -109,6 +109,9 @@ export function notificationsFor(reminders: DeviceReminder[], now: Date): LocalN
       title: r.title,
       body: r.body,
       schedule: { at, allowWhileIdle: true },
+      // The day matters, not the minute. An exact alarm needs a permission
+      // Android asks for by opening its settings, on every sync until allowed.
+      isExactNotification: false,
       channelId: CHANNEL_ID,
       extra: { source: SOURCE, url: r.url },
     }));
@@ -157,6 +160,37 @@ export class DeviceRemindersSuperseded extends Error {
   }
 }
 
+/** Thrown when the phone app drops a native call instead of answering it. */
+export class DeviceAppNotAnswering extends Error {
+  /** `answered` settles if the app answers after all, and never if it dropped the call. */
+  constructor(readonly answered: Promise<unknown>) {
+    super("The Hearth app on this phone didn't respond. Update the app or restart it, then try again.");
+  }
+}
+
+/** How long the app has to answer a call that shows nothing to the person. */
+export const NATIVE_ANSWER_MS = 5000;
+
+/**
+ * The notification permission, or null if the app can't say. #787: Capacitor
+ * drops a call from a page it doesn't trust without settling its promise, so
+ * this is asked, with a time limit, before anything that would wait on it.
+ */
+async function nativePermission(): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answer = localNotifications()
+    .checkPermissions()
+    .then(({ display }) => display, () => null);
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering(answer)), NATIVE_ANSWER_MS);
+  });
+  try {
+    return await Promise.race([answer, tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Every native schedule and cancel runs one at a time, in the order asked,
  * so two of them never interleave: an id is never scheduled after the write
@@ -164,7 +198,12 @@ export class DeviceRemindersSuperseded extends Error {
  */
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(fn, fn);
+  // A call the app drops would otherwise hold up every one queued behind it.
+  const turn = async () => {
+    await nativePermission();
+    return fn();
+  };
+  const run = queue.then(turn, turn);
   queue = run.catch(() => {});
   return run;
 }
@@ -189,24 +228,43 @@ async function cancelIds(ids: number[]): Promise<void> {
   if (ids.length > 0) await localNotifications().cancel({ notifications: ids.map((id) => ({ id })) });
 }
 
-/** Cancels what this page scheduled. "On" is kept, so the member's next visit schedules again. */
-export function cancelDeviceReminders(): Promise<void> {
+/**
+ * Cancels what this page scheduled. "On" is kept, so the member's next visit
+ * schedules again. If the app is too slow to answer this fails, but the cancel
+ * is still made once it does answer, then `onLateCancel` runs: a sign-out must
+ * not leave the last member's Reminders on the phone.
+ */
+export function cancelDeviceReminders(onLateCancel?: () => void): Promise<void> {
   // Bumped now, not when its turn comes: a sync scheduling ahead of it in
   // the queue sees it, and leaves its ids tracked for this cancel to take.
   generation++;
   if (!deviceRemindersAvailable()) return Promise.resolve();
-  return serial(async () => {
-    await cancelIds([...new Set([...storedIds(), ...(await pendingOwnIds())])]);
-    // Only once they're gone: if the cancel fails, the ids stay for the next one.
-    write(IDS_KEY, null);
-  });
+  const cancel = (wanted = () => true) =>
+    serial(async () => {
+      if (!wanted()) return false;
+      await cancelIds([...new Set([...storedIds(), ...(await pendingOwnIds())])]);
+      // Only once they're gone: if the cancel fails, the ids stay for the next one.
+      write(IDS_KEY, null);
+      return true;
+    });
+  const asked = generation;
+  const before = committed;
+  const done = cancel().then(() => {});
+  done.catch(async (error: unknown) => {
+    if (!(error instanceof DeviceAppNotAnswering)) return;
+    await error.answered;
+    // A later cancel makes its own; what a later sync scheduled is wanted.
+    // Checked when its turn comes, so a sync ahead of it in the queue counts.
+    if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
+  }).catch(() => {});
+  return done;
 }
 
 /** Asks for notification permission. Whether it's granted. */
 export async function allowDeviceNotifications(): Promise<boolean> {
-  const ln = localNotifications();
-  if ((await ln.checkPermissions()).display === "granted") return true;
-  return (await ln.requestPermissions()).display === "granted";
+  if ((await nativePermission()) === "granted") return true;
+  // No time limit here: the person may take a while over the prompt.
+  return (await localNotifications().requestPermissions()).display === "granted";
 }
 
 /**
@@ -262,10 +320,15 @@ export function scheduleDeviceReminders(
 export async function turnOffDeviceReminders(): Promise<void> {
   const owner = deviceRemindersUser();
   write(USER_KEY, null);
+  const cancelled = cancelDeviceReminders(() => {
+    if (deviceRemindersUser() === owner) write(USER_KEY, null);
+  });
+  const asked = generation;
   try {
-    await cancelDeviceReminders();
+    await cancelled;
   } catch (error) {
-    if (owner && deviceRemindersUser() === null) write(USER_KEY, owner);
+    // Unless a newer cancel is on its way: then they won't still be scheduled.
+    if (owner && asked === generation && deviceRemindersUser() === null) write(USER_KEY, owner);
     throw error;
   }
 }

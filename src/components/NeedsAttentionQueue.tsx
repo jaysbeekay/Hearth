@@ -4,6 +4,7 @@ import { AlertCircle, Ban } from "lucide-react";
 import { setContractStatus } from "@/lib/actions/contracts";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
+import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
 import { StatusPill } from "@/components/StatusPill";
 import { DismissibleRow } from "@/components/DismissibleRow";
 import { SnoozeButton } from "@/components/SnoozeButton";
@@ -60,12 +61,18 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
   return (
     <ul className="space-y-2">
       {items.map((item) => {
+        const badge = (
+          <>
+            <AlertCircle size={16} aria-hidden />
+            {item.badge}
+          </>
+        );
         const row = (
           <Card as="li" data-focus-row className="flex flex-wrap items-center gap-3 md:flex-nowrap">
             <Link href={item.href} className="min-w-0 flex-1 hover:underline">
               <p className="truncate text-sm font-medium">{item.title}</p>
               {item.subtitle && (
-                <p className="truncate text-xs text-muted">{item.subtitle}</p>
+                <p className="text-xs break-words text-muted">{item.subtitle}</p>
               )}
             </Link>
 
@@ -87,19 +94,23 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
               // failed) is neutral, as on the detail banner: colour is kept
               // for Overdue and Due soon.
               <StatusPill status={item.badge === "Needs review" ? "needs-review" : "housekeeping"}>
-                <AlertCircle size={16} aria-hidden />
-                {item.badge}
+                {item.id === "system-reminders" ? (
+                  <UnlessOnForThisPhone>{badge}</UnlessOnForThisPhone>
+                ) : (
+                  badge
+                )}
               </StatusPill>
             )}
 
-            {canWrite && (
-              <div className="flex shrink-0 items-center gap-2">
+            {(canWrite || item.forEveryone) && (
+              // #897: on a phone the buttons wrap when they don't fit on one line.
+              <div className="flex flex-wrap items-center gap-2 md:shrink-0">
                 {item.cancelContractId && (
                   <ConfirmForm
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
                     confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
                     actionLabel="Mark as cancelled"
-                    ariaLabel={`Mark ${item.title} as cancelled`}
+                    ariaLabel={`Cancel ${item.title}`}
                     className={buttonClass("secondary")}
                   >
                     <Ban size={16} />
