@@ -230,8 +230,9 @@ export function consumeLayeredRateLimit(
   now = Date.now(),
 ): RateLimitResult {
   const results = names.map((name) => consumeRateLimit(name, identifier, now));
-  const blocked = results.find((r) => !r.allowed);
-  if (blocked) return blocked;
+  // The longest wait of the limits that refused: until then it stays refused.
+  const blocked = results.filter((r) => !r.allowed);
+  if (blocked.length > 0) return blocked.reduce((a, b) => (b.retryAfterSeconds > a.retryAfterSeconds ? b : a));
   return results.reduce((worst, r) => (r.remaining < worst.remaining ? r : worst));
 }
 

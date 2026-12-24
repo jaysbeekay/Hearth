@@ -13,12 +13,14 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 // delivery pipeline instead of waiting on a timer or re-testing scheduling
 // logic that's already unit-tested (tests/unit/thresholds.test.ts).
 test("crossing a reminder threshold delivers a webhook notification", async ({ page, request }) => {
-  let received: { body: string } | null = null;
+  // Records from earlier specs can come due in the same run, so look for this one's.
+  const received: { event: string; title: string; url: string }[] = [];
+  const payload = () => received.find((p) => p.title === "Webhook Notification Test Contract");
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
-      received = { body: Buffer.concat(chunks).toString("utf8") };
+      received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       res.writeHead(200).end("OK");
     });
   });
@@ -55,13 +57,11 @@ test("crossing a reminder threshold delivers a webhook notification", async ({ p
     });
     expect(cronResponse.ok()).toBe(true);
 
-    await expect.poll(() => received !== null, { timeout: 10_000 }).toBe(true);
-    const payload = JSON.parse(received!.body);
-    expect(payload.event).toBe("contract.expiring");
-    expect(payload.title).toBe("Webhook Notification Test Contract");
+    await expect.poll(payload, { timeout: 10_000 }).toBeTruthy();
+    expect(payload()!.event).toBe("contract.expiring");
     // #352 — the payload links straight back to the record (APP_URL is set
     // to this server in the e2e environment).
-    expect(payload.url).toBe(contractPageUrl);
+    expect(payload()!.url).toBe(contractPageUrl);
 
     await page.goto("/settings/webhooks");
     await expect(page.locator("body")).toContainText("E2E Test Webhook");
@@ -71,12 +71,12 @@ test("crossing a reminder threshold delivers a webhook notification", async ({ p
   }
 });
 
-test("the test reminder button reports no delivery channel when email/ntfy aren't configured", async ({
+test("the test reminder button says a test can't use the webhook, and links to Turn on reminders", async ({
   page,
 }) => {
   // sendTestReminder only exercises email/ntfy (see src/lib/actions/reminders.ts)
-  // — a configured webhook endpoint doesn't count as a channel for it, so
-  // this stays accurate even after the webhook test above runs first.
+  // — the webhook added by the test above gets the real Reminders, but a
+  // test can't use it, and the message says so.
   await page.goto("/contracts/new");
   await page.locator("#title").fill("Reminder Button Test Contract");
   await page.locator("#category").selectOption("OTHER");
@@ -90,7 +90,11 @@ test("the test reminder button reports no delivery channel when email/ntfy aren'
   // #360 — "Send test reminder" is in the card's details.
   await page.getByText("Details", { exact: true }).click();
   await page.getByRole("button", { name: "Send test reminder" }).click();
-  await expect(page.locator("body")).toContainText("No delivery channel is configured yet");
+  // #809 — the message and the card both lead to where it's fixed.
+  const failure = page.getByRole("alert").filter({ hasText: "Reminders go to your webhook, and this test can't check that." });
+  await expect(failure.getByRole("link", { name: "Turn on reminders" })).toHaveAttribute("href", "/reminders");
+  await failure.getByRole("link", { name: "Turn on reminders" }).click();
+  await expect(page.getByRole("heading", { name: "Turn on reminders", level: 1 })).toBeVisible();
 });
 
 test("the webhooks settings page lists configured endpoints", async ({ page }) => {

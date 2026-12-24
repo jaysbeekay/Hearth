@@ -125,7 +125,7 @@ export default async function TurnOnRemindersPage() {
         )}
       </Step>
 
-      <HouseholdReminderHealthCard health={health} appUrlConfigured={isAppUrlConfigured()} />
+      <HouseholdReminderHealthCard health={health} appUrlConfigured={isAppUrlConfigured()} onSetupPage />
     </PageShell>
   );
 }
