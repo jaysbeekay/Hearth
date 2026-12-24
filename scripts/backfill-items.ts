@@ -58,7 +58,7 @@ try {
         location: preferred?.location,
         propertyId: product.propertyId,
         notes: result.fields.notes,
-        createdById: product.createdById,
+        createdById: product.createdById, creatorRemoved: product.creatorRemoved,
         deletedAt: result.deletedAt,
         mergeConflictFields: result.conflicts.length ? JSON.stringify(result.conflicts) : null,
       };
@@ -79,7 +79,7 @@ try {
   for (const source of unlinked) {
     await prisma.$transaction(async (tx) => {
       const existing = await tx.itemLegacyInventory.findUnique({ where: { inventoryItemId: source.id } });
-      const data = { description: source.label, manufacturer: source.brand, model: source.model, serialNumber: source.serialNumber, purchaseDate: source.purchaseDate, price: source.purchasePrice, currency: source.currency, category: source.category, location: source.location, notes: source.notes, createdById: source.createdById, deletedAt: source.deletedAt };
+      const data = { description: source.label, manufacturer: source.brand, model: source.model, serialNumber: source.serialNumber, purchaseDate: source.purchaseDate, price: source.purchasePrice, currency: source.currency, category: source.category, location: source.location, notes: source.notes, createdById: source.createdById, creatorRemoved: source.creatorRemoved, deletedAt: source.deletedAt };
       const item = existing
         ? await tx.item.update({ where: { id: existing.itemId }, data })
         : await tx.item.create({ data: { id: randomUUID(), ...data } });

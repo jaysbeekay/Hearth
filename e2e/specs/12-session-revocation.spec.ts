@@ -75,6 +75,54 @@ test("deleting an account invalidates its session immediately", async ({ browser
   await adminContext.close();
 });
 
+test("a read-only member can delete their own account, and is signed out everywhere", async ({ browser }) => {
+  const email = "leaving@e2e.local";
+  const adminContext = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
+  const adminPage = await adminContext.newPage();
+  await adminPage.goto("/settings/users");
+  await adminPage.locator("#name").fill("Leaving Member");
+  await adminPage.locator("#email").fill(email);
+  await adminPage.locator("#password").fill(TEMP_PASSWORD);
+  await adminPage.locator('form:has(#password) select[name="role"]').selectOption("READONLY");
+  await adminPage.locator("form:has(#password) button[type=submit]").click();
+  await expect(adminPage.locator("body")).toContainText(email);
+
+  // The only admin is told to make someone else an admin, with no form.
+  await adminPage.goto("/settings#delete-account");
+  await expect(adminPage.locator("#delete-account")).toContainText("You're the only admin");
+  await expect(adminPage.locator("#deleteAccountPassword")).toHaveCount(0);
+
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  await signIn(otherPage, email, TEMP_PASSWORD);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, email, TEMP_PASSWORD);
+  await page.goto("/settings#delete-account");
+  const row = page.locator("#delete-account");
+  await expect(row).toContainText("Kept: the household's records and documents");
+  await page.locator("#deleteAccountPassword").fill("not-the-password");
+  await row.getByRole("button", { name: "Delete my account" }).click();
+  await expect(row).toContainText("Incorrect password.");
+
+  await page.locator("#deleteAccountPassword").fill(TEMP_PASSWORD);
+  await row.getByRole("button", { name: "Delete my account" }).click();
+  await expect(page.getByText("Your account was deleted.")).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login/);
+
+  // The other device's token is still valid; only the missing account ends it.
+  await otherPage.goto("/dashboard");
+  await expect(otherPage).toHaveURL(/\/login/);
+  await adminPage.goto("/settings/users");
+  await expect(adminPage.locator("body")).not.toContainText(email);
+
+  await context.close();
+  await otherContext.close();
+  await adminContext.close();
+});
+
 test("changing a password signs out every session, including the current one", async ({
   browser,
 }) => {

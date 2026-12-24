@@ -15,9 +15,25 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   says to ask "Show what's due in Hearth", which opens the dashboard as
   before. The app keeps the answers in a small file that iOS encrypts while
   the phone is locked and that is left out of backups.
+- **Delete your own account** (#836). My account has a new "Delete my
+  account" row, for every member including read-only ones. It asks for your
+  password, deletes your sign-in details, passkeys, settings and Assistant
+  chats, and signs you out everywhere. This can't be undone, and it doesn't
+  ask for a two-factor code. The household's records stay. The only admin has
+  to make someone else an admin first, and someone who signs in with GitHub
+  and has no password has to set one first.
 
 ### Changed
 
+- **The privacy policy is linked in the apps and up to date** (#834). You can
+  open it from Help, and in the phone app from the first screen, the purchase
+  screen and Help. It now covers standalone mode, purchases, scanning,
+  imports from AI tools, how long data is kept and how to delete it, and says
+  who to contact.
+- **First-run setup asks for your currency** (#808), instead of assuming
+  Australian dollars. It suggests the one for your browser's region, and
+  saves your choice for the household and for you. Existing households keep
+  their currency.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
@@ -46,11 +62,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   pages below a main page show a Back arrow where the Hearth logo was, and the
   separate "Back to …" row under the bar is gone. Main pages keep the logo, and
   tablets and computers look the same as before.
-- **The privacy policy is linked in the apps and up to date** (#834). You can
-  open it from Help, and in the phone app from the first screen, the purchase
-  screen and Help. It now covers standalone mode, purchases, scanning,
-  imports from AI tools, how long data is kept and how to delete it, and says
-  who to contact.
 - **Connecting the phone app to a server is easier** (#794). You can type
   `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
   server doesn't answer over https, the app offers `http://` and says it isn't
@@ -148,6 +159,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     Warranties.
   - When Upcoming has nothing in the range you picked, it names the next event
     and links to a range that shows it.
+- **Removing a member who has added records works again** (#907). It failed
+  with an error once the member had added anything. Their records stay, and
+  say "Added by a former member". Two admins
+  changing each other's role at the same moment can no longer leave the
+  household without an admin.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same

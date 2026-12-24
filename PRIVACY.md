@@ -181,12 +181,22 @@ What the tool does with what it reads is up to that tool and its provider.
 - Most deleted records and documents go to Trash for 30 days, then they and
   their files are deleted. You can delete them sooner from Trash. Portfolios,
   holdings and Assistant chats are deleted straight away.
-- An administrator can remove a member under Household settings → Members.
-  This deletes their sign-in and Assistant chats, but not the household's
-  records.
-- The Security log has no time limit.
+- You can delete your own account at any time under **My account → Delete my
+  account**, after confirming your password. If you sign in with GitHub and
+  never set a password, set one with Forgot password first. An administrator
+  can also remove a member, under Household settings → Members.
+- Either way, this deletes the member's sign-in details, passkeys, two-factor
+  authentication, notifications, calendar feed, preferences and Assistant
+  chats. The household's records and documents stay, and the ones they added
+  say "Added by a former member". The only administrator has to make someone
+  else an administrator first.
+- The Security log keeps a deleted member's email address for 90 days, then
+  replaces it with "Deleted member". An attempt to sign in with that address
+  later is logged like one with any unknown address. The log's other entries
+  have no time limit.
 - Off-site and local backups are kept up to the number the administrator sets,
-  7 by default. They can still contain something you've deleted.
+  7 by default. They can still contain something you've deleted, including an
+  account or its email address.
 - To delete everything, the person who runs the server deletes its data folder
   and backups.
 

@@ -59,7 +59,7 @@ export async function syncLegacyProduct(tx: Tx, productId: string) {
     price: merged.fields.price ?? null, currency: merged.fields.currency ?? product.currency,
     category: preferred?.category ?? null, location: preferred?.location ?? null,
     propertyId: product.propertyId, notes: merged.fields.notes ?? null,
-    createdById: product.createdById, deletedAt: merged.deletedAt,
+    createdById: product.createdById, creatorRemoved: product.creatorRemoved, deletedAt: merged.deletedAt,
     mergeConflictFields: merged.conflicts.length ? JSON.stringify(merged.conflicts) : null,
   };
   const item = await tx.item.upsert({ where: { legacyProductId: productId }, create: { id: randomUUID(), legacyProductId: productId, ...data }, update: data });
@@ -95,7 +95,7 @@ export async function syncLegacyInventory(tx: Tx, inventoryItemId: string, previ
     serialNumber: source.serialNumber, purchaseDate: source.purchaseDate,
     price: source.purchasePrice, currency: source.currency,
     category: source.category, location: source.location, notes: source.notes,
-    createdById: source.createdById, deletedAt: source.deletedAt,
+    createdById: source.createdById, creatorRemoved: source.creatorRemoved, deletedAt: source.deletedAt,
   };
   const mapping = await tx.itemLegacyInventory.findUnique({ where: { inventoryItemId } });
   const mappedItem = mapping ? await tx.item.findUnique({ where: { id: mapping.itemId } }) : null;
