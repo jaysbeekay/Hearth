@@ -30,6 +30,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
   the frequency the document states ("Monthly premium"), marked Auto. When a

@@ -32,14 +32,14 @@ type Data = Record<string, unknown>;
 const create = {
   Contracts: (title: string, data: Data) =>
     db.prisma.contract.create({ data: { title, category: "OTHER", provider: "P", endDate: FAR, createdById, ...data } }),
-  Products: (description: string, data: Data) =>
+  Warranties: (description: string, data: Data) =>
     db.prisma.product.create({ data: { description, warrantyEndDate: FAR, serialNumber: "S1", createdById, ...data } }),
   Vehicles: (label: string, data: Data) => db.prisma.vehicle.create({ data: { label, licensePlate: "ABC123", createdById, ...data } }),
   Inventory: (label: string, data: Data) => db.prisma.inventoryItem.create({ data: { label, serialNumber: "S1", createdById, ...data } }),
 };
 const GAP: Record<keyof typeof create, Data> = {
   Contracts: { cost: 10, billingFrequency: null },
-  Products: { serialNumber: null },
+  Warranties: { serialNumber: null },
   Vehicles: { licensePlate: null },
   Inventory: { serialNumber: null },
 };
@@ -96,10 +96,10 @@ describe("list counts are the length of the list they open", () => {
   });
 
   it("Warranties", async () => {
-    await create.Products("due, gap", { ...GAP.Products, warrantyEndDate: SOON });
-    await create.Products("later, gap", GAP.Products);
-    await create.Products("due, complete", { warrantyEndDate: SOON });
-    await create.Products("later, complete", {});
+    await create.Warranties("due, gap", { ...GAP.Warranties, warrantyEndDate: SOON });
+    await create.Warranties("later, gap", GAP.Warranties);
+    await create.Warranties("due, complete", { warrantyEndDate: SOON });
+    await create.Warranties("later, complete", {});
 
     expect((await load(ProductsPage, {})).counts).toMatchObject({ missingDetails: 2, dueSoon: 2, noDocument: 4 });
     const filtered = await load(ProductsPage, { missing: "details" });
