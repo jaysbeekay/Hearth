@@ -128,7 +128,7 @@ test("assistant proposes a contract, confirming creates it and cancelling doesn'
     await expect(page.getByText("Cancelled")).toBeVisible();
 
     await page.goto("/contracts");
-    await expect(page.locator("a", { hasText: "Netflix Subscription" })).toHaveCount(1);
+    await expect(page.locator("a", { hasText: "Netflix Subscription" }).filter({ visible: true })).toHaveCount(1);
   } finally {
     await mock.close();
   }

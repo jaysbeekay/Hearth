@@ -8,6 +8,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **View document on the Upload and Inbox review cards** (#942). A View
+  document button opens the preview over the form, so scanned values can be
+  checked against the file without leaving the page or losing what was
+  typed. The Inbox offers it for photos and PDFs; Upload offers it for
+  photos, since a PDF that isn't saved yet can't be shown in Safari. Word
+  files have no preview, as before.
+
 - **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
 
 - **Warranty length (months)** (#941). When a warranty has no end date yet,
@@ -19,6 +26,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Contracts and Warranties show as rows on a computer** (#952). From 1024px
+  wide each record is one row with Name, Provider, Ends and Cost columns that
+  line up, and each column sorts when you click its header (or press Enter or
+  Space on it). The end date is said once per row. Phones and narrower
+  tablets keep the cards, with the same search, filters and chips. A
+  recurring cost sorts by what it comes to a month. Swipe to delete stays on
+  the cards; on the rows, delete from the record's page.
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The
