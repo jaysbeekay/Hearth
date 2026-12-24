@@ -11,9 +11,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was
-  typed. The Inbox offers it for photos and PDFs; Upload offers it for
-  photos, since a PDF that isn't saved yet can't be shown in Safari. Word
-  files have no preview, as before.
+  typed. Both offer it for photos and PDFs. In Safari and on an
+  iPhone, a PDF picked on Upload opens in a new tab, since those browsers
+  can't show one inside the page before it is saved. Word files have no
+  preview, as before.
 
 - **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
 
