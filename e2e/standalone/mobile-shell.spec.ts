@@ -1351,6 +1351,40 @@ test("contract and warranty forms say what a blank end date costs (#789)", async
   }
 });
 
+test("a warranty length offers the end date it gives, and isn't saved (#941)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const length = view.getByLabel("Warranty length (months)");
+  const end = view.locator('[name="warrantyEndDate"]');
+
+  // Without a purchase date there's nothing to count from.
+  await length.fill("24");
+  await expect(view.getByText("Add a purchase date to work out the end date.")).toBeVisible();
+  await expect(view.getByRole("button", { name: /^Use / })).toBeHidden();
+  await length.fill("two years");
+  await expect(view.getByText("Enter a whole number of months, up to 600.")).toBeVisible();
+
+  await view.locator('[name="purchaseDate"]').fill("2026-08-31");
+  await length.fill("18");
+  const offer = view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" });
+  await expect(offer).toBeVisible();
+  // The date is only offered: nothing is filled in until it's taken.
+  await expect(end).toHaveValue("");
+  await length.press("Enter");
+  await expect(length).toBeVisible();
+
+  await offer.click();
+  await expect(end).toHaveValue("2028-02-29");
+  await expect(length).toBeHidden();
+  await expect(view.getByText("Without an end date, Hearth can't remind you.")).toBeHidden();
+
+  // Clearing the end date brings the calculator back.
+  await end.fill("");
+  await expect(length).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+});
+
 // #789, #806 — a Contract that renews by itself needs a notice period to be
 // reminded of, not an end date.
 test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
