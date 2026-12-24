@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
-import { ADMIN_AUTH_FILE, DATABASE_URL, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
 import { setPermission, stubPhoneApp } from "../phoneApp";
 
 // #796 — Phone reminders are scheduled on the phone and the server isn't
@@ -11,10 +11,9 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 
 // Earlier specs leave webhooks behind, and one is enough for the household's
 // Reminders to count as set up. They're off while this file runs.
-const db = createClient({ url: DATABASE_URL });
+const db = openTestDb();
 let webhookIds: string[] = [];
 test.beforeAll(async () => {
-  await db.execute("PRAGMA busy_timeout = 5000");
   webhookIds = (await db.execute("SELECT id FROM webhook_endpoints WHERE enabled = 1")).rows.map((row) => String(row.id));
   await db.execute("UPDATE webhook_endpoints SET enabled = 0");
 });
