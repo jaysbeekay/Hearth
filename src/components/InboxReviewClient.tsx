@@ -22,6 +22,7 @@ import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
 import { Banner } from "@/components/ui/Banner";
 import { CurrencyOptions } from "@/components/CurrencySelect";
 import { countScannedFields } from "@/lib/documents/scannedCurrency";
@@ -128,6 +129,7 @@ function ReadOnlyInboxList({ docs }: { docs: InboxDocSummary[] }) {
 export interface InboxDocSummary {
   id: string;
   filename: string;
+  mimeType: string;
   size: number;
   uploadedAt: string;
   downloadHref: string;
@@ -718,6 +720,8 @@ export function InboxReviewClient({
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {/* #942 — check the scanned values against the document without leaving the form. */}
+                <DocumentPreviewButton labelled href={doc.downloadHref} filename={doc.filename} mimeType={doc.mimeType} />
                 <select
                   aria-label={`File ${doc.filename} as`}
                   value={row.type}

@@ -20,6 +20,7 @@ import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { buttonClass, pillClass, inputClass, inlineLinkClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
 
 const INVENTORY_CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
@@ -732,6 +733,8 @@ export function ImportClient({
                         {row.file.name}
                       </span>
                     </div>
+                    {/* #942 — check the scanned values against the document without leaving the form. */}
+                    <DocumentPreviewButton labelled file={row.file} filename={row.file.name} mimeType={row.file.type} />
                     <div className="ml-auto flex shrink-0 items-center gap-2">
                       {row.status === "saved" ? (
                         <span className="flex items-center gap-1 text-xs text-success">

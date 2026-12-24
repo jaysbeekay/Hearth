@@ -15,6 +15,8 @@ export interface PreviewableDoc {
   filename: string;
   mimeType: string;
   downloadHref: string;
+  /** A file still on this device (Upload documents, #942): shown as it is, with nothing to download. */
+  file?: Blob;
   /** The Document's type (Invoice, Photo…), for the image's alt text (#617). */
   typeLabel?: string | null;
   /** The record the Document belongs to, for the image's alt text (#617). */
@@ -36,7 +38,7 @@ export function DocumentPreviewModal({
   const isPdf = doc.mimeType === "application/pdf";
   // Online, a PDF is framed straight from its own URL (inlineView.ts):
   // Safari won't draw one from a blob: URL under the app's CSP.
-  const framesUrl = online && isPdf;
+  const framesUrl = online && isPdf && !doc.file;
   const [frameReady, setFrameReady] = useState(false);
 
   useEffect(() => {
@@ -49,6 +51,12 @@ export function DocumentPreviewModal({
       setError(false);
       setFrameReady(false);
       setObjectUrl(null);
+
+      if (doc.file) {
+        url = URL.createObjectURL(doc.file);
+        setObjectUrl(url);
+        return;
+      }
 
       // A framed URL can't report a failure to the page, so ask first: a
       // missing file (404) or an expired session (redirect to /login, which
@@ -102,7 +110,7 @@ export function DocumentPreviewModal({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc.downloadHref, online, framesUrl]);
+  }, [doc.downloadHref, doc.file, online, framesUrl]);
 
   return (
     <div
@@ -128,10 +136,12 @@ export function DocumentPreviewModal({
               labelled
             />
           )}
-          <a href={doc.downloadHref} download={doc.filename} className={buttonClass("secondary")}>
-            <Download size={16} aria-hidden />
-            Download
-          </a>
+          {!doc.file && (
+            <a href={doc.downloadHref} download={doc.filename} className={buttonClass("secondary")}>
+              <Download size={16} aria-hidden />
+              Download
+            </a>
+          )}
           <button
             type="button"
             onClick={onClose}

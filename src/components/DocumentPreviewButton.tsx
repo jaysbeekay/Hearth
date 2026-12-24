@@ -15,15 +15,22 @@ export function DocumentPreviewButton({
   mimeType,
   typeLabel,
   ownerName,
+  file,
+  labelled = false,
 }: {
   /** For the modal's Share (#374). */
   documentId?: string;
-  href: string;
+  /** The file's URL; unused when `file` is given. */
+  href?: string;
   filename: string;
   mimeType: string;
   /** For the preview image's alt text (#617). */
   typeLabel?: string | null;
   ownerName?: string | null;
+  /** A file still on this device (Upload documents), shown without a download. */
+  file?: Blob;
+  /** #942 — a worded "View document" button for the review cards, instead of the list's icon. */
+  labelled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   if (!isPreviewable(mimeType)) return null;
@@ -34,14 +41,15 @@ export function DocumentPreviewButton({
         onClick={() => {
           setOpen(true);
         }}
-        aria-label={`Preview ${filename}`}
-        className={buttonClass("quiet", { icon: true }, "text-muted")}
+        aria-label={labelled ? `View document ${filename}` : `Preview ${filename}`}
+        className={labelled ? buttonClass("secondary", {}, "shrink-0") : buttonClass("quiet", { icon: true }, "text-muted")}
       >
-        <Eye size={16} />
+        <Eye size={16} aria-hidden />
+        {labelled && "View document"}
       </button>
       {open && (
         <DocumentPreviewModal
-          doc={{ id: documentId, filename, mimeType, downloadHref: href, typeLabel, ownerName }}
+          doc={{ id: documentId, filename, mimeType, downloadHref: href ?? "", typeLabel, ownerName, file }}
           onClose={() => {
             setOpen(false);
           }}

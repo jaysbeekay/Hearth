@@ -7,6 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Added
+
+- **View document on the review cards** (#942). Upload documents and the
+  Inbox review each have a "View document" button that opens the photo or PDF
+  over the form, so scanned values can be checked without leaving it. What
+  you've typed stays. Word files have no preview, as before.
+
 ### Fixed
 
 - **Contracts saved from an upload now have a billing frequency and renewal

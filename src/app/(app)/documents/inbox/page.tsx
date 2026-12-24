@@ -122,6 +122,7 @@ export default async function InboxPage({
         docs={docs.map((d) => ({
           id: d.id,
           filename: d.filename,
+          mimeType: d.mimeType,
           size: d.size,
           uploadedAt: d.uploadedAt.toISOString(),
           downloadHref: `/api/documents/inbox/${d.id}`,
