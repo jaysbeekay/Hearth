@@ -51,8 +51,8 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         // #712: the JS shell checks the address too, but the bridge is also
         // reachable from the server's own pages, so check it here as well.
-        guard let url = Self.validServerUrl(raw) else {
-            call.reject("Address must be https://, or http:// to a local hostname")
+        guard let url = ServerUrlRules.validServerUrl(raw) else {
+            call.reject("Address must be https://, or http:// to a home network address")
             return
         }
         onBundledPage(call) { [weak self] in
@@ -139,82 +139,17 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     static let importConfirmationMessage =
         "Only continue if you chose Import certificate on Hearth's setup screen."
 
-    // #712: follows normalizeUrl/allowsCleartext in ios-shell/www/app.js and
-    // ServerUrlRules.java: https, or http to a local hostname, with a host.
-    // Stricter than app.js on user info, which a server address never needs.
-    static func validServerUrl(_ raw: String) -> String? {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        while trimmed.hasSuffix("/") { trimmed.removeLast() }
-        guard let components = URLComponents(string: trimmed),
-              let scheme = components.scheme?.lowercased(),
-              let host = components.host, isValidHost(of: trimmed),
-              components.user == nil, components.password == nil else {
-            return nil
-        }
-        if scheme == "https" { return trimmed }
-        if scheme == "http" && allowsCleartext(host) { return trimmed }
-        return nil
-    }
-
-    // #733: the host as URL (not URLComponents) gives it, the ASCII form the
-    // WebView and MainViewController use, so an internationalised name is
-    // checked as xn-- labels, as Android does. Dot-separated labels of
-    // letters, digits, underscores and inner hyphens, 1 to 63 characters
-    // each, or an IPv6 literal that inet_pton accepts.
-    static func isValidHost(of url: String) -> Bool {
-        guard let raw = URL(string: url)?.host, let h = normalise(host: raw) else { return false }
-        if h.contains(":") {
-            var address = in6_addr()
-            return h.withCString { inet_pton(AF_INET6, $0, &address) } == 1
-        }
-        guard h.count <= 253 else { return false }
-        return h.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
-            (1...63).contains(label.count)
-                && label.first != "-" && label.last != "-"
-                && label.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" || $0 == "_" }
-        }
-    }
-
-    static func allowsCleartext(_ hostname: String) -> Bool {
-        let host = hostname.lowercased()
-        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
-            || host.hasSuffix(".local") || host.hasSuffix(".home.arpa")
-    }
-
     // Scheme, host and effective port, e.g. "https://a.example:443"; nil
     // without a host. Two URLs with the same origin reach the same server.
     static func normalisedOrigin(_ url: String?) -> String? {
         guard let url,
               let components = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let host = components.host.flatMap({ normalise(host: $0) }),
+              let host = components.host.flatMap({ ServerUrlRules.normalise(host: $0) }),
               let scheme = components.scheme?.lowercased() else {
             return nil
         }
         let port = components.port ?? (scheme == "http" ? 80 : 443)
         return "\(scheme)://\(host):\(port)"
-    }
-
-    // #787: the scheme, host and port of the saved server when it is plain
-    // http to a local host, for MainViewController to make the bridge trust;
-    // nil otherwise. The saved address is checked again because it can also be
-    // typed in iOS Settings, which checks nothing.
-    static func cleartextOrigin(_ saved: String?) -> String? {
-        guard let saved, let valid = validServerUrl(saved),
-              let url = URL(string: valid), url.scheme?.lowercased() == "http",
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        components.path = ""
-        components.query = nil
-        components.fragment = nil
-        return components.string
-    }
-
-    static func normalise(host: String) -> String? {
-        var h = host.lowercased()
-        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
-        if h.hasSuffix(".") { h = String(h.dropLast()) }
-        return h.isEmpty ? nil : h
     }
 
     // #712: whether a client-certificate challenge from host:port is the
@@ -225,8 +160,8 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         // MainViewController.instanceDescriptor() relies on too.
         guard let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey),
               let savedUrl = URL(string: saved.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let savedHost = savedUrl.host.flatMap({ normalise(host: $0) }),
-              savedHost == normalise(host: host) else {
+              let savedHost = savedUrl.host.flatMap({ ServerUrlRules.normalise(host: $0) }),
+              savedHost == ServerUrlRules.normalise(host: host) else {
             return false
         }
         let savedPort = savedUrl.port ?? (savedUrl.scheme?.lowercased() == "http" ? 80 : 443)

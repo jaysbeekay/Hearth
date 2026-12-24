@@ -123,3 +123,15 @@ test("Back in standalone mode follows the on-screen Back, and leaves from a tab"
   await expect.poll(() => minimized(page)).toBe(1);
   await expect(title).toHaveText("Dashboard");
 });
+
+test("Back on the http warning cancels it, and doesn't connect (#799)", async ({ page }) => {
+  await launch(page);
+  await page.getByRole("button", { name: "Connect to my server" }).click();
+  await page.locator("#server-url").fill("http://192.168.1.20:3000");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.locator("#http-warning-screen")).toBeVisible();
+  await pressBack(page);
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  await expect(page.locator("#connected-status")).toHaveText("Not connected.");
+  expect(await minimized(page)).toBe(0);
+});

@@ -50,9 +50,16 @@ const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
 const DEFAULT_REMINDER_DAYS_KEY = "hearth.mobile.defaultReminderDays";
+// #799: followed by the address the person agreed to use without encryption.
+const HTTP_ACCEPTED_KEY = "hearth.mobile.httpAccepted:";
 const RETRY_DEBOUNCE_MS = 5000;
 const CLEARTEXT_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
 const CLEARTEXT_SUFFIXES = [".local", ".home.arpa"];
+// #799: home network IP addresses (10/8, 172.16/12, 192.168/16 and fc00::/7),
+// in their usual spelling only. The same pattern is in ServerUrlRules.swift and
+// ServerUrlRules.java; tests/fixtures/server-address-cases.json covers all three.
+const HOME_NETWORK_ADDRESS =
+  /^(?:10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:.]*\])$/;
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_EXTRACTED_TEXT_LENGTH = 200000;
 const RECOGNIZABLE_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"]);
@@ -463,6 +470,7 @@ const standaloneScreen = $("standalone-screen");
 const paywallScreen = $("paywall-screen");
 const currencyScreen = $("currency-screen");
 const connectedStatus = $("connected-status");
+const httpWarningScreen = $("http-warning-screen");
 const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
 const mobileView = $("mobile-view");
@@ -650,6 +658,7 @@ function show(screen) {
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
   currencyScreen.hidden = screen !== "currency";
+  httpWarningScreen.hidden = screen !== "http-warning";
   $("mode-status").hidden = true;
 }
 
@@ -670,7 +679,22 @@ async function prefRemove(key) {
 
 function allowsCleartext(hostname) {
   const host = hostname.toLowerCase();
-  return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix)) || HOME_NETWORK_ADDRESS.test(host);
+}
+
+/** The host as typed. new URL() rewrites other spellings of an address (3232235796), which the native checks refuse. */
+function typedHost(url) {
+  return /^https?:\/\/([^/?#]*?)(?::\d*)?(?:[/?#]|$)/i.exec(url)?.[1] ?? "";
+}
+
+function mayUseHttp(url) {
+  return allowsCleartext(typedHost(url)) && allowsCleartext(new URL(url).hostname);
+}
+
+/** #799: whether to warn before opening this address: http to a home network IP address. */
+function needsHttpWarning(url) {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "http:" && HOME_NETWORK_ADDRESS.test(hostname);
 }
 
 // iOS 16 has no URL.canParse.
@@ -690,12 +714,13 @@ function normalizeUrl(raw) {
   if (!parsed || parsed.username || parsed.password) {
     throw new Error("That isn't a server address. Try one like hearth.example.com.");
   }
-  if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
+  if (parsed.protocol === "http:" && !mayUseHttp(trimmed)) {
     throw new Error(
-      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+      `http:// isn't encrypted, so Hearth only allows it for home network addresses such as 192.168.1.20, and names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
     );
   }
-  return trimmed;
+  // Pages report an IPv6 address in its short form, and the native side compares the two.
+  return parsed.hostname.startsWith("[") ? trimmed.replace(typedHost(trimmed), parsed.hostname) : trimmed;
 }
 
 /** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
@@ -706,7 +731,7 @@ function isIpAddress(hostname) {
 /** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
 function httpAlternative(url) {
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  if (parsed.protocol !== "https:" || !mayUseHttp(url)) return null;
   return url.replace(/^https:/i, "http:");
 }
 
@@ -2512,6 +2537,28 @@ async function openConnected() {
   if (url) $("server-url").value = url;
 }
 
+/** #799: shows the warning and returns true, unless it isn't needed or this address was accepted before. */
+async function stopForHttpWarning(url) {
+  if (!needsHttpWarning(url)) return false;
+  const { origin } = new URL(url);
+  if (await prefGet(HTTP_ACCEPTED_KEY + origin)) return false;
+  $("http-warning-address").textContent = origin;
+  show("http-warning");
+  $("http-warning-cancel").focus();
+  return true;
+}
+
+async function acceptHttpWarning() {
+  await prefSet(HTTP_ACCEPTED_KEY + $("http-warning-address").textContent, "yes");
+  show("connected");
+  $("connect-form").requestSubmit();
+}
+
+function cancelHttpWarning() {
+  show("connected");
+  showStatus(connectedStatus, "Not connected.", true);
+}
+
 async function autoConnectIfSaved() {
   if (!ServerConfig) return;
   const { url } = await ServerConfig.getServerUrl();
@@ -2526,12 +2573,13 @@ async function autoConnectIfSaved() {
     if (http) {
       help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
     } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
-      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+      help = " Hearth needs https:// with this IP address. If your server doesn't use https, connect with its home network address or a name ending in .local or .home.arpa.";
     }
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
     return;
   }
+  if (await stopForHttpWarning(normalizedUrl)) return;
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
   recordAttempt(normalizedUrl);
   const intent = await takePendingIntentRoute();
@@ -7486,7 +7534,9 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 // plugin ignores Back here, as these screens add no web history. iOS never
 // sends this, and a connected server's pages keep their own history.
 AppLifecycle?.addListener?.("backButton", () => {
-  if (!connectedScreen.hidden || !paywallScreen.hidden || !currencyScreen.hidden) {
+  if (!httpWarningScreen.hidden) {
+    cancelHttpWarning();
+  } else if (!connectedScreen.hidden || !paywallScreen.hidden || !currencyScreen.hidden) {
     backToModeScreen().catch(() => undefined);
   } else if (!standaloneScreen.hidden && hasBack(state.route)) {
     goBack();
@@ -7506,6 +7556,7 @@ function isNativeCancel(error) {
 	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
+	    if (await stopForHttpWarning(url)) return;
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
 	    // #781: saving rebuilds the native web view, and the new page connects in
 	    // autoConnectIfSaved(). This page must not record an attempt or navigate
@@ -7532,6 +7583,14 @@ $("try-http-btn").addEventListener("click", () => {
 // The offer is for the address that failed, not for one typed since.
 $("server-url").addEventListener("input", () => {
   $("try-http-btn").hidden = true;
+});
+
+$("http-warning-cancel").addEventListener("click", cancelHttpWarning);
+$("http-warning-accept").addEventListener("click", () => {
+  acceptHttpWarning().catch((error) => {
+    show("connected");
+    showStatus(connectedStatus, error.message || "Could not connect.");
+  });
 });
 
 $("import-cert-btn").addEventListener("click", async () => {

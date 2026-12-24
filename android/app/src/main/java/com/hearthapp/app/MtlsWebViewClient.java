@@ -11,10 +11,13 @@ import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.PluginHandle;
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
 
 /**
  * Extends Capacitor's BridgeWebViewClient to handle TLS client-certificate
- * challenges from the user's self-hosted server (mTLS).
+ * challenges from the user's self-hosted server (mTLS), and to refuse http to
+ * addresses that aren't local (#799).
  *
  * onReceivedClientCertRequest is called on a background thread, so synchronous
  * file I/O in ClientCertManager.loadCredential() is safe here.
@@ -33,6 +36,27 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         super(bridge);
         this.bridge = bridge;
         this.context = bridge.getContext();
+    }
+
+    // #799: every page, image, script and request a page asks for comes here first.
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        if (ServerUrlRules.refusesLoad(request.getUrl().toString())) {
+            return new WebResourceResponse("text/plain", "utf-8", 403, "Refused", Collections.emptyMap(),
+                    new ByteArrayInputStream(new byte[0]));
+        }
+        return super.shouldInterceptRequest(view, request);
+    }
+
+    // #799: and a page the server redirects to comes here. Capacitor hands
+    // other sites to the browser; one it would open in the app ends on the
+    // app's own page instead, as any page that can't load does.
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        if (super.shouldOverrideUrlLoading(view, request)) return true;
+        if (!ServerUrlRules.refusesLoad(request.getUrl().toString())) return false;
+        if (request.isForMainFrame()) view.loadUrl(bridge.getErrorUrl());
+        return true;
     }
 
     @Override

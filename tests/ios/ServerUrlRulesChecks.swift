@@ -1,0 +1,41 @@
+import Foundation
+
+// Runs tests/fixtures/server-address-cases.json (#799) against the iPhone app's
+// copy of the rules. Like DueSummaryChecks.swift, it compiles together with the
+// file it checks, and runs from the repository's root:
+//   swiftc -parse-as-library ios/App/App/ServerUrlRules.swift tests/ios/ServerUrlRulesChecks.swift -o /tmp/server-url-checks && /tmp/server-url-checks
+struct Cases: Decodable {
+    let allowed: [String]
+    let refused: [String]
+}
+
+@main
+struct ServerUrlRulesChecks {
+    static func main() throws {
+        let file = URL(fileURLWithPath: "tests/fixtures/server-address-cases.json")
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: file))
+        var failures = 0
+        func expect(_ actual: String?, _ expected: String?, _ name: String) {
+            if actual == expected { return }
+            failures += 1
+            print("FAILED: \(name)\n  expected \(expected ?? "nil")\n  got      \(actual ?? "nil")")
+        }
+
+        for url in cases.allowed { expect(ServerUrlRules.validServerUrl(url), url, "allows \(url)") }
+        for url in cases.refused + [#"http://example.com\.local"#, #"http://192.168.1.20\@example.com"#] {
+            expect(ServerUrlRules.validServerUrl(url), nil, "refuses \(url)")
+            expect(ServerUrlRules.cleartextOrigin(url), nil, "doesn't trust \(url)")
+        }
+        // https stays allowed for any address.
+        for url in ["https://8.8.8.8", "https://169.254.1.1:3000", "https://hearth.example.com", "https://[fe80::1]"] {
+            expect(ServerUrlRules.validServerUrl(url), url, "allows \(url)")
+        }
+        // The one http origin the app trusts is the saved server's, port included.
+        expect(ServerUrlRules.cleartextOrigin("http://192.168.1.20:3000/hearth?x=1"), "http://192.168.1.20:3000", "origin of an IPv4 address")
+        expect(ServerUrlRules.cleartextOrigin("http://[fd00::1]:3000/hearth"), "http://[fd00::1]:3000", "origin of an IPv6 address")
+        expect(ServerUrlRules.cleartextOrigin("https://192.168.1.20:3000"), nil, "origin of an https address")
+
+        print("\(cases.allowed.count) allowed and \(cases.refused.count) refused addresses checked, \(failures) failures")
+        if cases.allowed.isEmpty || cases.refused.isEmpty || failures > 0 { exit(1) }
+    }
+}

@@ -60,8 +60,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Connecting the phone app to a server is easier** (#794). You can type
   `hearth.example.com` without `https://`. If a `.local` or `.home.arpa`
   server doesn't answer over https, the app offers `http://` and says it isn't
-  encrypted; it never switches by itself. Other addresses still need https, and
-  the message now says why.
+  encrypted; it never switches by itself. Addresses that need https say why.
+- **The phone app connects to a home network IP address over http** (#799),
+  such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
+  encrypted, so others on the same network could read it, and remembers your
+  answer for that address only. This covers 10.x.x.x, 172.16.x.x to
+  172.31.x.x, 192.168.x.x and IPv6 fc00::/7. Public addresses still need
+  https. Use https where you can, and only connect to a server you trust.
 - **The phone app's standalone mode has icons on its bottom tabs** (#814).
   Dashboard, Contracts, Warranties, Documents and More each show the same
   icon as the web version's bottom bar, above the label.
@@ -142,6 +147,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
+  such an address, but iOS then blocked the connection.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

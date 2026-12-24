@@ -67,6 +67,19 @@
       <button id="try-http-btn" class="secondary" hidden>Use http:// instead</button>
     </section>
 
+    <section id="http-warning-screen" class="panel" role="main" hidden>
+      <img src="icon.svg" class="logo" alt="" />
+      <h1>Not encrypted</h1>
+      <p class="hint">
+        Traffic to <strong id="http-warning-address"></strong> isn't encrypted, so others on the same
+        network could read it, passwords included. Only connect to a server you trust.
+      </p>
+      <div class="choice-grid">
+        <button id="http-warning-cancel">Cancel</button>
+        <button id="http-warning-accept" class="secondary">Connect anyway</button>
+      </div>
+    </section>
+
     <section id="currency-screen" class="panel" role="main" hidden>
       <img src="icon.svg" class="logo" alt="" />
       <h1>Your currency</h1>

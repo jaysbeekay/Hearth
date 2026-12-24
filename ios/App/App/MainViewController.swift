@@ -47,7 +47,7 @@ class MainViewController: CAPBridgeViewController {
         // https, and drops the rest without answering. Its serverURL is the
         // one http origin it accepts, matched on scheme, host and port. See
         // capacitorDidLoad() for the parts of serverURL that are undone.
-        if let origin = ServerConfigPlugin.cleartextOrigin(saved) {
+        if let origin = ServerUrlRules.cleartextOrigin(saved) {
             descriptor.serverURL = origin
         }
         return descriptor

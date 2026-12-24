@@ -11,14 +11,22 @@ import java.util.regex.Pattern;
 /**
  * #712: the checks the native ServerConfig plugin and MtlsWebViewClient apply,
  * kept free of Android types so they can be unit tested. The iOS copies are in
- * ios/App/App/ServerConfigPlugin.swift; the JS shell's are normalizeUrl and
+ * ios/App/App/ServerUrlRules.swift; the JS shell's are normalizeUrl and
  * allowsCleartext in ios-shell/www/app.js. Addresses are parsed with
  * java.net.URL, as MainActivity does, so an address it accepts is accepted
  * here too.
  */
 final class ServerUrlRules {
-    private static final List<String> CLEARTEXT_HOSTS = Arrays.asList("localhost", "127.0.0.1", "::1");
+    private static final List<String> CLEARTEXT_HOSTS = Arrays.asList("localhost", "127.0.0.1", "::1", "[::1]");
     private static final List<String> CLEARTEXT_SUFFIXES = Arrays.asList(".local", ".home.arpa");
+    /**
+     * #799: home network IP addresses (10/8, 172.16/12, 192.168/16 and
+     * fc00::/7), in their usual spelling only. The same pattern is in the other
+     * two copies; tests/fixtures/server-address-cases.json covers all three.
+     */
+    private static final Pattern HOME_NETWORK_ADDRESS = Pattern.compile(
+            "(?:10(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|"
+                    + "(?:172\\.(?:1[6-9]|2[0-9]|3[01])|192\\.168)(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\\[f[cd][0-9a-f]{2}:[0-9a-f:.]*\\])");
     private static final Pattern LABEL = Pattern.compile("[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?");
     private static final Pattern IPV6_LITERAL = Pattern.compile("[0-9a-f:.]+");
 
@@ -62,7 +70,8 @@ final class ServerUrlRules {
     }
 
     /**
-     * The trimmed URL when it is https, or http to a local host, with a host
+     * The trimmed URL when it is https, or http to a local host (a name or a
+     * home network IP address), with a host
      * and no user info; otherwise null. (Stricter than normalizeUrl in app.js
      * on user info, which a server address never needs.)
      */
@@ -71,8 +80,8 @@ final class ServerUrlRules {
         String trimmed = raw.trim().replaceAll("/+$", "");
         URL url = parse(trimmed);
         if (url == null) return null;
-        String host = normaliseHost(url.getHost());
-        if (!isValidHost(url.getHost()) || url.getUserInfo() != null) return null;
+        String host = url.getHost();
+        if (!isValidHost(host) || url.getUserInfo() != null) return null;
         String scheme = url.getProtocol().toLowerCase(Locale.ROOT);
         if (scheme.equals("https")) return trimmed;
         if (scheme.equals("http") && allowsCleartext(host)) return trimmed;
@@ -112,11 +121,22 @@ final class ServerUrlRules {
     }
 
     static boolean allowsCleartext(String hostname) {
-        String host = normaliseHost(hostname);
-        if (host == null) return false;
-        if (CLEARTEXT_HOSTS.contains(host)) return true;
+        if (hostname == null) return false;
+        String host = hostname.toLowerCase(Locale.ROOT);
+        if (CLEARTEXT_HOSTS.contains(host) || HOME_NETWORK_ADDRESS.matcher(host).matches()) return true;
         for (String suffix : CLEARTEXT_SUFFIXES) if (host.endsWith(suffix)) return true;
         return false;
+    }
+
+    /**
+     * #799: whether the app must not load this URL because it is http to an
+     * address that isn't local. Android's network security config can't name
+     * address ranges, so it allows http everywhere and this decides.
+     */
+    static boolean refusesLoad(String url) {
+        if (url == null || !url.regionMatches(true, 0, "http:", 0, 5)) return false;
+        URL parsed = parse(url);
+        return parsed == null || !allowsCleartext(parsed.getHost());
     }
 
     /** The normalised host of a URL, or null. */

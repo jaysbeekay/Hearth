@@ -1285,10 +1285,12 @@ queued: no reminders, no backups.
 - **Run it over HTTPS.** Session cookies, uploaded documents and invitation
   links all travel in cleartext otherwise. The app logs a warning at startup
   if `APP_URL` isn't HTTPS in production, and the mobile shells refuse plain
-  HTTP for anything but `localhost`, `*.local` and `*.home.arpa` — a bare LAN
-  IP over `http://` won't connect. Use a reverse proxy with a real
-  certificate, a mesh VPN such as Tailscale, or import a private CA from the
-  app's connect screen.
+  HTTP for anything but `localhost`, `*.local`, `*.home.arpa` and home network
+  IP addresses (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, and
+  IPv6 `fc00::/7`). Before connecting to such an IP address they warn that the
+  traffic isn't encrypted; only connect to a server you trust. To get HTTPS,
+  use a reverse proxy with a real certificate, a mesh VPN such as Tailscale, or
+  import a private CA from the app's connect screen.
 
 See [`PRIVACY.md`](PRIVACY.md) for what data the app handles and where it
 goes for each optional integration.

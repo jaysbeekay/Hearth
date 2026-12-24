@@ -64,7 +64,7 @@ describe("native plugin registration", () => {
   // the iOS app.
   it("undoes the side effects of trusting an http server on iOS", () => {
     const controller = read(path.join(iosDir, "MainViewController.swift"));
-    expect(controller).toContain("ServerConfigPlugin.cleartextOrigin(saved)");
+    expect(controller).toContain("ServerUrlRules.cleartextOrigin(saved)");
     expect(controller).toContain("startURL = bridge.config.localURL");
     expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
   });
