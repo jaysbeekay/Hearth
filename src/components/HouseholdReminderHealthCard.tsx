@@ -4,7 +4,8 @@ import { Timestamp } from "@/components/Timestamp";
 import type { HouseholdReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { bannerClass, inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
-import { channelSummary, TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
+import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
+import { channelSummary, NOTIFICATIONS_OFF, ONLY_THIS_PHONE, TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
 
 function pushSummary({ total, failing }: HouseholdReminderHealth["pushDevices"]) {
   const devices = `${total} ${total === 1 ? "device" : "devices"}`;
@@ -91,6 +92,16 @@ export function HouseholdReminderHealthCard({
           Reminders can&apos;t link to the record they&apos;re about until the server&apos;s
           APP_URL is set to the address you open Hearth on.
         </p>
+      )}
+
+      {health.memberState === "others-only" && (
+        <UnlessOnForThisPhone className="block text-sm" label={`${ONLY_THIS_PHONE}.`} offLabel={NOTIFICATIONS_OFF}>
+          <p className={bannerClass("neutral", "flex items-start gap-2")}>
+            <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
+            Other members get reminders, but you don&apos;t yet. Turn on notifications on this device,
+            or reminder emails if email is set up.
+          </p>
+        </UnlessOnForThisPhone>
       )}
 
       {!health.deliveryReady ? (

@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { capAmount } from "@/lib/currencies";
 import { removeOwnerDocumentFiles } from "@/lib/commands/documents";
 import { clearNotificationLogs } from "@/lib/notifications/logs";
 import {
@@ -112,11 +113,14 @@ async function writeContract(id: string, actorId: string, options: UpdateOptions
     assertNotStale(existing, options.baseUpdatedAt);
     const patch = typeof write.patch === "function" ? await write.patch(tx, existing) : write.patch;
     assertDateOrder(existing, patch);
+    // An Assistant change, a review or a renewal needn't name the currency, so
+    // the saved one counts. Schemas do this for a whole record (capAmounts).
+    const amount = patch.cost == null ? {} : { cost: capAmount(patch.cost, patch.currency ?? existing.currency) };
     // In the transaction, so a move to Trash can't land between check and write (#447).
     await assertLinksLive(newLinks(patch, existing), tx);
     // A date change needs no Reminder-log reset: the log is keyed by date (ADR 0003).
     await updateUnlessStale(options.baseUpdatedAt, (guard) =>
-      tx.contract.updateMany({ where: { id, ...guard }, data: { ...patch, updatedById: actorId } }),
+      tx.contract.updateMany({ where: { id, ...guard }, data: { ...patch, ...amount, updatedById: actorId } }),
     );
     if (write.alsoInTransaction) await write.alsoInTransaction(tx);
   });

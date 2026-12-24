@@ -90,6 +90,13 @@ describe("opening the Inbox again (#798)", () => {
     expect((await scan(id, { target: "CONTRACT" })).fields.title).toBe("Power plan");
   });
 
+  it("sends nothing for a type whose details the rules all read, and saves that", async () => {
+    const id = await addDocument();
+    for (let i = 0; i < 2; i++) expect((await scan(id, { target: "INVENTORY" })).source).toBe("heuristic");
+    expect(callCloud).not.toHaveBeenCalled();
+    expect(await savedScans(id)).not.toContain("aiMissing");
+  });
+
   it("asks a local Ollama once too", async () => {
     setup.byok = NO_PROVIDER;
     setup.ollama = { baseUrl: "http://ollama.test", model: "m" };
@@ -139,6 +146,7 @@ describe("when a document is scanned again (#798)", () => {
   );
 
   it.each(["CONTRACT", "PRODUCT", "INVENTORY"])("saves a reply with no details for a %s", async (target) => {
+    setup.text = "Harbour"; // too little for any type's rules
     callCloud.mockResolvedValue("{}");
     const id = await addDocument();
     await scan(id, { target });
@@ -162,6 +170,7 @@ describe("when a document is scanned again (#798)", () => {
   });
 
   it("saves Ollama's empty reply, and retries when it can't be reached", async () => {
+    setup.text = "Harbour";
     setup.byok = NO_PROVIDER;
     setup.ollama = { baseUrl: "http://ollama.test", model: "m" };
     providerFetch.mockRejectedValueOnce(new Error("down")).mockImplementation(async () => Response.json({ response: "{}" }));

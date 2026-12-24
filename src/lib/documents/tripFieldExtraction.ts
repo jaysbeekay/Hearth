@@ -6,7 +6,7 @@ import {
   findLabeledDate,
   findLabeledValue,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, mergeAiFields, needsAi, TOTAL_LABEL } from "@/lib/documents/aiFallback";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -51,7 +51,7 @@ function findTripSegmentType(text: string): string | undefined {
   return undefined;
 }
 
-function heuristicExtract(text: string): ExtractedTripSegmentFields {
+export function heuristicExtract(text: string): ExtractedTripSegmentFields {
   return {
     type: findTripSegmentType(text),
     provider: findCompanyLine(text),
@@ -119,9 +119,6 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-// Missing one of these sends the scan to the AI (#798).
-const KEY_FIELDS = ["title"] as const;
-
 // Next to one of these labels, the rules' value is kept over the AI's.
 // "Arrival" and "departure" aren't clear: a flight ends with its arrival, a
 // hotel stay starts with one.
@@ -139,7 +136,7 @@ export async function extractTripSegmentFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.TRIP_BOOKING)) {
     return { fields: heuristic, source: "heuristic" };
   }
 

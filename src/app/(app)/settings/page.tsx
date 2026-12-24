@@ -210,8 +210,8 @@ export default async function SettingsPage() {
               <p>
                 <span className="font-medium">Kept:</span> the household&apos;s records and documents, including
                 the ones you added, which will say &quot;Added by a former member&quot;.
-                Links you shared work until they expire. The Security log keeps your email address, and existing
-                backups still contain your account.
+                Links you shared work until they expire. The Security log keeps your email
+                address for 90 days. Existing backups keep everything they had.
               </p>
               {otherAdmin && !noPassword && <DeleteAccountForm />}
               {otherAdmin && noPassword && (

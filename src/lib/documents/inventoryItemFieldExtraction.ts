@@ -9,7 +9,7 @@ import {
   MODEL_LABEL,
   SERIAL_LABEL,
 } from "@/lib/documents/invoiceFieldExtraction";
-import { type ClearLabels, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -107,9 +107,6 @@ async function byokExtract(
   return whitelistFields(parseJsonObject(raw) ?? {}, FIELD_KEYS);
 }
 
-// Missing one of these sends the scan to the AI (#798).
-const KEY_FIELDS = ["label"] as const;
-
 // Next to one of these labels, the rules' value is kept over the AI's.
 const CLEAR_LABELS: ClearLabels<ExtractedInventoryItemFields> = {
   brand: BRAND_LABEL,
@@ -126,7 +123,7 @@ export async function extractInventoryItemFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.ITEM)) {
     return { fields: heuristic, source: "heuristic" };
   }
 

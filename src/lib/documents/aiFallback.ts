@@ -10,11 +10,28 @@ import { leadingDate, MAX_LABELED_LINE_LENGTH, MAX_LABELED_LINES_TRIED, parseAmo
 const LOW_CONFIDENCE_THRESHOLD = 2;
 
 /**
- * Whether to ask the AI: the rules found too little, or missed one of the
- * type's key fields. Those are its end date, if it has one by nature, and its
- * title or description. Saying yes sends the document to the household's
- * provider, so Settings > AI & privacy lists the same cases: change both.
+ * The rule for asking the AI, in one place: a scan asks when the rules found
+ * fewer than two details, or missed one of its type's key fields. A key field
+ * is an end date, title or description that the rules can normally read for
+ * that type. One they never read (a contract's title, an item's name) can't
+ * be here: it would send every document of the type. The AI still fills those
+ * in when it's asked.
+ *
+ * Asking sends the document to the household's provider, so Settings > AI &
+ * privacy and the README list the same cases: change them together.
  */
+export const KEY_FIELDS = {
+  CONTRACT: ["endDate"],
+  WARRANTY: ["warrantyEndDate", "description"],
+  LEASE: ["leaseEnd"],
+  ITEM: [],
+  TRIP_BOOKING: [],
+  SERVICE: [],
+  MAINTENANCE: [],
+  RENTAL_STATEMENT: [],
+} as const;
+
+/** Whether to ask the AI about a scan; see KEY_FIELDS. */
 export function needsAi<T extends object>(
   fields: T,
   foundCount: number,

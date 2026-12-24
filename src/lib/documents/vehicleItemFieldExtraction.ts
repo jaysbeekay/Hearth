@@ -5,7 +5,7 @@ import {
   findCost,
   findLabeledDate,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, mergeAiFields, needsAi, SERVICE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, SERVICE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -33,7 +33,7 @@ function findVehicleItemType(text: string): string | undefined {
   return undefined;
 }
 
-function heuristicExtract(text: string): ExtractedVehicleItemFields {
+export function heuristicExtract(text: string): ExtractedVehicleItemFields {
   return {
     type: findVehicleItemType(text),
     provider: findCompanyLine(text),
@@ -92,9 +92,6 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-// Missing one of these sends the scan to the AI (#798).
-const KEY_FIELDS = ["title"] as const;
-
 // Next to one of these labels, the rules' value is kept over the AI's.
 const CLEAR_LABELS: ClearLabels<ExtractedVehicleItemFields> = {
   date: SERVICE_DATE_LABEL,
@@ -108,7 +105,7 @@ export async function extractVehicleItemFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.SERVICE)) {
     return { fields: heuristic, source: "heuristic" };
   }
 

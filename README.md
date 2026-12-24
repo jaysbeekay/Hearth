@@ -846,14 +846,15 @@ review and correct them before saving.
 
 - the built-in rules found fewer than two details
 - a contract, warranty or lease has no end date
-- the title or description is missing. The rules never find one for a
-  contract, item, trip booking, service record or maintenance record, so
-  those are always sent.
+- a warranty has no description
+
+A missing title, or an item's missing name, is filled in when a document is
+sent, but doesn't send it by itself: the built-in rules can't read those.
 
 Opening the Inbox scans the documents waiting there. Hearth saves each answer
-in its database until the document is filed or discarded, so it's sent once for
-each type you try. It's sent again if the request failed, or if you
-choose **Repeat scan**. Your provider may charge each time. Nothing is sent
+in its database until the document is filed or discarded, so it's sent at most
+once for each type you try. It's sent again only if the request failed, or if
+you choose **Repeat scan**. Your provider may charge each time. Nothing is sent
 when no provider is configured.
 
 This requires the server to have `ENCRYPTION_KEY` set (see below); each user's
@@ -1224,7 +1225,8 @@ curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://hearth.example.com/ap
 One call queues every job that is due, using the same schedules as the
 built-in scheduler (`REMINDER_CRON_SCHEDULE`, `BACKUP_CRON_SCHEDULE`,
 `EMAIL_INGEST_CRON_SCHEDULE`, and Settings), then runs them. Backups and email
-ingestion are only queued when they're set up; a price refresh is queued when
+ingestion are only queued when they're set up; replacing a deleted member's
+email address in the Security log is queued 90 days after the deletion; a price refresh is queued when
 the Wealth module is on and the last one was at least 15 minutes ago. The
 reminder check runs on every call, and sends only what hasn't been sent. Call
 it as often as the shortest schedule you want kept, every 5 to 15 minutes
