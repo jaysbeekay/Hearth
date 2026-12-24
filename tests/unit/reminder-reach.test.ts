@@ -212,7 +212,7 @@ describe("what a member with no channel is told (#800)", () => {
       title: "You don't get reminders yet",
       badge: "Not set up for you",
     });
-    expect(buildReminderNudgeItem().title).toBe("Reminders aren't configured");
+    expect(buildReminderNudgeItem().title).toBe("Household reminders aren't set up");
   });
 
   it("on the dashboard even where the household's row was dismissed once", () => {

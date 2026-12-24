@@ -3,6 +3,7 @@ import { BellOff, BellRing, AlertTriangle, CheckCircle2, ChevronDown } from "luc
 import { cn, formatDate } from "@/lib/utils";
 import { Timestamp } from "@/components/Timestamp";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
+import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
 import { WriteOnly } from "@/components/CanWriteProvider";
 import { sendTestReminder, type TestReminderTarget } from "@/lib/actions/reminders";
 import type { ReminderHealth } from "@/lib/notifications/health";
@@ -14,6 +15,7 @@ import {
   TURN_ON_REMINDERS,
   type ReminderTone,
 } from "@/lib/notifications/reminderSummary";
+import { describeThresholds } from "@/lib/notifications/thresholds";
 import { inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
 
 /** One dated thing a card reports on: a record's single date, or one of a Vehicle's three. */
@@ -65,9 +67,9 @@ function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat
       </div>
       {canGoOut && (
         <div className="min-w-0">
-          <dt className="text-xs text-muted">Thresholds</dt>
+          <dt className="text-xs text-muted">Reminds you</dt>
           <dd className="text-sm font-medium">
-            {health.thresholds.length > 0 ? health.thresholds.map((t) => `${t}d`).join(", ") : "—"}
+            {health.thresholds.length > 0 ? `${describeThresholds(health.thresholds)} before` : "—"}
           </dd>
         </div>
       )}
@@ -102,7 +104,7 @@ function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat
 // with the household's delivery set-up said once; the full read-out and
 // "Send test reminder" open on click.
 export function ReminderHealthCard({
-  title = "Reminder health",
+  title = "Reminders",
   health,
   testTarget,
   entries: givenEntries,
@@ -141,15 +143,17 @@ export function ReminderHealthCard({
           {title}
         </h2>
         {!deliveryReady && !off && (
-          <p className="flex items-center gap-1.5 text-sm text-warning">
-            <AlertTriangle size={16} className="shrink-0" aria-hidden />
-            <span>
-              {onlyOthers ? "Other members get reminders, but you don't yet." : "Reminders can't be delivered yet."}{" "}
-              <Link href={TURN_ON_REMINDERS.href} className={inlineLinkClass}>
-                {TURN_ON_REMINDERS.label}
-              </Link>
-            </span>
-          </p>
+          <UnlessOnForThisPhone className="text-sm">
+            <p className="flex items-center gap-1.5 text-sm text-warning">
+              <AlertTriangle size={16} className="shrink-0" aria-hidden />
+              <span>
+                {onlyOthers ? "Other members get reminders, but you don't yet." : "Reminders can't be delivered yet."}{" "}
+                <Link href={TURN_ON_REMINDERS.href} className={inlineLinkClass}>
+                  {TURN_ON_REMINDERS.label}
+                </Link>
+              </span>
+            </p>
+          </UnlessOnForThisPhone>
         )}
         <ul className="space-y-0.5">
           {entries.map((entry) => {
@@ -181,7 +185,15 @@ export function ReminderHealthCard({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery channel</dt>
-              <dd className="text-sm font-medium">{onlyOthers || off ? "None for you" : channelSummary(channels)}</dd>
+              <dd className="text-sm font-medium">
+                {deliveryReady ? (
+                  channelSummary(channels)
+                ) : (
+                  <UnlessOnForThisPhone label="This phone">
+                    {onlyOthers || off ? "None for you" : channelSummary(channels)}
+                  </UnlessOnForThisPhone>
+                )}
+              </dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery status</dt>
@@ -192,12 +204,12 @@ export function ReminderHealthCard({
                     Ready
                   </>
                 ) : off ? (
-                  "Off for you"
+                  <UnlessOnForThisPhone>Off for you</UnlessOnForThisPhone>
                 ) : (
-                  <>
+                  <UnlessOnForThisPhone>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />
                     {onlyOthers ? "Not set up for you" : "Not configured"}
-                  </>
+                  </UnlessOnForThisPhone>
                 )}
               </dd>
             </div>

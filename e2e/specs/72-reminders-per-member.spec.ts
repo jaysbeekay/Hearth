@@ -89,7 +89,7 @@ test("a member who turned their reminder emails off isn't warned, only told on T
     await expect(page.getByText(/can't be delivered yet/)).toHaveCount(0);
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
-    await expect(page.locator("li", { hasText: /You don't get reminders yet|Reminders aren't configured/ })).toHaveCount(0);
+    await expect(page.locator("li", { hasText: /You don't get reminders yet|Household reminders aren't set up/ })).toHaveCount(0);
 
     await page.goto("/reminders");
     const off = page.getByText("Reminders are off for you.");
