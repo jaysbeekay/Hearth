@@ -46,7 +46,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
     entries: [
       {
         q: "How does auto-fill work when I upload a document?",
-        a: "Hearth reads the text of the document, then matches fields with built-in rules. If you've set up an AI provider, it's asked when the rules found fewer than two details, or missed the end date, title or description. A value the rules read next to a clear label is kept over the AI's.",
+        a: "Hearth reads the text of the document, then matches fields with built-in rules. If you've set up an AI provider, it's asked when the rules found fewer than two details, a contract, warranty or lease has no end date, or a warranty has no description. A value the rules read next to a clear label is kept over the AI's.",
       },
       {
         q: "What do the different highlight colours on auto-filled fields mean?",

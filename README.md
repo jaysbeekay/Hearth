@@ -846,9 +846,10 @@ review and correct them before saving.
 
 - the built-in rules found fewer than two details
 - a contract, warranty or lease has no end date
-- the title or description is missing. The rules never find one for a
-  contract, item, trip booking, service record or maintenance record, so
-  those are always sent.
+- a warranty has no description
+
+A missing title, or an item's missing name, is filled in when a document is
+sent, but doesn't send it by itself: the built-in rules can't read those.
 
 Opening the Inbox scans every document waiting there, so the same one can be
 sent more than once. Your provider may charge for each. Nothing is sent when

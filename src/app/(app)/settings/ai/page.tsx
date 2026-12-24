@@ -117,11 +117,9 @@ export default async function AiSettingsPage({
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 <li>Hearth&apos;s rules found fewer than two details</li>
                 <li>a contract, warranty or lease has no end date</li>
-                <li>
-                  the title or description is missing. The rules never find one for a contract, item,
-                  trip booking, service record or maintenance record, so those are always sent.
-                </li>
+                <li>a warranty has no description</li>
               </ul>
+              <p className="mt-2">A missing title is filled in too, but doesn&apos;t send a document by itself.</p>
               <p className="mt-2">
                 Opening the Inbox scans every document waiting there, so the same one can be sent more
                 than once. Your provider may charge for each.

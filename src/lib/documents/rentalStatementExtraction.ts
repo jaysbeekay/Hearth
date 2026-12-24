@@ -6,7 +6,7 @@ import {
   findLabeledDate,
   findLabeledValue,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -109,9 +109,6 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-// Missing one of these sends the scan to the AI (#798).
-const KEY_FIELDS = [] as const;
-
 // Next to one of these labels, the rules' value is kept over the AI's.
 const CLEAR_LABELS: ClearLabels<ExtractedRentalStatementFields> = {
   statementDate: /(statement date|invoice date|issued)/i,
@@ -133,7 +130,7 @@ export async function extractRentalStatementFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS)) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.RENTAL_STATEMENT)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
