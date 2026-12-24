@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 import { reminderDaysBeforeField } from "@/lib/validation/reminderThresholds";
 
 export const VEHICLE_ITEM_TYPES = [
@@ -38,6 +39,6 @@ export const vehicleItemSchema = z.object({
   cost: z.preprocess(emptyToUndefined, z.coerce.number().min(0).optional()),
   currency: z.string().trim().min(1).max(10).default("AUD"),
   notes: z.preprocess(emptyToUndefined, z.string().trim().max(5000).optional()),
-});
+}).overwrite(capAmounts("cost"));
 
 export type VehicleItemInput = z.infer<typeof vehicleItemSchema>;

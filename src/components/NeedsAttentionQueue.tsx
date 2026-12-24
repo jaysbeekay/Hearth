@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { DismissibleRow } from "@/components/DismissibleRow";
 import { SnoozeButton } from "@/components/SnoozeButton";
 import type { AttentionItem } from "@/lib/needsAttention";
+import { ONLY_THIS_PHONE } from "@/lib/notifications/reminderSummary";
 import { Card } from "@/components/ui/Card";
 import { buttonClass, emptyStateClass, tapAreaClass } from "@/lib/ui";
 
@@ -70,7 +71,13 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
         const row = (
           <Card as="li" data-focus-row className="flex flex-wrap items-center gap-3 md:flex-nowrap">
             <Link href={item.href} className={`min-w-0 flex-1 hover:underline ${tapAreaClass}`}>
-              <p className="truncate text-sm font-medium">{item.title}</p>
+              <p className="truncate text-sm font-medium">
+                {item.id === "system-reminders-member" ? (
+                  <UnlessOnForThisPhone label={ONLY_THIS_PHONE} offLabel={item.title}>{item.title}</UnlessOnForThisPhone>
+                ) : (
+                  item.title
+                )}
+              </p>
               {item.subtitle && (
                 <p className="text-xs break-words text-muted">{item.subtitle}</p>
               )}
@@ -94,7 +101,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
               // failed) is neutral, as on the detail banner: colour is kept
               // for Overdue and Due soon.
               <StatusPill status={item.badge === "Needs review" ? "needs-review" : "housekeeping"}>
-                {item.id === "system-reminders" ? (
+                {item.id === "system-reminders" || item.id === "system-reminders-member" ? (
                   <UnlessOnForThisPhone>{badge}</UnlessOnForThisPhone>
                 ) : (
                   badge

@@ -140,6 +140,8 @@ _Avoid_: Review queue, batch review
 
 **Reminder**:
 A message sent ahead of a Due entry's date, by email, push or webhook, or shown by a member's own phone (a Phone reminder). Reminders stop once the date has passed; anything Overdue stays in Needs attention instead. If several Reminder thresholds are crossed at once, one catch-up Reminder goes out, not one per threshold.
+ntfy and webhooks reach the household, so once set up they count for every member. Push and email reach only the members who have them on, so each counts only for that member: one member's push doesn't mean another has Reminders set up (#800, which changes what #796 agreed about push and email).
+A member who turned their own reminder emails off and has no other channel has chosen it: their Reminders are "off", and Hearth doesn't warn them. Only "Turn on reminders" says so.
 _Avoid_: Alert, notification (as the domain term)
 
 **Phone reminder**:

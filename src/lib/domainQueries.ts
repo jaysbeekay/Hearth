@@ -14,6 +14,7 @@
 import { prisma } from "@/lib/prisma";
 import { CATEGORY_LABELS, daysUntil, formatPropertyAddress, monthlyEquivalent } from "@/lib/utils";
 import { getDueContext, getHouseholdCurrency, getHouseholdToday } from "@/lib/appSettings";
+import { roundMoney } from "@/lib/currencies";
 import { currencyCodeSchema, isCurrencyCode } from "@/lib/currencyCodes";
 import { calendarDayOf, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { COVERING_CONTRACTS, withVehicleCovers } from "@/lib/covers";
@@ -281,15 +282,12 @@ interface ContractRow {
   createdAt: Date;
   updatedAt: Date;
   cost: number | null;
+  currency: string;
   billingFrequency: string | null;
   noticePeriodDays: number | null;
   renewalType: string;
   status: string;
   reminderDaysBefore: string | null;
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 /**
@@ -310,7 +308,7 @@ export function serializeContract<T extends ContractRow>(contract: T, ctx: DueCo
     state: entries[0]?.state ?? null,
     due: entries.map(dueEntryJson),
     // In the Contract's own currency; spendSummary converts.
-    estimatedMonthlySpend: round2(monthlyEquivalent(contract.cost, contract.billingFrequency)),
+    estimatedMonthlySpend: roundMoney(monthlyEquivalent(contract.cost, contract.billingFrequency), contract.currency),
   };
 }
 
@@ -489,9 +487,9 @@ export async function spendSummary(currency: string) {
   const breakdown = buildCategoryBreakdown(active, target, rateMap);
   return {
     currency: target,
-    estimatedMonthlySpendTotal: round2(total),
+    estimatedMonthlySpendTotal: roundMoney(total, target),
     byCategory: Object.fromEntries(
-      breakdown.map((b) => [CATEGORY_LABEL_MAP.get(b.category) ?? b.category, round2(b.monthlyTotal)]),
+      breakdown.map((b) => [CATEGORY_LABEL_MAP.get(b.category) ?? b.category, roundMoney(b.monthlyTotal, target)]),
     ),
     unconvertedCurrencies,
   };

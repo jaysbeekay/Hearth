@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { currencyLabel } from "@/components/CurrencySelect";
 import { POPULAR_CURRENCIES } from "@/lib/currencyCodes";
 
-// #818: the phone shell has its own copy of the currency list.
+// #818: the phone shell suggests a common currency from the phone's region. The
+// list itself is checked in currencies.test.ts.
 const app = readFileSync(path.join(__dirname, "..", "..", "ios-shell", "www", "app.js"), "utf8");
 
 function shellObject(name: string): Record<string, string> {
@@ -13,11 +13,7 @@ function shellObject(name: string): Record<string, string> {
   return Object.fromEntries([...body.matchAll(/^ {2}(\w+): "([^"]*)",$/gm)].map((match) => [match[1], match[2]]));
 }
 
-describe("the phone shell's currencies", () => {
-  it("are the web app's, in the same order and with the same names", () => {
-    expect(Object.entries(shellObject("CURRENCIES"))).toEqual(POPULAR_CURRENCIES.map((code) => [code, currencyLabel(code)]));
-  });
-
+describe("the phone shell's common currencies", () => {
   it("each have at least one region that suggests them, and no other currency does", () => {
     const suggested = Object.keys(shellObject("CURRENCY_REGIONS"));
     expect(suggested).toEqual([...POPULAR_CURRENCIES]);

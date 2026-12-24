@@ -17,6 +17,7 @@ import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillH
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 type SegmentType = (typeof TRIP_SEGMENT_TYPES)[number];
 
@@ -243,13 +244,12 @@ export function TripSegmentForm({
         </Field>
 
         <Field label="Cost" htmlFor="cost">
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? segment?.currency ?? defaultCurrency}
             defaultValue={state?.values?.cost ?? moneyInputValue(segment?.cost, segment?.currency)}
             className={inputClass}
           />

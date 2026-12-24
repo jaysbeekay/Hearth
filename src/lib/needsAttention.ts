@@ -279,7 +279,8 @@ export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: 
   ];
 }
 
-export function buildReminderNudgeItem(): AttentionItem {
+/** `onlyOthers`: another member gets Reminders, but not the one looking (#800). */
+export function buildReminderNudgeItem({ onlyOthers = false }: { onlyOthers?: boolean } = {}): AttentionItem {
   return {
     id: "system-reminders",
     kind: "system",
@@ -290,6 +291,10 @@ export function buildReminderNudgeItem(): AttentionItem {
     action: { label: "Turn on reminders", href: "/reminders" },
     badge: "Not configured",
     forEveryone: true,
+    // Its own id: NeedsAttentionQueue hides "system-reminders" where that row was once dismissed.
+    ...(onlyOthers
+      ? { id: "system-reminders-member", title: "You don't get reminders yet", badge: "Not set up for you" }
+      : {}),
   };
 }
 
