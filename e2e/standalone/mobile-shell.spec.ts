@@ -1357,6 +1357,12 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
   await view.getByRole("button", { name: "Add", exact: true }).click();
   const length = view.getByLabel("Warranty length (months)");
   const end = view.locator('[name="warrantyEndDate"]');
+  const savedWarranties = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter(
+        (run) => run.statement.includes("INSERT INTO products") && run.values.includes("Length Kettle"),
+      ),
+    );
 
   // Without a purchase date there's nothing to count from.
   await length.fill("24");
@@ -1364,6 +1370,8 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
   await expect(view.getByRole("button", { name: /^Use / })).toBeHidden();
   await length.fill("two years");
   await expect(view.getByText("Enter a whole number of months, up to 600.")).toBeVisible();
+  // Typing a length alone is nothing to lose: the form isn't marked as changed.
+  expect(await page.evaluate("state.formDirty")).toBe(false);
 
   await view.locator('[name="purchaseDate"]').fill("2026-08-31");
   await length.fill("18");
@@ -1371,8 +1379,11 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
   await expect(offer).toBeVisible();
   // The date is only offered: nothing is filled in until it's taken.
   await expect(end).toHaveValue("");
+  // Enter in the calculator doesn't save the form, though it is complete.
+  await view.getByLabel("Description").fill("Length Kettle");
   await length.press("Enter");
   await expect(length).toBeVisible();
+  expect(await savedWarranties()).toEqual([]);
 
   await offer.click();
   await expect(end).toHaveValue("2028-02-29");
@@ -1382,7 +1393,16 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
   // Clearing the end date brings the calculator back.
   await end.fill("");
   await expect(length).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
+  await expect(length).toHaveValue("18");
+  await view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" }).click();
+
+  // Saved: the end date, and nothing about the length.
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await savedWarranties()).length).toBe(1);
+  const [saved] = await savedWarranties();
+  expect(saved.values).toContain("2028-02-29");
+  expect(saved.statement).not.toMatch(/month|length/i);
+  expect(saved.values.filter((value) => value === "18" || value === 18)).toEqual([]);
 });
 
 // #789, #806 — a Contract that renews by itself needs a notice period to be

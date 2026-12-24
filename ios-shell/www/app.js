@@ -2159,7 +2159,9 @@ function updateWarrantyLength(form) {
   offer.textContent = day ? `Use ${readableDate(day)} (${months} ${months === 1 ? "month" : "months"} from purchase)` : "";
   const note = form.querySelector("[data-warranty-length-note]");
   note.hidden = typed.trim() === "" || Boolean(day);
-  note.textContent = months === null ? `Enter a whole number of months, up to ${MAX_WARRANTY_MONTHS}.` : "Add a purchase date to work out the end date.";
+  // Emptied while hidden: a hidden note still describes the field to a screen reader.
+  if (note.hidden) note.textContent = "";
+  else note.textContent = months === null ? `Enter a whole number of months, up to ${MAX_WARRANTY_MONTHS}.` : "Add a purchase date to work out the end date.";
 }
 
 // #789, #806: the notes for what a Contract or Warranty still needs before it
@@ -8420,6 +8422,8 @@ mobileView.addEventListener("click", async (event) => {
 });
 
 function markFormDirty(event) {
+  // #941: the warranty length is never saved, so typing one changes nothing to lose.
+  if (event.target.dataset?.warrantyMonths !== undefined) return;
   if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
 }
 mobileView.addEventListener("change", (event) => {
