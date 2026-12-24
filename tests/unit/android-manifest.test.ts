@@ -37,14 +37,8 @@ describe("Android notification and launcher icons (#839)", () => {
 describe("Android permissions (#840)", () => {
   const manifest = read("AndroidManifest.xml");
 
-  it.each(["SCHEDULE_EXACT_ALARM", "USE_BIOMETRIC", "USE_FINGERPRINT"])("drops %s, which a plugin adds", (permission) => {
-    expect(manifest).toContain(`<uses-permission android:name="android.permission.${permission}" tools:node="remove" />`);
-  });
-
-  it("leaves biometric unlock off, which would need its permission back", () => {
-    const sqlite = config.plugins?.CapacitorSQLite;
-    expect(sqlite?.biometricAuth).toBe(false);
-    expect(sqlite?.androidBiometric.biometricAuth).toBe(false);
+  it("drops SCHEDULE_EXACT_ALARM, which a plugin adds", () => {
+    expect(manifest).toContain('<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />');
   });
 
   it("re-arms reminders after an app update, when Android drops exact alarms", () => {

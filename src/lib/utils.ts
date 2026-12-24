@@ -1,4 +1,5 @@
 import { clsx, type ClassValue } from "clsx";
+import { currencyDecimals } from "@/lib/currencies";
 import { isValidTimeZone, isoDay, shortMonthName, zonedDayParts, type DayParts } from "@/lib/dateParts";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 
@@ -97,6 +98,19 @@ export function formatDate(
 }
 
 /**
+ * Whether the browser writes day, month and year in the same order as
+ * `dateFormat`. A native date field always uses the browser's own order.
+ */
+export function browserWritesDatesLike(dateFormat: DateFormat, locale?: string): boolean {
+  const order = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(new Date(2026, 0, 1))
+    .filter((part) => part.type !== "literal")
+    .map((part) => part.type[0].toUpperCase())
+    .join("");
+  return order === dateFormat.replace(/[^DMY]/g, "").replace(/(.)\1+/g, "$1");
+}
+
+/**
  * The day a moment in time (uploadedAt, sentAt, createdAt...) fell on in
  * `timeZone`, the viewer's display timezone, in the user's date format. An
  * invalid or missing zone counts as UTC, so the server and the browser
@@ -137,17 +151,6 @@ export interface CurrencyFormatOptions {
   showCode?: boolean;
 }
 
-// How many decimals a currency's amounts have: 2 for AUD, 0 for JPY, 3 for
-// KWD. 2 when there's no currency or it isn't a valid code.
-function currencyMinorUnits(currency: string | null | undefined): number {
-  if (!currency) return 2;
-  try {
-    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    return 2;
-  }
-}
-
 /**
  * A saved money amount as a form field's starting value, padded to the
  * currency's decimals (two when no currency is given): amounts are stored as
@@ -161,28 +164,29 @@ function currencyMinorUnits(currency: string | null | undefined): number {
  */
 export function moneyInputValue(amount: number | null | undefined, currency?: string | null): string {
   if (amount == null) return "";
-  const padded = amount.toFixed(currencyMinorUnits(currency));
+  const padded = amount.toFixed(currencyDecimals(currency));
   return Number(padded) === amount ? padded : String(amount);
 }
 
 export function formatCurrency(
   amount: number | null | undefined,
   currency: string,
-  fractionDigits?: number,
+  fractionDigits: number = currencyDecimals(currency),
   region: string = DEFAULT_REGION,
   { showCode = false }: CurrencyFormatOptions = {},
 ) {
   if (amount == null) return "—";
   try {
-    const opts: Intl.NumberFormatOptions = { style: "currency", currency };
+    const opts: Intl.NumberFormatOptions = {
+      style: "currency",
+      currency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    };
     if (showCode) opts.currencyDisplay = "code";
-    if (fractionDigits !== undefined) {
-      opts.minimumFractionDigits = fractionDigits;
-      opts.maximumFractionDigits = fractionDigits;
-    }
     return new Intl.NumberFormat(region, opts).format(amount);
   } catch {
-    return `${currency} ${amount.toFixed(fractionDigits ?? 2)}`;
+    return `${currency} ${amount.toFixed(fractionDigits)}`;
   }
 }
 
@@ -223,7 +227,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   CAR_INSURANCE: "Car insurance",
   REGISTRATION: "Vehicle registration",
   HOME_INSURANCE: "Home insurance",
-  STRATA_INSURANCE: "Strata insurance (body corporate / HOA)",
+  STRATA_INSURANCE: "Strata / body corporate insurance",
   HEALTH_INSURANCE: "Health insurance",
   LIFE_INSURANCE: "Life insurance",
   UTILITY: "Utility",
@@ -233,6 +237,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
   WARRANTY: "Warranty",
   OTHER: "Other",
 };
+
+const POLICY_CATEGORIES = new Set(["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"]);
+
+/** #820 — an insurance Contract's number is the "Policy number" printed on it. */
+export function contractNumberLabel(category: string | null | undefined): string {
+  return category && POLICY_CATEGORIES.has(category) ? "Policy number" : "Contract number";
+}
 
 export const BILLING_LABELS: Record<string, string> = {
   WEEKLY: "Weekly",

@@ -29,9 +29,9 @@ function webcalUrl(url: string): string {
   return url.replace(/^https?:\/\//, "webcal://");
 }
 
-// The Compose file and .env.example default APP_URL to http://localhost:3000
-// (#768 review). That works for a calendar on the server itself, so the feed
-// is still offered, but a phone subscribing to it gets nothing.
+// APP_URL set to a loopback address (#768 review) works for a calendar on the
+// server itself, so the feed is still offered, but a phone subscribing to it
+// gets nothing.
 function isLoopback(url: string): boolean {
   try {
     const host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -85,7 +85,7 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
               Copy
             </button>
           </div>
-          <a href={webcalUrl(justGenerated)} className="inline-block text-sm text-accent hover:underline">
+          <a href={webcalUrl(justGenerated)} className="inline-block text-sm text-accent hover:underline pointer-coarse:-my-1 pointer-coarse:py-3">
             Open in your calendar app
           </a>
           <p className="text-xs text-muted">

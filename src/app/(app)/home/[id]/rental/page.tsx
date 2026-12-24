@@ -20,14 +20,14 @@ import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
-import { formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { recordMetadata } from "@/lib/recordTitles";
 
@@ -271,7 +271,7 @@ export default async function RentalOverviewPage({
                           <div>
                             <Link
                               href={`/contracts/${ag.contract.id}`}
-                              className="text-sm font-medium text-accent hover:underline"
+                              className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
                             >
                               {ag.contract.title}
                             </Link>
@@ -412,7 +412,7 @@ export default async function RentalOverviewPage({
                     </div>
 
                     {/* Actuals vs expected */}
-                    <div className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                    <dl className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
                       <AmountCell
                         label="Gross rent"
                         actual={stmt.grossRent}
@@ -442,7 +442,7 @@ export default async function RentalOverviewPage({
                         highlight
                         region={region}
                       />
-                    </div>
+                    </dl>
 
                     {stmt.notes && (
                       <p className={proseClass("mt-3 whitespace-pre-wrap")}>{stmt.notes}</p>

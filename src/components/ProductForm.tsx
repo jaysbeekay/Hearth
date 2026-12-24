@@ -9,7 +9,6 @@ import {
 } from "@/components/ExtractionReviewNote";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { addMonths } from "date-fns";
 import { ScanBarcode, Upload } from "lucide-react";
 import type { ProductModel } from "@/generated/prisma/models";
 import type { ActionState } from "@/lib/actions/products";
@@ -30,11 +29,14 @@ import {
 import { Field } from "@/components/FormField";
 import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
-import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, extractionMessage } from "@/lib/autoFillHighlight";
 import { DateInput } from "@/components/DateInput";
+import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { bannerClass, buttonClass, disabledClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -42,7 +44,18 @@ function toDateInputValue(date: Date | null | undefined) {
 }
 
 type ExtractedFields = Partial<
-  Record<"description" | "manufacturer" | "model" | "vendor" | "serialNumber" | "purchaseDate" | "price", string>
+  Record<
+    | "description"
+    | "manufacturer"
+    | "model"
+    | "vendor"
+    | "serialNumber"
+    | "purchaseDate"
+    | "price"
+    | "warrantyEndDate"
+    | "warrantyMonths",
+    string
+  >
 >;
 
 export function ProductForm({
@@ -121,14 +134,15 @@ export function ProductForm({
   const warrantyEndDateRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
 
-  function suggestWarrantyEndDate() {
-    const warrantyEndDateInput = warrantyEndDateRef.current;
-    if (!purchaseDateRef.current?.value || !warrantyEndDateInput || warrantyEndDateInput.value) return;
-    const purchaseDate = new Date(purchaseDateRef.current.value);
-    if (Number.isNaN(purchaseDate.getTime())) return;
-    warrantyEndDateInput.value = toDateInputValue(addMonths(purchaseDate, 12));
-    markAutoFilled(warrantyEndDateInput);
+  // #788 — a scanned warranty length, and the dates it's offered against.
+  const [warrantyMonths, setWarrantyMonths] = useState<string>();
+  const [dates, setDates] = useState<{ purchase: string; end: string }>();
+  function readDates() {
+    setDates({ purchase: purchaseDateRef.current?.value ?? "", end: warrantyEndDateRef.current?.value ?? "" });
   }
+
+  // #789 — before anything is typed, the value the field starts with.
+  const endDate = dates?.end ?? effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate);
 
   function applyExtractedFields(fields: ExtractedFields) {
     applyIfEmpty(descriptionRef.current, fields.description);
@@ -136,12 +150,11 @@ export function ProductForm({
     applyIfEmpty(modelRef.current, fields.model);
     applyIfEmpty(vendorRef.current, fields.vendor);
     applyIfEmpty(serialNumberRef.current, fields.serialNumber);
-    if (fields.purchaseDate && purchaseDateRef.current && !purchaseDateRef.current.value) {
-      purchaseDateRef.current.value = fields.purchaseDate;
-      markAutoFilled(purchaseDateRef.current);
-      suggestWarrantyEndDate();
-    }
+    applyIfEmpty(purchaseDateRef.current, fields.purchaseDate);
+    applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
     applyIfEmpty(priceRef.current, fields.price);
+    setWarrantyMonths(fields.warrantyMonths);
+    readDates();
   }
 
   async function handleFileChange(file: File | null) {
@@ -289,7 +302,7 @@ export function ProductForm({
             id="purchaseDate"
             name="purchaseDate"
             defaultValue={effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate)}
-            onChange={suggestWarrantyEndDate}
+            onChange={readDates}
             className={inputClass}
           />
         </Field>
@@ -302,18 +315,29 @@ export function ProductForm({
             defaultValue={
             effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate)
             }
+            onChange={readDates}
+            aria-describedby={endDate ? undefined : "warrantyEndDate-note"}
             className={inputClass}
+          />
+          {!endDate && <EndDateNote id="warrantyEndDate-note" />}
+          <WarrantyLengthOffer
+            purchaseDate={dates?.purchase ?? ""}
+            endDate={endDate}
+            months={warrantyMonths}
+            onUse={(day) => {
+              if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
+              readDates();
+            }}
           />
         </Field>
 
         <Field label="Price" htmlFor="price">
-          <input
+          <AmountInput
             ref={priceRef}
             id="price"
             name="price"
-            type="number"
             min={0}
-            step="0.01"
+            currency={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
             defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
             className={inputClass}
           />
@@ -440,6 +464,7 @@ export function ProductForm({
               name="photoFile"
               accept="image/*"
               label="Drag a photo here or click to browse"
+              touchLabel="Choose a photo"
               hint="JPG, PNG, or WEBP — up to 15MB"
             />
           </div>

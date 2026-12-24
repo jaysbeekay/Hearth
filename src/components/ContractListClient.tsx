@@ -29,9 +29,10 @@ import {
 import { cachePageData } from "@/lib/offlineCache";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { usePendingCreates } from "@/lib/usePendingCreates";
-import { buttonClass, chipClass, emptyStateClass, selectClass, inputClass, cardGridClass } from "@/lib/ui";
+import { buttonClass, chipClass, emptyStateClass, selectClass, inputClass, cardGridClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { TrashHint } from "@/components/TrashHint";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 const STATUS_LABELS = new Map([
   ["ACTIVE", "Active"],
@@ -282,7 +283,7 @@ export function ContractListClient({
           <button
             type="button"
             onClick={() => { navigate("/contracts"); }}
-            className="text-xs text-muted underline hover:text-foreground"
+            className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
           </button>
@@ -319,7 +320,7 @@ export function ContractListClient({
                   <Plus size={16} />
                   Add contract
                 </Link>
-                <Link href="/import" className={buttonClass("secondary")}>
+                <Link href={uploadHref("/contracts")} className={buttonClass("secondary")}>
                   <Upload size={16} />
                   Upload a document
                 </Link>

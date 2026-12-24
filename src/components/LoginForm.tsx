@@ -5,6 +5,7 @@ import Link from "next/link";
 import { login, type ActionState } from "@/lib/actions/auth";
 import { SubmitButton } from "@/components/SubmitButton";
 import { FormMessage } from "@/components/FormMessage";
+import { ForgotPasswordHelp } from "@/components/ForgotPasswordHelp";
 import { inputClass } from "@/components/SelectWrapper";
 import { dimmedClass } from "@/lib/ui";
 import { PasskeySignInButton } from "@/components/PasskeySignInButton";
@@ -60,15 +61,13 @@ export function LoginForm({
             <label htmlFor="password" className="text-sm font-medium">
               Password
             </label>
-            {smtpConfigured ? (
+            {smtpConfigured && (
               <Link
                 href="/forgot-password"
-                className="text-xs text-accent hover:underline"
+                className="text-xs text-accent hover:underline pointer-coarse:-mb-1 pointer-coarse:-mt-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
               >
                 Forgot your password?
               </Link>
-            ) : (
-              <span className="text-xs text-muted">Forgot your password? Ask your admin.</span>
             )}
           </div>
           <input
@@ -81,6 +80,11 @@ export function LoginForm({
             autoComplete="current-password"
             className={inputClass}
           />
+          {!smtpConfigured && (
+            <p className="text-xs text-muted">
+              Forgot your password? <ForgotPasswordHelp />
+            </p>
+          )}
         </div>
 
         {totpRequired && (

@@ -29,10 +29,13 @@ const FIELD_LABELS = new Map([
   ["startDate", "Start date"],
   ["endDate", "End date"],
   ["description", "Description"],
-  ["manufacturer", "Manufacturer"],
+  ["manufacturer", "Brand"],
   ["price", "Price"],
   ["purchaseDate", "Purchase date"],
   ["warrantyEndDate", "Warranty end date"],
+  ["model", "Model"],
+  ["serialNumber", "Serial number"],
+  ["vendor", "Vendor / retailer"],
 ]);
 const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
 const NUMBER_FIELDS = new Set(["cost", "price"]);
@@ -54,7 +57,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
             <input type="hidden" name={`${prefix}version`} value={record.version} />
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <Link href={record.href} className="block truncate text-sm font-medium hover:underline">
+                <Link href={record.href} className="block truncate text-sm font-medium hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
                   {record.title}
                 </Link>
                 {record.subtitle && <p className="truncate text-xs text-muted">{record.subtitle}</p>}

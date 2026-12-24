@@ -93,7 +93,7 @@ for (const marker of [
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
-  "standalone_schema_version', '8'",
+  "standalone_schema_version', '${STANDALONE_SCHEMA_VERSION}'",
   "CREATE TABLE IF NOT EXISTS rental_agreements",
   "CREATE TABLE IF NOT EXISTS rental_statements",
   "function toggleImportantDocument",
@@ -116,7 +116,7 @@ for (const marker of [
   "function recomputeHoldingFromTrades",
   "Trade history",
   "Import CSV trades",
-  "Rental agreements",
+  "Tenancies",
   "Rental statements",
   "Modules on this phone",
   "Using Hearth on mobile",
@@ -135,7 +135,7 @@ for (const marker of [
 
 const html = text(join(root, "ios-shell/www/index.html"));
 for (const marker of [
-  'data-nav="dashboard">Dashboard',
+  'data-nav="dashboard" aria-current="page">Dashboard',
   'data-nav="records" data-record-type="contracts">Contracts',
   'data-nav="records" data-record-type="products">Warranties',
   'data-nav="documents">Documents',
@@ -173,6 +173,7 @@ for (const file of androidXmlFiles) {
 const androidMainActivity = text(join(root, "android/app/src/main/java/com/hearthapp/app/MainActivity.java"));
 for (const marker of [
   "registerPlugin(ServerConfigPlugin.class)",
+  "registerPlugin(AppLockPlugin.class)",
   "getSharedPreferences(ServerConfigPlugin.PREFS_NAME",
   ".setAllowNavigation(new String[]{host})",
   "bridge.setWebViewClient(new MtlsWebViewClient(bridge))",
@@ -188,9 +189,11 @@ for (const marker of [
   "public void setServerUrl",
   "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
   "getActivity().recreate()",
+  // #734: recreate() and the native dialogs must run on the UI thread.
+  "getActivity().runOnUiThread(() -> {",
   // #712: native address check, bundled-page gate, and a native yes to switch servers.
   "ServerUrlRules.validServerUrl(raw)",
-  "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
+  "ServerUrlRules.isBundledPage(page, bridge.getLocalUrl())",
   "ServerUrlRules.changesServer(",
   "public void importClientCertificate",
   // #732: a native yes before a certificate import, as for a server switch.
@@ -241,6 +244,9 @@ const mergedManifest = text(mergedManifestPath);
 for (const marker of [
   "android.permission.POST_NOTIFICATIONS",
   "android.permission.RECEIVE_BOOT_COMPLETED",
+  // #841: app lock can't be turned on without these.
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
   "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher",
   "com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver",
   "com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver",
@@ -257,6 +263,8 @@ assertEqual(
     "android.permission.INTERNET",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
     "android.permission.WAKE_LOCK",
     "com.android.vending.BILLING",
     "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
@@ -297,14 +305,17 @@ if (!iosAppPath) {
   }
   const iosInfo = text(join(iosAppPath, "Info.plist"));
   assertIncludes(iosInfo, "com.hearthapp.app", "iOS Info.plist");
+  // #841: without it, iOS ends the app when it asks for Face ID.
+  assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
 }
 
 const iosMainViewController = text(join(root, "ios/App/App/MainViewController.swift"));
 for (const marker of [
   "bridge?.registerPluginInstance(ServerConfigPlugin())",
+  "bridge?.registerPluginInstance(AppLockPlugin())",
   "override func instanceDescriptor() -> InstanceDescriptor",
   "descriptor.allowedNavigationHostnames += [host]",
-  "static func reloadForUpdatedServerUrl()",
+  "static func reloadForUpdatedServerUrl(in window: UIWindow)",
 ]) {
   assertIncludes(iosMainViewController, marker, "iOS connected-mode view controller");
 }
@@ -318,13 +329,13 @@ for (const marker of [
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
   "Self.validServerUrl(raw)",
-  "private func onBundledPage(",
+  "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.
   "title: \"Import a client certificate?\"",
   "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
-  "MainViewController.reloadForUpdatedServerUrl()",
+  "MainViewController.reloadForUpdatedServerUrl(in: window)",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",
 ]) {

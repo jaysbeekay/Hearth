@@ -379,6 +379,7 @@ export default async function TripDetailPage({
 
       <RecordMeta
         createdByName={trip.createdBy.name}
+        creatorRemoved={trip.creatorRemoved}
         updatedByName={trip.updatedBy?.name}
         createdAt={trip.createdAt}
         updatedAt={trip.updatedAt}

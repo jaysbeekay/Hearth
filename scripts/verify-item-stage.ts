@@ -71,7 +71,7 @@ async function main() {
         price: merged.fields.price, currency: merged.fields.currency ?? product.currency,
         notes: merged.fields.notes, vendor: product.vendor, barcode: product.barcode,
         category: preferred?.category, location: preferred?.location,
-        propertyId: product.propertyId, createdById: product.createdById,
+        propertyId: product.propertyId, createdById: product.createdById, creatorRemoved: product.creatorRemoved,
         deletedAt: merged.deletedAt,
       };
       for (const [name, expected] of Object.entries(fields)) {
@@ -96,7 +96,7 @@ async function main() {
           description: source.label, manufacturer: source.brand, model: source.model,
           serialNumber: source.serialNumber, purchaseDate: source.purchaseDate,
           price: source.purchasePrice, currency: source.currency, category: source.category,
-          location: source.location, notes: source.notes, createdById: source.createdById,
+          location: source.location, notes: source.notes, createdById: source.createdById, creatorRemoved: source.creatorRemoved,
           deletedAt: source.deletedAt,
         };
         for (const [name, expected] of Object.entries(fields)) {

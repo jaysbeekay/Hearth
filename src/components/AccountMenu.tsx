@@ -77,7 +77,6 @@ export function AccountMenu({ userName, userEmail }: { userName: string; userEma
         onClick={() => {
           setOpen((v) => !v);
         }}
-        aria-label={`${displayName}, account menu`}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={cn(
@@ -86,7 +85,8 @@ export function AccountMenu({ userName, userEmail }: { userName: string; userEma
         )}
       >
         <Avatar name={userName} email={userEmail} />
-        <span className="truncate">{displayName}</span>
+        <span className="truncate">{displayName}</span>{" "}
+        <span className="sr-only">account menu</span>
       </button>
 
       {/* Kept mounted while closed, so Sign out's unsynced-changes dialog

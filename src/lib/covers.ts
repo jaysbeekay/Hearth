@@ -168,7 +168,7 @@ export function withVehicleCovers<
 }
 
 const FIELD_NOUN = new Map<CoverableField, string>([
-  ["regoExpiry", "rego"],
+  ["regoExpiry", "registration"],
   ["insuranceExpiry", "insurance"],
 ]);
 
