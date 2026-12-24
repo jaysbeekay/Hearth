@@ -1270,16 +1270,27 @@ function valueLabel(labels, value) {
 
 // "30 Jun 2099", or "Jun 30, 2099" where the phone's region writes the month
 // first, with English month names as on the web (formatDate in src/lib/utils.ts).
-function dayLabel(year, month, day, locale) {
-  let monthFirst = false;
-  try {
-    const order = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(2026, 0, 1));
-    monthFirst = order.find((part) => part.type === "month" || part.type === "day")?.type === "month";
-  } catch {
-    // An unknown region writes the day first.
+const MONTH_FIRST = new Map();
+
+// Whether the region writes the month before the day and year (en-US). A
+// year-first region (ja-JP, sv-SE) gets "30 Jun 2099", the web's default.
+function writesMonthFirst(locale) {
+  if (!MONTH_FIRST.has(locale)) {
+    let monthFirst = false;
+    try {
+      const parts = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(2026, 0, 1));
+      monthFirst = parts.find((part) => part.type !== "literal")?.type === "month";
+    } catch {
+      // A malformed language tag writes the day first.
+    }
+    MONTH_FIRST.set(locale, monthFirst);
   }
+  return MONTH_FIRST.get(locale);
+}
+
+function dayLabel(year, month, day, locale) {
   const name = DUE_MONTHS[month - 1];
-  return monthFirst ? `${name} ${day}, ${year}` : `${day} ${name} ${year}`;
+  return writesMonthFirst(locale) ? `${name} ${day}, ${year}` : `${day} ${name} ${year}`;
 }
 
 // A calendar date (an end date, purchase date and so on). These are days,

@@ -69,10 +69,22 @@ describe("phone app dates (#948)", () => {
     expect(phone.readableDate("2099-06-30", "en-GB")).toBe("30 Jun 2099");
   });
 
-  it("keeps a calendar date's day across a year boundary in any time zone", () => {
+  it("puts the day first where the phone's region puts the year first", () => {
+    for (const locale of ["ja-JP", "sv-SE", "zh-CN", "en-CA"]) expect(phone.readableDate("2099-06-30", locale), locale).toBe("30 Jun 2099");
+  });
+
+  it("keeps a calendar date's day across a year boundary, whatever the phone's time zone", () => {
     // A stored day never moves, even on a phone west of UTC on New Year's Eve.
-    expect(phone.readableDate("2026-12-31", "en-AU")).toBe("31 Dec 2026");
-    expect(phone.readableDate("2027-01-01", "en-AU")).toBe("1 Jan 2027");
+    const zone = process.env.TZ;
+    try {
+      for (const tz of ["America/Los_Angeles", "Pacific/Kiritimati", "UTC"]) {
+        process.env.TZ = tz;
+        expect(phone.readableDate("2026-12-31", "en-AU"), tz).toBe("31 Dec 2026");
+        expect(phone.readableDate("2027-01-01T00:00:00.000Z", "en-AU"), tz).toBe("1 Jan 2027");
+      }
+    } finally {
+      process.env.TZ = zone;
+    }
   });
 
   it("writes a moment as the day it fell on in the phone's time zone, across a day and a year boundary", () => {
