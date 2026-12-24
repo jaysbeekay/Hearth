@@ -288,3 +288,13 @@ export async function getNextCalendarEvent(enabledModules: Set<string>, ctx: Due
   const [next] = await getCalendarEvents(enabledModules, ctx, addDays(ctx.today, MAX_UPCOMING_DAYS));
   return next ?? null;
 }
+
+/**
+ * #943 — the first Due entry on or after today that isn't Snoozed, for the
+ * dashboard's empty Due list to name. Trips and Service records are never
+ * Due, and Snoozing is asking not to hear about a record yet.
+ */
+export async function getNextDueEvent(enabledModules: Set<string>, ctx: DueContext): Promise<CalendarEvent | null> {
+  const events = await getCalendarEvents(enabledModules, ctx, addDays(ctx.today, MAX_UPCOMING_DAYS));
+  return events.find((event) => event.entry && !event.snoozedUntil) ?? null;
+}

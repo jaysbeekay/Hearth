@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
 
 - **Warranty length (months)** (#941). When a warranty has no end date yet,
   type the length printed on the receipt ("24") beside Warranty end date, on
@@ -45,6 +46,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
   the frequency the document states ("Monthly premium"), marked Auto. When a
