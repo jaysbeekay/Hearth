@@ -194,7 +194,7 @@ describe("Due rows follow the Due policy (#384)", () => {
     // #936 — nothing is booked or renewed: each action opens Edit vehicle on
     // the one date it is about, and says so.
     expect(items.map((i) => [i.entry?.field, i.entry?.state, i.action?.label, i.action?.href])).toEqual([
-      ["regoExpiry", "overdue", "Update registration date", "/vehicles/v/edit?update=regoExpiry"],
+      ["regoExpiry", "overdue", "Update registration", "/vehicles/v/edit?update=regoExpiry"],
       ["nextServiceDue", "due-soon", "Update service date", "/vehicles/v/edit?update=nextServiceDue"],
     ]);
   });

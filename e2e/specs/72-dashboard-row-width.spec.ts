@@ -40,8 +40,8 @@ function records(userId: string): InStatement[] {
     add("vehicles", "car", {
       label: LONG,
       createdById: userId,
-      regoExpiry: day(-40), // Snooze, Update registration date
-      insuranceExpiry: day(5), // Snooze, Update insurance date
+      regoExpiry: day(-40), // Snooze, Update registration
+      insuranceExpiry: day(5), // Snooze, Update insurance
       nextServiceDue: day(10), // Snooze, Update service date
     }),
     ...["ending", "ended"].flatMap((id) => [
@@ -85,8 +85,8 @@ for (const width of [320, 390, 1280]) {
 
       const actions = cards.flatMap((card) => card.parts.filter((part) => part.action).map((part) => part.text));
       for (const label of [
-        "Cancel", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Update registration date",
-        "Update insurance date", "Update service date", "Update tenancy", "Set the new lease end", "View",
+        "Cancel", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Update registration",
+        "Update insurance", "Update service date", "Update tenancy", "Set the new lease end", "View",
       ]) {
         expect(actions).toContain(label);
       }

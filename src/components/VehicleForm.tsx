@@ -59,9 +59,9 @@ function CoveredDate({ name, label, cover, manual }: { name: string; label: stri
 // #936 — what to do on arriving from a dashboard Due action: Hearth books and
 // renews nothing, so it says which date to change.
 const UPDATE_HINTS: Record<VehicleDueField, string> = {
-  regoExpiry: "Renewed the registration? Enter its new expiry date and save.",
-  insuranceExpiry: "Renewed the insurance? Enter its new expiry date and save.",
-  nextServiceDue: "Had the service done? Enter the next service date and save.",
+  regoExpiry: "Enter the new registration expiry date and save.",
+  insuranceExpiry: "Enter the new insurance expiry date and save.",
+  nextServiceDue: "Enter the next service date and save.",
 };
 
 function UpdateHint({ field, cover }: { field: VehicleDueField; cover?: FormCover }) {

@@ -165,8 +165,8 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
 // #936 — Hearth books and renews nothing: each action opens Edit vehicle on
 // its one date (see vehicleUpdateField), so the label says what happens.
 const VEHICLE_ACTIONS = new Map<string, string>([
-  ["regoExpiry", "Update registration date"],
-  ["insuranceExpiry", "Update insurance date"],
+  ["regoExpiry", "Update registration"],
+  ["insuranceExpiry", "Update insurance"],
   ["nextServiceDue", "Update service date"],
 ]);
 

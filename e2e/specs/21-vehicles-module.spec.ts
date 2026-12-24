@@ -207,9 +207,9 @@ test.describe.serial("Vehicles module", () => {
     await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
 
     for (const [label, field, hint] of [
-      ["Update registration date", "regoExpiry", "Renewed the registration? Enter its new expiry date and save."],
-      ["Update insurance date", "insuranceExpiry", "Renewed the insurance? Enter its new expiry date and save."],
-      ["Update service date", "nextServiceDue", "Had the service done? Enter the next service date and save."],
+      ["Update registration", "regoExpiry", "Enter the new registration expiry date and save."],
+      ["Update insurance", "insuranceExpiry", "Enter the new insurance expiry date and save."],
+      ["Update service date", "nextServiceDue", "Enter the next service date and save."],
     ]) {
       await page.goto("/dashboard");
       const row = page.locator("[data-focus-row]", { hasText: VEHICLE_LABEL }).filter({
@@ -222,7 +222,7 @@ test.describe.serial("Vehicles module", () => {
       await page.goto(href);
       await expect(page.getByText(hint)).toBeVisible();
       await expect(page.locator(`#${field}`)).toBeFocused();
-      await expect(page.locator(`#${field}`)).toHaveAccessibleDescription(new RegExp(hint.replace(/\?/g, "\\?")));
+      await expect(page.locator(`#${field}`)).toHaveAccessibleDescription(new RegExp(hint));
     }
 
     // Plain Edit vehicle, or any other ?update=, shows no hint.
