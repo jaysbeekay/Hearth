@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Flame, Search, HelpCircle } from "lucide-react";
+import { Search, HelpCircle } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 import { cn } from "@/lib/utils";
 import { navCurrent } from "@/lib/navCurrent";
 import { getNavItems, FOOTER_NAV, isFooterNavActive } from "@/components/nav-items";
@@ -42,8 +43,8 @@ export function Sidebar({
   return (
     <aside aria-label="Sidebar" className="sticky top-0 z-30 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface pt-[env(safe-area-inset-top)] md:flex">
       <div className="flex items-center gap-2 px-6 py-4">
-        <Flame size={20} className="text-accent" />
-        <span className="text-xl font-medium">Hearth</span>
+        <BrandMark />
+        <span className="font-display text-xl font-medium">Hearth</span>
       </div>
 
       <div className="px-3 pb-3">
@@ -79,9 +80,9 @@ export function Sidebar({
           );
         })}
 
-        <p className="mt-4 px-3 pb-1 text-xs font-medium text-muted">
-          Modules
-        </p>
+        {/* #953 — the record types, then the views across them; a gap
+            separates the groups instead of "Modules" and "Tools" headings. */}
+        <div aria-hidden="true" className="h-4" />
         {moduleItems.map(({ href, label, icon: Icon }) => {
           const active = isActive(href, pathname);
           return (
@@ -102,9 +103,7 @@ export function Sidebar({
           );
         })}
 
-        <p className="mt-4 px-3 pb-1 text-xs font-medium text-muted">
-          Tools
-        </p>
+        <div aria-hidden="true" className="h-4" />
         {toolItems.map(({ href, label, icon: Icon }) => {
           const active = isActive(href, pathname);
           const documents = href === "/documents";

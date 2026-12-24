@@ -140,7 +140,12 @@ const PILL_TONE = new Map<PillTone, string>([
   ["plain", "text-muted"],
 ]);
 
-/** A status pill. Pills are for states; filter chips are secondary buttons. */
+/**
+ * A status pill. Pills are for states; filter chips are secondary buttons.
+ * #953 — tinted pills are for states that need action or warn. Kinds, types,
+ * places and informational states (ETF, Media, Latest, Snoozed, Current) are
+ * "plain" secondary text.
+ */
 export function pillClass(tone: PillTone = "neutral", className?: string) {
   return mergeClasses(cn(PILL_BASE, PILL_TONE.get(tone)), className);
 }

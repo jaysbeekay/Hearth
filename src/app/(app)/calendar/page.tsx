@@ -169,7 +169,7 @@ export default async function CalendarPage({
                     {event.entry && <ExpiryBadge entry={event.entry} />}
                     {/* #354 — still on the timeline, but someone has said "remind me later". */}
                     {event.snoozedUntil && (
-                      <span className={pillClass("neutral")}>
+                      <span className={pillClass("plain")}>
                         <BellOff size={16} aria-hidden />
                         Snoozed until {formatDate(`${event.snoozedUntil}T00:00:00.000Z`, dateFormat)}
                       </span>
