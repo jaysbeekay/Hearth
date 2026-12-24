@@ -75,7 +75,6 @@ describe("setMemberPassword (#939)", () => {
 
     expect(await setMemberPassword(target.id, null, password(target.email.toUpperCase()))).toEqual({
       error: "A password can't be the account's email address.",
-      field: "password",
     });
     expect((await setMemberPassword(target.id, null, password("Password123")))?.error).toMatch(/too common/);
     await expectUntouched(target.id);

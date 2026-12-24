@@ -549,7 +549,7 @@ export async function setMemberPassword(
       return { error: "An admin's password can't be set here. Use the server's reset-password command." };
     }
     if (isOwnEmail(parsed.data.password, target.email)) {
-      return { error: "A password can't be the account's email address.", field: "password" };
+      return { error: "A password can't be the account's email address." };
     }
     await tx.user.update({
       where: { id: userId },
