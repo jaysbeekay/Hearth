@@ -32,18 +32,16 @@ export interface RecordTableRow {
   cost: React.ReactNode;
 }
 
-const RIGHT: Partial<Record<SortColumn, true>> = { cost: true };
-
 // table-fixed: the title column takes what is left and truncates, so a long
 // title or provider never makes the table scroll sideways. With the
 // Assistant panel open at 1280px the table is about 600px wide, which still
 // leaves the title about 180px (#772).
-const COLUMN_WIDTH: Record<SortColumn, string | undefined> = {
-  name: undefined,
-  provider: "w-[20%]",
-  ends: "w-[10rem]",
-  cost: "w-[8.5rem]",
-};
+// Maps, not object lookups by a variable key (Codacy's object-injection rule).
+const COLUMN_CLASS = new Map<SortColumn, string>([
+  ["provider", "w-[20%]"],
+  ["ends", "w-[10rem]"],
+  ["cost", "w-[8.5rem] text-right"],
+]);
 
 // #952 — Contracts and Warranties at desktop widths: one row per record with
 // aligned Name, Provider, Ends and Cost columns that sort. The lists keep
@@ -64,6 +62,7 @@ export function RecordTable({
   const router = useRouter();
   const [sort, setSort] = useState<SortState | null>(null);
   const sorted = sortRows(rows, sort);
+  const labelOf = new Map(Object.entries(labels));
 
   return (
     <Card padding="none" className="hidden lg:block">
@@ -79,17 +78,19 @@ export function RecordTable({
                   key={column}
                   scope="col"
                   aria-sort={active ? sort.direction : undefined}
-                  className={cn("px-3 py-2 font-medium", COLUMN_WIDTH[column], RIGHT[column] && "text-right")}
+                  className={cn("px-3 py-2 font-medium", COLUMN_CLASS.get(column))}
                 >
                   <button
                     type="button"
-                    onClick={() => setSort(nextSort(sort, column))}
+                    onClick={() => {
+                      setSort(nextSort(sort, column));
+                    }}
                     className={cn(
                       "inline-flex items-center gap-1 rounded hover:text-foreground",
                       active && "text-foreground",
                     )}
                   >
-                    {labels[column]}
+                    {labelOf.get(column)}
                     <Icon size={16} aria-hidden />
                   </button>
                 </th>
@@ -117,10 +118,10 @@ export function RecordTable({
                 {row.details && <p className="mt-0.5 truncate text-xs text-muted">{row.details}</p>}
               </td>
               <td className="truncate px-3 py-3 text-muted" title={row.keys.provider ?? undefined}>
-                {row.provider}
+                {orBlank(row.provider)}
               </td>
               <td className="px-3 py-3">{row.ends}</td>
-              <td className="px-3 py-3 text-right">{row.cost}</td>
+              <td className="px-3 py-3 text-right">{orBlank(row.cost)}</td>
             </tr>
           ))}
         </tbody>
@@ -129,6 +130,17 @@ export function RecordTable({
         {sortAnnouncement(sort, labels)}
       </p>
     </Card>
+  );
+}
+
+/** An empty cell reads "None" to a screen reader and shows a dash, never silence. */
+function orBlank(value: React.ReactNode): React.ReactNode {
+  if (value != null && value !== "") return value;
+  return (
+    <span className="text-muted">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">None</span>
+    </span>
   );
 }
 

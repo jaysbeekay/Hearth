@@ -276,7 +276,11 @@ export function ProductListClient({
         )
       ) : (
         <>
-          <RecordTable caption="Warranties" labels={TABLE_LABELS} rows={products.map((product) => productRow(product, due, filters, dateFormat, region))} />
+          <RecordTable
+            caption="Warranties"
+            labels={TABLE_LABELS}
+            rows={products.map((product) => productRow(product, due, filters, dateFormat, region))}
+          />
           <div className={cn(cardGridClass, "lg:hidden")}>
             {products.map((product) => (
               <ProductCard

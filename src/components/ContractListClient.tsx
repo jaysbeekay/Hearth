@@ -386,47 +386,51 @@ export function ContractListClient({
         )
       ) : (
         <>
-          <RecordTable caption="Contracts" labels={TABLE_LABELS} rows={contracts.map((contract) => contractRow(contract, due, filters, dateFormat, region))} />
-        <div className={cn(cardGridClass, "lg:hidden")}>
-          {contracts.map((contract) =>
-            canWrite ? (
-              <SwipeableListItem
-                key={contract.id}
-                revealAction={
-                  <ConfirmForm
-                    removesRow
-                    action={deleteContractFromList.bind(null, contract.id)}
-                    undo={{ action: restoreContract.bind(null, contract.id) }}
-                    confirmText={`Delete this contract? Its documents are kept, and you can restore it within 30 days from Household settings → Recently deleted.`}
-                    ariaLabel={`Delete ${contract.title}`}
-                    className="flex h-full w-full flex-col items-center justify-center gap-1 bg-danger text-xs font-medium text-danger-foreground"
-                    offline={{ entity: "contract", entityId: contract.id, label: `Delete contract: ${contract.title}` }}
-                  >
-                    <Trash2 size={16} />
-                    Delete
-                  </ConfirmForm>
-                }
-              >
+          <RecordTable
+            caption="Contracts"
+            labels={TABLE_LABELS}
+            rows={contracts.map((contract) => contractRow(contract, due, filters, dateFormat, region))}
+          />
+          <div className={cn(cardGridClass, "lg:hidden")}>
+            {contracts.map((contract) =>
+              canWrite ? (
+                <SwipeableListItem
+                  key={contract.id}
+                  revealAction={
+                    <ConfirmForm
+                      removesRow
+                      action={deleteContractFromList.bind(null, contract.id)}
+                      undo={{ action: restoreContract.bind(null, contract.id) }}
+                      confirmText={`Delete this contract? Its documents are kept, and you can restore it within 30 days from Household settings → Recently deleted.`}
+                      ariaLabel={`Delete ${contract.title}`}
+                      className="flex h-full w-full flex-col items-center justify-center gap-1 bg-danger text-xs font-medium text-danger-foreground"
+                      offline={{ entity: "contract", entityId: contract.id, label: `Delete contract: ${contract.title}` }}
+                    >
+                      <Trash2 size={16} />
+                      Delete
+                    </ConfirmForm>
+                  }
+                >
+                  <ContractCard
+                    contract={contract}
+                    due={due}
+                    dateFormat={dateFormat}
+                    region={region}
+                    missing={filters.missingDetails ? contractMissingParts(contract) : undefined}
+                  />
+                </SwipeableListItem>
+              ) : (
                 <ContractCard
+                  key={contract.id}
                   contract={contract}
                   due={due}
                   dateFormat={dateFormat}
                   region={region}
                   missing={filters.missingDetails ? contractMissingParts(contract) : undefined}
                 />
-              </SwipeableListItem>
-            ) : (
-              <ContractCard
-                key={contract.id}
-                contract={contract}
-                due={due}
-                dateFormat={dateFormat}
-                region={region}
-                missing={filters.missingDetails ? contractMissingParts(contract) : undefined}
-              />
-            ),
-          )}
-        </div>
+              ),
+            )}
+          </div>
         </>
       )}
     </PageShell>

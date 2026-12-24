@@ -28,11 +28,17 @@ function compareValues(a: string | number, b: string | number): number {
 }
 
 function keyValue(keys: SortKeys, column: SortColumn): string | number | null {
-  const value = keys[column];
-  if (value instanceof Date) return value.getTime();
-  // A blank provider sorts with the missing ones, not ahead of "A".
-  if (typeof value === "string" && value.trim() === "") return null;
-  return value;
+  switch (column) {
+    case "name":
+      return keys.name;
+    case "provider":
+      // A blank provider sorts with the missing ones, not ahead of "A".
+      return keys.provider?.trim() ? keys.provider : null;
+    case "ends":
+      return keys.ends ? keys.ends.getTime() : null;
+    case "cost":
+      return keys.cost;
+  }
 }
 
 /**
@@ -61,7 +67,7 @@ export function nextSort(current: SortState | null, column: SortColumn): SortSta
 
 /** What a screen reader hears after a sort: "Sorted by Ends, ascending". */
 export function sortAnnouncement(sort: SortState | null, labels: Record<SortColumn, string>): string {
-  return sort ? `Sorted by ${labels[sort.column]}, ${sort.direction}` : "";
+  return sort ? `Sorted by ${new Map(Object.entries(labels)).get(sort.column)}, ${sort.direction}` : "";
 }
 
 /**

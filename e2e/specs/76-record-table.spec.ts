@@ -104,6 +104,9 @@ test.describe.serial("record table", () => {
     const table = page.getByRole("table", { name: "Warranties" });
     await expect(table).toBeVisible();
     await expect(table.getByRole("link", { name: LONG_WARRANTY, exact: true })).toBeVisible();
+    // No maker: the cell says so rather than being silent.
+    const kettleRow = table.getByRole("row", { name: new RegExp(LONG_WARRANTY) });
+    await expect(kettleRow.getByRole("cell").nth(1)).toHaveText("—None");
     const priceHeader = table.getByRole("columnheader", { name: /Price/ });
     await priceHeader.getByRole("button").click();
     await expect(priceHeader).toHaveAttribute("aria-sort", "ascending");
