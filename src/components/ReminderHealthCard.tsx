@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/Card";
 import {
   channelLabel,
   channelSummary,
+  NOTIFICATIONS_OFF,
   reminderSummary,
   TURN_ON_REMINDERS,
   type ReminderTone,
@@ -140,7 +141,7 @@ export function ReminderHealthCard({
           {title}
         </h2>
         {!deliveryReady && (
-          <UnlessOnForThisPhone className="text-sm">
+          <UnlessOnForThisPhone className="text-sm" offLabel={NOTIFICATIONS_OFF}>
             <p className="flex items-center gap-1.5 text-sm text-warning">
               <AlertTriangle size={16} className="shrink-0" aria-hidden />
               <span>
@@ -186,7 +187,7 @@ export function ReminderHealthCard({
                 {deliveryReady ? (
                   channelSummary(channels)
                 ) : (
-                  <UnlessOnForThisPhone label="This phone">{channelSummary(channels)}</UnlessOnForThisPhone>
+                  <UnlessOnForThisPhone label="This phone" offLabel="This phone">{channelSummary(channels)}</UnlessOnForThisPhone>
                 )}
               </dd>
             </div>

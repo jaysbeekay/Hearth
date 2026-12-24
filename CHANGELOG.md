@@ -169,6 +169,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
+- **The phone app says when notifications are off in the phone's Settings**
+  (#898). If you turned on reminders for your phone and later turned off
+  Hearth's notifications in the phone's own Settings, Hearth went on saying
+  reminders were on. It now says notifications are off and where to turn them
+  on, in standalone mode too. Once they're back on, opening Hearth schedules
+  your reminders again. In a browser, Turn on reminders notices when
+  notifications are blocked or allowed again without a reload.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in
