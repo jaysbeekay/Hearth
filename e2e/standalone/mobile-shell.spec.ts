@@ -1337,14 +1337,14 @@ test("a contract that renews by itself asks for a notice period, on the form and
   await view.getByRole("button", { name: "Save" }).click();
   await view.getByRole("button", { name: /Quiet Cover/ }).click();
   await expect(view).toContainText("No reminders: this contract renews automatically and has no notice period.");
-  await expect(view).not.toContainText("Reminder thresholds");
+  await expect(view).not.toContainText("Reminds you");
 
   await view.getByRole("button", { name: "Add notice period" }).click();
   await expect(renewal).toHaveValue("AUTO_RENEW");
   await notice.fill("30");
   await view.getByRole("button", { name: "Save" }).click();
   await expect(view).toContainText("Cancel by");
-  await expect(view).toContainText("Reminder thresholds");
+  await expect(view).toContainText("30, 14, 7 and 1 days before (default)");
   await expect(view).not.toContainText("No reminders:");
 
   // Past the notice deadline it says when the contract renews, then that its date has gone.
@@ -2419,7 +2419,7 @@ test("standalone restore whose settings fail to save after the commit says the r
   await restoreFile(page, text, { password: "correct horse battery" });
   const status = page.locator("#standalone-status");
   await expect(status).toContainText("Restored");
-  await expect(status).toContainText("could not be saved: device reminders on or off");
+  await expect(status).toContainText("could not be saved: phone reminders on or off");
   await expect(status).toContainText("no need to restore again");
   await expect(status).not.toContainText("left as it was");
   const state = await page.evaluate(async () => {
@@ -3348,6 +3348,32 @@ test.describe("east of UTC+12", () => {
   });
 });
 
+// #793 — the same words as the web's describeThresholds (reminder-presets.test.ts).
+test("a record's reminder days are in words, and marked when they're the default (#793)", async ({ page }) => {
+  const cases: [string | null, string][] = [
+    ["1", "1 day before"],
+    ["7", "7 days before"],
+    ["1,60,30", "60, 30 and 1 days before"],
+    [null, "30, 14, 7 and 1 days before (default)"],
+    // Nothing usable in it, so the default applies.
+    ["soon", "30, 14, 7 and 1 days before (default)"],
+  ];
+  await page.addInitScript((days) => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    days.forEach((reminder_days_before, i) =>
+      rows.contracts.push({ id: `days-${i}`, title: `Days Plan ${i}`, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-12-01", reminder_days_before, updated_at: "2099-01-01T00:00:00.000Z" }),
+    );
+  }, cases.map(([days]) => days));
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  for (const [i, [, words]] of cases.entries()) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await view.getByRole("button", { name: new RegExp(`Days Plan ${i}`) }).click();
+    await expect(view.getByText(words, { exact: true })).toBeVisible();
+  }
+});
+
 // #536 — the household default Reminder thresholds are a device setting:
 // records with none of their own follow it for Due soon and device reminders,
 // and saving it reschedules them.
@@ -3375,7 +3401,7 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
     );
 
   // The built-in default, 30,14,7,1: 10 days out is Due soon.
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
   await expect(card("Ten Day Plan")).toHaveClass(/warning-card/);
   await page.getByRole("button", { name: "Enable reminders" }).click();
   await expect.poll(scheduled).toEqual(["default-ten:1", "default-ten:7", "default-twenty:1", "default-twenty:14", "default-twenty:7"]);
@@ -3390,14 +3416,14 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
   await page.locator('input[name="defaultReminderDays"]').fill("7,".concat("9".repeat(400)));
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds must be whole numbers of days, comma-separated.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
 
   // 7,1 (typed out of order, with a repeat): 10 days out is no longer Due
   // soon, and the device reminders are rescheduled to match.
   await page.locator('input[name="defaultReminderDays"]').fill("1, 7, 7");
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds saved.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7 and 1 days before");
   await expect(card("Ten Day Plan")).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Ten Day Plan")).toContainText("Planned");
   // A record with its own thresholds keeps them.
@@ -3641,6 +3667,9 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(3);
+  // #796 — the glossary's words, as on the web.
+  await expect(page.getByRole("heading", { name: "Phone reminders", exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/device reminder|reminder health/i);
 
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
@@ -3648,7 +3677,7 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(page.locator("#standalone-status")).toContainText("Archived");
   await expect(page.getByText(/Archived on/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reminder health" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Reminders", exact: true })).toHaveCount(0);
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(0);
@@ -3688,7 +3717,7 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
 });
 
 test("standalone dashboard's missing-info stat card deep-links into a pre-filtered warranty list", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toContainText("No end date, or no serial number or barcode");
   await page.getByRole("button", { name: /Warranties missing key details/ }).click();
   await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "true");
   await expect(page.locator('.chip[aria-pressed="true"]')).toHaveAccessibleName("Missing key details");

@@ -436,6 +436,7 @@ export default async function ContractDetailPage({
 
       <RecordMeta
         createdByName={contract.createdBy.name}
+        creatorRemoved={contract.creatorRemoved}
         updatedByName={contract.updatedBy?.name}
         createdAt={contract.createdAt}
         updatedAt={contract.updatedAt}
