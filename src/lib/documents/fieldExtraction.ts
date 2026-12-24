@@ -8,7 +8,7 @@ import {
   findLabeledValue,
   findPhone,
 } from "@/lib/documents/textHeuristics";
-import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -125,11 +125,8 @@ async function llmExtract(text: string): Promise<ExtractedFields | null> {
     if (!res.ok) return null;
 
     const data = (await res.json()) as { response?: string };
-    if (!data.response) return null;
-    const parsed = JSON.parse(data.response);
-    if (typeof parsed !== "object" || parsed === null) return null;
-
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    if (typeof data.response !== "string") return null;
+    return whitelistFields(parseJsonObject(data.response) ?? {}, FIELD_KEYS);
   } catch {
     return null;
   } finally {
@@ -141,12 +138,10 @@ async function byokExtract(
   byokUser: ByokUser,
   buffer: Buffer,
   mimeType: string,
-): Promise<ExtractedFields | null> {
+): Promise<ExtractedFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
-  if (!raw) return null;
-  const parsed = parseJsonObject(raw);
-  if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  if (raw === null || raw === undefined) return raw;
+  return whitelistFields(parseJsonObject(raw) ?? {}, FIELD_KEYS);
 }
 
 // Next to one of these labels, the rules' value is kept over the AI's.
@@ -173,7 +168,7 @@ function withAiFields(text: string, heuristic: ExtractedFields, ai: ExtractedFie
 export async function extractContractFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedFields; source: "byok" | "heuristic" | "llm" | "none"; ai?: AiOutcome }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
@@ -181,8 +176,11 @@ export async function extractContractFields(
     return { fields: heuristic, source: "heuristic" };
   }
 
+  // The cloud provider's reply decides the outcome, if it was asked.
+  let reply: object | null | undefined;
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
+    reply = byok;
     if (byok && countFound(byok) > 0) {
       return { fields: withAiFields(text, heuristic, byok), source: "byok" };
     }
@@ -191,10 +189,11 @@ export async function extractContractFields(
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
+    if (reply === undefined) reply = llm;
     if (llm && countFound(llm) > 0) {
       return { fields: withAiFields(text, heuristic, llm), source: "llm" };
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  return { fields: heuristic, source: "heuristic", ai: aiOutcome(reply) };
 }

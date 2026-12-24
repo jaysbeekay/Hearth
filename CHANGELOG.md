@@ -52,7 +52,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   details were found. This sends more documents and can cost more; Household
   settings → AI & privacy lists exactly when. Details printed next to a clear
   label are kept over the AI's. A local Ollama server is asked in the same
-  cases. Nothing is sent without a provider.
+  cases. Nothing is sent without a provider. A document waiting in the Inbox is
+  sent at most once for each type you try, not each time the Inbox is opened;
+  "Repeat scan" sends it again.
 - **The privacy policy is linked in the apps and up to date** (#834). You can
   open it from Help, and in the phone app from the first screen, the purchase
   screen and Help. It now covers standalone mode, purchases, scanning,

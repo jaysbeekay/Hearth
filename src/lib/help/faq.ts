@@ -54,7 +54,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
       },
       {
         q: "Is my document sent anywhere when using AI extraction?",
-        a: "Only if you've configured a cloud AI provider yourself, in [[Household settings → AI & privacy → AI document extraction]]. In that case, the document is sent directly to that provider using your own API key whenever the built-in rules miss something important; that page lists exactly when. Without one, extraction stays local — either the built-in rules or an optional local Ollama server you point at.",
+        a: "Only if you've configured a cloud AI provider yourself, in [[Household settings → AI & privacy → AI document extraction]]. In that case, the document is sent directly to that provider using your own API key whenever the built-in rules miss something important; that page lists exactly when. A document waiting in the Inbox is sent at most once for each type you try, not each time you open the Inbox, unless the request to the provider failed or you choose Repeat scan. Without one, extraction stays local — either the built-in rules or an optional local Ollama server you point at.",
       },
       {
         q: "What happens to a document I upload without attaching it to a record?",

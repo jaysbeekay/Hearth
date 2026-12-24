@@ -198,6 +198,9 @@ What the tool does with what it reads is up to that tool and its provider.
   replaces it with "Deleted member". An attempt to sign in with that address
   later is logged like one with any unknown address. The log's other entries
   have no time limit.
+- What an AI provider read from a document in the Inbox is saved in your
+  database until the document is filed or discarded, so the document isn't
+  sent again each time you open the Inbox.
 - Off-site and local backups are kept up to the number the administrator sets,
   7 by default. They can still contain something you've deleted, including an
   account or its email address.

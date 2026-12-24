@@ -851,9 +851,11 @@ review and correct them before saving.
 A missing title, or an item's missing name, is filled in when a document is
 sent, but doesn't send it by itself: the built-in rules can't read those.
 
-Opening the Inbox scans every document waiting there, so the same one can be
-sent more than once. Your provider may charge for each. Nothing is sent when
-no provider is configured.
+Opening the Inbox scans the documents waiting there. Hearth saves each answer
+in its database until the document is filed or discarded, so it's sent at most
+once for each type you try. It's sent again only if the request failed, or if
+you choose **Repeat scan**. Your provider may charge each time. Nothing is sent
+when no provider is configured.
 
 This requires the server to have `ENCRYPTION_KEY` set (see below); each user's
 key is encrypted at rest (AES-256-GCM) and is never displayed back after
