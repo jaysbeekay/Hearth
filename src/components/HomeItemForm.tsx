@@ -111,7 +111,7 @@ export function HomeItemForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: upload a receipt or invoice and Hearth fills in the details
+            Upload a receipt or invoice to fill in the details
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (

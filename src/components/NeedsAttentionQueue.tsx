@@ -61,7 +61,7 @@ export function NeedsAttentionQueue({
       {housekeeping.length > 0 && (
         <section className="space-y-2" aria-labelledby="attention-housekeeping" data-focus-list>
           <h3 id="attention-housekeeping" className="text-sm font-medium">
-            Housekeeping <span className="font-normal text-muted">({housekeeping.length})</span>
+            To update <span className="font-normal text-muted">({housekeeping.length})</span>
           </h3>
           <AttentionList items={housekeeping} canWrite={canWrite} />
         </section>

@@ -160,9 +160,6 @@ export default async function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium">Dashboard</h1>
-          <p className="text-sm text-muted">
-            What&apos;s due, what it costs, and what needs attention.
-          </p>
         </div>
         {/* Read-only members can't add or upload, so they get none of these (#400). */}
         {canWrite && (
