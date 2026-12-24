@@ -4,10 +4,10 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, FileText, X, Check, Loader2 } from "lucide-react";
 import { importContract, importProduct, importInventoryItem, saveToInbox } from "@/lib/actions/import";
-import { cn, CATEGORY_LABELS } from "@/lib/utils";
+import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
-import { EndDateNote } from "@/components/EndDateNote";
+import { BillingFrequencyNote, EndDateNote, lacksBillingFrequency } from "@/components/EndDateNote";
 import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
@@ -41,6 +41,8 @@ interface ContractFields {
   provider: string;
   category: string;
   cost: string;
+  billingFrequency: string;
+  renewalType: string;
   startDate: string;
   endDate: string;
 }
@@ -134,7 +136,7 @@ interface Row {
 let nextId = 0;
 
 const EMPTY_FIELDS: Pick<Row, "contract" | "product" | "inventory"> = {
-  contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
+  contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", startDate: "", endDate: "" },
   product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
   inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
 };
@@ -247,8 +249,10 @@ function appendReviewFields(
   autoFilled: Partial<Record<string, boolean>>,
   source: ExtractionSource,
 ) {
+  // #937 — the field-level review can't correct a billing frequency
+  // (CONTRACT_REVIEWABLE_FIELDS), so none is recorded for it.
   const reviewFields = Object.entries(autoFilled)
-    .filter(([, used]) => used)
+    .filter(([fieldName, used]) => used && fieldName !== "billingFrequency")
     .map(([fieldName]) => ({
       fieldName,
       value: fields[fieldName as keyof typeof fields] ?? "",
@@ -328,6 +332,8 @@ export function ImportClient({
             provider: c.fields.provider ?? "",
             category: "OTHER",
             cost: c.fields.cost ?? "",
+            billingFrequency: c.fields.billingFrequency ?? "",
+            renewalType: "MANUAL_RENEWAL",
             startDate: c.fields.startDate ?? "",
             endDate: c.fields.endDate ?? "",
           },
@@ -335,6 +341,7 @@ export function ImportClient({
             title: Boolean(c.fields.title),
             provider: Boolean(c.fields.provider),
             cost: Boolean(c.fields.cost),
+            billingFrequency: Boolean(c.fields.billingFrequency),
             startDate: Boolean(c.fields.startDate),
             endDate: Boolean(c.fields.endDate),
           },
@@ -437,8 +444,9 @@ export function ImportClient({
       formData.append("title", row.contract.title);
       formData.append("provider", row.contract.provider);
       formData.append("category", row.contract.category);
-      formData.append("renewalType", "MANUAL_RENEWAL");
+      formData.append("renewalType", row.contract.renewalType);
       formData.append("cost", row.contract.cost);
+      formData.append("billingFrequency", row.contract.billingFrequency);
       formData.append("startDate", row.contract.startDate);
       formData.append("endDate", row.contract.endDate);
       if (row.contractPropertyId) formData.append("propertyId", row.contractPropertyId);
@@ -882,6 +890,46 @@ export function ImportClient({
                             className={fieldClass(currencyIsScanned(row))}
                           >
                             <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
+                          </select>
+                        </RowField>
+                        <RowField label="Billing frequency" htmlFor={`${row.id}-billingFrequency`} autoFilled={row.contractAutoFilled.billingFrequency}>
+                          <select
+                            id={`${row.id}-billingFrequency`}
+                            aria-describedby={lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) ? `${row.id}-billingFrequency-note` : undefined}
+                            value={row.contract.billingFrequency}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, {
+                                contract: { ...row.contract, billingFrequency: e.target.value },
+                                contractAutoFilled: { ...row.contractAutoFilled, billingFrequency: false },
+                              });
+                            }}
+                            className={fieldClass(row.contractAutoFilled.billingFrequency)}
+                          >
+                            <option value="">Not set</option>
+                            {Object.entries(BILLING_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                          {lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) && <BillingFrequencyNote id={`${row.id}-billingFrequency-note`} />}
+                        </RowField>
+                        <RowField label="Renewal type" htmlFor={`${row.id}-renewalType`}>
+                          <select
+                            id={`${row.id}-renewalType`}
+                            value={row.contract.renewalType}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, { contract: { ...row.contract, renewalType: e.target.value } });
+                            }}
+                            className={fieldClass(false)}
+                          >
+                            {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
                           </select>
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>
