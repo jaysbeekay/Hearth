@@ -109,10 +109,10 @@ test.describe.serial("a scanned amount's currency", () => {
     await page.locator('input[type="file"]').first().setInputFiles(pdf("Harbour Energy Pty Ltd", "Policy number: POL-12345", "Total EUR 45.00"));
     const currency = page.getByLabel(/^Currency/);
     await expect(currency).toHaveValue("EUR");
-    await page.getByLabel(/^File .* as/).selectOption("PRODUCT");
+    await page.getByLabel(/^File as/).selectOption("PRODUCT");
     await expect(currency).toHaveValue("EUR");
     await currency.selectOption("NZD");
-    await page.getByLabel(/^File .* as/).selectOption("CONTRACT");
+    await page.getByLabel(/^File as/).selectOption("CONTRACT");
     await expect(currency).toHaveValue("NZD");
     await page.locator('input[id$="-title"]').fill(title);
     await page.getByRole("button", { name: "Save", exact: true }).click();
