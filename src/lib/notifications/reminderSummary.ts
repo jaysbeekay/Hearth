@@ -1,4 +1,5 @@
 import { formatDate } from "@/lib/utils";
+import { describeThresholds } from "@/lib/notifications/thresholds";
 import type { ReminderHealth } from "@/lib/notifications/health";
 
 const CHANNEL_LABELS = new Map([
@@ -19,10 +20,13 @@ export function channelSummary(channels: ReminderHealth["channels"]): string {
 /** Where every "can't be delivered" message sends people (#809): any member can turn on push there. */
 export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders" } as const;
 
+/** #898 — what to do when the phone's Settings have notifications off (also in ios-shell/www/app.js). */
+export const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings.";
+
 export type ReminderTone = "neutral" | "warning" | "danger";
 
 /**
- * #360 — a Reminder health card in one sentence: when the next Reminder goes
+ * #360 — a record's Reminders card in one sentence: when the next Reminder goes
  * out, how, and on which thresholds; or why it won't. The household's
  * missing delivery set-up is said once by the card, not here.
  * `addNoticePeriod`: the text asks for one, so the card can link to it.
@@ -75,6 +79,5 @@ export function reminderSummary(
     health.deliveryReady && health.nextReminder && health.nextReminder.by.length > 0
       ? ` by ${health.nextReminder.by.map(channelLabel).join(" + ")}`
       : "";
-  const thresholds = [...health.thresholds].sort((a, b) => b - a).join("/");
-  return { tone: "neutral", text: `${when}${by} · thresholds ${thresholds}` };
+  return { tone: "neutral", text: `${when}${by} · ${describeThresholds(health.thresholds)} before` };
 }

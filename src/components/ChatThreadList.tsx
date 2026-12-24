@@ -55,7 +55,7 @@ export function ChatThreadList({
             <Link
               href={`/assistant?thread=${thread.id}`}
               onClick={onNavigate}
-              className="flex-1 truncate"
+              className="flex-1 truncate pointer-coarse:-my-3 pointer-coarse:py-3"
             >
               {thread.title || "New conversation"}
             </Link>

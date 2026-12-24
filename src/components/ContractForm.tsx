@@ -39,7 +39,7 @@ import {
 } from "@/lib/offlineQueue";
 import { applyIfEmpty, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
 import { DateInput } from "@/components/DateInput";
-import { bannerClass } from "@/lib/ui";
+import { bannerClass, checkboxLabelClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { AmountInput } from "@/components/AmountInput";
 
@@ -572,7 +572,7 @@ export function ContractForm({
             }
             className="size-4 rounded border-border accent-accent"
           />
-          <label htmlFor="isTaxDeductible" className="text-sm">
+          <label htmlFor="isTaxDeductible" className={checkboxLabelClass}>
             Tax deductible
           </label>
         </div>

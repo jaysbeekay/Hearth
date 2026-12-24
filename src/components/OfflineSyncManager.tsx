@@ -15,7 +15,7 @@ import { showToast } from "@/components/Toast";
 import { Dialog } from "@/components/Dialog";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { humanFileSize } from "@/lib/utils";
-import { buttonClass } from "@/lib/ui";
+import { buttonClass, tapAreaClass } from "@/lib/ui";
 
 type SyncState = "idle" | "syncing" | "done" | "error";
 
@@ -141,7 +141,7 @@ export function OfflineSyncManager() {
         <button
           type="button"
           onClick={() => { setConfirmDiscard(true); }}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline ${tapAreaClass}`}
         >
           Discard
         </button>
@@ -212,7 +212,7 @@ export function OfflineSyncManager() {
       {syncState === "idle" && pendingCount > 0 && navigator?.onLine && (
         <button
           onClick={() => runSync()}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline ${tapAreaClass}`}
         >
           Sync now
         </button>

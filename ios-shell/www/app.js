@@ -42,6 +42,10 @@ const MODE_KEY = "hearth.mobile.runtimeMode";
 const LAST_ATTEMPT_KEY = "lastConnectAttempt";
 const LOCAL_REMINDERS_KEY = "hearth.mobile.localRemindersEnabled";
 const SCHEDULED_REMINDERS_KEY = "hearth.mobile.scheduledReminderIds";
+// #898 — set while the phone's Settings have notifications off for Hearth, so
+// reminders are scheduled again once they're back on.
+const NOTIFICATIONS_OFF_KEY = "hearth.mobile.notificationsOff";
+const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings."; // as in src/lib/notifications/reminderSummary.ts
 const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
@@ -84,7 +88,7 @@ const BACKUP_NUDGE_DAYS = 30;
 const BACKUP_PREFERENCE_KEYS = [STANDALONE_MODULES_KEY, LOCAL_REMINDERS_KEY, DEFAULT_REMINDER_DAYS_KEY];
 const BACKUP_PREFERENCE_LABELS = {
   [STANDALONE_MODULES_KEY]: "which modules are turned on",
-  [LOCAL_REMINDERS_KEY]: "device reminders on or off",
+  [LOCAL_REMINDERS_KEY]: "phone reminders on or off",
   [DEFAULT_REMINDER_DAYS_KEY]: "default reminder thresholds",
 };
 const ALLOWED_MIME_TYPES = new Set([
@@ -476,6 +480,7 @@ const state = {
   searchQuery: "",
   assistantQuery: "",
   localRemindersEnabled: false,
+  notificationsOff: false,
   pendingNotificationCount: null,
   lastBackupAt: null,
   legacyPlaintextBackups: [],
@@ -938,6 +943,33 @@ async function loadReminderDeliveryState() {
   }
   state.pendingNotificationCount = await pendingStandaloneReminderCount();
 }
+
+// #898 — whether the phone's Settings have notifications off for Hearth, for
+// someone who turned phone reminders on. Android answers "prompt" for a
+// permission taken away there. A check that fails changes nothing.
+async function refreshNotificationsOff() {
+  if (!LocalNotifications || !state.localRemindersEnabled) {
+    state.notificationsOff = false;
+    return;
+  }
+  const display = await LocalNotifications.checkPermissions().then((status) => status.display, () => null);
+  if (!display) return;
+  state.notificationsOff = display !== "granted";
+  if (state.notificationsOff) {
+    await prefSet(NOTIFICATIONS_OFF_KEY, "true");
+  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
+    // Back on: schedule what changed meanwhile.
+    await syncLocalReminders(false);
+  }
+}
+
+// Coming back from the phone's Settings.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || standaloneScreen.hidden) return;
+  const before = state.notificationsOff;
+  await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
+  if (state.notificationsOff !== before && ["reminders", "settings"].includes(state.route)) await render();
+});
 
 async function loadStandaloneModuleSettings() {
   const raw = await prefGet(STANDALONE_MODULES_KEY);
@@ -2573,6 +2605,7 @@ async function openStandaloneRecords() {
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
   await loadReminderDeliveryState();
+  await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   await loadBackupState().catch(() => undefined);
   await render();
 }
@@ -2828,9 +2861,9 @@ function renderDashboard() {
       ${moduleEnabled("inventoryItems") ? statCard("Inventory", cache.inventoryItems.length, "records", "inventoryItems") : ""}
       ${moduleEnabled("trips") ? statCard("Trips", cache.trips.length, "records", "trips") : ""}
       ${moduleEnabled("portfolios") ? statCard("Portfolios", cache.portfolios.length, "records", "portfolios") : ""}
-      ${statCard("Contracts missing key details", contractsMissingInfo, "records", "contracts", "missing-info")}
-      ${statCard("Warranties missing key details", productsMissingInfo, "records", "products", "missing-info")}
-      ${moduleEnabled("vehicles") ? statCard("Vehicles missing key details", vehiclesMissingInfo, "records", "vehicles", "missing-info") : ""}
+      ${statCard("Contracts missing key details", contractsMissingInfo, "records", "contracts", "missing-info", "No end date, or a cost with no billing frequency")}
+      ${statCard("Warranties missing key details", productsMissingInfo, "records", "products", "missing-info", "No end date, or no serial number or barcode")}
+      ${moduleEnabled("vehicles") ? statCard("Vehicles missing key details", vehiclesMissingInfo, "records", "vehicles", "missing-info", "No VIN or plate") : ""}
     </section>
 
     <section class="grid-2">
@@ -2878,7 +2911,7 @@ function renderMore() {
     { title: "Search", copy: "Find records and documents stored on this phone.", nav: "search" },
     { title: "Spending", copy: "Monthly and yearly household cost view.", nav: "spend" },
     { title: "Upcoming", copy: "Renewals, warranties, trips and vehicle dates coming up.", nav: "calendar" },
-    { title: "Reminders", copy: "Thresholds and reminder health for expiry-based records.", nav: "reminders" },
+    { title: "Reminders", copy: "What Hearth reminds you about, and when.", nav: "reminders" },
     { title: "Import", copy: "Upload documents into the standalone inbox.", nav: "import" },
     { title: "Assistant", copy: "Search-style local assistant for records on this phone.", nav: "assistant" },
     { title: "Recently deleted documents", copy: "Restore Documents from Trash.", nav: "trash" },
@@ -3076,15 +3109,16 @@ function renderReminders() {
   const scheduleable = reminderNotifications().length;
   return `
     <section class="hero-card">
-      <p class="kicker">Reminder health</p>
+      <p class="kicker">Reminders</p>
       <h2>${ready.length} reminder${ready.length === 1 ? "" : "s"} ready</h2>
-      <p>${LocalNotifications ? "Standalone can schedule private device reminders locally." : "This build can show reminder dates, but the native notifications plugin is unavailable."}</p>
+      <p>${LocalNotifications ? "Hearth can remind you with notifications on this phone." : "This build can show reminder dates, but the native notifications plugin is unavailable."}</p>
     </section>
     <section class="card form-card">
       <div class="section-title">
-        <h2>Device reminders</h2>
-        <span class="badge">${state.localRemindersEnabled ? "On" : "Off"}</span>
+        <h2>Phone reminders</h2>
+        <span class="badge">${state.localRemindersEnabled && !state.notificationsOff ? "On" : "Off"}</span>
       </div>
+      ${state.notificationsOff ? `<p>${NOTIFICATIONS_OFF}</p>` : ""}
       <div class="detail-grid">
         ${detailLine("Pending notifications", state.pendingNotificationCount == null ? "—" : String(state.pendingNotificationCount))}
         ${detailLine("Ready to schedule", String(scheduleable))}
@@ -3098,12 +3132,12 @@ function renderReminders() {
     <section class="grid-2">
       ${miniCard("Due soon / overdue", String(dueSoon.length), "Needs attention")}
       ${miniCard("Missing setup", String(missing.length), "Date or thresholds missing")}
-      ${miniCard("Default thresholds", householdDefaultReminderDays(), "Days before due date")}
+      ${miniCard("Default thresholds", `${describeThresholds(dueThresholds(householdDefaultReminderDays()))} before`, "For records with none of their own")}
       ${miniCard("Delivery", "Local view only", "No server sharing")}
     </section>
     <section class="card form-card">
       <h2>Default reminder thresholds</h2>
-      <p class="muted">Used by records with no thresholds of their own, for Due soon and device reminders. Leave blank for 30,14,7,1.</p>
+      <p class="muted">Used by records with no thresholds of their own, for Due soon and phone reminders. Leave blank for 30,14,7,1.</p>
       <form data-save-default-reminder-days class="field-grid">
         <label>Days before due date<input name="defaultReminderDays" inputmode="numeric" value="${escapeAttr(householdDefaultReminderDays())}" placeholder="${escapeAttr(DEFAULT_REMINDER_DAYS)}" /></label>
         <div class="actions"><button type="submit" class="secondary">Save default</button></div>
@@ -3430,12 +3464,20 @@ function notificationId(value) {
   return Math.abs(hash % 2000000000) + 1000;
 }
 
-async function ensureLocalNotificationPermission() {
+async function ensureLocalNotificationPermission(tapped) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   const checked = await LocalNotifications.checkPermissions();
   if (checked.display === "granted") return;
-  const requested = await LocalNotifications.requestPermissions();
-  if (requested.display !== "granted") throw new Error("Notifications are not allowed for Hearth.");
+  // #898: once they're off in the phone's Settings, saving a record doesn't ask.
+  if (tapped || !state.notificationsOff) {
+    const requested = await LocalNotifications.requestPermissions();
+    if (requested.display === "granted") return;
+  }
+  if (state.localRemindersEnabled) {
+    state.notificationsOff = true;
+    await prefSet(NOTIFICATIONS_OFF_KEY, "true");
+  }
+  throw new Error(NOTIFICATIONS_OFF);
 }
 
 async function ensureReminderChannel() {
@@ -3476,7 +3518,7 @@ async function cancelStoredLocalReminders() {
 async function syncLocalReminders(showToast = true) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   await loadData();
-  await ensureLocalNotificationPermission();
+  await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
   await cancelStoredLocalReminders();
   const notifications = reminderNotifications();
@@ -3494,7 +3536,9 @@ async function syncLocalReminders(showToast = true) {
   const ids = notifications.map((notification) => notification.id);
   await writeScheduledReminderIds(ids);
   await prefSet(LOCAL_REMINDERS_KEY, "true");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = true;
+  state.notificationsOff = false;
   state.pendingNotificationCount = ids.length;
   if (showToast) showStandaloneStatus(`${ids.length} reminder${ids.length === 1 ? "" : "s"} scheduled.`, true);
 }
@@ -3521,8 +3565,10 @@ async function recordReminderScheduleAttempt(notifications, status, error) {
 async function disableLocalReminders() {
   await cancelStoredLocalReminders();
   await prefSet(LOCAL_REMINDERS_KEY, "false");
+  await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = false;
-  showStandaloneStatus("Device reminders turned off.", true);
+  state.notificationsOff = false;
+  showStandaloneStatus("Phone reminders turned off.", true);
 }
 
 async function pendingStandaloneReminderCount() {
@@ -3601,7 +3647,7 @@ function renderHelp() {
     ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server — the full household app, users, integrations and server automation — is always free."],
     ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or Documents to import a file first and file it later."],
     ["Documents", "Standalone stores PDF, Word and image files in app-protected storage and keeps document metadata in encrypted SQLite."],
-    ["Reminders", "Standalone can schedule local device reminders for contracts, warranties, vehicles and leases. Server email/ntfy reminders stay connected-only."],
+    ["Reminders", "Standalone can schedule phone reminders for contracts, warranties, vehicles and leases. Reminders by email or ntfy, a free notification app, need a server."],
     ["Backups", "Settings exports an encrypted backup, protected by a password you choose, that you can save to Files, iCloud Drive or Google Drive. Hearth never sees your backups, and a lost password cannot be reset."],
     ["Old unencrypted backups", "Versions before encrypted backups saved unencrypted files named hearth-standalone-….json. Settings offers to delete the ones Hearth can still see. On Android, a copy made before Hearth was reinstalled, or one you moved, can't be seen: delete it from the Documents folder in the Files app."],
     ["Privacy", "No standalone record is shared with a server or another person unless you switch modes or manually export/share a backup or file."],
@@ -3652,7 +3698,7 @@ function renderSettings() {
         ${detailLine("Default currency", defaultCurrency())}
         ${detailLine("Sharing", "Off — records stay on this device")}
         ${detailLine("Storage", "Encrypted SQLite plus protected document files")}
-        ${detailLine("Device reminders", LocalNotifications ? `${state.localRemindersEnabled ? "On" : "Off"}${state.pendingNotificationCount == null ? "" : ` · ${state.pendingNotificationCount} pending`}` : "Unavailable in this build")}
+        ${detailLine("Phone reminders", state.notificationsOff ? "Off in the phone's Settings" : LocalNotifications ? `${state.localRemindersEnabled ? "On" : "Off"}${state.pendingNotificationCount == null ? "" : ` · ${state.pendingNotificationCount} pending`}` : "Unavailable in this build")}
       </div>
       <div class="actions">
         <button class="secondary" data-switch-runtime-mode>Switch mode</button>
@@ -3690,7 +3736,7 @@ function renderSettings() {
       <h2>Connected-only baseline features</h2>
       <div class="detail-grid">
         ${detailLine("Users, passkeys, 2FA", "Available from the self-hosted web app.")}
-        ${detailLine("Server reminder channels", "Email/ntfy scheduling requires a server. Local device reminders are handled on this phone.")}
+        ${detailLine("Server reminder channels", "Email and ntfy (a free notification app) need a server. Phone reminders are handled on this phone.")}
         ${detailLine("Backups and integrations", "S3, SFTP, IMAP, AI providers and live prices require connected mode.")}
       </div>
       <div class="actions">
@@ -4422,7 +4468,7 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
   const problems = [];
   if (failedSettings.length > 0) problems.push(`These settings from the backup could not be saved: ${failedSettings.length > 1 ? `${failedSettings.slice(0, -1).join(", ")} and ${failedSettings.at(-1)}` : failedSettings[0]}. Check them in Settings; there's no need to restore again.`);
   if (!reloaded) problems.push("Restart Hearth to see the restored records.");
-  if (remindersMessage) problems.push(`Device reminders were not rescheduled (${remindersMessage}).`);
+  if (remindersMessage) problems.push(`Phone reminders were not rescheduled (${remindersMessage}).`);
   const legacyNote = legacy ? " This was an unencrypted older backup: export a new encrypted one." : "";
   showStandaloneStatus(`${parts.join(", ")}.${legacyNote}${problems.length ? ` ${problems.join(" ")}` : ""}`, problems.length === 0);
   return { restored, kept, missingFiles, failedSettings };
@@ -4691,11 +4737,12 @@ function monthlyEquivalent(cost, frequency) {
   return cost * factor;
 }
 
-function statCard(label, value, nav, recordType = "", recordFilter = "") {
+function statCard(label, value, nav, recordType = "", recordFilter = "", hint = "") {
   return `
     <button class="stat-card" data-nav="${escapeAttr(nav)}" data-record-type="${escapeAttr(recordType)}" data-record-filter="${escapeAttr(recordFilter)}">
       <strong>${escapeHtml(value)}</strong>
       <span>${escapeHtml(label)}</span>
+      ${hint ? `<span>${escapeHtml(hint)}</span>` : ""}
     </button>
   `;
 }
@@ -5046,7 +5093,7 @@ function renderDetailRows(type, row) {
       ["End", readableDate(row.end_date)],
       ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
       ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
-      ["Reminder thresholds", thresholds],
+      ["Reminds you", thresholds],
       ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", row.billing_frequency],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
@@ -5061,7 +5108,7 @@ function renderDetailRows(type, row) {
       ["Barcode", row.barcode],
       ["Purchase", readableDate(row.purchase_date)],
       ["Warranty", readableDate(row.warranty_end_date)],
-      ["Reminder thresholds", thresholds],
+      ["Reminds you", thresholds],
       ["Price", money(row.price, row.currency)],
       ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
       ["Notes", row.notes],
@@ -5076,7 +5123,7 @@ function renderDetailRows(type, row) {
       ["Registration expires", vehicleDateLine(row, "rego_expiry")],
       ["Insurance expires", vehicleDateLine(row, "insurance_expiry")],
       ["Next service due", readableDate(row.next_service_due)],
-      ["Reminder thresholds", thresholds],
+      ["Reminds you", thresholds],
       ["Notes", row.notes],
     ],
     vehicleItems: [
@@ -5206,10 +5253,19 @@ function reminderTargetsFor(type, row) {
   return type === "products" ? recordReminderTargets(type, row, "Warranty") : vehicleReminderTargets(type, row);
 }
 
+// "30, 14, 7 and 1 days", as on the web (src/lib/notifications/thresholds.ts).
+function describeThresholds(days) {
+  if (days.length === 0) return "no days";
+  const sorted = [...days].sort((a, b) => b - a);
+  const list = sorted.length === 1 ? `${sorted[0]}` : `${sorted.slice(0, -1).join(", ")} and ${sorted.at(-1)}`;
+  return `${list} ${sorted.length === 1 && sorted[0] === 1 ? "day" : "days"}`;
+}
+
 // Left out when no Reminder can go out: the reminder card says why (#806).
 function thresholdsLine(type, row) {
   if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
-  return row.reminder_days_before || `${householdDefaultReminderDays()} (default)`;
+  const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
+  return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
 }
 
 function renderRecordReminderHealth(type, row) {
@@ -5219,7 +5275,7 @@ function renderRecordReminderHealth(type, row) {
   if (targets.length === 0) return "";
   return `
     <div class="subsection">
-      <h3>Reminder health</h3>
+      <h3>Reminders</h3>
       <div class="list compact-list">
         ${targets.map((target) => `
           <article class="record-card ${target.health.tone === "danger" ? "danger-card" : target.health.tone === "warning" ? "warning-card" : ""}">

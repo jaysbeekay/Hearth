@@ -265,6 +265,7 @@ export default async function ProductDetailPage({
 
       <RecordMeta
         createdByName={product.createdBy.name}
+        creatorRemoved={product.creatorRemoved}
         updatedByName={product.updatedBy?.name}
         createdAt={product.createdAt}
         updatedAt={product.updatedAt}

@@ -88,6 +88,8 @@ describe("the dashboard's Needs attention", () => {
       "review-contract-review | Needs review",
       "missing-details-warranties | ",
       "missing-details-vehicles | ",
+      // Every member sees it, not only admins (#793).
+      "system-reminders | Not configured",
     ]);
   });
 });
