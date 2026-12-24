@@ -1292,7 +1292,8 @@ queued: no reminders, no backups.
   app's connect screen.
 
 See [`PRIVACY.md`](PRIVACY.md) for what data the app handles and where it
-goes for each optional integration.
+goes for each optional integration. Help and the phone app link to the copy on
+`main`, so keep it up to date and don't move it.
 
 ## Mobile app: standalone unlock
 

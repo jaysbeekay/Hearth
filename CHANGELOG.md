@@ -41,6 +41,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **The privacy policy is linked in the apps and up to date** (#834). You can
+  open it from Help, and in the phone app from the first screen, the purchase
+  screen and Help. It now covers standalone mode, purchases, scanning,
+  imports from AI tools, how long data is kept and how to delete it, and says
+  who to contact.
 - **The calendar feed shows the same events as Upcoming** (#674). It now
   includes Vehicle service records of every type (repairs, modifications and
   purchase documents too), past ones included, as it already did for a
