@@ -582,9 +582,9 @@ its tool disappears on the next connection.
 | `upcoming_renewals` | Contracts with a Due entry (notice deadline, then end date) within N days (default 30), soonest first. |
 | `spend_summary` | Estimated monthly spend across active contracts, total and per category, converted to one currency like the dashboard. Takes an optional ISO 4217 `currency`; over MCP it defaults to the household currency (Household settings), or the first admin's preferred currency until one is set. May fetch current exchange rates (Yahoo Finance) to convert. |
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
-| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
+| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. Each carries its Due entries (`due`) and `state`. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with registration/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration, insurance and service dates, optionally only ones needing attention. Each carries its Due entries (`due`) and `state`. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |
@@ -1306,7 +1306,8 @@ queued: no reminders, no backups.
   app's connect screen.
 
 See [`PRIVACY.md`](PRIVACY.md) for what data the app handles and where it
-goes for each optional integration.
+goes for each optional integration. Help and the phone app link to the copy on
+`main`, so keep it up to date and don't move it.
 
 ## Mobile app: standalone unlock
 
