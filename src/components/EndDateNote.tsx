@@ -48,6 +48,27 @@ export function AddEndDateCard({ editHref, canWrite }: { editHref: string; canWr
   );
 }
 
+/** #937 — whether a cost is entered with no billing frequency, so Spending can't count it. */
+export function lacksBillingFrequency(cost: string, billingFrequency: string): boolean {
+  return cost.trim() !== "" && billingFrequency === "";
+}
+
+export const NO_BILLING_FREQUENCY_NOTE =
+  "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set.";
+
+/**
+ * #937 — under a Billing frequency left blank beside a cost, on the upload
+ * review cards. Saving stays allowed. Give the select the same `id` as its
+ * aria-describedby.
+ */
+export function BillingFrequencyNote({ id }: { id: string }) {
+  return (
+    <p id={id} className="mt-1 text-xs text-muted">
+      {NO_BILLING_FREQUENCY_NOTE}
+    </p>
+  );
+}
+
 /** #937 — on a saved Contract with a cost but no billing frequency, which Spending can't count. */
 export function AddBillingFrequencyCard({ editHref, canWrite }: { editHref: string; canWrite: boolean }) {
   return (

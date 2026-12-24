@@ -14,7 +14,7 @@ import { BILLING_LABELS, CATEGORY_LABELS, humanFileSize, RENEWAL_LABELS } from "
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
-import { EndDateNote } from "@/components/EndDateNote";
+import { BillingFrequencyNote, EndDateNote, lacksBillingFrequency } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
@@ -900,6 +900,7 @@ export function InboxReviewClient({
                   >
                     <select
                       id={`${doc.id}-billingFrequency`}
+                      aria-describedby={lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) ? `${doc.id}-billingFrequency-note` : undefined}
                       value={row.contract.billingFrequency}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -917,6 +918,7 @@ export function InboxReviewClient({
                         </option>
                       ))}
                     </select>
+                    {lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) && <BillingFrequencyNote id={`${doc.id}-billingFrequency-note`} />}
                   </RowField>
                   <RowField label="Renewal type" htmlFor={`${doc.id}-renewalType`}>
                     <select

@@ -11,7 +11,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
-  the frequency the document states ("Monthly premium"), marked Auto. Before,
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
   every such contract had no frequency, so its cost was left out of the
   monthly total and Spending, and it was always Manual renewal. A contract
   with a cost but no frequency now says so on its page, with a link to add

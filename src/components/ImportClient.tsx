@@ -7,7 +7,7 @@ import { importContract, importProduct, importInventoryItem, saveToInbox } from 
 import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
-import { EndDateNote } from "@/components/EndDateNote";
+import { BillingFrequencyNote, EndDateNote, lacksBillingFrequency } from "@/components/EndDateNote";
 import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
@@ -895,6 +895,7 @@ export function ImportClient({
                         <RowField label="Billing frequency" htmlFor={`${row.id}-billingFrequency`} autoFilled={row.contractAutoFilled.billingFrequency}>
                           <select
                             id={`${row.id}-billingFrequency`}
+                            aria-describedby={lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) ? `${row.id}-billingFrequency-note` : undefined}
                             value={row.contract.billingFrequency}
                             disabled={row.status === "saving"}
                             onChange={(e) => {
@@ -912,6 +913,7 @@ export function ImportClient({
                               </option>
                             ))}
                           </select>
+                          {lacksBillingFrequency(row.contract.cost, row.contract.billingFrequency) && <BillingFrequencyNote id={`${row.id}-billingFrequency-note`} />}
                         </RowField>
                         <RowField label="Renewal type" htmlFor={`${row.id}-renewalType`}>
                           <select

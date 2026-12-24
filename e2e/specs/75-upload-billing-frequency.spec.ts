@@ -81,6 +81,8 @@ test.describe.serial("an uploaded contract keeps its billing frequency and renew
     );
     await page.goto("/import");
     await page.locator('input[type="file"]').first().setInputFiles(pdf(`${title}.pdf`));
+    // Saving stays allowed, with a note that the cost won't be counted.
+    await expect(page.getByLabel(/^Billing frequency/)).toHaveAccessibleDescription(/won't count toward/);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => saved(title)).toEqual([[null, "MANUAL_RENEWAL"]]);
     const { rows } = await db.execute({ sql: "SELECT id FROM contracts WHERE title = ?", args: [title] });
