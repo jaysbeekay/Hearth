@@ -149,7 +149,7 @@ export default async function PropertyDetailPage({
             {formatPropertyAddress(property) || "No address set"}
           </p>
           <h1 className="text-2xl font-medium">{property.label}</h1>
-          <Pill className="mt-1">
+          <Pill tone="plain" className="mt-1">
             {OCCUPANCY_STATUS_LABELS[property.occupancyStatus] ?? property.occupancyStatus}
           </Pill>
         </div>
@@ -269,7 +269,7 @@ export default async function PropertyDetailPage({
                         <p className="flex flex-wrap items-center gap-2 font-medium">
                           {item.title}
                           {item.isTaxDeductible && (
-                            <Pill>
+                            <Pill tone="plain">
                               Tax deductible
                             </Pill>
                           )}
