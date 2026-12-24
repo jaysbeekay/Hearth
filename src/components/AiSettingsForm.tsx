@@ -16,7 +16,7 @@ import { FormMessage } from "@/components/FormMessage";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { SelectWrapper, inputClass, selectClass } from "@/components/SelectWrapper";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
-import { bannerClass, settingsActionRowClass } from "@/lib/ui";
+import { bannerClass, settingsActionRowClass, tapAreaClass } from "@/lib/ui";
 
 export function AiSettingsForm({
   provider,
@@ -119,7 +119,7 @@ export function AiSettingsForm({
           action={removeAiSettings}
           confirmText="Remove your saved AI provider settings? Document extraction will fall back to local heuristics."
           actionLabel="Remove settings"
-          className="inline-flex items-center gap-2 text-sm text-muted hover:text-danger"
+          className={`inline-flex items-center gap-2 text-sm text-muted hover:text-danger ${tapAreaClass}`}
         >
           <Trash2 size={16} />
           Remove

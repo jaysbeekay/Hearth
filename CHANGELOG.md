@@ -199,6 +199,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Dashboard buttons stay inside their card on a small phone** (#897). On a
   320px wide screen a row with several buttons, such as Cancel, Snooze and
   Renew, ran past the card's edge. The buttons now wrap onto a second line.
+- **Fields and small controls are easier to tap on a phone** (#838). On a
+  touch screen, text fields and menus are 44px tall instead of 36px, and
+  checkboxes, document links and buttons, tabs, "Details" and other links
+  that stand on their own have a tap area of at least 44px that doesn't
+  reach over the next one. With a mouse nothing changes.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

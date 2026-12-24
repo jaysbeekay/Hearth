@@ -11,11 +11,11 @@ import { auth } from "@/lib/auth";
 import { documentFileHref } from "@/lib/documents/kinds";
 import { documentTypeLabel } from "@/lib/documents/documentList";
 import { getUserPreferences } from "@/lib/userPreferences";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { LIVE_DOCUMENT_WHERE as LIVE } from "@/lib/documents/liveDocuments";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { chipClass } from "@/lib/ui";
+import { chipClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Documents" };
@@ -496,7 +496,7 @@ export default async function DocumentsPage({
           {page > 0 ? (
             <Link
               href={`/documents?page=${page - 1}${type ? `&type=${encodeURIComponent(type)}` : ""}${showAll ? "&view=all" : ""}`}
-              className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+              className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
             >
               <ChevronLeft size={16} aria-hidden />
               Newer
@@ -507,7 +507,7 @@ export default async function DocumentsPage({
           {hasMore && (
             <Link
               href={`/documents?page=${page + 1}${type ? `&type=${encodeURIComponent(type)}` : ""}${showAll ? "&view=all" : ""}`}
-              className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+              className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
             >
               Older
               <ChevronRight size={16} aria-hidden />
