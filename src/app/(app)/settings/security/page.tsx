@@ -85,7 +85,7 @@ export default async function SecurityLogPage() {
       <p className="text-sm text-muted">
         Security and audit events across the household — failed and throttled sign-ins and MCP
         requests, password reset requests and email failures, password and role changes, two-factor
-        disablement, account removal, Documents shared by link, and who confirmed a record&apos;s
+        disablement, account removal, documents shared by link, and who confirmed a record&apos;s
         auto-filled details. The most recent 100 security events and 100 auto-fill confirmations.
       </p>
 
@@ -104,7 +104,7 @@ export default async function SecurityLogPage() {
           Shared links <span className="font-normal text-muted">({shareLinks.length})</span>
         </h2>
         {shareLinks.length === 0 ? (
-          <p className="mt-1 text-sm text-muted">No Document is shared by link right now.</p>
+          <p className="mt-1 text-sm text-muted">No document is shared by link right now.</p>
         ) : (
           <ul className="mt-2 divide-y divide-border">
             {shareLinks.map((link) => (
