@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { getOfflineDocument } from "@/lib/offlineDocuments";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
@@ -39,6 +39,9 @@ export function DocumentPreviewModal({
   // Online, a PDF is framed straight from its own URL (inlineView.ts):
   // Safari won't draw one from a blob: URL under the app's CSP.
   const framesUrl = online && isPdf && !doc.file;
+  // A file that isn't saved yet has no URL to frame, only a blob: one, which
+  // Safari (and every iPhone browser) leaves blank. It opens in a tab there.
+  const blankInFrame = isPdf && Boolean(doc.file) && navigator.vendor.startsWith("Apple");
   const [frameReady, setFrameReady] = useState(false);
 
   useEffect(() => {
@@ -162,6 +165,14 @@ export function DocumentPreviewModal({
             />
           ) : !objectUrl ? (
             <p className="text-sm text-muted">Loading preview…</p>
+          ) : blankInFrame ? (
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-muted">This browser can&apos;t show a PDF here before it&apos;s saved.</p>
+              <a href={objectUrl} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+                <ExternalLink size={16} aria-hidden />
+                Open in a new tab
+              </a>
+            </div>
           ) : isPdf ? (
             // #229 — <embed type="application/pdf"> is blocked by the app's
             // CSP (object-src 'none', deliberate). Offline, or with the

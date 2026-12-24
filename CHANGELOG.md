@@ -12,7 +12,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **View document on the review cards** (#942). Upload documents and the
   Inbox review each have a "View document" button that opens the photo or PDF
   over the form, so scanned values can be checked without leaving it. What
-  you've typed stays. Word files have no preview, as before.
+  you've typed stays. Word files have no preview, as before. In Safari and on an
+  iPhone, a PDF that isn't saved yet opens in a new tab, since those
+  browsers can't show one inside the page.
 
 ### Changed
 

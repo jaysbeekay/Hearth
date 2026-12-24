@@ -34,6 +34,28 @@ test.describe("View document on the review cards (#942)", () => {
     await expect(provider).toHaveValue("Typed by hand");
   });
 
+  // Safari leaves a framed blob: PDF blank (inlineView.ts), and a file that
+  // isn't saved yet has no URL of its own to frame.
+  test("in Safari an unsaved PDF opens in a new tab instead of a blank frame", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "vendor", { get: () => "Apple Computer, Inc." });
+    });
+    await page.route("**/api/import/extract", (route) =>
+      route.fulfill({ json: { guessedType: "CONTRACT", textUnavailable: true, results: {} } }),
+    );
+    await page.goto("/import");
+    const name = `view-safari-${Date.now()}.pdf`;
+    await page.locator('input[type="file"]').first().setInputFiles(pdf(name));
+
+    await page.getByRole("button", { name: `View document ${name}` }).click();
+    const dialog = page.getByRole("dialog", { name: `Preview of ${name}` });
+    await expect(dialog).toContainText("This browser can't show a PDF here before it's saved.");
+    await expect(dialog.locator("iframe")).toHaveCount(0);
+    const open = dialog.getByRole("link", { name: "Open in a new tab" });
+    await expect(open).toHaveAttribute("href", /^blob:/);
+    await expect(open).toHaveAttribute("target", "_blank");
+  });
+
   test("a Word file has no View document button on Upload", async ({ page }) => {
     await page.route("**/api/import/extract", (route) =>
       route.fulfill({ json: { guessedType: "CONTRACT", textUnavailable: true, results: {} } }),
