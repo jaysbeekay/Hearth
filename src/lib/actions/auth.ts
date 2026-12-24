@@ -538,6 +538,12 @@ export async function setMemberPassword(
     });
     // #375 — signed out everywhere, so push stops on every device too.
     await tx.pushSubscription.deleteMany({ where: { userId } });
+    // A reset link the member asked for earlier would otherwise still set a
+    // password and clear the marker, undoing this. Open invitations are left.
+    await tx.passwordResetToken.updateMany({
+      where: { userId, purpose: "RESET", usedAt: null },
+      data: { usedAt: new Date() },
+    });
     return { email: target.email, name: target.name };
   });
   if (result.error !== undefined) return { error: result.error };

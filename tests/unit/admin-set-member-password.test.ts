@@ -91,6 +91,37 @@ describe("setMemberPassword (#939)", () => {
     }
   });
 
+  it("ends a reset link the member asked for earlier, so it can't undo the reset", async () => {
+    await signedInAs("ADMIN");
+    const target = await lockedOutMember();
+    const other = await lockedOutMember();
+    const link = (userId: string, purpose: "RESET" | "INVITE") =>
+      prisma.passwordResetToken.create({
+        data: { userId, purpose, tokenHash: `${purpose}-${userId}`, expiresAt: new Date(Date.now() + 3_600_000) },
+      });
+    const reset = await link(target.id, "RESET");
+    const invitation = await link(target.id, "INVITE");
+    const someoneElses = await link(other.id, "RESET");
+
+    await setMemberPassword(target.id, null, password(TEMPORARY));
+
+    const usedAt = async (id: string) => (await prisma.passwordResetToken.findUniqueOrThrow({ where: { id } })).usedAt;
+    expect(await usedAt(reset.id)).toBeInstanceOf(Date);
+    expect(await usedAt(someoneElses.id)).toBeNull();
+    // An open invitation is left as it was: whether to end it too is with the owner.
+    expect(await usedAt(invitation.id)).toBeNull();
+  });
+
+  it("leaves a reset link alone when the reset is refused", async () => {
+    await signedInAs("MEMBER");
+    const target = await lockedOutMember();
+    const reset = await prisma.passwordResetToken.create({
+      data: { userId: target.id, purpose: "RESET", tokenHash: "kept", expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+    await setMemberPassword(target.id, null, password(TEMPORARY));
+    expect((await prisma.passwordResetToken.findUniqueOrThrow({ where: { id: reset.id } })).usedAt).toBeNull();
+  });
+
   it("refuses when signed out, and from a member or read-only user", async () => {
     const target = await lockedOutMember();
     vi.mocked(auth).mockResolvedValue(null as never);
