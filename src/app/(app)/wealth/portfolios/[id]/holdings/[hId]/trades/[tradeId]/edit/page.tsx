@@ -11,7 +11,7 @@ import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 
-export const metadata: Metadata = { title: "Edit Trade" };
+export const metadata: Metadata = { title: "Edit trade" };
 
 export default async function EditTradePage({
   params,

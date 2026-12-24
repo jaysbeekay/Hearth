@@ -9,7 +9,7 @@ import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 
-export const metadata: Metadata = { title: "Import Trades" };
+export const metadata: Metadata = { title: "Import trades" };
 
 export default async function ImportPage({
   params,
