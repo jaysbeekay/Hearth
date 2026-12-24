@@ -18,6 +18,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
 - **The web app looks more like Hearth** (#953). Sign-in and setup show the
   Hearth flame and name, drawn from the app icon, which the sidebar and phone
   header now use too. The name and page titles are set in Fraunces, a serif
@@ -41,6 +49,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with a cost but no frequency now says so on its page, with a link to add
   one. On Spending, the line about contracts that renew manually now leads
   with the Next 12 months total if they are renewed.
+
+### Security
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
 
 ## [0.23.0] - 2026-12-24
 
