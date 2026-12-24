@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { test, expect, type Browser } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -60,8 +60,7 @@ test.describe("password reset and invitation flows", () => {
   // seed the one-time token straight into the database (hashed, as the app
   // stores it) and follow the link a member would get.
   async function seedTokenFor(purpose: "INVITE" | "RESET", email: string, name: string, totpEnabled = false) {
-    const db = createClient({ url: DATABASE_URL });
-    await db.execute("PRAGMA busy_timeout = 5000");
+    const db = openTestDb();
     await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [email] });
     const userId = randomUUID();
     const now = new Date().toISOString().replace("Z", "+00:00");

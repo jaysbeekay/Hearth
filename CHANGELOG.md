@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
 - **Phone app: optional app lock in standalone mode** (#841). Turn it on in
   Settings to have Hearth ask for your face, fingerprint or phone's passcode
   when it opens, and again after a minute in the background. While it is on,
@@ -221,6 +226,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Currency stays as chosen when a form can't be saved** (#920). After an
   error such as an end date before the start date, Currency went back to its
   first value without saying so, and the next save used that.
+- **The current tenant is the one on the latest lease** (#880). If you entered
+  an older tenancy after the running one, the MCP server and the Assistant
+  named the past tenant, and the Tenancy page marked that lease as Current. In
+  the phone app without a server, a property's page could show the lease that
+  ends first. All of them now go by the lease that started latest, and show no
+  current tenant for a Property that is Archived or that you don't rent out.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.
@@ -449,6 +460,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with the server up, until you closed and reopened it. Saving the address
   reloads the app, and the reloaded page mistook the first page's attempt for
   a failed one.
+
+### Changed
+
+- **Android app: Hearth's flame in notifications and themed icons** (#839).
+  Reminders showed Android's generic "i" icon. They now show the flame, in the
+  accent colour, in both modes. On Android 13 and later the launcher icon has
+  a themed version too.
+- **Android app: the unused exact alarms permission is gone** (#840).
+  Reminders use ordinary alarms, so one may arrive a little after 9:00. In connected mode, update your server before the app:
+  with an older server, Android can open its "Alarms & reminders" settings
+  when reminders update, and there's nothing to allow there.
 
 ## [0.22.1] - 2026-12-20
 

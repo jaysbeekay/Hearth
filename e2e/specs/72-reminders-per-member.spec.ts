@@ -1,18 +1,17 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { createClient } from "@libsql/client";
 import { openFormSections } from "../formSections";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, MEMBER_AUTH_FILE, MEMBER_EMAIL } from "../env";
 import { setPermission, stubPhoneApp } from "../phoneApp";
 import { turnWebhooksOff } from "../webhooks";
 
 // #800 — one member's push reaches only that member, so it doesn't tell
 // anyone else that Reminders are set up.
 
-const db = createClient({ url: DATABASE_URL });
+const db = openTestDb();
 const DEVICE = "e2e-800-device";
 let restoreWebhooks = async () => {};
 test.beforeAll(async () => {
-  await db.execute("PRAGMA busy_timeout = 5000");
   restoreWebhooks = await turnWebhooksOff(db);
   await db.execute({
     sql: `INSERT INTO push_subscriptions (id, userId, endpoint, p256dh, auth)

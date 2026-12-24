@@ -1,7 +1,8 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from "crypto";
 import { test, expect, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, BASE_URL, DATABASE_URL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, BASE_URL } from "../env";
 
 // #376 — @simplewebauthn 9 → 14. A Chromium virtual authenticator drives the
 // whole passkey lifecycle through the real UI (register, sign in, remove), and
@@ -21,8 +22,7 @@ const RP_ID = new URL(BASE_URL).hostname;
 let db: Client;
 
 test.beforeAll(async () => {
-  db = createClient({ url: DATABASE_URL });
-  await db.execute("PRAGMA busy_timeout = 5000");
+  db = openTestDb();
 });
 
 test.afterAll(async () => {

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, BASE_URL, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, BASE_URL } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -28,7 +28,7 @@ test("triggering /api/cron runs and reports the reminder check", async ({ reques
   expect(["DONE", "FAILED", "ALREADY_PENDING", "RUNNING"]).toContain(body.status);
   if (body.status === "DONE" || body.status === "FAILED") return;
 
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   try {
     await expect
       .poll(

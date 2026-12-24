@@ -1,8 +1,8 @@
 import fs from "fs";
-import { createClient } from "@libsql/client";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openDocumentMenu } from "../documentMenu";
-import { ADMIN_AUTH_FILE, DATABASE_URL, FIXTURES_FILE, type Fixtures } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, FIXTURES_FILE, type Fixtures } from "../env";
 
 // #397 — one Document list for every kind of record. Trip segment, Rental
 // statement, Maintenance record, Service record and Trade Documents used
@@ -58,7 +58,7 @@ function rowOf(page: Page, filename: string): Locator {
 // Contracts, Warranties and Inventory), so test setup writes the same
 // columns supersedeDocumentCommand and setDocumentImportantCommand write.
 async function sql(statement: string, args: (string | number)[]) {
-  const client = createClient({ url: DATABASE_URL });
+  const client = openTestDb();
   try {
     await client.execute({ sql: statement, args });
   } finally {
