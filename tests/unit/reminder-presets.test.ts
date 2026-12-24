@@ -5,11 +5,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ReminderThresholdsField,
-  describeThresholds,
   hasOwnThresholds,
   presetFor,
   thresholdsHint,
 } from "@/components/ReminderThresholdsField";
+import { describeThresholds } from "@/lib/notifications/thresholds";
 import { reminderThresholds } from "@/lib/notifications/reminderSchedule";
 import { reminderSummary } from "@/lib/notifications/reminderSummary";
 import type { ReminderHealth } from "@/lib/notifications/health";
@@ -73,6 +73,7 @@ describe("thresholdsHint", () => {
 
   it("words a single threshold and a list", () => {
     expect(describeThresholds([1])).toBe("1 day");
+    expect(describeThresholds([7])).toBe("7 days");
     expect(describeThresholds([1, 60, 30])).toBe("60, 30 and 1 days");
   });
 });
@@ -94,29 +95,29 @@ describe("reminderSummary", () => {
   it("says when, how and on which thresholds", () => {
     expect(reminderSummary(base)).toEqual({
       tone: "neutral",
-      text: "Next reminder 20 Sep 2026 by email · thresholds 30/14/7/1",
+      text: "Next reminder 20 Sep 2026 by email · 30, 14, 7 and 1 days before",
     });
   });
 
   it("names only the channels sending the next one (#516 review)", () => {
     const both = { ...base, channels: { email: true, ntfy: true, webhook: false, push: false } };
     expect(reminderSummary({ ...both, nextReminder: { ...base.nextReminder!, by: ["NTFY"] } }).text).toBe(
-      "Next reminder 20 Sep 2026 by ntfy app · thresholds 30/14/7/1",
+      "Next reminder 20 Sep 2026 by ntfy app · 30, 14, 7 and 1 days before",
     );
     expect(reminderSummary({ ...both, nextReminder: { ...base.nextReminder!, by: ["EMAIL", "NTFY"] } }).text).toBe(
-      "Next reminder 20 Sep 2026 by email + ntfy app · thresholds 30/14/7/1",
+      "Next reminder 20 Sep 2026 by email + ntfy app · 30, 14, 7 and 1 days before",
     );
   });
 
   it("leaves the channel out when none is configured (the card says so once)", () => {
     const health = { ...base, deliveryReady: false, channels: { email: false, ntfy: false, webhook: false, push: false } };
-    expect(reminderSummary(health).text).toMatch(/^Next reminder .* · thresholds 30\/14\/7\/1$/);
+    expect(reminderSummary(health).text).toMatch(/^Next reminder .* · 30, 14, 7 and 1 days before$/);
     expect(reminderSummary(health).text).not.toContain(" by ");
   });
 
   it("puts a pending catch-up, a hold and a failure first", () => {
     expect(reminderSummary({ ...base, nextReminder: { kind: "next-check", by: ["EMAIL"] } }).text).toBe(
-      "Next reminder on the next check by email · thresholds 30/14/7/1",
+      "Next reminder on the next check by email · 30, 14, 7 and 1 days before",
     );
     expect(reminderSummary({ ...base, onHold: true, enabled: false })).toEqual({
       tone: "warning",
@@ -151,10 +152,10 @@ describe("reminderSummary", () => {
         nextReminder: null,
         lastSent: { channel: "EMAIL", thresholdDays: 1, sentAt: new Date() },
       }).text,
-    ).toBe("All Reminders for this date have been sent · thresholds 30/14/7/1");
+    ).toBe("All Reminders for this date have been sent · 30, 14, 7 and 1 days before");
     // Thresholds passed with nothing sent (e.g. no channel at the time).
     expect(reminderSummary({ ...base, nextReminder: null }).text).toBe(
-      "No more Reminders for this date · thresholds 30/14/7/1",
+      "No more Reminders for this date · 30, 14, 7 and 1 days before",
     );
   });
 });
