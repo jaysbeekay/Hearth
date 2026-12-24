@@ -85,7 +85,7 @@ for (const width of [320, 390, 1280]) {
 
       const actions = cards.flatMap((card) => card.parts.filter((part) => part.action).map((part) => part.text));
       for (const label of [
-        "Cancel", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Update registration", "Update insurance",
+        "Mark cancelled", "Snooze", "Renew", "Renew or cancel", "Set the new end date", "Update registration", "Update insurance",
         "Update service date", "Update tenancy", "Set the new lease end", "View",
       ]) {
         expect(actions).toContain(label);
