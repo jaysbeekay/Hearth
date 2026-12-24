@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { AlertCircle, Ban } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { setContractStatus } from "@/lib/actions/contracts";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
@@ -118,11 +118,13 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                     confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
                     actionLabel="Mark as cancelled"
                     dismissLabel="Keep contract"
-                    ariaLabel={`Cancel ${item.title}`}
+                    successMessage="Contract cancelled."
+                    // #938: no icon, so "Mark cancelled", Snooze and Renew
+                    // still fit on one line on a 390px phone.
+                    ariaLabel={`Mark cancelled: ${item.title}`}
                     className={buttonClass("secondary")}
                   >
-                    <Ban size={16} />
-                    Cancel
+                    Mark cancelled
                   </ConfirmForm>
                 )}
                 {item.snooze && (

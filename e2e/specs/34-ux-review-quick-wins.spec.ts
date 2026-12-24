@@ -66,9 +66,10 @@ test("#938: the mark-as-cancelled dialogs don't offer a second \"Cancel\"", asyn
       args: [id, title, ended, String(rows[0].id), now],
     });
 
-    // Dashboard Due row: its dialog dismisses with "Keep contract".
+    // Dashboard Due row: "Mark cancelled", and its dialog dismisses with
+    // "Keep contract".
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: `Cancel ${title}` }).click();
+    await page.getByRole("button", { name: `Mark cancelled: ${title}` }).click();
     const fromDashboard = page.getByRole("alertdialog");
     await expect(fromDashboard.getByRole("button", { name: "Mark as cancelled" })).toBeVisible();
     await expect(fromDashboard.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
@@ -81,6 +82,8 @@ test("#938: the mark-as-cancelled dialogs don't offer a second \"Cancel\"", asyn
     const fromBanner = page.getByRole("alertdialog");
     await expect(fromBanner.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
     await fromBanner.getByRole("button", { name: "Mark as cancelled" }).click();
+    // Not the generic "Removed." toast: nothing was deleted.
+    await expect(page.getByText("Contract cancelled.")).toBeVisible();
     await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
 
     // Marking it active again dismisses with "Keep cancelled".
@@ -88,7 +91,8 @@ test("#938: the mark-as-cancelled dialogs don't offer a second \"Cancel\"", asyn
     await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as active", exact: true }).first().click();
     const reactivate = page.getByRole("alertdialog");
     await expect(reactivate.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
-    await expect(reactivate.getByRole("button", { name: "Keep cancelled" })).toBeVisible();
+    await reactivate.getByRole("button", { name: "Keep cancelled" }).click();
+    await expect(reactivate).toHaveCount(0);
   } finally {
     await db.execute({ sql: "DELETE FROM contracts WHERE id = ?", args: [id] });
     db.close();

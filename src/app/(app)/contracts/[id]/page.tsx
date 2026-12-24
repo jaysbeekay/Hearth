@@ -114,6 +114,7 @@ export default async function ContractDetailPage({
   const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
   // #938: not "Cancel", which reads as the action itself here.
   const statusDismissLabel = cancelled ? "Keep cancelled" : "Keep contract";
+  const statusDoneMessage = cancelled ? "Contract reactivated." : "Contract cancelled.";
   const statusConfirmText = cancelled
     ? "Mark this contract as active again?"
     : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
@@ -197,6 +198,7 @@ export default async function ContractDetailPage({
                   confirmText={statusConfirmText}
                   actionLabel={statusLabel}
                   dismissLabel={statusDismissLabel}
+                  successMessage={statusDoneMessage}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -265,6 +267,7 @@ export default async function ContractDetailPage({
                 confirmText={statusConfirmText}
                 actionLabel={statusLabel}
                 dismissLabel={statusDismissLabel}
+                successMessage={statusDoneMessage}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />
