@@ -37,14 +37,22 @@ export function CurrencySelect({
   id,
   name,
   defaultValue,
+  required,
 }: {
   id?: string;
   name: string;
   defaultValue?: string | null;
+  /** Offers "Choose a currency" first, selected when `defaultValue` is "". */
+  required?: boolean;
 }) {
   return (
     <SelectWrapper>
-      <select id={id ?? name} name={name} defaultValue={defaultValue ?? "AUD"} className={selectClass}>
+      <select id={id ?? name} name={name} defaultValue={defaultValue ?? "AUD"} required={required} className={selectClass}>
+        {required && (
+          <option value="" disabled>
+            Choose a currency
+          </option>
+        )}
         <CurrencyOptions current={defaultValue} />
       </select>
     </SelectWrapper>

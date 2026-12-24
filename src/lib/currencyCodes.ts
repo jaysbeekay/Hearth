@@ -56,3 +56,48 @@ export const OTHER_CURRENCIES: readonly string[] = Object.keys(CURRENCY_NAMES).f
 export function isOfferedCurrency(code: unknown): code is string {
   return typeof code === "string" && Object.hasOwn(CURRENCY_NAMES, code);
 }
+
+/** A currency the app's selects offer: what a household or a member can have as their own. */
+export const offeredCurrencySchema = currencyCodeSchema
+  .transform((code) => code.toUpperCase())
+  .refine(isOfferedCurrency, { message: "Pick one of the listed currencies." });
+
+// The regions whose own currency each one is. The phone shell has a copy (#818).
+const CURRENCY_REGIONS: Record<(typeof POPULAR_CURRENCIES)[number], string> = {
+  AUD: "AU",
+  USD: "US",
+  EUR: "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK",
+  GBP: "GB",
+  CAD: "CA",
+  NZD: "NZ",
+  JPY: "JP",
+  CHF: "CH LI",
+  CNY: "CN",
+  HKD: "HK",
+  SGD: "SG",
+  INR: "IN",
+  MXN: "MX",
+  BRL: "BR",
+  ZAR: "ZA",
+  SEK: "SE",
+  NOK: "NO",
+  DKK: "DK",
+  KRW: "KR",
+  THB: "TH",
+};
+
+/**
+ * The currency of the browser's region, from its Accept-Language header
+ * ("en-ZA,en;q=0.9" gives ZAR), or "" when its first language names no region
+ * or one whose currency isn't a common one.
+ */
+export function suggestedCurrency(acceptLanguage: string | null): string {
+  const language = (acceptLanguage ?? "").split(/[,;]/)[0].trim();
+  let region: string | undefined;
+  try {
+    region = new Intl.Locale(language).region;
+  } catch {
+    return ""; // Not a language tag, such as "*".
+  }
+  return POPULAR_CURRENCIES.find((code) => CURRENCY_REGIONS[code].split(" ").includes(region ?? "")) ?? "";
+}

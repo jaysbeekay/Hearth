@@ -26,6 +26,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **First-run setup asks for your currency** (#808), instead of assuming
+  Australian dollars. It suggests the one for your browser's region, and
+  saves your choice for the household and for you. Existing households keep
+  their currency.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
