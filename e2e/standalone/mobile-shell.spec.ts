@@ -3410,15 +3410,6 @@ const RUN_ELSEWHERE = [
   "billing-frequency-scan-cases.json",
   "server-address-cases.json",
 ];
-// The names of the shell's functions, methods and arrow functions, nested ones
-// included. Each has to start its line, so comments and copy don't count.
-function shellFunctionNames(): string[] {
-  const source = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8");
-  const declared = /^[ \t]*(?:async[ \t]+)?function[ \t]*\*?[ \t]*([\w$]+)/gm;
-  const assigned = /^[ \t]*(?:(?:const|let|var)[ \t]+)?(?:[\w$]+\.)*([\w$]+)[ \t]*[=:][ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[\w$]+[ \t]*=>)/gm;
-  const methods = /^[ \t]*(?:async[ \t]+)?([\w$]+)[ \t]*\([^()]*\)[ \t]*\{/gm;
-  return [declared, assigned, methods].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
-}
 for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;

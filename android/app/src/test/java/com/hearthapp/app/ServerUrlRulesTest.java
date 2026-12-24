@@ -6,9 +6,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -163,7 +163,7 @@ public class ServerUrlRulesTest {
     /** #799: the addresses the shell's and the iPhone app's copies are tested with too. */
     private static List<String> addressCases(String list) throws Exception {
         // Gradle runs unit tests from android/app.
-        String json = new String(Files.readAllBytes(Paths.get("../../tests/fixtures/server-address-cases.json")), StandardCharsets.UTF_8);
+        String json = new String(Files.readAllBytes(new File("../../tests/fixtures/server-address-cases.json").toPath()), StandardCharsets.UTF_8);
         String block = json.substring(json.indexOf("\"" + list + "\": ["));
         List<String> urls = new ArrayList<>();
         Matcher line = Pattern.compile("\n    \"([^\"]+)\"").matcher(block.substring(0, block.indexOf("\n  ]")));

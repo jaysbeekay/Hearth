@@ -4,7 +4,7 @@ The phone app accepted plain `http://` only for `localhost`, `.local` and `.home
 
 ## The threat considered
 
-Traffic over `http://` is unencrypted. Others on the same network could read it, passwords and documents included. The app can't remove that risk, so before it first opens such an address it says so, with Cancel as the main button. The answer is remembered for that address and port only. HTTPS stays the advice in the README, and an address typed without a prefix still tries `https://` first. The app never switches to `http://` by itself.
+Traffic over `http://` is unencrypted. Others on the same network could read it, passwords and documents included. The app can't remove that risk, so before it opens such an address it says so, with Cancel as the main button. The answer is good for that one connection, to that address and port, and is not remembered: `192.168.1.20:3000` is the same text at home, in a café or on a neighbour's wifi, so a remembered answer would let the app reconnect without a word wherever some device holds that address. Each time the app starts on such an address it asks again. HTTPS stays the advice in the README, and an address typed without a prefix still tries `https://` first. The app never switches to `http://` by itself.
 
 ## How it is enforced
 

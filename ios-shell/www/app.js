@@ -53,7 +53,13 @@ const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // counterpart of the web's reminder.defaultDays setting.
 const DEFAULT_REMINDER_DAYS_KEY = "hearth.mobile.defaultReminderDays";
 // #799: followed by the address the person agreed to use without encryption.
-const HTTP_ACCEPTED_KEY = "hearth.mobile.httpAccepted:";
+// #799: "Connect anyway" is a pass for one connection, not a remembered
+// answer: the same private address can be someone else's device on another
+// network, so every start asks again. The pass has to be stored, because
+// saving the address rebuilds the web view and the new page does the
+// connecting (#781). That page uses it up; unused, it lapses in a minute.
+const HTTP_PASS_KEY = "hearth.mobile.httpPass";
+const HTTP_PASS_MS = 60 * 1000;
 const RETRY_DEBOUNCE_MS = 5000;
 const APP_LOCK_AFTER_MS = 60 * 1000;
 const CLEARTEXT_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
@@ -2793,11 +2799,28 @@ async function openConnected() {
   if (url) $("server-url").value = url;
 }
 
-/** #799: shows the warning and returns true, unless it isn't needed or this address was accepted before. */
-async function stopForHttpWarning(url) {
-  if (!needsHttpWarning(url)) return false;
+/** #799: whether "Connect anyway" was just chosen for this address. `useUp` spends the pass. */
+async function hasHttpPass(origin, useUp) {
+  const stored = await prefGet(HTTP_PASS_KEY);
+  if (!stored) return false;
+  if (useUp) await prefRemove(HTTP_PASS_KEY);
+  try {
+    const pass = JSON.parse(stored);
+    const age = Date.now() - pass.at;
+    return pass.origin === origin && age >= 0 && age < HTTP_PASS_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** #799: shows the warning and returns true, unless it isn't needed or "Connect anyway" was just chosen for this address. */
+async function stopForHttpWarning(url, useUpPass = false) {
+  if (!needsHttpWarning(url)) {
+    if (useUpPass) await prefRemove(HTTP_PASS_KEY);
+    return false;
+  }
   const { origin } = new URL(url);
-  if (await prefGet(HTTP_ACCEPTED_KEY + origin)) return false;
+  if (await hasHttpPass(origin, useUpPass)) return false;
   $("http-warning-address").textContent = origin;
   show("http-warning");
   $("http-warning-cancel").focus();
@@ -2805,7 +2828,7 @@ async function stopForHttpWarning(url) {
 }
 
 async function acceptHttpWarning() {
-  await prefSet(HTTP_ACCEPTED_KEY + $("http-warning-address").textContent, "yes");
+  await prefSet(HTTP_PASS_KEY, JSON.stringify({ origin: $("http-warning-address").textContent, at: Date.now() }));
   show("connected");
   $("connect-form").requestSubmit();
 }
@@ -2835,7 +2858,7 @@ async function autoConnectIfSaved() {
     $("try-http-btn").hidden = !http;
     return;
   }
-  if (await stopForHttpWarning(normalizedUrl)) return;
+  if (await stopForHttpWarning(normalizedUrl, true)) return;
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
   recordAttempt(normalizedUrl);
   const intent = await takePendingIntentRoute();

@@ -90,7 +90,7 @@ for (const marker of [
   "function normalizeUrl",
   "function navigateToConnectedServer",
   // Refuses http:// except where the shell allows it, whatever the message says (#794).
-  'parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)',
+  'parsed.protocol === "http:" && !mayUseHttp(trimmed)',
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
@@ -234,8 +234,12 @@ assertIncludes(androidManifest, 'android:networkSecurityConfig="@xml/network_sec
 const androidNetworkSecurity = text(join(root, "android/app/src/main/res/xml/network_security_config.xml"));
 // #799: the config can't name address ranges, so the WebView client refuses http
 // to addresses that aren't local.
-assertIncludes(androidNetworkSecurity, '<base-config cleartextTrafficPermitted="true">', "Android network security config");
-assertIncludes(androidMtlsClient, "ServerUrlRules.refusesLoad(request.getUrl().toString())", "Android mTLS WebView client");
+for (const [source, marker, label] of [
+  [androidNetworkSecurity, '<base-config cleartextTrafficPermitted="true">', "Android network security config"],
+  [androidMtlsClient, "ServerUrlRules.refusesLoad(request.getUrl().toString())", "Android mTLS WebView client"],
+]) {
+  assertIncludes(source, marker, label);
+}
 
 const mergedManifestPath = join(
   root,

@@ -188,8 +188,6 @@ test("http to an address outside the home network is refused, and the message sa
   expect(await savedUrls(page)).toEqual([]);
 });
 
-const acceptedKey = (origin: string) => `hearth.mobile.httpAccepted:${origin}`;
-
 test("a home network address over http warns first, and Cancel connects to nothing (#799)", async ({ page }) => {
   const { pageErrors } = await bootConnectedShell(page);
   await connectTo(page, "http://192.168.1.20:3000");
@@ -211,7 +209,7 @@ test("a home network address over http warns first, and Cancel connects to nothi
   expect(pageErrors).toEqual([]);
 });
 
-test("Connect anyway opens the address, and is remembered for that address only (#799)", async ({ page }) => {
+test("Connect anyway opens the address once, and the next try asks again (#799)", async ({ page }) => {
   const { pageErrors } = await bootConnectedShell(page);
   const warning = page.locator("#http-warning-screen");
   const connect = page.getByRole("button", { name: "Connect", exact: true });
@@ -220,17 +218,23 @@ test("Connect anyway opens the address, and is remembered for that address only 
   await expect.poll(() => connectedNavigations(page)).toEqual(["http://192.168.1.20:3000"]);
   expect(await savedUrls(page)).toEqual(["http://192.168.1.20:3000"]);
 
+  // The pass was for that one connection.
   await connect.click();
-  // Nothing told this shell that the page opened, so it takes the first try for a failed one.
-  await expect(page.locator("#connected-status")).toContainText("Could not reach http://192.168.1.20:3000");
-  expect(await savedUrls(page)).toEqual(["http://192.168.1.20:3000", "http://192.168.1.20:3000"]);
-  await expect(warning).toBeHidden();
+  await expect(warning).toContainText("http://192.168.1.20:3000");
+  expect(await savedUrls(page)).toHaveLength(1);
+  await page.getByRole("button", { name: "Cancel" }).click();
 
-  // Another port is another address.
+  // A pass for one address doesn't open another: a port is part of the address.
+  await page.evaluate(() =>
+    (window as unknown as { Capacitor: { Plugins: { Preferences: { set(o: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences.set({
+      key: "hearth.mobile.httpPass",
+      value: JSON.stringify({ origin: "http://192.168.1.20:3000", at: Date.now() }),
+    }),
+  );
   await page.locator("#server-url").fill("http://192.168.1.20:3001");
   await connect.click();
   await expect(warning).toContainText("http://192.168.1.20:3001");
-  expect(await savedUrls(page)).toHaveLength(2);
+  expect(await savedUrls(page)).toHaveLength(1);
   expect(pageErrors).toEqual([]);
 });
 
@@ -241,18 +245,34 @@ test("a saved home network address isn't opened at launch until its warning is a
   expect(await connectedNavigations(page)).toEqual([]);
   expect(pageErrors).toEqual([]);
 
-  const accepted = await context.newPage();
-  await accepted.addInitScript(({ url, key }) => {
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual([serverUrl]);
+
+  // The next start asks again: the pass was used up by that connection, and
+  // an old one left behind (a minute or more) doesn't count either.
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { Capacitor: { Plugins: { Preferences: { get(o: { key: string }): Promise<{ value: string | null }> } } } }).Capacitor.Plugins.Preferences.get({ key: "hearth.mobile.httpPass" }),
+    ),
+  ).toEqual({ value: null });
+  const nextStart = await context.newPage();
+  await nextStart.addInitScript(({ url, origin }) => {
     if (window.name) return;
+    // A later start, not a retry: no attempt from the page above still counts.
+    localStorage.clear();
     window.name = JSON.stringify({
-      preferences: [["hearth.mobile.runtimeMode", "connected"], [key, "yes"]],
+      preferences: [
+        ["hearth.mobile.runtimeMode", "connected"],
+        ["hearth.mobile.httpPass", JSON.stringify({ origin, at: Date.now() - 61_000 })],
+      ],
       url,
       savedUrls: [],
       navigations: [],
     });
-  }, { url: serverUrl, key: acceptedKey(serverUrl) });
-  await bootConnectedShell(accepted);
-  await expect.poll(() => connectedNavigations(accepted)).toEqual([serverUrl]);
+  }, { url: serverUrl, origin: serverUrl });
+  await bootConnectedShell(nextStart);
+  await expect(nextStart.locator("#http-warning-screen")).toContainText(serverUrl);
+  expect(await connectedNavigations(nextStart)).toEqual([]);
 });
 
 test("an address that can't be one is refused in plain words (#794)", async ({ page }) => {
