@@ -4071,6 +4071,17 @@ function restoreValue(value) {
   throw new Error("The backup contains a value Hearth cannot read.");
 }
 
+// Merge: the Snooze a merged record ends up with (#914). A Snooze changes neither
+// version nor updated_at, so the row that is kept doesn't say which side has it.
+// It's the phone's if that still runs for the record's dates, else the backup's.
+function mergedSnooze(type, record, local, backup) {
+  for (const { snoozed_until, snoozed_for } of [local, backup]) {
+    const until = activeSnoozeUntil(dueRecordFor(type, { ...record, snoozed_until, snoozed_for }), dueContext());
+    if (until) return { snoozed_until: until, snoozed_for };
+  }
+  return null;
+}
+
 // Validates every row and returns the statements that restore them. Merge
 // keeps a row already on this phone when its version is newer.
 async function buildRestoreStatements(tables, mode) {
@@ -4130,9 +4141,10 @@ async function buildRestoreStatements(tables, mode) {
     // phone doesn't have it.
     const versioned = table.columns.includes("version");
     const stamped = table.columns.includes("updated_at");
+    const snoozes = SNOOZE_TYPES.includes(table.table);
     const localRows = new Map();
     if (mode === "merge" && rows.length > 0) {
-      const sql = versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
+      const sql = snoozes ? `SELECT * FROM ${table.table}` : versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
       for (const row of await query(sql)) localRows.set(row.id, row);
     }
     const keepLocal = (row) => {
@@ -4153,8 +4165,13 @@ async function buildRestoreStatements(tables, mode) {
       if (row.storage_key != null && !BackupFormat.isSafeStorageKey(row.storage_key)) {
         throw new Error("The backup contains a document Hearth cannot read.");
       }
+      const local = localRows.get(row.id);
       if (keepLocal(row)) {
         kept += 1;
+        if (snoozes && !local.deleted_at && (Number(local.version) || 0) === (Number(row.version) || 0)) {
+          const snooze = mergedSnooze(table.table, local, local, row);
+          if (snooze) set.push({ statement: `UPDATE ${table.table} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, values: [snooze.snoozed_until, snooze.snoozed_for, row.id] });
+        }
         continue;
       }
       if (row.storage_key != null && !mayUseKey(table, row)) {
@@ -4164,7 +4181,7 @@ async function buildRestoreStatements(tables, mode) {
       // Only the columns the row has: a backup from an older schema has
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
-      const fields = new Map(Object.entries(row));
+      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(table.table, row, local, row) : null) }));
       if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({

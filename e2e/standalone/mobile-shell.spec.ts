@@ -4963,6 +4963,51 @@ test.describe("standalone Snooze (#914)", () => {
     expect(older?.snoozed_until ?? null).toBeNull();
   });
 
+  // Snoozing changes neither version nor updated_at, so Merge keeps the phone's
+  // row on a tie: the backup's Snooze has to be carried over on its own.
+  test("a Merge restore brings back a Snooze the phone's own record lost", async ({ page }) => {
+    const now = "2099-06-12T09:00:00+10:00";
+    const until = "2099-06-17";
+    const snoozed = (id: string, extra: Row = {}): Row => ({ ...snoozedPlan, id, title: id, ...extra });
+    await open(page, now, {
+      contracts: [
+        snoozed("lost"), snoozed("phone-has-one"), snoozed("ended", { snoozed_until: "2099-06-12" }), snoozed("dates-moved"),
+        snoozed("edited-since"), snoozed("deleted-since"), { ...plan, id: "backup-newer", title: "backup-newer", version: 9 },
+      ],
+      products: [{ ...kettle, version: 1, snoozed_until: until, snoozed_for: "warranty:2099-06-15" }],
+      vehicles: [{ ...ute, version: 1, snoozed_until: until, snoozed_for: "vehicle:2099-06-10::" }],
+    });
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.evaluate(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable;
+      const all = [...rows.contracts, ...rows.products, ...rows.vehicles];
+      for (const row of all) Object.assign(row, { snoozed_until: null, snoozed_for: null });
+      const row = (id: string) => all.find((candidate) => candidate.id === id)!;
+      Object.assign(row("phone-has-one"), { snoozed_until: "2099-06-14", snoozed_for: "contract:2099-06-20:" });
+      Object.assign(row("dates-moved"), { end_date: "2099-06-21" });
+      Object.assign(row("edited-since"), { version: 4 });
+      Object.assign(row("deleted-since"), { deleted_at: "2099-06-11T00:00:00.000Z" });
+      Object.assign(row("backup-newer"), { version: 2, snoozed_until: "2099-06-15", snoozed_for: "contract:2099-06-20:" });
+    });
+    await restoreFile(page, text, { password: "correct horse battery", mode: "merge", confirm: false });
+    await expect(status(page)).toContainText("Restored");
+    const { contracts, products, vehicles } = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable);
+    expect(Object.fromEntries([...contracts, ...products, ...vehicles].map((row) => [row.id, row.snoozed_until ?? null]))).toEqual({
+      lost: until,
+      kettle: until,
+      ute: until,
+      "phone-has-one": "2099-06-14",
+      ended: null,
+      "dates-moved": null,
+      "edited-since": null,
+      "deleted-since": null,
+      "backup-newer": "2099-06-15",
+    });
+    // Still the phone's own row, not an edit.
+    expect(contracts.find((row) => row.id === "lost")).toEqual(snoozed("lost"));
+  });
+
   // The real SQL on a real database: this suite's SQLite is a stand-in.
   test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
     const db = createClient({ url: ":memory:" });
