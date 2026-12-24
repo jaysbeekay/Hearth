@@ -1,7 +1,15 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { findCost, findLabeledDate } from "@/lib/documents/textHeuristics";
-import { findManufacturer, findModel, findSerialNumber } from "@/lib/documents/invoiceFieldExtraction";
+import {
+  BRAND_LABEL,
+  findManufacturer,
+  findModel,
+  findSerialNumber,
+  MODEL_LABEL,
+  SERIAL_LABEL,
+} from "@/lib/documents/invoiceFieldExtraction";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, PURCHASE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -104,7 +112,14 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedInventoryItemFields> = {
+  brand: BRAND_LABEL,
+  model: MODEL_LABEL,
+  serialNumber: SERIAL_LABEL,
+  purchaseDate: PURCHASE_DATE_LABEL,
+  purchasePrice: TOTAL_LABEL,
+};
 
 export async function extractInventoryItemFields(
   text: string,
@@ -113,14 +128,14 @@ export async function extractInventoryItemFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.ITEM)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: mergeAiFields(text, heuristic, byok, CLEAR_LABELS), source: "byok" };
     }
   }
 
@@ -128,7 +143,7 @@ export async function extractInventoryItemFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: mergeAiFields(text, heuristic, llm, CLEAR_LABELS), source: "llm" };
     }
   }
 

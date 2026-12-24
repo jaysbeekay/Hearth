@@ -204,24 +204,6 @@ export function formatDistance(km: number, region: string = DEFAULT_REGION): str
   return `${Math.round(km).toLocaleString(region)} km / ${Math.round(miles).toLocaleString(region)} mi`;
 }
 
-/**
- * Days from `today` (a `YYYY-MM-DD` calendar day: the household's, from
- * getHouseholdToday) to a stored calendar date; negative once passed.
- *
- * #394 — a calendar date is stored at UTC midnight, so its day is its UTC
- * date. Reading it in local time made every count a day short on a server
- * west of UTC, where UTC midnight is still the previous evening.
- */
-export function daysUntil(date: Date | string | null | undefined, today: string): number | null {
-  if (!date) return null;
-  const target = typeof date === "string" ? new Date(date) : date;
-  if (Number.isNaN(target.getTime())) return null;
-  const startOfTarget = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
-  const startOfToday = Date.parse(`${today}T00:00:00Z`);
-  if (Number.isNaN(startOfToday)) return null;
-  return Math.round((startOfTarget - startOfToday) / 86_400_000);
-}
-
 export const CATEGORY_LABELS: Record<string, string> = {
   RENTAL: "Rental",
   CAR_INSURANCE: "Car insurance",

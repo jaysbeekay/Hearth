@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { createClient, type InValue } from "@libsql/client";
-import { ADMIN_EMAIL, DATABASE_URL, FIXTURES_FILE, type Fixtures } from "./env";
+import type { InValue } from "@libsql/client";
+import { openTestDb } from "./db";
+import { ADMIN_EMAIL, FIXTURES_FILE, type Fixtures } from "./env";
 
 // One record of every kind, written straight to the database, and the path of
 // every signed-in page, for checks that have to look at all of them. Items
@@ -11,7 +12,7 @@ const DAY = 86_400_000;
 const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 
 export async function seedEveryPage(): Promise<string[]> {
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   const now = new Date().toISOString();
   const insert = async (table: string, row: Record<string, InValue>) => {
     const values: Record<string, InValue> = { id: randomUUID(), ...row };

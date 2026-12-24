@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { createClient, type InStatement } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import type { InStatement } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -61,7 +62,7 @@ const TABLES = ["notification_logs", "rental_agreements", "properties", "vehicle
 for (const width of [320, 390, 1280]) {
   test(`every Needs attention row keeps its buttons inside its card at ${width}px (#897)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const db = createClient({ url: DATABASE_URL });
+    const db = openTestDb();
     try {
       const { rows } = await db.execute("SELECT id FROM users LIMIT 1");
       await db.batch(records(String(rows[0].id)), "write");

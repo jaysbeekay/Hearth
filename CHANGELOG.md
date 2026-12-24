@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
 - **Phone app: optional app lock in standalone mode** (#841). Turn it on in
   Settings to have Hearth ask for your face, fingerprint or phone's passcode
   when it opens, and again after a minute in the background. While it is on,
@@ -41,6 +46,18 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **AI document extraction is asked more often** (#798). If you've set up an AI
+  provider, a scan is now also sent to it when a contract, warranty or lease has
+  no end date, or a warranty has no description, not only when fewer than two
+  details were found. This sends more documents and can cost more; Household
+  settings → AI & privacy lists exactly when. Details printed next to a clear
+  label are kept over the AI's. A local Ollama server is asked in the same
+  cases. Nothing is sent without a provider.
+- **The privacy policy is linked in the apps and up to date** (#834). You can
+  open it from Help, and in the phone app from the first screen, the purchase
+  screen and Help. It now covers standalone mode, purchases, scanning,
+  imports from AI tools, how long data is kept and how to delete it, and says
+  who to contact.
 - **The calendar feed shows the same events as Upcoming** (#674). It now
   includes Vehicle service records of every type (repairs, modifications and
   purchase documents too), past ones included, as it already did for a
@@ -48,6 +65,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   lease end has one event, the Contract's, instead of two on the same day.
   Everything else in the feed is unchanged, and events your calendar already
   has are updated in place.
+- **The MCP server and the Assistant report Due entries for products and
+  vehicles** (#674), as they already did for contracts. `list_products` and
+  `list_vehicles` now give each record's `state` and its `due` entries (field,
+  date, days left, state and label). These replace `daysUntilWarrantyEnd`,
+  `daysUntilRegoExpiry`, `daysUntilInsuranceExpiry` and
+  `daysUntilNextServiceDue`, so an MCP client that reads those fields needs
+  updating. A date that a linked Contract covers has no entry on the Vehicle;
+  the Contract reports it. Vehicles are listed newest first.
 - **First-run setup asks for your currency** (#808), instead of assuming
   Australian dollars. It suggests the one for your browser's region, and
   saves your choice for the household and for you. Existing households keep
@@ -181,6 +206,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   If you turned your own reminder emails off, you aren't warned:
   "Turn on reminders" just says "Reminders are off for you", with a link to
   turn them on.
+- **The current tenant is the one on the latest lease** (#880). If you entered
+  an older tenancy after the running one, the MCP server and the Assistant
+  named the past tenant, and the Tenancy page marked that lease as Current. In
+  the phone app without a server, a property's page could show the lease that
+  ends first. All of them now go by the lease that started latest, and show no
+  current tenant for a Property that is Archived or that you don't rent out.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

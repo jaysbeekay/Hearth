@@ -351,3 +351,19 @@ test("Try again can't be tapped twice while it is checking", async ({ page }) =>
   await expect(page.locator("#paywall-price")).toContainText("$9.99");
   await expect(retry).toBeEnabled();
 });
+
+// #834: an ordinary link out of the app, which Capacitor hands to the phone's
+// browser on both platforms.
+test("the first screen and the paywall link to the privacy policy", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.goto(shellUrl);
+  for (const screen of ["#mode-screen", "#paywall-screen"]) {
+    if (screen === "#paywall-screen") await page.getByRole("button", { name: "Use on this device" }).click();
+    const link = page.locator(screen).getByRole("link", { name: "Privacy policy" });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md");
+    await expect(link).toHaveAttribute("target", "_blank");
+    expect(await tooSmallHitAreas(page), screen).toEqual([]);
+    expect(await axeViolations(page), screen).toEqual([]);
+  }
+});

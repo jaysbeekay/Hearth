@@ -9,19 +9,19 @@
 // language model.
 //
 // Whether anything is Due comes from the Due policy (duePolicy.ts, ADR
-// 0002), counted in the household's day: the queries below only narrow
-// candidates roughly, then ask the policy.
+// 0002), counted in the household's day, through the Due record loader
+// (loadDueRecords.ts, #674) wherever a query is about what's Due.
 import { prisma } from "@/lib/prisma";
-import { CATEGORY_LABELS, daysUntil, formatPropertyAddress, monthlyEquivalent } from "@/lib/utils";
-import { getDueContext, getHouseholdCurrency, getHouseholdToday } from "@/lib/appSettings";
+import { CATEGORY_LABELS, formatPropertyAddress, monthlyEquivalent } from "@/lib/utils";
+import { getDueContext, getHouseholdCurrency } from "@/lib/appSettings";
 import { roundMoney } from "@/lib/currencies";
 import { currencyCodeSchema, isCurrencyCode } from "@/lib/currencyCodes";
 import { calendarDayOf, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
-import { COVERING_CONTRACTS, withVehicleCovers } from "@/lib/covers";
-import { contractDue, currentTenancy, tenancyDue, LIVE_TENANCY_AGREEMENTS, vehicleDue, warrantyDue } from "@/lib/dueRecords";
+import { withVehicleCovers } from "@/lib/covers";
+import { contractDue, currentTenancy, warrantyDue } from "@/lib/dueRecords";
+import { loadDueRecords, type DueRecordKind, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { getFxRateMap, refreshFxRates } from "@/lib/fx";
-import type { ModuleKey } from "@/lib/modules/registry";
 import type { CONTRACT_CATEGORIES, CONTRACT_STATUSES } from "@/lib/validation/contract";
 
 export function iso(date: Date | null | undefined): string | null {
@@ -29,7 +29,7 @@ export function iso(date: Date | null | undefined): string | null {
 }
 
 export async function queryProducts(query?: string) {
-  const today = await getHouseholdToday();
+  const ctx = await getDueContext();
   const products = await prisma.product.findMany({
     where: {
       deletedAt: null,
@@ -55,14 +55,15 @@ export async function queryProducts(query?: string) {
       price: true,
       currency: true,
       notes: true,
+      reminderDaysBefore: true,
     },
     orderBy: { warrantyEndDate: "asc" },
   });
-  return products.map((p) => ({
+  return products.map(({ reminderDaysBefore, ...p }) => ({
     ...p,
     purchaseDate: iso(p.purchaseDate),
     warrantyEndDate: iso(p.warrantyEndDate),
-    daysUntilWarrantyEnd: daysUntil(p.warrantyEndDate, today),
+    ...dueJson(warrantyDue({ warrantyEndDate: p.warrantyEndDate, reminderDaysBefore }, ctx)),
   }));
 }
 
@@ -95,37 +96,18 @@ export async function queryTrips(upcomingOnly?: boolean) {
 }
 
 export async function queryVehicles(attentionOnly?: boolean) {
-  const today = await getHouseholdToday();
-  const vehicles = await prisma.vehicle.findMany({
-    where: { deletedAt: null, archivedAt: null },
-    select: {
-      id: true,
-      label: true,
-      make: true,
-      model: true,
-      year: true,
-      licensePlate: true,
-      regoExpiry: true,
-      insuranceExpiry: true,
-      nextServiceDue: true,
-      notes: true,
-      archivedAt: true,
-      reminderDaysBefore: true,
-      contracts: COVERING_CONTRACTS,
-    },
-  });
-  const ctx = await getDueContext();
+  const { records } = await loadDueRecords({ kinds: ["vehicle"] });
   // #456 - a Covering Contract supplies the rego or insurance date, so these
   // tools report the same date the Vehicle page does, and which Contract.
-  const dueIds = new Set(vehicles.filter((raw) => vehicleDue(raw, ctx).some(isDue)).map((v) => v.id));
-  const withDays = vehicles.map((raw) => {
-    const { covers, regoExpiry, insuranceExpiry, nextServiceDue, ...v } = withVehicleCovers(raw);
+  const vehicles = records.flatMap((loaded) => {
+    if (loaded.kind !== "vehicle") return [];
+    const { covers, regoExpiry, insuranceExpiry, nextServiceDue, ...v } = withVehicleCovers(loaded.row);
     const coveredBy = (field: "regoExpiry" | "insuranceExpiry") => {
       const cover = covers.find((c) => c.field === field);
       return cover ? { contractId: cover.contract.id, title: cover.contract.title } : null;
     };
     return {
-      needsAttention: dueIds.has(v.id),
+      needsAttention: loaded.entries.some(isDue),
       id: v.id,
       label: v.label,
       make: v.make,
@@ -138,15 +120,13 @@ export async function queryVehicles(attentionOnly?: boolean) {
       nextServiceDue: iso(nextServiceDue),
       regoCoveredBy: coveredBy("regoExpiry"),
       insuranceCoveredBy: coveredBy("insuranceExpiry"),
-      daysUntilRegoExpiry: daysUntil(regoExpiry, today),
-      daysUntilInsuranceExpiry: daysUntil(insuranceExpiry, today),
-      daysUntilNextServiceDue: daysUntil(nextServiceDue, today),
+      ...dueJson(loaded.entries),
     };
   });
-  if (!attentionOnly) return withDays;
+  if (!attentionOnly) return vehicles;
   // The same Due policy whatsDue and Needs attention use: a date that has passed
   // or is inside the Vehicle's window, and never a Covered date (the Contract's to report).
-  return withDays.filter((v) => v.needsAttention);
+  return vehicles.filter((v) => v.needsAttention);
 }
 
 export async function queryProperties() {
@@ -161,13 +141,12 @@ export async function queryProperties() {
       postcode: true,
       country: true,
       isRented: true,
+      archivedAt: true,
       occupancyStatus: true,
       notes: true,
       rentalAgreements: {
         where: { deletedAt: null },
-        select: { tenantName: true, weeklyRent: true, leaseEnd: true },
-        orderBy: { createdAt: "desc" },
-        take: 1,
+        select: { tenantName: true, weeklyRent: true, leaseStart: true, leaseEnd: true, createdAt: true, deletedAt: true },
       },
       valuations: {
         where: { deletedAt: null },
@@ -177,19 +156,17 @@ export async function queryProperties() {
       },
     },
   });
-  return properties.map((p) => ({
+  // The latest lease, not the latest entered, and none unless it's rented (#880).
+  const withTenancy = properties.map((p) => ({ p, tenancy: currentTenancy(p) }));
+  return withTenancy.map(({ p, tenancy }) => ({
     id: p.id,
     label: p.label,
     address: formatPropertyAddress(p) || null,
     isRented: p.isRented,
     occupancyStatus: p.occupancyStatus,
     notes: p.notes,
-    currentTenant: p.rentalAgreements[0]
-      ? {
-          tenantName: p.rentalAgreements[0].tenantName,
-          weeklyRent: p.rentalAgreements[0].weeklyRent,
-          leaseEnd: iso(p.rentalAgreements[0].leaseEnd),
-        }
+    currentTenant: tenancy
+      ? { tenantName: tenancy.tenantName, weeklyRent: tenancy.weeklyRent, leaseEnd: iso(tenancy.leaseEnd) }
       : null,
     latestValuation: p.valuations[0]
       ? {
@@ -276,6 +253,14 @@ function dueEntryJson(entry: DueEntry): DueEntryJson {
   return { field: entry.field, date: entry.date, daysLeft: entry.daysLeft, state: entry.state, label: entry.label };
 }
 
+/**
+ * A record's Due entries as the tools return them, most pressing first, and
+ * `state`: the first one's state, or null when it has none.
+ */
+function dueJson(entries: DueEntry[]) {
+  return { state: entries[0]?.state ?? null, due: entries.map(dueEntryJson) };
+}
+
 interface ContractRow {
   startDate: Date | null;
   endDate: Date | null;
@@ -296,7 +281,6 @@ interface ContractRow {
  * state (null when it has none: Cancelled, or no end date).
  */
 export function serializeContract<T extends ContractRow>(contract: T, ctx: DueContext) {
-  const entries = contractDue(contract, ctx);
   return {
     ...contract,
     // Calendar dates as their day (YYYY-MM-DD), like the Due entries;
@@ -305,8 +289,7 @@ export function serializeContract<T extends ContractRow>(contract: T, ctx: DueCo
     endDate: calendarDayOf(contract.endDate),
     createdAt: contract.createdAt.toISOString(),
     updatedAt: contract.updatedAt.toISOString(),
-    state: entries[0]?.state ?? null,
-    due: entries.map(dueEntryJson),
+    ...dueJson(contractDue(contract, ctx)),
     // In the Contract's own currency; spendSummary converts.
     estimatedMonthlySpend: roundMoney(monthlyEquivalent(contract.cost, contract.billingFrequency), contract.currency),
   };
@@ -432,22 +415,18 @@ function datedWithin(entry: DueEntry, horizon: number): boolean {
  * the notice deadline while it's ahead, then the end date (Due policy).
  */
 export async function upcomingRenewals(withinDays: number = DEFAULT_DUE_HORIZON_DAYS) {
-  const [ctx, contracts] = await Promise.all([
-    getDueContext(),
-    // Rough narrowing only (ADR 0002): the policy decides.
-    prisma.contract.findMany({
-      where: { deletedAt: null, status: { not: "CANCELLED" }, endDate: { not: null } },
-      select: CONTRACT_SELECT,
-    }),
-  ]);
-  const upcoming: { daysLeft: number; contract: ReturnType<typeof serializeContract<(typeof contracts)[number]>> }[] = [];
-  for (const row of contracts) {
-    const entry = contractDue(row, ctx).find((e) => datedWithin(e, withinDays));
-    if (entry) upcoming.push({ daysLeft: entry.daysLeft, contract: serializeContract(row, ctx) });
+  const { context, records } = await loadDueRecords({ kinds: ["contract"] });
+  const daysLeft = new Map<string, number>();
+  for (const { id, entries } of records) {
+    const entry = entries.find((e) => datedWithin(e, withinDays));
+    if (entry) daysLeft.set(id, entry.daysLeft);
   }
-  return upcoming
-    .sort((a, b) => a.daysLeft - b.daysLeft || a.contract.title.localeCompare(b.contract.title))
-    .map((u) => u.contract);
+  // Read again through the allowlist: the loaded rows are whole Contracts.
+  const contracts = await prisma.contract.findMany({ where: { id: { in: [...daysLeft.keys()] } }, select: CONTRACT_SELECT });
+  const order = (id: string) => daysLeft.get(id) ?? 0;
+  return contracts
+    .sort((a, b) => order(a.id) - order(b.id) || a.title.localeCompare(b.title))
+    .map((c) => serializeContract(c, context));
 }
 
 const CATEGORY_LABEL_MAP = new Map(Object.entries(CATEGORY_LABELS));
@@ -497,13 +476,25 @@ export async function spendSummary(currency: string) {
 
 // ─── What's due ───────────────────────────────────────────────────────────────
 
-export type DueItemKind = "contract" | "warranty" | "vehicle" | "tenancy";
-
 export interface DueItem extends DueEntryJson {
-  kind: DueItemKind;
+  kind: DueRecordKind;
   /** The record's id: the Contract, the Item's product, the Vehicle, or the Tenancy's Property. */
   id: string;
   title: string;
+}
+
+/** What a Due item is called, and the record its id names. */
+function dueItemOwner(loaded: LoadedDueRecord): Pick<DueItem, "kind" | "id" | "title"> {
+  switch (loaded.kind) {
+    case "contract":
+      return { kind: loaded.kind, id: loaded.id, title: loaded.row.title };
+    case "warranty":
+      return { kind: loaded.kind, id: loaded.id, title: loaded.row.description };
+    case "vehicle":
+      return { kind: loaded.kind, id: loaded.id, title: loaded.row.label };
+    case "tenancy":
+      return { kind: loaded.kind, id: loaded.row.propertyId, title: loaded.row.propertyLabel };
+  }
 }
 
 /**
@@ -512,61 +503,13 @@ export interface DueItem extends DueEntryJson {
  * enabled and Tenancy lease ends while Home is, each with the state the Due
  * policy gives it (the same as Needs attention).
  */
-export async function whatsDue(enabledModules: Set<ModuleKey>, withinDays: number = DEFAULT_DUE_HORIZON_DAYS) {
-  const [ctx, contracts, products, vehicles, properties] = await Promise.all([
-    getDueContext(),
-    prisma.contract.findMany({
-      where: { deletedAt: null, status: { not: "CANCELLED" }, endDate: { not: null } },
-      select: {
-        id: true,
-        title: true,
-        endDate: true,
-        noticePeriodDays: true,
-        renewalType: true,
-        status: true,
-        reminderDaysBefore: true,
-      },
-    }),
-    prisma.product.findMany({
-      where: { deletedAt: null, warrantyEndDate: { not: null } },
-      select: { id: true, description: true, warrantyEndDate: true, reminderDaysBefore: true },
-    }),
-    enabledModules.has("VEHICLES")
-      ? prisma.vehicle.findMany({
-          where: { deletedAt: null, archivedAt: null },
-          select: {
-            id: true,
-            label: true,
-            regoExpiry: true,
-            insuranceExpiry: true,
-            archivedAt: true,
-            nextServiceDue: true,
-            reminderDaysBefore: true,
-            contracts: COVERING_CONTRACTS,
-          },
-        })
-      : [],
-    enabledModules.has("HOME")
-      ? prisma.property.findMany({
-          where: { deletedAt: null, archivedAt: null, isRented: true },
-          select: { id: true, label: true, isRented: true, archivedAt: true, rentalAgreements: LIVE_TENANCY_AGREEMENTS },
-        })
-      : [],
-  ]);
-
-  const items: DueItem[] = [];
-  const add = (kind: DueItemKind, id: string, title: string, entries: DueEntry[]) => {
-    for (const entry of entries) {
-      if (dueWithin(entry, withinDays)) items.push({ kind, id, title, ...dueEntryJson(entry) });
-    }
-  };
-  for (const c of contracts) add("contract", c.id, c.title, contractDue(c, ctx));
-  for (const p of products) add("warranty", p.id, p.description, warrantyDue(p, ctx));
-  for (const v of vehicles) add("vehicle", v.id, v.label, vehicleDue(v, ctx));
-  for (const property of properties) {
-    const tenancy = currentTenancy(property);
-    if (tenancy) add("tenancy", property.id, property.label, tenancyDue(tenancy, ctx));
-  }
+export async function whatsDue(withinDays: number = DEFAULT_DUE_HORIZON_DAYS) {
+  const { records } = await loadDueRecords();
+  const items: DueItem[] = records.flatMap((loaded) =>
+    loaded.entries
+      .filter((entry) => dueWithin(entry, withinDays))
+      .map((entry) => ({ ...dueItemOwner(loaded), ...dueEntryJson(entry) })),
+  );
   return items.sort(
     (a, b) => a.daysLeft - b.daysLeft || a.title.localeCompare(b.title) || a.field.localeCompare(b.field),
   );
@@ -583,6 +526,9 @@ const CONTRACT_SHAPE =
   "manual-renewal Contract, still Due until renewed or Cancelled), ended (a fixed-term Contract " +
   "past its end date; never Due), needs-new-end-date (an auto-renewing Contract past its end date, " +
   "which carried on into its next Term). A Cancelled Contract has no Due entries.";
+
+const DUE_SHAPE =
+  "`due`: its Due entries (field, date, daysLeft, state, label), and `state`, its most pressing entry's state";
 
 export const TOOL_DESCRIPTIONS = {
   listContracts:
@@ -615,4 +561,14 @@ export const TOOL_DESCRIPTIONS = {
     "overdue (an Expired Contract, a passed Vehicle date). Dates not yet in their due-soon window, an " +
     "auto-renewing Contract's renewal date, Ended Contracts, Lapsed Warranties and Cancelled Contracts " +
     "are never Due, so they are not listed, and neither are Archived Vehicles and Properties.",
+  listProducts:
+    "List tracked products/purchases and their warranty status, optionally filtered by a search term over " +
+    `description/manufacturer/model/vendor. Each has ${DUE_SHAPE}: later, due-soon or lapsed (the Warranty has ended; ` +
+    "never Due), or null with no warranty end date.",
+  listVehicles:
+    "List vehicles with their registration, insurance and next service dates, optionally only ones needing " +
+    `attention (a date that is due soon or has passed). Each has ${DUE_SHAPE}: later, due-soon or overdue, or null ` +
+    "with none. When regoCoveredBy or insuranceCoveredBy is set, regoExpiry or insuranceExpiry is that linked " +
+    "Contract's end date and has no entry here: use get_contract with its contractId for the days left and state. " +
+    "Newest vehicle first. Archived vehicles (no longer owned) are left out.",
 } as const;
