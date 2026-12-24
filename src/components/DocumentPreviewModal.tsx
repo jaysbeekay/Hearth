@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { getOfflineDocument } from "@/lib/offlineDocuments";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
@@ -39,6 +39,9 @@ export function DocumentPreviewModal({
   // Online, a PDF is framed straight from its own URL (inlineView.ts):
   // Safari won't draw one from a blob: URL under the app's CSP.
   const framesUrl = online && isPdf && !doc.file;
+  // A picked PDF has only a blob: URL, which Safari (and every iPhone
+  // browser) leaves blank in a frame. It opens in a tab there.
+  const blankInFrame = isPdf && Boolean(doc.file) && navigator.vendor.startsWith("Apple");
   const [frameReady, setFrameReady] = useState(false);
 
   useEffect(() => {
@@ -53,8 +56,6 @@ export function DocumentPreviewModal({
       setObjectUrl(null);
 
       // A picked file is already here, with no stored copy to frame yet.
-      // Only a photo is passed: Safari won't draw a PDF from a blob: URL
-      // (inlineView.ts), so Upload doesn't offer one (ImportClient.tsx).
       if (doc.file) {
         url = URL.createObjectURL(doc.file);
         setObjectUrl(url);
@@ -165,6 +166,14 @@ export function DocumentPreviewModal({
             />
           ) : !objectUrl ? (
             <p className="text-sm text-muted">Loading preview…</p>
+          ) : blankInFrame ? (
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-muted">This browser can&apos;t show a PDF here before it&apos;s saved.</p>
+              <a href={objectUrl} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+                <ExternalLink size={16} aria-hidden />
+                Open in a new tab
+              </a>
+            </div>
           ) : isPdf ? (
             // #229 — <embed type="application/pdf"> is blocked by the app's
             // CSP (object-src 'none', deliberate). Offline, or with the
