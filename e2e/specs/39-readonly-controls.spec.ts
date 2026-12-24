@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto";
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 import { stubPushManager } from "../pushStub";
 
 // #400 — role gates actions, not visibility. A READONLY member sees every
@@ -117,10 +118,7 @@ test.describe("read-only member (#400)", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
-    db = createClient({ url: DATABASE_URL });
-    // The app server writes to the same file; wait out its locks instead of
-    // failing with SQLITE_BUSY (seen in CI on #429).
-    await db.execute("PRAGMA busy_timeout = 5000");
+    db = openTestDb();
     await db.execute("PRAGMA foreign_keys = ON");
     // A leftover account from an aborted run would make the create below
     // fail; clear it so that create can be held to succeeding.
