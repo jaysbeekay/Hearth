@@ -21,7 +21,7 @@ export default async function ItemsPage() {
   ]);
   // A <div>: the app layout already provides <main id="main"> (#445 review).
   return <div className="mx-auto max-w-3xl space-y-6 p-6">
-    <header className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-medium">Items</h1><p className="text-muted">What your household owns</p></div>
+    <header className="flex items-start justify-between gap-4"><h1 className="text-2xl font-medium">Items</h1>
       {inventoryEnabled && canWrite(session) && <Link href="/items/new" className={buttonClass("secondary")}>Add item</Link>}
     </header>
     {items.length === 0 ? <p>No items yet.</p> : <ul className="divide-y rounded-lg border">

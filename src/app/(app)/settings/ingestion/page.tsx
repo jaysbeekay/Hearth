@@ -39,7 +39,6 @@ export default async function IngestionSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.ingestion)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.ingestion.label}</h1>
-        
       </div>
 
       <SaveChangesGroup>

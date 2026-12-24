@@ -43,7 +43,6 @@ export default async function IntegrationsSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.integrations)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.integrations.label}</h1>
-        
       </div>
 
       <SaveChangesGroup>

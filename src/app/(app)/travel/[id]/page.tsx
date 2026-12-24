@@ -195,7 +195,7 @@ export default async function TripDetailPage({
 
         {displaySegments.length === 0 ? (
           <p className={emptyStateClass()}>
-            No segments yet. Add a flight, lodging, or activity to build the itinerary.
+            No segments yet. Add one to build the itinerary.
           </p>
         ) : (
           <div className="space-y-3">

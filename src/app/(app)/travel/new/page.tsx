@@ -20,7 +20,7 @@ export default async function NewTripPage() {
       <div>
         <h1 className="text-2xl font-medium">Add a trip</h1>
         <p className="text-sm text-muted">
-          Save the trip, then add its bookings to it.
+          Save the trip, then add its flights and stays.
         </p>
       </div>
       <Card>

@@ -25,8 +25,8 @@ export default async function ModulesPage() {
       <BackLink {...settingsBackLink(SETTINGS_ROUTES.modules)} />
       <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.modules.label}</h1>
       <p className="text-sm text-muted">
-        Turning a module off hides it from navigation and keeps its data. Records in every module are visible to your whole household, not
-        just the person who added them.
+        Turning a module off hides it from navigation and keeps its data. Records in every module
+        are visible to your whole household, not just the person who added them.
       </p>
 
       <Card as="section">

@@ -43,8 +43,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **Less brochure copy** (#946, part 3). The sign-in page says "Sign in to
   Hearth" instead of "Welcome back". Subtitles that restated the page title
-  are gone (Dashboard, Add a contract, Add a warranty, Add property, Add
-  vehicle, and the Ingestion, Integrations and Reminders settings pages), the
+  are gone (Dashboard, Add a contract, Add a warranty, Add a property,
+  Add a vehicle, and the Ingestion, Integrations and Reminders settings pages), the
   upload cards say "Upload an invoice to fill in the details" instead of
   "Save time: …", and the Modules, Security log, Passkeys, Upload documents
   and Assistant intros are shorter. In Needs attention, the Housekeeping list

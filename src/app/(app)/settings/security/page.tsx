@@ -85,8 +85,8 @@ export default async function SecurityLogPage() {
       <BackLink {...settingsBackLink(SETTINGS_ROUTES.security)} />
       <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.security.label}</h1>
       <p className="text-sm text-muted">
-        The latest 100 sign-in, password, role and sharing events for the household, and the latest
-        100 confirmations of auto-filled details.
+        The latest 100 security events for the household, and the latest 100 confirmations of
+        auto-filled details.
       </p>
 
       {/* #740 — read from memory, so it shows even when the database that
