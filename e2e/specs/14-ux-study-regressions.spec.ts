@@ -104,7 +104,7 @@ test("the No document filter chip on the Contracts list filters correctly", asyn
   await page.getByRole("button", { name: "No document" }).click();
   await page.waitForURL(/noDocument=1/);
 
-  await expect(page.getByText("Filter Regression - Missing Document")).toBeVisible();
+  await expect(page.getByText("Filter Regression - Missing Document").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Filter Regression - Has Document")).toHaveCount(0);
 });
 
