@@ -1317,6 +1317,26 @@ RevenueCat; connected mode is free. Store products, the RevenueCat project,
 where the public SDK keys go, sandbox testing and key rotation are covered in
 [`docs/mobile/revenuecat.md`](docs/mobile/revenuecat.md).
 
+## Mobile app: app lock
+
+Standalone mode has an optional app lock (Settings → App lock, off by
+default). Hearth then asks for Face ID, a fingerprint or the phone's passcode
+when it opens and after a minute in the background, and the app switcher shows
+a plain cover. On Android 12 and older this also blocks screenshots of Hearth.
+
+- It hides the screens. It doesn't add encryption: records are encrypted on
+  the phone with or without it.
+- Reminder notifications still name the record; how much of them shows on the
+  phone's lock screen is set in the phone's own settings.
+- "What's due in Hearth" only says that Hearth is locked, even just after you
+  unlocked it (see below).
+- If the phone's passcode is removed, Hearth opens without asking and says so,
+  and locks again once a passcode is set.
+- Connected mode isn't covered.
+
+The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
+`ios-shell/www/app.js`.
+
 ## Mobile app: Siri and Shortcuts (iOS)
 
 The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the
@@ -1331,15 +1351,16 @@ Shortcuts app and work from Siri as soon as the app is installed:
 **"What's due in Hearth"** answers without opening the app, in standalone
 mode: what's overdue, then what's due in the next 30 days, up to five by name.
 The phone has to be unlocked. In connected mode it says to ask for "Show
-what's due in Hearth" instead.
+what's due in Hearth" instead. While app lock is on it only says "Hearth is
+locked. Open Hearth to see what's due.", and the file below isn't kept.
 
 The answer comes from a small file the app writes whenever it opens or a
 record changes, with one answer per day for the next month. A day or more
 after that, the answer says when it was last updated; after a month it asks
 you to open Hearth. The file holds record titles and dates outside the
 encrypted database, so iOS keeps it encrypted while the phone is locked, it is
-left out of iPhone backups, and it is deleted when you leave standalone mode
-or restore a backup. It stays in the app's own storage: no App Group is needed.
+left out of iPhone backups, and it is deleted when you leave standalone mode,
+restore a backup or turn on app lock. It stays in the app's own storage: no App Group is needed.
 
 English only. The other shortcuts only open a screen: they never read, say or
 save household data. If the app isn't ready for it (still on the mode picker,

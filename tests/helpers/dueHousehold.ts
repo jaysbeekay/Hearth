@@ -75,5 +75,29 @@ export async function seedDueHousehold() {
       { id: "sold-tenancy", propertyId: "sold-house", tenantName: "Lee", weeklyRent: 600, leaseEnd: day("2026-11-10") },
     ],
   });
+  // The timeline's other events, which are never Due.
+  await prisma.vehicleItem.createMany({
+    data: [
+      { id: "car-tyres", vehicleId: "car", type: "SERVICE", title: "New tyres", date: day("2026-11-09") },
+      { id: "car-receipt", vehicleId: "car", type: "PURCHASE", title: "Purchase receipt", date: day("2026-12-01") },
+      { id: "car-past", vehicleId: "car", type: "SERVICE", title: "Oil change", date: day("2026-09-01") },
+      { id: "sold-past", vehicleId: "sold", type: "SERVICE", title: "Sold car service", date: day("2026-11-09") },
+      { id: "car-binned", vehicleId: "car", type: "SERVICE", title: "Binned service", date: day("2026-11-09"), deletedAt: gone },
+    ],
+  });
+  await prisma.homeItem.createMany({
+    data: [
+      { id: "unit-gutters", propertyId: "unit", type: "MAINTENANCE", title: "Gutters", date: day("2026-11-13") },
+      { id: "unit-past", propertyId: "unit", type: "MAINTENANCE", title: "Paint", date: day("2026-08-01") },
+    ],
+  });
+  await prisma.trip.create({ data: { id: "trip", title: "Hobart", createdById } });
+  await prisma.tripSegment.createMany({
+    data: [
+      { id: "stay", tripId: "trip", type: "LODGING", title: "Hotel", startDate: day("2026-10-30"), endDate: day("2026-11-02") },
+      { id: "flight", tripId: "trip", type: "FLIGHT", title: "Flight home", startDate: day("2026-11-04") },
+      { id: "past-flight", tripId: "trip", type: "FLIGHT", title: "Flight out", startDate: day("2026-10-29"), endDate: day("2026-10-29") },
+    ],
+  });
   return { createdById };
 }

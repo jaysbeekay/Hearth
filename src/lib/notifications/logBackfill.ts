@@ -10,7 +10,7 @@
 // such as last year's rego, the cause of #382 — stays stale and lets the
 // new date's Reminders go out.
 //
-// It needs the notice rule and the old server-local day count, which
+// It needs the notice deadline and the old server-local day count, which
 // SQL can't express cleanly, so it runs in TypeScript the first time the
 // log is read after the upgrade (getNotificationLogsByOwner), before the
 // scheduler or the health card decide anything. An AppSetting marker makes
@@ -18,7 +18,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { isAppSettingSet, setAppSetting } from "@/lib/appSettings";
-import { addDays, daysBetween, householdDay, noticeApplies, serverTimeZone, type CalendarDay } from "@/lib/duePolicy";
+import { daysBetween, householdDay, noticeDeadline, serverTimeZone, type CalendarDay } from "@/lib/duePolicy";
 import { dateToDay, dayToDate } from "@/lib/notifications/reminderSchedule";
 
 const MARKER_KEY = "notifications.logDatesBackfilledAt";
@@ -109,7 +109,7 @@ export async function backfillNotificationLogDates(
         // was ahead (#351) and logged those rows with no field, so a row
         // sent while it was still counting to the deadline is a
         // notice-deadline Reminder.
-        const deadline = noticeApplies(c) ? addDays(end, -c.noticePeriodDays!) : null;
+        const deadline = noticeDeadline(c);
         target =
           deadline && daysLeft(deadline) >= 0
             ? { field: "noticeDeadline", date: deadline }
