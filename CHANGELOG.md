@@ -7,6 +7,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The web app looks more like Hearth** (#953). Sign-in and setup show the
+  Hearth flame and name, drawn from the app icon, which the sidebar and phone
+  header now use too. The "Modules" and "Tools" headings in the navigation
+  are gone, with a gap between the groups instead. Kinds, types and places
+  (ETF, Media, Living room, Latest, Admin only) are plain grey text rather
+  than pills, so pills mark states. AI settings has a chip icon instead of
+  sparkles. Wealth and Spending show the household's own currency as other
+  pages do ("$1,716,279.17"), and other currencies with their code.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

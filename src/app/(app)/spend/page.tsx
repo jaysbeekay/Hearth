@@ -5,6 +5,7 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import {
   monthlyEquivalent,
   formatCurrency,
+  mixedCurrencyOptions,
   formatDate,
   sumByYear,
   financialYearLabel,
@@ -20,6 +21,7 @@ import {
   timelineIsFlat,
 } from "@/lib/spend";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { refreshFxRates, getFxRateMap, convertAmount } from "@/lib/fx";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
@@ -37,9 +39,10 @@ export default async function SpendPage({
   const { view: rawView } = await searchParams;
   const view = rawView === "yearly" ? "yearly" : "monthly";
 
-  const [enabledModules, { preferredCurrency, region, dateFormat }] = await Promise.all([
+  const [enabledModules, { preferredCurrency, region, dateFormat }, householdCurrency] = await Promise.all([
     getEnabledModuleKeys(),
     getUserPreferences(),
+    getHouseholdCurrency(),
   ]);
 
   const [contracts, homeItems, vehicleItems] = await Promise.all([
@@ -171,13 +174,13 @@ export default async function SpendPage({
         <Card className="min-w-0">
           <p className="text-xs text-muted">Monthly recurring</p>
           <p className="mt-1 wrap-anywhere text-xl font-medium sm:text-2xl">
-            {formatCurrency(monthlyTotal, preferredCurrency, undefined, region, { showCode: true })}
+            {formatCurrency(monthlyTotal, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}
           </p>
         </Card>
         <Card className="min-w-0">
           <p className="text-xs text-muted">Next 12 months</p>
           <p className="mt-1 wrap-anywhere text-xl font-medium sm:text-2xl">
-            {formatCurrency(nextTwelveMonths, preferredCurrency, undefined, region, { showCode: true })}
+            {formatCurrency(nextTwelveMonths, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}
           </p>
           <p className="mt-1 text-xs text-muted">Contracts that don&apos;t auto-renew count up to their end date.</p>
         </Card>
@@ -186,7 +189,7 @@ export default async function SpendPage({
           <Card className="min-w-0">
             <p className="text-xs text-muted">Tax-deductible / mo</p>
             <p className="mt-1 wrap-anywhere text-xl font-medium sm:text-2xl">
-              {formatCurrency(taxDeductibleMonthly, preferredCurrency, undefined, region, { showCode: true })}
+              {formatCurrency(taxDeductibleMonthly, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}
             </p>
           </Card>
         )}
@@ -199,7 +202,7 @@ export default async function SpendPage({
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
             <span>
               {renewals.amount > 0 && (
-                <>+ {formatCurrency(renewals.amount, preferredCurrency, undefined, region, { showCode: true })} from </>
+                <>+ {formatCurrency(renewals.amount, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))} from </>
               )}
               {renewals.contracts.length === 1 ? "1 contract" : `${renewals.contracts.length} contracts`} ending within 12
               months <span className="text-muted">(renew manually)</span>
@@ -246,7 +249,7 @@ export default async function SpendPage({
                     />
                   </div>
                   <span className="w-28 shrink-0 text-right text-xs text-muted">
-                    {formatCurrency(bucket.monthlyTotal, preferredCurrency, undefined, region, { showCode: true })} ({pct.toFixed(0)}%)
+                    {formatCurrency(bucket.monthlyTotal, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))} ({pct.toFixed(0)}%)
                   </span>
                 </div>
               );
@@ -286,7 +289,7 @@ export default async function SpendPage({
           {flat ? (
             <p className="text-sm text-muted">
               No change {view === "yearly" ? "in the last 5 years" : "in the last 12 months"}: about{" "}
-              {formatCurrency(timeline[0]?.total ?? 0, preferredCurrency, undefined, region, { showCode: true })}{" "}
+              {formatCurrency(timeline[0]?.total ?? 0, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}{" "}
               {view === "yearly" ? "a year" : "a month"}. This chart only shows when contracts start or end.
             </p>
           ) : (
@@ -302,7 +305,7 @@ export default async function SpendPage({
                       />
                     </div>
                     <span className="w-20 shrink-0 text-xs text-muted">
-                      {formatCurrency(bucket.total, preferredCurrency, undefined, region, { showCode: true })}
+                      {formatCurrency(bucket.total, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}
                     </span>
                   </div>
                 ))
@@ -316,7 +319,7 @@ export default async function SpendPage({
                       />
                     </div>
                     <span className="w-20 shrink-0 text-xs text-muted">
-                      {formatCurrency(bucket.total, preferredCurrency, undefined, region, { showCode: true })}
+                      {formatCurrency(bucket.total, preferredCurrency, undefined, region, mixedCurrencyOptions(preferredCurrency, householdCurrency))}
                     </span>
                   </div>
                 ))}
@@ -353,18 +356,18 @@ export default async function SpendPage({
                     {homeActuals.length > 0 && (
                       <>
                         <td className="py-2 pl-4 text-right whitespace-nowrap">
-                          {row.home ? formatCurrency(row.home.amount, row.currency, undefined, region, { showCode: true }) : "—"}
+                          {row.home ? formatCurrency(row.home.amount, row.currency, undefined, region, mixedCurrencyOptions(row.currency, householdCurrency)) : "—"}
                         </td>
                         <td className="py-2 pl-4 text-right whitespace-nowrap">
                           {row.homeDeductible
-                            ? formatCurrency(row.homeDeductible.amount, row.currency, undefined, region, { showCode: true })
+                            ? formatCurrency(row.homeDeductible.amount, row.currency, undefined, region, mixedCurrencyOptions(row.currency, householdCurrency))
                             : "—"}
                         </td>
                       </>
                     )}
                     {vehicleActuals.length > 0 && (
                       <td className="py-2 pl-4 text-right whitespace-nowrap">
-                        {row.vehicle ? formatCurrency(row.vehicle.amount, row.currency, undefined, region, { showCode: true }) : "—"}
+                        {row.vehicle ? formatCurrency(row.vehicle.amount, row.currency, undefined, region, mixedCurrencyOptions(row.currency, householdCurrency)) : "—"}
                       </td>
                     )}
                   </tr>

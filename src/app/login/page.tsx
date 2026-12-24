@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { centeredPageClass } from "@/lib/ui";
+import { BrandLockup } from "@/components/BrandMark";
 
 export const metadata: Metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
@@ -55,7 +56,8 @@ export default async function LoginPage({
     <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-medium">Welcome back</h1>
+          <BrandLockup />
+          <h1 className="mt-4 text-2xl font-medium">Welcome back</h1>
           <p className="text-sm text-muted">Sign in to Hearth.</p>
         </div>
         {passwordChanged && (
