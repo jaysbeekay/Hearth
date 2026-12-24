@@ -55,6 +55,10 @@ function CoveredDate({ name, label, cover, manual }: { name: string; label: stri
   );
 }
 
+function UpdateNote({ children }: { children: string }) {
+  return <p className="mt-1 text-xs text-muted">{children}</p>;
+}
+
 export function VehicleForm({
   action,
   cancelHref,
@@ -87,7 +91,10 @@ export function VehicleForm({
   const insuranceCover = covers.find((c) => c.field === "insuranceExpiry");
 
   const router = useRouter();
-  const pendingOpId = useSearchParams().get("pendingOpId");
+  const searchParams = useSearchParams();
+  const pendingOpId = searchParams.get("pendingOpId");
+  // #936: a Needs attention button opens the form at the one date it is about.
+  const updating = searchParams.get("update");
   const [pendingOp, setPendingOp] = useState<QueuedOperation | null | undefined>(
     pendingOpId ? undefined : null,
   );
@@ -155,7 +162,9 @@ export function VehicleForm({
               name="regoExpiry"
               defaultValue={effectiveValues?.regoExpiry ?? toDateInputValue(vehicle?.regoExpiry)}
               className={inputClass}
+              autoFocus={updating === "regoExpiry"}
             />
+            {updating === "regoExpiry" && <UpdateNote>Renewed the registration? Set the new expiry date.</UpdateNote>}
           </Field>
         )}
 
@@ -175,7 +184,9 @@ export function VehicleForm({
                 effectiveValues?.insuranceExpiry ?? toDateInputValue(vehicle?.insuranceExpiry)
               }
               className={inputClass}
+              autoFocus={updating === "insuranceExpiry"}
             />
+            {updating === "insuranceExpiry" && <UpdateNote>Renewed the insurance? Set the new expiry date.</UpdateNote>}
           </Field>
         )}
 
@@ -187,7 +198,9 @@ export function VehicleForm({
               effectiveValues?.nextServiceDue ?? toDateInputValue(vehicle?.nextServiceDue)
             }
             className={inputClass}
+            autoFocus={updating === "nextServiceDue"}
           />
+          {updating === "nextServiceDue" && <UpdateNote>Service done? Set the next service date.</UpdateNote>}
         </Field>
       </div>
 
