@@ -56,7 +56,17 @@ test.describe("Documents filters on a phone (#944)", () => {
     await filters.click();
     await sheet.getByRole("link", { name: /^Contracts \(\d+\)$/ }).click();
     await page.waitForURL(/type=Contracts/);
-    await expect(main.getByRole("button", { name: /^Filters/ })).toHaveText(/Filters \(\d\)/);
+    // Choosing a chip leaves the sheet open, and both filters are counted.
+    await expect(sheet.getByRole("link", { name: /^Contracts \(\d+\)$/ })).toBeVisible();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(filters).toHaveText("Filters (2)");
+
+    // A "Belongs to" with nothing in it keeps the sheet open too: it is the way back.
+    await page.goto("/documents?type=NoSuchArea");
+    await filters.click();
+    await sheet.getByRole("link", { name: /^All \(\d+\)$/ }).click();
+    await page.waitForURL(/\/documents$/);
+    await expect(sheet).toBeVisible();
   });
 
   test("on a desktop the chips and selects stay on the page", async ({ page }) => {

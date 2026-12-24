@@ -11,7 +11,7 @@ import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { ListFilterSheet } from "@/components/ListFilterSheet";
 import { documentFileHref } from "@/lib/documents/kinds";
 
-import { humanFileSize } from "@/lib/utils";
+import { cn, humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
 import { buttonClass, emptyStateClass, selectClass, tapAreaClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
@@ -98,18 +98,10 @@ export function DocumentsExplorer({
     return sorted;
   }, [docs, query, sort, category]);
 
-  if (docs.length === 0) {
-    if (emptyMessage) {
-      return (
-        <div className="space-y-3">
-          {/* On a phone the chips live in the sheet, so an empty "Belongs to" still needs its way back. */}
-          {belongsTo && <ListFilterSheet active={belongsToActive ? 1 : 0}>{belongsTo}</ListFilterSheet>}
-          <p className={emptyStateClass()}>
-            {emptyMessage}
-          </p>
-        </div>
-      );
-    }
+  // An empty "Belongs to" (emptyMessage set) keeps the Filters button below:
+  // on a phone the chips live in its sheet, so it is the way back.
+  const empty = docs.length === 0;
+  if (empty && !emptyMessage) {
     return (
       <div className={emptyStateClass("flex flex-col items-center gap-3")}>
         <p className="text-sm text-muted">No documents uploaded yet.</p>
@@ -157,26 +149,36 @@ export function DocumentsExplorer({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 md:justify-between">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          // #252: docs is now one bounded, paginated page rather than the
-          // household's entire document history, so this only searches
-          // what's currently loaded — the global search bar (⌘K) covers
-          // every document regardless of page.
-          placeholder="Search this page by filename or record…"
-          className={`${inputClass} min-w-0 flex-1 md:max-w-xs`}
-        />
-        <ListFilterSheet active={(belongsToActive ? 1 : 0) + (category === "ALL" ? 0 : 1)}>
-          {belongsTo}
-          <div className="flex flex-col gap-2">{selects}</div>
-        </ListFilterSheet>
-        <div className="hidden flex-wrap gap-2 md:flex">{selects}</div>
+      {/* One sheet at one place in the tree whether or not the chosen "Belongs
+          to" has documents, so choosing a chip in it never closes it. */}
+      <div className={cn("flex items-center gap-2 md:justify-between", empty && "md:hidden")}>
+        {!empty && (
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            // #252: docs is now one bounded, paginated page rather than the
+            // household's entire document history, so this only searches
+            // what's currently loaded — the global search bar (⌘K) covers
+            // every document regardless of page.
+            placeholder="Search this page by filename or record…"
+            className={`${inputClass} min-w-0 flex-1 md:max-w-xs`}
+          />
+        )}
+        {(belongsTo || !empty) && (
+          <ListFilterSheet active={(belongsToActive ? 1 : 0) + (!empty && category !== "ALL" ? 1 : 0)}>
+            {belongsTo}
+            {!empty && <div className="flex flex-col gap-2">{selects}</div>}
+          </ListFilterSheet>
+        )}
+        {!empty && <div className="hidden flex-wrap gap-2 md:flex">{selects}</div>}
       </div>
 
-      {visible.length === 0 ? (
+      {empty ? (
+        <p className={emptyStateClass()}>
+          {emptyMessage}
+        </p>
+      ) : visible.length === 0 ? (
         <p className={emptyStateClass()}>
           No documents match the selected filters.
         </p>
