@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
 - **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
   "What's due in Hearth" now says what's overdue and due in the next 30 days
   without opening the app, once the phone is unlocked. In connected mode it
