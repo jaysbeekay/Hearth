@@ -133,7 +133,7 @@ Hearth.
 | Push by ntfy | The record's name and dates | Your chosen [ntfy](https://ntfy.sh) server |
 | Webhooks | The record's name, provider or manufacturer, and dates | Addresses you set |
 | Document auto-fill with Ollama | The document's text, or the photo | Your Ollama server |
-| Document auto-fill with your own AI key | The whole document or photo | The provider you choose: Anthropic, Google, OpenAI or OpenRouter |
+| Document auto-fill with your own AI key | The whole document or photo, when Hearth's own rules miss an important detail (Household settings lists which) | The provider you choose: Anthropic, Google, OpenAI or OpenRouter |
 | Assistant | Your messages, and the household records needed to answer them | The provider you choose, or your Ollama server |
 | Barcode lookup | The barcode's number | [UPCitemdb](https://www.upcitemdb.com) |
 | Property address lookup | The address you type | [OpenStreetMap Nominatim](https://nominatim.org) |

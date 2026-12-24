@@ -5,6 +5,7 @@ import {
   findCost,
   findLabeledDate,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, SERVICE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
@@ -32,7 +33,7 @@ function findVehicleItemType(text: string): string | undefined {
   return undefined;
 }
 
-function heuristicExtract(text: string): ExtractedVehicleItemFields {
+export function heuristicExtract(text: string): ExtractedVehicleItemFields {
   return {
     type: findVehicleItemType(text),
     provider: findCompanyLine(text),
@@ -91,7 +92,11 @@ async function byokExtract(
   return whitelistFields(parsed, FIELD_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedVehicleItemFields> = {
+  date: SERVICE_DATE_LABEL,
+  cost: TOTAL_LABEL,
+};
 
 export async function extractVehicleItemFields(
   text: string,
@@ -100,14 +105,14 @@ export async function extractVehicleItemFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.SERVICE)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: mergeAiFields(text, heuristic, byok, CLEAR_LABELS), source: "byok" };
     }
   }
 
@@ -115,7 +120,7 @@ export async function extractVehicleItemFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: mergeAiFields(text, heuristic, llm, CLEAR_LABELS), source: "llm" };
     }
   }
 

@@ -46,6 +46,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **AI document extraction is asked more often** (#798). If you've set up an AI
+  provider, a scan is now also sent to it when a contract, warranty or lease has
+  no end date, or a warranty has no description, not only when fewer than two
+  details were found. This sends more documents and can cost more; Household
+  settings → AI & privacy lists exactly when. Details printed next to a clear
+  label are kept over the AI's. A local Ollama server is asked in the same
+  cases. Nothing is sent without a provider.
 - **The privacy policy is linked in the apps and up to date** (#834). You can
   open it from Help, and in the phone app from the first screen, the purchase
   screen and Help. It now covers standalone mode, purchases, scanning,
