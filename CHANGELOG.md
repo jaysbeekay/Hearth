@@ -52,7 +52,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   says "Mark cancelled", and the confirmation's way out says "Keep contract"
   instead of "Cancel" ("Keep cancelled" when marking it active again). The
   toast afterwards says "Contract cancelled." or "Contract reactivated.", not
-  "Removed.".
+  "Removed.", and stopping a property's tenancy tracking says "Stopped
+  tracking tenancy.".
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".

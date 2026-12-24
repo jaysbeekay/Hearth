@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE, BASE_URL } from "../env";
+import { openTestDb } from "../db";
 
 // Regression coverage for the October 2026 UX-review quick wins (#368,
 // #370, #371). #352's reminder content is unit-tested
@@ -55,13 +56,40 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await expect(page.getByText("Contract cancelled.")).toBeVisible();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
 
-  // Marking it active again doesn't offer "Cancel" either. The ⋮ menu is
-  // still open after the status change.
-  await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as active", exact: true }).first().click();
-  const reactivate = page.getByRole("alertdialog");
+  // Marking it active again doesn't offer "Cancel" either.
+  const markActive = async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Mark as active", exact: true }).first().click();
+    return page.getByRole("alertdialog");
+  };
+  let reactivate = await markActive();
   await expect(reactivate.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await reactivate.getByRole("button", { name: "Keep cancelled", exact: true }).click();
   await expect(reactivate).toHaveCount(0);
+
+  reactivate = await markActive();
+  await reactivate.getByRole("button", { name: "Mark as active", exact: true }).click();
+  await expect(page.getByText("Contract reactivated.")).toBeVisible();
+});
+
+test("#938: stopping tenancy tracking doesn't toast \"Removed.\"", async ({ page }) => {
+  const id = `ux938-${Date.now()}`;
+  const db = openTestDb();
+  try {
+    const { rows } = await db.execute("SELECT id FROM users LIMIT 1");
+    await db.execute({
+      sql: "INSERT INTO properties (id, label, isRented, createdById, updatedAt) VALUES (?, ?, 1, ?, ?)",
+      args: [id, `Tenancy Toast Property ${id}`, String(rows[0].id), new Date().toISOString().replace("Z", "+00:00")],
+    });
+    await page.goto(`/home/${id}/rental`);
+    await page.getByRole("button", { name: "Stop tracking tenancy" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop tracking tenancy" }).click();
+    await expect(page.getByText("Stopped tracking tenancy.")).toBeVisible();
+  } finally {
+    await db.execute({ sql: "DELETE FROM properties WHERE id = ?", args: [id] });
+    db.close();
+  }
 });
 
 test("#371: deleting a contract from its page can be undone", async ({ page }) => {
