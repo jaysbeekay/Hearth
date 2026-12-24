@@ -3362,7 +3362,9 @@ function calendarEvents() {
   for (const row of cache.products) addEntries("products", row);
   // #456 — a Covered rego/insurance date is the Covering Contract's, which
   // has its own event, so the Vehicle lists only its own.
-  for (const row of activeRows(cache.vehicles)) addEntries("vehicles", row);
+  if (moduleEnabled("vehicles")) {
+    for (const row of activeRows(cache.vehicles)) addEntries("vehicles", row);
+  }
   // #388, #457 — the current Tenancy's lease end, unless its Contract Covers it.
   if (moduleEnabled("properties")) {
     for (const row of cache.rentalAgreements) {

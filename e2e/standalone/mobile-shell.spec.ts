@@ -4967,6 +4967,19 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await axeViolations(page)).toEqual([]);
   });
 
+  test("a turned-off module's record is not what comes next, on the dashboard or in Upcoming (#943)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const prefs = (window as unknown as { Capacitor: { Plugins: { Preferences: { set(a: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences;
+      void prefs.set({ key: "hearth.mobile.enabledStandaloneModules", value: JSON.stringify([]) });
+    });
+    // The Ute is nearer than the Kettle, but Vehicles is off.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await goTo(page, "calendar");
+    await expect(view(page)).toContainText("Kettle");
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
   test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
     // The harness has a Trip ahead, but a Trip is never Due.
     await open(page, "2098-12-31T08:00:00+10:00", {});
