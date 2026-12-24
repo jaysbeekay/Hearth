@@ -79,12 +79,15 @@ export async function setupAdmin(
     return { error: "Setup has already been completed." };
   }
 
+  // Shown again after a refusal, so the form doesn't go back to the suggestion.
+  const values = formDataToStringValues(formData, ["currency"]);
+
   // A server exposed to the network before anyone has registered is claimable
   // by whoever reaches /setup first. Setting SETUP_TOKEN closes that window.
   if (isSetupTokenRequired()) {
     const provided = formData.get("setupToken");
     if (typeof provided !== "string" || !secretsMatch(provided, env.setupToken)) {
-      return { error: "Invalid setup token." };
+      return { error: "Invalid setup token.", values };
     }
   }
 
@@ -92,9 +95,10 @@ export async function setupAdmin(
     name: formData.get("name"),
     email: formData.get("email"),
     password: formData.get("password"),
+    currency: formData.get("currency"),
   });
   if (!parsed.success) {
-    return { ...issueState(parsed.error) };
+    return { ...issueState(parsed.error), values };
   }
 
   const selectedModules = formData
@@ -120,7 +124,12 @@ export async function setupAdmin(
           email: parsed.data.email,
           passwordHash,
           role: "ADMIN",
+          preferredCurrency: parsed.data.currency,
         },
+      });
+
+      await tx.appSetting.create({
+        data: { key: "household.currency", value: parsed.data.currency },
       });
 
       if (selectedModules.length > 0) {
