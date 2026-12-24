@@ -15,6 +15,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   says to ask "Show what's due in Hearth", which opens the dashboard as
   before. The app keeps the answers in a small file that iOS encrypts while
   the phone is locked and that is left out of backups.
+- **Delete your own account** (#836). My account has a new "Delete my
+  account" row, for every member including read-only ones. It asks for your
+  password, deletes your sign-in details, passkeys, settings and Assistant
+  chats, and signs you out everywhere. This can't be undone, and it doesn't
+  ask for a two-factor code. The household's records stay. The only admin has
+  to make someone else an admin first, and someone who signs in with GitHub
+  and has no password has to set one first.
 
 ### Changed
 
@@ -24,6 +31,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   documents and can cost more; Household settings → AI & privacy lists exactly
   when. Details printed next to a clear label are kept over the AI's. A local
   Ollama server is asked in the same cases. Nothing is sent without a provider.
+- **First-run setup asks for your currency** (#808), instead of assuming
+  Australian dollars. It suggests the one for your browser's region, and
+  saves your choice for the household and for you. Existing households keep
+  their currency.
 - **The phone app asks for your currency the first time you use it without a
   server** (#818), instead of assuming Australian dollars. It suggests the
   one for the phone's region. The currency in Settings is now a list, with
@@ -149,6 +160,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     Warranties.
   - When Upcoming has nothing in the range you picked, it names the next event
     and links to a range that shows it.
+- **Removing a member who has added records works again** (#907). It failed
+  with an error once the member had added anything. Their records stay, and
+  say "Added by a former member". Two admins
+  changing each other's role at the same moment can no longer leave the
+  household without an admin.
 - **No blank records in the iPhone app's standalone mode** (#782). Every list
   started with an empty card, because the iOS database plugin puts a row of
   column names before its results and the app took it for a record. The same
@@ -159,6 +175,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (#901). iOS drew them wider than the other fields, past the edge of the form.
 - **Upcoming's calendar button no longer covers the heading on a narrow
   phone** (#889). On phones it now sits under the text, as on other pages.
+- **The phone app says when notifications are off in the phone's Settings**
+  (#898). If you turned on reminders for your phone and later turned off
+  Hearth's notifications in the phone's own Settings, Hearth went on saying
+  reminders were on. It now says notifications are off and where to turn them
+  on, in standalone mode too. Once they're back on, opening Hearth schedules
+  your reminders again. In a browser, Turn on reminders notices when
+  notifications are blocked or allowed again without a reload.
 - **The Inbox keeps what you typed when two scans overlap** (#789). If a
   document was scanned twice at once, such as after changing its type, the
   slower scan could overwrite your edits. Only the newest scan now fills in
@@ -189,6 +212,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Dashboard buttons stay inside their card on a small phone** (#897). On a
   320px wide screen a row with several buttons, such as Cancel, Snooze and
   Renew, ran past the card's edge. The buttons now wrap onto a second line.
+- **Fields and small controls are easier to tap on a phone** (#838). On a
+  touch screen, text fields and menus are 44px tall instead of 36px, and
+  checkboxes, document links and buttons, tabs, "Details" and other links
+  that stand on their own have a tap area of at least 44px that doesn't
+  reach over the next one. With a mouse nothing changes.
 - **A locked-out admin can get back in** (#810). With no email set up and no
   other admin, a forgotten password had no way back short of editing the
   database. A new command, `node scripts/reset-password.mjs <email>`, run on

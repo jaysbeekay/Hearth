@@ -115,6 +115,10 @@ export const FAQ_SECTIONS: FaqSection[] = [
         q: "Can I create my own account?",
         a: "No — accounts are invite-only. An admin adds you from [[Household settings → Members]], or (if GitHub sign-in is enabled) you can sign in with GitHub once an admin has invited your email address.",
       },
+      {
+        q: "How do I delete my account?",
+        a: "Open [[My account]], then Delete my account, and confirm with your password. The household's records stay. If you're the only admin, make someone else an admin first.",
+      },
     ],
   },
   {

@@ -20,6 +20,9 @@ export function channelSummary(channels: ReminderHealth["channels"]): string {
 /** Where every "can't be delivered" message sends people (#809): any member can turn on push there. */
 export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders" } as const;
 
+/** #898 — what to do when the phone's Settings have notifications off (also in ios-shell/www/app.js). */
+export const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings.";
+
 export type ReminderTone = "neutral" | "warning" | "danger";
 
 /**
