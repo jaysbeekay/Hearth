@@ -5544,7 +5544,7 @@ function renderDetailRows(type, row) {
       ["Renewal type", RENEWAL_LABELS.get(row.renewal_type)],
       ["Notice period", row.notice_period_days == null ? null : `${row.notice_period_days} days`],
       ["Reminds you", thresholds],
-      ["Cost", [money(row.cost, row.currency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
+      ["Cost", [costPerPeriod(money(row.cost, row.currency), row.billing_frequency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", valueLabel(BILLING_LABELS, row.billing_frequency)],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
       ["Notes", row.notes],
@@ -7823,7 +7823,7 @@ function renderContractRenewalForm(row) {
   return `
     <form class="form-card" data-save-type="contractRenewal" data-id="${escapeAttr(row.id)}">
       <h2>Renew ${escapeHtml(recordTitle("contracts", row))}</h2>
-      <p class="muted">Current term: ${escapeHtml(readableDate(row.start_date) ?? "—")} – ${escapeHtml(readableDate(row.end_date) ?? "—")}, ${escapeHtml(money(row.cost, row.currency) ?? "no cost")}. It's kept under Previous terms once you renew.</p>
+      <p class="muted">Current term: ${escapeHtml(readableDate(row.start_date) ?? "—")} – ${escapeHtml(readableDate(row.end_date) ?? "—")}, ${escapeHtml(costPerPeriod(money(row.cost, row.currency), row.billing_frequency) ?? "no cost")}. It's kept under Previous terms once you renew.</p>
       <div class="field-grid">
         <label>New start date<input name="startDate" type="date" value="${escapeAttr(next.startDate)}" /></label>
         <label>New end date<input name="endDate" type="date" value="${escapeAttr(next.endDate)}" data-today="${escapeAttr(today)}" required /></label>

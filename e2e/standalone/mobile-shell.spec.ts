@@ -3967,6 +3967,7 @@ test("standalone cards and records show readable dates, money and status (#948)"
   await expect(detail("Status")).toHaveText("Active");
   await expect(detail("Billing")).toHaveText("Monthly");
   await expect(detail("End")).toHaveText("30 Jun 2099");
+  await expect(detail("Cost")).toContainText("$89.00 a month · +11% vs prior term");
   await expect(page.getByText("$80.00 a month", { exact: true })).toBeVisible();
   await expect(page.locator("#mobile-view")).not.toContainText(/\b(ACTIVE|MONTHLY|AUD \d|\d{4}-\d{2}-\d{2})\b/);
 });
@@ -3977,7 +3978,7 @@ test("standalone Renew keeps the current Term as history and pre-fills the next 
   await expect(page.getByRole("heading", { name: "Previous terms" })).toBeVisible();
   await expect(page.getByText("1 Jul 2097 – 30 Jun 2098")).toBeVisible();
   // $89 a month now against $80 the Term before.
-  await expect(page.getByText(/\$89\.00 · \+11% vs prior term/)).toBeVisible();
+  await expect(page.getByText(/\$89\.00 a month · \+11% vs prior term/)).toBeVisible();
 
   await page.getByRole("button", { name: "Renew" }).click();
   await expect(page.locator("#view-title")).toHaveText("Renew contract");

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { BILLING_LABELS, OCCUPANCY_STATUS_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 
 const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
 const months = /const DUE_MONTHS = \[.*\];/.exec(source)?.[0];
@@ -47,6 +47,12 @@ describe("phone app status labels (#948)", () => {
     expect(phone.valueLabel(phone.CONTRACT_STATUS_LABELS, "CANCELLED")).toBe("Cancelled");
     expect(phone.valueLabel(phone.BILLING_LABELS, "ONE_OFF")).toBe("One-off");
     expect(phone.valueLabel(phone.OCCUPANCY_LABELS, "OWNER_OCCUPIED")).toBe("Owner-occupied");
+  });
+
+  it("uses the web's labels for every value the web has", () => {
+    expect(phone.OCCUPANCY_LABELS).toEqual(OCCUPANCY_STATUS_LABELS);
+    // The phone's form also offers FORTNIGHTLY, which the web doesn't have.
+    for (const [value, label] of Object.entries(BILLING_LABELS)) expect(phone.BILLING_LABELS[value], value).toBe(label);
   });
 
   it("shows an unknown value as stored, and nothing for none", () => {
