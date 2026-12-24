@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's themed layer (#839): the flame from public/icon.svg,
+     inside the 66dp safe zone. Android 13 and later tint it to the theme. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.2"
+        android:scaleY="0.2"
+        android:translateX="2.8"
+        android:translateY="7.4">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M256,84 C220,132 168,196 168,270 C168,333 205,382 256,382 C307,382 344,333 344,270 C344,196 292,132 256,84 Z M256,150 C276,186 296,220 296,258 C296,290 278,312 256,312 C242,312 232,300 232,286 C232,270 244,262 250,248 C254,238 250,226 242,220 C252,222 260,214 256,150 Z" />
+    </group>
+</vector>

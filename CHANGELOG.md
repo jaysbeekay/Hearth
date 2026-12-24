@@ -429,6 +429,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reloads the app, and the reloaded page mistook the first page's attempt for
   a failed one.
 
+### Changed
+
+- **Android app: Hearth's flame in notifications and themed icons** (#839).
+  Reminders showed Android's generic "i" icon. They now show the flame, in the
+  accent colour, in both modes. On Android 13 and later the launcher icon has
+  a themed version too.
+- **Android app: the unused exact alarms permission is gone** (#840).
+  Reminders use ordinary alarms, so one may arrive a little after 9:00. In connected mode, update your server before the app:
+  with an older server, Android can open its "Alarms & reminders" settings
+  when reminders update, and there's nothing to allow there.
+
 ## [0.22.1] - 2026-12-20
 
 ### Security
