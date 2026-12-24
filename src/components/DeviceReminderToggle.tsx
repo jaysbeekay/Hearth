@@ -105,7 +105,7 @@ function DeviceReminderToggle({ userId }: { userId: string }) {
         ) : (
           <button type="button" className={buttonClass("primary")} onClick={enable} disabled={pending}>
             <BellRing size={16} aria-hidden />
-            Notify this phone
+            {pending ? "Turning on…" : "Notify this phone"}
           </button>
         )}
       </div>

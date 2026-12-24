@@ -48,6 +48,10 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   });
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
+  const scans: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/extract")) scans.push(r.url());
+  });
   // The Inbox scans every waiting row, including those earlier specs left.
   // Only this one needs a real answer; the rest would use up the allowance.
   await page.goto("/documents?view=all");
@@ -68,6 +72,9 @@ test("capturing a document saves it to the Inbox, and classifying it after editi
   await expect(row).toBeVisible();
 
   await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
+  // Once each: a second scan's answer would replace what's typed below.
+  expect(scans.length).toBeGreaterThan(0);
+  expect(scans).toEqual([...new Set(scans)]);
 
   // Force Contract regardless of computeInboxIntake's guess, so the field
   // locators below are unambiguous. Only re-select (which re-triggers a
@@ -230,8 +237,7 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
 
   // The answers are the test's own, so the server's scan limit can't empty
-  // them. This document's first scan answers last: the test server runs React
-  // in development mode, which starts every row's opening scan twice.
+  // them. This document's first scan answers last.
   let scans = 0;
   let release = () => {};
   const edited = new Promise<void>((resolve) => { release = resolve; });
@@ -253,6 +259,13 @@ test("a slower, older scan doesn't undo what the person typed in the Inbox", asy
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
   const title = row.locator('input[id$="-title"]');
   const endDate = row.locator('input[id$="-endDate"]');
+  // The type can't be changed while a scan runs, so unlock it to start a second one.
+  const type = row.getByLabel(/File .* as/);
+  await expect.poll(() => scans).toBe(1);
+  await type.evaluate((select: HTMLSelectElement) => { select.disabled = false; });
+  await type.selectOption("PRODUCT");
+  await expect(row.locator('input[id$="-warrantyEndDate"]')).toBeEnabled();
+  await type.selectOption("CONTRACT");
   await expect(endDate).toHaveValue("2027-06-01");
   await endDate.fill("");
   await title.fill("My own title");

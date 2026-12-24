@@ -125,6 +125,24 @@ describe("loadDueRecords", () => {
     expect(fields(vehicle)).toEqual(["regoExpiry"]);
   });
 
+  it("loads a Vehicle with no date of its own once the fixed-term Contract Covering it has ended", async () => {
+    const v = await db.prisma.vehicle.create({ data: { label: "Ute", createdById } });
+    await contract({ category: "REGISTRATION", renewalType: "FIXED_TERM", vehicleId: v.id, endDate: day("2026-10-20") });
+    const [vehicle] = await load(["vehicle"]);
+    expect(vehicle?.entries.map((e) => [e.field, e.date, e.state])).toEqual([["regoExpiry", "2026-10-20", "overdue"]]);
+  });
+
+  it("says how many live Documents a Contract and a Warranty have", async () => {
+    const c = await contract();
+    const p = await db.prisma.product.create({ data: { description: "Fridge", createdById, warrantyEndDate: day("2026-11-20") } });
+    const file = { filename: "a.pdf", mimeType: "application/pdf", size: 1 };
+    await db.prisma.document.create({ data: { ...file, storedName: "a", contractId: c.id } });
+    await db.prisma.document.create({ data: { ...file, storedName: "b", contractId: c.id, deletedAt: new Date() } });
+    await db.prisma.productDocument.create({ data: { ...file, storedName: "c", productId: p.id, deletedAt: new Date() } });
+    const counts = (await load(["contract", "warranty"])).map((r) => ("_count" in r.row ? r.row._count.documents : null));
+    expect(counts).toEqual([1, 0]);
+  });
+
   it("leaves a Tenancy's lease end out while its linked Contract Covers it", async () => {
     const property = await db.prisma.property.create({ data: { label: "Flat", createdById, isRented: true } });
     const lease = await contract({ title: "Flat lease", endDate: day("2026-11-25") });

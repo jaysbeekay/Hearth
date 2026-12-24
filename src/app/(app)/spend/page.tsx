@@ -328,8 +328,9 @@ export default async function SpendPage({
       {/* Actuals by year */}
       {actualsByYear.length > 0 && (
         <Card as="section">
-          <h2 className={sectionHeadingClass("mb-3")}>Actuals by financial year</h2>
-          <div className="overflow-x-auto">
+          <h2 id="actuals-by-year" className={sectionHeadingClass("mb-3")}>Actuals by financial year</h2>
+          {/* Focusable, so the arrow keys can scroll it (#837). */}
+          <div role="region" aria-labelledby="actuals-by-year" tabIndex={0} className="overflow-x-auto">
             {/* #403 — pl-4 + nowrap keep the amount columns from running into
                 each other at phone widths; overflow-x-auto scrolls the rest. */}
             <table className="w-full text-sm">

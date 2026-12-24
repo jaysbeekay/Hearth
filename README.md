@@ -119,7 +119,7 @@ security notes.
 - Track cars with make, model, year, licence plate, VIN, and registration/insurance expiry dates
 - Log service history, repairs, registration, roadworthy checks, and modifications against each vehicle
 - Attach receipts/invoices to any record
-- Configurable reminders before rego or insurance lapses — same threshold/channel system as contracts
+- Configurable reminders before registration or insurance lapses — same threshold/channel system as contracts
 - AI extraction pre-fills service record details when you upload a receipt or invoice
 
 **Passkeys**
@@ -319,7 +319,7 @@ services:
       DATABASE_URL: file:./data/app.db
       UPLOADS_DIR: ./data/uploads
       AUTH_SECRET: ${AUTH_SECRET}
-      APP_URL: ${APP_URL:-http://localhost:3000}
+      APP_URL: ${APP_URL:-}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       # Set to true only behind a reverse proxy that sets X-Forwarded-For.
       # Port 3000 here is reached directly, so leave it unset. See .env.example.
@@ -429,6 +429,34 @@ That same workflow also pushes this README to Docker Hub as the
 repository's overview, so the two stay in sync. To build from source
 instead of pulling, run `docker build -t jaysbeekay/hearth:local .` and
 change `image:` in `docker-compose.yml` to that tag.
+
+### Locked out of your own Hearth?
+
+If nobody can sign in as an admin and email isn't set up, make a password
+reset link on the server itself. With Docker Compose, from the folder that
+holds `docker-compose.yml`:
+
+```bash
+docker compose exec app node scripts/reset-password.mjs                  # lists the admin accounts
+docker compose exec app node scripts/reset-password.mjs you@example.com  # prints a reset link
+```
+
+Without Compose, use `docker exec <container> node scripts/reset-password.mjs …`.
+Without Docker, or in a host's own shell such as Render's, run
+`node scripts/reset-password.mjs …` from the app's folder. It works for any
+account, while Hearth is running.
+
+- The link works once, for 30 minutes, and cancels earlier reset links for
+  that account. If `APP_URL` is unset or points at localhost, only the path is
+  printed: add it to the address you open Hearth at.
+- Using the link signs out every device and removes the account's passkeys.
+- Two-factor authentication stays on. If you've lost your authenticator and
+  recovery codes too, add `--disable-2fa` to turn it off straight away.
+- Each use is recorded in Household settings → Security. Versions of Hearth
+  before this command can't read that entry, so if you go back to one after
+  using it, that page won't load until you update again.
+- Anyone who can run the command already has full control of the server and
+  its data.
 
 ## Why not serverless (Vercel, Netlify, Workers)?
 
@@ -556,7 +584,7 @@ its tool disappears on the next connection.
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
 | `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with rego/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration/insurance expiry, optionally only ones needing attention. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |
@@ -835,7 +863,9 @@ Set `AI_EGRESS_PROXY_URL` to an HTTP forward proxy, e.g.
 firewall, and every provider call (Anthropic, Gemini, OpenAI, OpenRouter and
 Ollama, for extraction and the Assistant) goes out through it. Nothing else
 Hearth sends uses it. Leave it unset to call providers directly; this is off
-by default.
+by default. Direct calls ignore `HTTP_PROXY`, `HTTPS_PROXY` and
+`NODE_USE_ENV_PROXY`, so if Hearth can only reach the internet through a proxy,
+set that proxy here.
 
 How much the proxy sees depends on TLS interception:
 
@@ -1079,7 +1109,7 @@ for the full list with defaults. Notable ones:
 | Variable | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Required. Signs session JWTs. Generate with `openssl rand -base64 32`. |
-| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. |
+| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. Unset by default: until you set it, links are left out of reminder emails and pushes, invitations and calendar feeds are refused, and passkeys stay off. |
 | `DATABASE_URL` | SQLite file path, e.g. `file:./data/app.db`. |
 | `SQLITE_JOURNAL_MODE` | Optional. `DELETE` (default) or `WAL`. WAL lets pages keep loading while a large write commits. Only turn it on when `./data` is on a local disk: on a NAS share (NFS/SMB) or a Windows folder under WSL2 (`/mnt/c`) it can corrupt the database or stop the app starting. Under WAL the database also keeps `app.db-wal` and `app.db-shm` files; see the backup notes above. Setting `DELETE` again switches an existing database back on the next start. |
 | `SMTP_HOST` / `SMTP_USER` | Set both to enable email reminders. |
@@ -1105,10 +1135,10 @@ for the full list with defaults. Notable ones:
 | `SETUP_TOKEN` | Optional. Generate with `openssl rand -hex 16`. If set, the first-run setup screen also asks for this value, so a server that's reachable before you've created your account can't be claimed by someone else — see "Security notes" below. Ignored once setup is complete. |
 | `BACKUP_CRON_SCHEDULE` / `BACKUP_RETENTION_COUNT` | Optional. Schedule (cron syntax, default daily at 03:00) and how many backups to keep per destination (default 7). |
 | `BACKUP_S3_*` | Optional. Pre-populates the S3-compatible backup fields (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, plus `BACKUP_S3_ENDPOINT`/`BACKUP_S3_REGION`/`BACKUP_S3_FORCE_PATH_STYLE` for non-AWS providers) — still requires picking "S3-compatible storage" in the backup destination dropdown under Household settings → Backups to activate it. See "Database backups" above. |
-| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
+| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `BACKUP_LOCAL_PATH` | Optional. Pre-populates the local-filesystem backup path — still requires picking "Local filesystem" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional. Set both to show a "Sign in with GitHub" button on the login page. Sign-up stays invite-only — GitHub sign-in only works for an email that already has an admin-invited Hearth account. |
-| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) skips mail from anyone else. |
+| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) limits who can send: mail from anyone else is marked read and skipped, so use a mailbox kept for Hearth. From addresses can be forged, so this keeps out strangers, not a determined attacker. A list saved in Settings → Document ingestion is used instead; if that field is empty, this variable applies, and if both are empty any sender is accepted. |
 
 If neither email nor ntfy is configured, the scheduler runs but sends nothing
 (no errors).
@@ -1272,21 +1302,35 @@ where the public SDK keys go, sandbox testing and key rotation are covered in
 
 ## Mobile app: Siri and Shortcuts (iOS)
 
-The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the
+The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the
 Shortcuts app and work from Siri as soon as the app is installed:
 
 | Say | Connected mode opens | Standalone mode opens |
 |---|---|---|
 | "Add a contract in Hearth" | `/contracts/new` | the add-contract form |
 | "Add a product in Hearth" | `/products/new` | the add-warranty form |
-| "What's due in Hearth" / "Show what's due in Hearth" | `/dashboard` | the dashboard |
+| "Show what's due in Hearth" | `/dashboard` | the dashboard |
 
-English only. A shortcut only opens a screen: it never reads, says or saves
-household data. If the app isn't ready for it (still on the mode picker,
+**"What's due in Hearth"** answers without opening the app, in standalone
+mode: what's overdue, then what's due in the next 30 days, up to five by name.
+The phone has to be unlocked. In connected mode it says to ask for "Show
+what's due in Hearth" instead.
+
+The answer comes from a small file the app writes whenever it opens or a
+record changes, with one answer per day for the next month. A day or more
+after that, the answer says when it was last updated; after a month it asks
+you to open Hearth. The file holds record titles and dates outside the
+encrypted database, so iOS keeps it encrypted while the phone is locked, it is
+left out of iPhone backups, and it is deleted when you leave standalone mode
+or restore a backup. It stays in the app's own storage: no App Group is needed.
+
+English only. The other shortcuts only open a screen: they never read, say or
+save household data. If the app isn't ready for it (still on the mode picker,
 standalone not purchased, the server can't be reached, or a form with unsaved
 input is open), it just opens the app. They need no SiriKit entitlement, so
 they also work in builds signed with a free Apple Personal Team. The code is
-in `ios/App/App/HearthIntents.swift` and `IntentsPlugin.swift`.
+in `ios/App/App/HearthIntents.swift`, `IntentsPlugin.swift` and
+`DueSummary.swift`.
 
 ## Releasing
 
