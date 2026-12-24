@@ -89,7 +89,8 @@ for (const marker of [
   "const ServerConfig = Plugins.ServerConfig",
   "function normalizeUrl",
   "function navigateToConnectedServer",
-  "Plain HTTP is not allowed",
+  // Refuses http:// except where the shell allows it, whatever the message says (#794).
+  'parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)',
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
@@ -134,15 +135,19 @@ for (const marker of [
 }
 
 const html = text(join(root, "ios-shell/www/index.html"));
-for (const marker of [
-  'data-nav="dashboard" aria-current="page">Dashboard',
-  'data-nav="records" data-record-type="contracts">Contracts',
-  'data-nav="records" data-record-type="products">Warranties',
-  'data-nav="documents">Documents',
-  'data-nav="more">More',
-]) {
-  assertIncludes(html, marker, "standalone HTML");
-}
+// #814: each tab has an icon before its label, so match the button and its label.
+const tabs = [...html.matchAll(/<button class="nav-item" ([^>]*)>[\s\S]*?<span>([^<]*)<\/span>\s*<\/button>/g)];
+assertEqual(
+  tabs.map(([, attributes, label]) => `${attributes} ${label}`).join("\n"),
+  [
+    'data-nav="dashboard" aria-current="page" Dashboard',
+    'data-nav="records" data-record-type="contracts" Contracts',
+    'data-nav="records" data-record-type="products" Warranties',
+    'data-nav="documents" Documents',
+    'data-nav="more" More',
+  ].join("\n"),
+  "standalone HTML tabs",
+);
 
 const androidPublic = join(root, "android/app/src/main/assets/public");
 const iosPublic = join(root, "ios/App/App/public");
@@ -175,7 +180,8 @@ for (const marker of [
   "registerPlugin(ServerConfigPlugin.class)",
   "registerPlugin(AppLockPlugin.class)",
   "getSharedPreferences(ServerConfigPlugin.PREFS_NAME",
-  ".setAllowNavigation(new String[]{host})",
+  "ServerUrlRules.allowedNavigation(serverUrl)",
+  ".setAllowNavigation(allowed)",
   "bridge.setWebViewClient(new MtlsWebViewClient(bridge))",
 ]) {
   assertIncludes(androidMainActivity, marker, "Android connected-mode activity");
