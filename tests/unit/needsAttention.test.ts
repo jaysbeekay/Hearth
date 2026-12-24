@@ -191,8 +191,13 @@ describe("Due rows follow the Due policy (#384)", () => {
       ctx,
     );
     expect(items.map((i) => [i.entry?.field, i.entry?.state, i.action?.label])).toEqual([
-      ["regoExpiry", "overdue", "Renew registration"],
-      ["nextServiceDue", "due-soon", "Book service"],
+      ["regoExpiry", "overdue", "Update registration"],
+      ["nextServiceDue", "due-soon", "Update service date"],
+    ]);
+    // #936: each button opens Edit vehicle at the date it is about.
+    expect(items.map((i) => i.action?.href)).toEqual([
+      `/vehicles/${items[0].id.replace("-regoExpiry", "")}/edit?update=regoExpiry`,
+      `/vehicles/${items[0].id.replace("-regoExpiry", "")}/edit?update=nextServiceDue`,
     ]);
   });
 

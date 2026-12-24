@@ -163,9 +163,9 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
 }
 
 const VEHICLE_ACTIONS = new Map<string, string>([
-  ["regoExpiry", "Renew registration"],
-  ["insuranceExpiry", "Renew insurance"],
-  ["nextServiceDue", "Book service"],
+  ["regoExpiry", "Update registration"],
+  ["insuranceExpiry", "Update insurance"],
+  ["nextServiceDue", "Update service date"],
 ]);
 
 type AttentionVehicle = Pick<
@@ -189,7 +189,11 @@ export function buildVehicleAttentionItems(vehicles: AttentionVehicle[], ctx: Du
         title: vehicle.label,
         entry,
         href: `/vehicles/${vehicle.id}`,
-        action: { label: VEHICLE_ACTIONS.get(entry.field) ?? "Update", href: `/vehicles/${vehicle.id}/edit` },
+        // #936: the form opens at the date this row is about.
+        action: {
+          label: VEHICLE_ACTIONS.get(entry.field) ?? "Update",
+          href: `/vehicles/${vehicle.id}/edit?update=${entry.field}`,
+        },
         snooze: { kind: "vehicle", recordId: vehicle.id },
       });
     }
