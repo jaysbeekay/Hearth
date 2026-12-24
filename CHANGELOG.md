@@ -208,6 +208,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   If you turned your own reminder emails off, you aren't warned:
   "Turn on reminders" just says "Reminders are off for you", with a link to
   turn them on.
+- **Document scans read amounts in every currency the app offers** (#910), on
+  the server and in the phone app's standalone mode. A scan used to need a
+  sign such as `$` or one of seven codes, so "CHF 45.00", "45.00 PLN" and
+  "kr 450" were left blank. "KWD 1.234" is now read as 1.234. Codes that are
+  also words, such as ALL and TRY, count only beside an amount with
+  decimals or thousands separators.
 - **The current tenant is the one on the latest lease** (#880). If you entered
   an older tenancy after the running one, the MCP server and the Assistant
   named the past tenant, and the Tenancy page marked that lease as Current. In

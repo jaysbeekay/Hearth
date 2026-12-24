@@ -1,21 +1,22 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { findCost, parseAmount } from "@/lib/documents/textHeuristics";
+import cases from "../fixtures/amount-scan-cases.json";
+import { CURRENCY_NAMES } from "@/lib/currencies";
+import { findCost, findLabeledAmount, parseAmount } from "@/lib/documents/textHeuristics";
 
 // The mobile shell's amount parsing (ios-shell/www/app.js) is a hand port of
 // parseAmount and findCost; the shell has no build step, so its block is
 // lifted out of the source and run against the server's functions.
 type Reader = (text: string) => string | undefined;
 
-function loadShellAmountParsing(): { scanParseAmount: Reader; scanCost: Reader } {
+function loadShellAmountParsing(): { scanReadAmount: (text: string) => { value: string } | undefined; scanCost: Reader } {
   const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
   const match = source.match(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m);
   if (!match) throw new Error("amount parsing block not found in ios-shell/www/app.js");
-  return new Function(`${match[0]}\nreturn { scanParseAmount, scanCost };`)() as {
-    scanParseAmount: Reader;
-    scanCost: Reader;
-  };
+  const currencies = source.match(/^const CURRENCIES = \{[\s\S]*?^function currencyDecimals[\s\S]*?^\}$/m);
+  if (!currencies) throw new Error("currency list not found in ios-shell/www/app.js");
+  return new Function(`${currencies[0]}\n${match[0]}\nreturn { scanReadAmount, scanCost };`)() as ReturnType<typeof loadShellAmountParsing>;
 }
 
 const shell = loadShellAmountParsing();
@@ -45,6 +46,24 @@ describe.each(implementations)("%s", (_name, readCost) => {
     expect(readCost(text)).toBeUndefined();
   });
 
+  // #910
+  it.each(cases.cases.map((c) => [c.text, c.expected] as const))("shared case: %j", (text, expected) => {
+    expect(readCost(text) ?? null).toBe(expected);
+  });
+
+  it("reads every offered currency's code, before or after the amount", () => {
+    const missed = Object.keys(CURRENCY_NAMES).filter(
+      (code) => !/^1234(\.50)?$/.test(readCost(`Total ${code} 1,234.50`) ?? "") || !/^1234(\.50)?$/.test(readCost(`Total 1,234.50 ${code}`) ?? ""),
+    );
+    expect(missed).toEqual([]);
+  });
+
+  it("reads a long run of digits, spaces or codes quickly", () => {
+    const started = performance.now();
+    for (const part of ["1", "123 ", "123\u00A0", "PLN ", "1 PLN ", "1,"]) readCost(part.repeat(40_000));
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it("prefers a total line over an earlier amount", () => {
     expect(readCost("Item $20\nTotal $1500")).toBe("1500");
   });
@@ -53,6 +72,7 @@ describe.each(implementations)("%s", (_name, readCost) => {
 // Every input the server's amount tests use, plus edge cases: the shell must
 // give the same answer as the server for each one.
 const parityInputs = [
+  ...cases.cases.map((c) => c.text),
   "Total £1,234.56", "Total €1.234,56", "Total R 1 234,56", "Total ¥12,000", "Total £5101.00",
   "Total $1.234,56", "Total $ 5 101.00", "AUD 5101.00", "Total USD 12500", "Total JPY 50,000",
   "Total ZAR 1 500,00", "Total GBP 99.99", "Total $1,234,567.89", "Total €1.234.567,89",
@@ -68,10 +88,17 @@ const parityInputs = [
 
 describe("the shell's amount parsing matches the server's", () => {
   it.each(parityInputs)("parseAmount(%j)", (text) => {
-    expect(shell.scanParseAmount(text)).toBe(parseAmount(text));
+    expect(shell.scanReadAmount(text)?.value).toBe(parseAmount(text));
   });
 
   it.each(parityInputs)("findCost(%j)", (text) => {
     expect(shell.scanCost(text)).toBe(findCost(text));
+  });
+});
+
+describe("findLabeledAmount", () => {
+  it("prefers a clear amount on a later labelled line to a possible one", () => {
+    expect(findLabeledAmount("Rent for 3 CAD rooms\nWeekly rent CHF 450.00", /rent/i)).toBe("450.00");
+    expect(findLabeledAmount("Weekly rent CHF 450", /rent/i)).toBe("450");
   });
 });
