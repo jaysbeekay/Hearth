@@ -27,6 +27,12 @@ const config: CapacitorConfig = {
     preferences: { DisableDeploy: "true" },
   },
   plugins: {
+    // Android's notification icon and its tint (the web accent), for reminders
+    // in both modes. The icon is android/app/src/main/res/drawable/ic_stat_hearth.xml.
+    LocalNotifications: {
+      smallIcon: "ic_stat_hearth",
+      iconColor: "#1E5BB6",
+    },
     CapacitorSQLite: {
       iosDatabaseLocation: "Library/CapacitorDatabase",
       iosIsEncryption: true,

@@ -89,7 +89,8 @@ for (const marker of [
   "const ServerConfig = Plugins.ServerConfig",
   "function normalizeUrl",
   "function navigateToConnectedServer",
-  "Plain HTTP is not allowed",
+  // Refuses http:// except where the shell allows it, whatever the message says (#794).
+  'parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)',
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
@@ -134,15 +135,19 @@ for (const marker of [
 }
 
 const html = text(join(root, "ios-shell/www/index.html"));
-for (const marker of [
-  'data-nav="dashboard" aria-current="page">Dashboard',
-  'data-nav="records" data-record-type="contracts">Contracts',
-  'data-nav="records" data-record-type="products">Warranties',
-  'data-nav="documents">Documents',
-  'data-nav="more">More',
-]) {
-  assertIncludes(html, marker, "standalone HTML");
-}
+// #814: each tab has an icon before its label, so match the button and its label.
+const tabs = [...html.matchAll(/<button class="nav-item" ([^>]*)>[\s\S]*?<span>([^<]*)<\/span>\s*<\/button>/g)];
+assertEqual(
+  tabs.map(([, attributes, label]) => `${attributes} ${label}`).join("\n"),
+  [
+    'data-nav="dashboard" aria-current="page" Dashboard',
+    'data-nav="records" data-record-type="contracts" Contracts',
+    'data-nav="records" data-record-type="products" Warranties',
+    'data-nav="documents" Documents',
+    'data-nav="more" More',
+  ].join("\n"),
+  "standalone HTML tabs",
+);
 
 const androidPublic = join(root, "android/app/src/main/assets/public");
 const iosPublic = join(root, "ios/App/App/public");
@@ -175,7 +180,8 @@ for (const marker of [
   "registerPlugin(ServerConfigPlugin.class)",
   "registerPlugin(AppLockPlugin.class)",
   "getSharedPreferences(ServerConfigPlugin.PREFS_NAME",
-  ".setAllowNavigation(new String[]{host})",
+  "ServerUrlRules.allowedNavigation(serverUrl)",
+  ".setAllowNavigation(allowed)",
   "bridge.setWebViewClient(new MtlsWebViewClient(bridge))",
 ]) {
   assertIncludes(androidMainActivity, marker, "Android connected-mode activity");
@@ -253,7 +259,29 @@ for (const marker of [
 ]) {
   assertIncludes(mergedManifest, marker, "Android merged manifest");
 }
-assertNotIncludes(mergedManifest, "android.permission.SCHEDULE_EXACT_ALARM", "Android merged manifest");
+// #840: every permission the app asks for. A plugin that adds one shows up
+// here: use it, or drop it in AndroidManifest.xml with tools:node="remove".
+assertEqual(
+  [...mergedManifest.matchAll(/<uses-permission(?:-sdk-23)?\s[^>]*?android:name="([^"]+)"/g)].map((match) => match[1]).sort().join("\n"),
+  [
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.CAMERA",
+    "android.permission.INTERNET",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
+    "android.permission.WAKE_LOCK",
+    "com.android.vending.BILLING",
+    "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+  ].join("\n"),
+  "Android merged manifest permissions",
+);
+// #840: the plugin's receiver stays private to the app, and also runs after an update.
+const restoreReceiver = mergedManifest.match(/<receiver\s[^>]*LocalNotificationRestoreReceiver"[\s\S]*?<\/receiver>/)?.[0] ?? "";
+for (const marker of ['android:exported="false"', "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.BOOT_COMPLETED"]) {
+  assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
+}
 
 const apkPath = join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
 requireFile(apkPath);

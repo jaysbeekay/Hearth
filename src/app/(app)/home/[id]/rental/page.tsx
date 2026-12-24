@@ -18,6 +18,7 @@ import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { DetailField as Detail } from "@/components/DetailField";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
+import { currentTenancy } from "@/lib/dueRecords";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
 import { cn, formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
@@ -121,6 +122,7 @@ export default async function RentalOverviewPage({
   if (!property || property.deletedAt) notFound();
 
   const agreements = property.rentalAgreements;
+  const current = currentTenancy(property);
   const statements = property.rentalStatements;
   const trashedLinks = await getTrashedVersionLinks(
     "RENTAL_STATEMENT",
@@ -192,7 +194,7 @@ export default async function RentalOverviewPage({
               <p className="text-sm text-muted">No tenancies recorded yet.</p>
             ) : (
               <div className="space-y-3">
-                {agreements.map((ag, i) => (
+                {agreements.map((ag) => (
                   <Card key={ag.id} data-focus-row>
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
@@ -203,7 +205,7 @@ export default async function RentalOverviewPage({
                               · {ag.managementFeePercent}% management fee
                             </span>
                           )}
-                          {i === 0 && (
+                          {ag.id === current?.id && (
                             <Pill className="ml-2">
                               Current
                             </Pill>

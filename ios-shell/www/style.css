@@ -587,6 +587,13 @@ button:disabled {
   margin: 0;
 }
 
+/* A Needs attention card with its Snooze button under it. */
+.attention-item {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
 .card-meta,
 .detail-label,
 .badge {
