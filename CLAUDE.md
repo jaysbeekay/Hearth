@@ -95,6 +95,7 @@ npm run test:coverage     # unit tests with coverage + thresholds (run `npx pris
 # e2e (Playwright)
 npm run test:e2e                                  # full suite: seeds DB, runs all specs
 npx playwright test e2e/specs/02-validation.spec.ts   # single spec file
+node scripts/copy-pdfjs-assets.mjs                    # once after install, before running specs directly: `npm run dev`, `build` and `test:e2e` do it themselves
 npx playwright test -g "some test name"               # by test name
 
 # mobile shell (Capacitor)

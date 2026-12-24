@@ -38,7 +38,7 @@ export function PickedPdfPreview({ file, filename }: { file: Blob; filename: str
       const worker = pdfjs.PDFWorker.create({ port: thread });
       // useWasm off: the CSP has no 'wasm-unsafe-eval'. The scans that need a
       // decoder (fax-style black and white, JPEG 2000) then use the plain JS
-      // ones, which pdf.js loads by name from wasmUrl (public/pdfjs).
+      // ones, which pdf.js loads by name from wasmUrl (scripts/copy-pdfjs-assets.mjs).
       const task = pdfjs.getDocument({ data, worker, useWasm: false, wasmUrl: "/pdfjs/" });
       close = () => {
         void task.destroy().finally(() => {

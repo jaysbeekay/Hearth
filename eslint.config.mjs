@@ -21,10 +21,9 @@ const eslintConfig = defineConfig([
     "public/sw.js.map",
     "public/sw *.js",
     "public/sw *.js.map",
-    // pdf.js's scan decoders (#942): unmodified copies of files in
-    // node_modules/pdfjs-dist/wasm, which pdf.js loads by fixed name. They
-    // are third-party built code, like node_modules, and a unit test keeps
-    // them equal to the installed package.
+    // pdf.js's scan decoders (#942): copied from node_modules/pdfjs-dist by
+    // scripts/copy-pdfjs-assets.mjs before dev, build and e2e. Like sw.js
+    // above, they are generated, third-party built code and gitignored.
     "public/pdfjs/**",
   ]),
 ]);
