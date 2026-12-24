@@ -85,8 +85,11 @@ test("Spend lists manual renewals ending within the year beside Next 12 months",
   const contractUrl = new URL(page.url()).pathname;
 
   await page.goto("/spend");
-  const renewals = page.locator("main details", { hasText: "(renew manually)" });
-  await expect(renewals.locator("summary")).toContainText(/^\+ .+ from \d+ contracts? ending within 12 months/);
+  // #937 — the line leads with the year's total if they are renewed.
+  const renewals = page.locator("main details", { hasText: "ending within 12 months" });
+  await expect(renewals.locator("summary")).toContainText(
+    /^[A-Z]{3}\s[\d,.]+ if you renew \d+ contracts? ending within 12 months \(\+ [A-Z]{3}\s[\d,.]+\)$/,
+  );
   await renewals.locator("summary").click();
   await expect(renewals.getByRole("link", { name: new RegExp(title) })).toHaveAttribute("href", contractUrl);
   await expect(renewals.getByText(/if each is renewed at its current price/)).toBeVisible();

@@ -10,14 +10,16 @@ import {
   keepInboxDocumentSeparate,
   attachInboxDocumentAsVersion,
 } from "@/lib/actions/import";
-import { CATEGORY_LABELS, humanFileSize } from "@/lib/utils";
+import { BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS, humanFileSize } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
+import { BillingFrequencyNote } from "@/components/BillingFrequencyNote";
 import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { scannedBillingFrequency } from "@/lib/documents/contractReviewCard";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { DateInput } from "@/components/DateInput";
@@ -144,6 +146,9 @@ interface ContractFields {
   provider: string;
   category: string;
   cost: string;
+  /** #937 — "" is Not set. */
+  billingFrequency: string;
+  renewalType: string;
   startDate: string;
   endDate: string;
 }
@@ -218,7 +223,7 @@ function emptyRowState(initialType: EntityType = "CONTRACT"): RowState {
     status: "scanning",
     type: initialType,
     failedScans: [],
-    contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
+    contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", startDate: "", endDate: "" },
     contractPropertyId: "",
     contractVehicleId: "",
     product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
@@ -362,6 +367,9 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         provider: fields.provider ?? "",
         category: "OTHER",
         cost: fields.cost ?? "",
+        // #937 — a scan pre-selects the frequency only; the renewal type is chosen by hand.
+        billingFrequency: scannedBillingFrequency(fields.billingFrequency),
+        renewalType: "MANUAL_RENEWAL",
         startDate: fields.startDate ?? "",
         endDate: fields.endDate ?? "",
       },
@@ -369,6 +377,7 @@ function scannedRow(row: RowState, type: EntityType, filename: string, answer: S
         title: Boolean(fields.title),
         provider: Boolean(fields.provider),
         cost: Boolean(fields.cost),
+        billingFrequency: Boolean(scannedBillingFrequency(fields.billingFrequency)),
         startDate: Boolean(fields.startDate),
         endDate: Boolean(fields.endDate),
       },
@@ -540,8 +549,9 @@ export function InboxReviewClient({
       fields.append("title", row.contract.title);
       fields.append("provider", row.contract.provider);
       fields.append("category", row.contract.category);
-      fields.append("renewalType", "MANUAL_RENEWAL");
+      fields.append("renewalType", row.contract.renewalType);
       fields.append("cost", row.contract.cost);
+      fields.append("billingFrequency", row.contract.billingFrequency);
       fields.append("startDate", row.contract.startDate);
       fields.append("endDate", row.contract.endDate);
       if (row.contractPropertyId) fields.append("propertyId", row.contractPropertyId);
@@ -685,6 +695,8 @@ export function InboxReviewClient({
         const row = rows[doc.id];
         if (!row) return null;
         const rowIsAi = row.source != null && isAiExtractionSource(row.source);
+        // #937 — a cost with no billing frequency is left out of Spending.
+        const costNotCounted = row.contract.cost.trim() !== "" && !row.contract.billingFrequency;
         // Title/description/label always fall back to the filename, and
         // category always has a select default — provider is the only field
         // across all three entity types that can genuinely be missing at
@@ -882,6 +894,51 @@ export function InboxReviewClient({
                       className={fieldClass(currencyIsScanned(row), rowIsAi)}
                     >
                       <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
+                    </select>
+                  </RowField>
+                  <RowField
+                    label="Billing frequency"
+                    htmlFor={`${doc.id}-billingFrequency`}
+                    autoFilled={row.contractAutoFilled.billingFrequency}
+                    isAi={rowIsAi}
+                  >
+                    <select
+                      id={`${doc.id}-billingFrequency`}
+                      aria-describedby={costNotCounted ? `${doc.id}-billingFrequency-note` : undefined}
+                      value={row.contract.billingFrequency}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => {
+                        editRow(doc.id, {
+                          contract: { ...row.contract, billingFrequency: e.target.value },
+                          contractAutoFilled: { ...row.contractAutoFilled, billingFrequency: false },
+                        });
+                      }}
+                      className={fieldClass(row.contractAutoFilled.billingFrequency, rowIsAi)}
+                    >
+                      <option value="">Not set</option>
+                      {Object.entries(BILLING_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    {costNotCounted && <BillingFrequencyNote id={`${doc.id}-billingFrequency-note`} />}
+                  </RowField>
+                  <RowField label="Renewal type" htmlFor={`${doc.id}-renewalType`}>
+                    <select
+                      id={`${doc.id}-renewalType`}
+                      value={row.contract.renewalType}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => {
+                        editRow(doc.id, { contract: { ...row.contract, renewalType: e.target.value } });
+                      }}
+                      className={fieldClass(false)}
+                    >
+                      {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>

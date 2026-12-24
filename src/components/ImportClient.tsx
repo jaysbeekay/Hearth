@@ -4,14 +4,16 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, FileText, X, Check, Loader2 } from "lucide-react";
 import { importContract, importProduct, importInventoryItem, saveToInbox } from "@/lib/actions/import";
-import { cn, CATEGORY_LABELS } from "@/lib/utils";
+import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
+import { BillingFrequencyNote } from "@/components/BillingFrequencyNote";
 import { EndDateNote } from "@/components/EndDateNote";
 import { UploadPrompt } from "@/components/FileDropZone";
 import { LinkedToField } from "@/components/LinkedToField";
 import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage } from "@/lib/autoFillHighlight";
+import { scannedBillingFrequency } from "@/lib/documents/contractReviewCard";
 import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
 import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 import { scannedRowType, typeSourceNote, type TypeSource, type UploadRowType } from "@/lib/documents/uploadTypeSource";
@@ -41,6 +43,9 @@ interface ContractFields {
   provider: string;
   category: string;
   cost: string;
+  /** #937 — "" is Not set. */
+  billingFrequency: string;
+  renewalType: string;
   startDate: string;
   endDate: string;
 }
@@ -134,7 +139,7 @@ interface Row {
 let nextId = 0;
 
 const EMPTY_FIELDS: Pick<Row, "contract" | "product" | "inventory"> = {
-  contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
+  contract: { title: "", provider: "", category: "OTHER", cost: "", billingFrequency: "", renewalType: "MANUAL_RENEWAL", startDate: "", endDate: "" },
   product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
   inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
 };
@@ -211,6 +216,11 @@ function withType(row: Row, type: UploadRowType): Row {
 /** #789 — whether the row files a record with no end date, which gets no Reminders. */
 function lacksEndDate(row: Row) {
   return (row.type === "CONTRACT" && !row.contract.endDate) || (row.type === "PRODUCT" && !row.product.warrantyEndDate);
+}
+
+/** #937 — whether the row files a Contract whose cost has no billing frequency, which Spending leaves out. */
+function costNotCounted(row: Row) {
+  return row.contract.cost.trim() !== "" && !row.contract.billingFrequency;
 }
 
 /** "2 files queued", "1 saved", or both while some are still to save (#792). */
@@ -328,6 +338,9 @@ export function ImportClient({
             provider: c.fields.provider ?? "",
             category: "OTHER",
             cost: c.fields.cost ?? "",
+            // #937 — a scan pre-selects the frequency only; the renewal type is chosen by hand.
+            billingFrequency: scannedBillingFrequency(c.fields.billingFrequency),
+            renewalType: "MANUAL_RENEWAL",
             startDate: c.fields.startDate ?? "",
             endDate: c.fields.endDate ?? "",
           },
@@ -335,6 +348,7 @@ export function ImportClient({
             title: Boolean(c.fields.title),
             provider: Boolean(c.fields.provider),
             cost: Boolean(c.fields.cost),
+            billingFrequency: Boolean(scannedBillingFrequency(c.fields.billingFrequency)),
             startDate: Boolean(c.fields.startDate),
             endDate: Boolean(c.fields.endDate),
           },
@@ -437,8 +451,9 @@ export function ImportClient({
       formData.append("title", row.contract.title);
       formData.append("provider", row.contract.provider);
       formData.append("category", row.contract.category);
-      formData.append("renewalType", "MANUAL_RENEWAL");
+      formData.append("renewalType", row.contract.renewalType);
       formData.append("cost", row.contract.cost);
+      formData.append("billingFrequency", row.contract.billingFrequency);
       formData.append("startDate", row.contract.startDate);
       formData.append("endDate", row.contract.endDate);
       if (row.contractPropertyId) formData.append("propertyId", row.contractPropertyId);
@@ -882,6 +897,50 @@ export function ImportClient({
                             className={fieldClass(currencyIsScanned(row))}
                           >
                             <CurrencyOptions current={currencyOf(row, defaultCurrency)} />
+                          </select>
+                        </RowField>
+                        <RowField
+                          label="Billing frequency"
+                          htmlFor={`${row.id}-billingFrequency`}
+                          autoFilled={row.contractAutoFilled.billingFrequency}
+                        >
+                          <select
+                            id={`${row.id}-billingFrequency`}
+                            aria-describedby={costNotCounted(row) ? `${row.id}-billingFrequency-note` : undefined}
+                            value={row.contract.billingFrequency}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, {
+                                contract: { ...row.contract, billingFrequency: e.target.value },
+                                contractAutoFilled: { ...row.contractAutoFilled, billingFrequency: false },
+                              });
+                            }}
+                            className={fieldClass(row.contractAutoFilled.billingFrequency)}
+                          >
+                            <option value="">Not set</option>
+                            {Object.entries(BILLING_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                          {costNotCounted(row) && <BillingFrequencyNote id={`${row.id}-billingFrequency-note`} />}
+                        </RowField>
+                        <RowField label="Renewal type" htmlFor={`${row.id}-renewalType`}>
+                          <select
+                            id={`${row.id}-renewalType`}
+                            value={row.contract.renewalType}
+                            disabled={row.status === "saving"}
+                            onChange={(e) => {
+                              editRow(row.id, { contract: { ...row.contract, renewalType: e.target.value } });
+                            }}
+                            className={fieldClass(false)}
+                          >
+                            {Object.entries(RENEWAL_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
                           </select>
                         </RowField>
                         <RowField label="Start date" htmlFor={`${row.id}-startDate`} autoFilled={row.contractAutoFilled.startDate}>

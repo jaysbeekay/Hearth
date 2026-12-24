@@ -88,6 +88,7 @@ export default async function SpendPage({
   const nextTwelveMonths = nextTwelveMonthsSpend(contracts, preferredCurrency, rateMap);
   // The renewals "Next 12 months" leaves out, shown under the tiles.
   const renewals = manualRenewalsAhead(contracts, preferredCurrency, rateMap);
+  const renewalCount = renewals.contracts.length === 1 ? "1 contract" : `${renewals.contracts.length} contracts`;
   // #367 — the same exclusion the dashboard flags under Missing key details:
   // a cost with no billing frequency adds nothing to the monthly figure.
   const noFrequencyCount = contracts.filter((c) => c.cost != null && c.billingFrequency == null).length;
@@ -197,19 +198,26 @@ export default async function SpendPage({
       {renewals.contracts.length > 0 && (
         <details className={cardClass({ padding: "none" }, "group")}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
-            <span>
-              {renewals.amount > 0 && (
-                <>+ {formatCurrency(renewals.amount, preferredCurrency, undefined, region, { showCode: true })} from </>
-              )}
-              {renewals.contracts.length === 1 ? "1 contract" : `${renewals.contracts.length} contracts`} ending within 12
-              months <span className="text-muted">(renew manually)</span>
-            </span>
+            {/* #937 — the year's total if they are renewed, said outright. */}
+            {renewals.amount > 0 ? (
+              <span>
+                {formatCurrency(nextTwelveMonths + renewals.amount, preferredCurrency, undefined, region, { showCode: true })}{" "}
+                if you renew {renewalCount} ending within 12 months{" "}
+                <span className="text-muted">
+                  (+ {formatCurrency(renewals.amount, preferredCurrency, undefined, region, { showCode: true })})
+                </span>
+              </span>
+            ) : (
+              <span>
+                {renewalCount} ending within 12 months <span className="text-muted">(renew manually)</span>
+              </span>
+            )}
             <ChevronDown size={16} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           {/* #532 review — a scenario, not money already committed. */}
           <p className="border-t border-border px-4 py-2 text-xs text-muted">
-            Not in Next 12 months. The amount is what these would cost for the rest of the year if each is renewed at
-            its current price.
+            Next 12 months counts these only up to their end date. Renewing adds what they would cost for the rest of
+            the year if each is renewed at its current price.
           </p>
           <ul className="divide-y divide-border border-t border-border">
             {renewals.contracts.map((c) => (

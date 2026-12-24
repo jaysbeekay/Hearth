@@ -107,6 +107,8 @@ export interface PendingReviewField {
 // appendReviewFields in each). Never widen this to an arbitrary
 // formData-supplied column name. The corrections built below name each
 // field explicitly; this list decides which pending fields the panel shows.
+// A scanned billing frequency (#937) has provenance too, as on the Contract
+// form, and is corrected on the edit form.
 const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "startDate", "endDate"] as const;
 const PRODUCT_REVIEWABLE_FIELDS = [
   "description",

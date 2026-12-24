@@ -26,7 +26,9 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { AddBillingFrequencyCard } from "@/components/BillingFrequencyNote";
 import { AddEndDateCard } from "@/components/EndDateNote";
+import { contractMissingParts } from "@/lib/recordFilters";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
@@ -326,6 +328,10 @@ export default async function ContractDetailPage({
       )}
       {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
         <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
+      )}
+      {/* #937 — the list's "No billing frequency", said on the Contract itself. */}
+      {contractMissingParts(contract).includes("No billing frequency") && (
+        <AddBillingFrequencyCard editHref={`/contracts/${contract.id}/edit#billingFrequency`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (

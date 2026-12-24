@@ -57,12 +57,13 @@ const LOW_CONFIDENCE_FIELD_COUNT = 2;
  * How many fields a scan filled in, for extractionReviewedOnSave. A Product's
  * model, serial number and vendor are left out (#788): the first line of
  * nearly any receipt passes as the vendor, so they say little about how well
- * the rest was read.
+ * the rest was read. Nor is a Contract's billing frequency (#937), which one
+ * word anywhere in the document sets.
  */
 export function scannedFieldCount(autoFilled: Partial<Record<string, boolean>>): number {
   return Object.entries(autoFilled).filter(([key, filled]) => filled && !UNCOUNTED_FIELDS.has(key)).length;
 }
-const UNCOUNTED_FIELDS = new Set(["model", "serialNumber", "vendor"]);
+const UNCOUNTED_FIELDS = new Set(["model", "serialNumber", "vendor", "billingFrequency"]);
 
 /**
  * #359 — whether a row saved from Upload or the Inbox counts as reviewed:

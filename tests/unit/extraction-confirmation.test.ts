@@ -66,4 +66,8 @@ describe("scannedFieldCount (#788)", () => {
   it("leaves out model, serial number and vendor, which turn up on a badly read receipt too", () => {
     expect(scannedFieldCount({ vendor: true, model: true, serialNumber: true, price: true })).toBe(1);
   });
+
+  it("leaves out a Contract's billing frequency (#937): one word anywhere in the document sets it", () => {
+    expect(scannedFieldCount({ cost: true, billingFrequency: true })).toBe(1);
+  });
 });

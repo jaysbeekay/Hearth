@@ -7,6 +7,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A contract saved from an upload is counted in Spending** (#937). The
+  review card on Upload documents and in the Inbox now has Billing frequency
+  and Renewal type. A scan pre-selects the frequency when the document says
+  "monthly premium" or similar, marked Auto; Renewal type starts on Manual
+  and is yours to choose. You can still save with no frequency, and a note
+  says the cost won't be counted until one is set. A contract whose cost has
+  no frequency now says so on its own page, with a button to add it.
+  Contracts already saved are not changed.
+- **Spending: the manual renewals line shows the year's total** (#937). It
+  now reads "ZAR 14,946.00 if you renew 1 contract ending within 12 months
+  (+ ZAR 12,161.54)". The "Next 12 months" figure itself is unchanged.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
