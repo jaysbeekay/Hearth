@@ -42,6 +42,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Calendar and Upcoming entries, and the reminder card's list of uncovered
   records, read "Hatch · Registration" instead of "Hatch — Registration".
 
+- **Contract and warranty cards say their date once** (#944). The badge
+  already reads "Expires 1 Mar 2027" or "No end date", so the line under it
+  no longer repeats it. Titles now have the card's full width and run to a
+  second line instead of being cut short.
+- **Costs read "a month", "a year"** (#944) instead of "/ monthly" and
+  "/ annually", on the contract card, the contract page and its history.
+- **After adding a member with a temporary password** (#944), the message
+  also says what they need to sign in: this site's address, their email
+  address and the temporary password.
 - **Documents on a phone: filters behind one button** (#944). The "Belongs to"
   chips and the document type and sort menus filled the first screen. Below
   tablet width they are in the Filters sheet the Contracts and Warranties

@@ -40,6 +40,11 @@ export function dueLabelFormat(prefs: DueLabelPreferences): DueLabelFormat {
   return { date: dueDateFormatter(prefs.dateFormat) };
 }
 
+/** Whether a Due label spells out its date ("Expires 1 Mar 2027"), not "today" or a count of days. */
+export function labelNamesDate(entry: Pick<DueEntry, "labelParts">): boolean {
+  return "date" in entry.labelParts && entry.labelParts.date !== entry.labelParts.today;
+}
+
 /** A Due entry's label in the viewer's date format. */
 export function formatDueLabel(entry: Pick<DueEntry, "labelParts">, prefs: DueLabelPreferences): string {
   return renderDueLabel(entry.labelParts, dueLabelFormat(prefs));
