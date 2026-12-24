@@ -121,7 +121,7 @@ async function boot(page: Page, options: Boot = {}) {
                   createChannel: async () => undefined,
                   cancel: async () => undefined,
                   getPending: async () => ({ notifications: [] }),
-                  schedule: async ({ notifications }: { notifications: unknown[] }) => void (lock.scheduled = notifications.length),
+                  schedule: async ({ notifications }: { notifications: unknown[] }) => void (lock.scheduled += notifications.length),
                 },
               }
             : {}),
@@ -342,7 +342,7 @@ test.describe("coming back", () => {
 
 // #934 — work can finish, and the phone's Settings can change, while it's locked.
 test.describe("what happened while it was locked", () => {
-  test("a message shows after unlocking, with its Undo", async ({ page }) => {
+  test("every message shows after unlocking, with its Undo", async ({ page }) => {
     await boot(page, { enabled: true, answers: ["pass", "wait"] });
     await openContracts(page);
     await away(page, 60_000);
@@ -353,7 +353,7 @@ test.describe("what happened while it was locked", () => {
     `);
     await expectLocked(page);
     await lock(page, (t) => t.finishCheck?.());
-    await expect(page.locator("#standalone-status")).toContainText("Restore failed.");
+    await expect(page.locator("#standalone-status")).toContainText(`${RECORD} deleted. Restore failed.`);
     await page.locator("#standalone-status").getByRole("button", { name: "Undo" }).click();
     await expect(page.locator("body")).toHaveAttribute("data-undone", "yes");
 
@@ -364,6 +364,18 @@ test.describe("what happened while it was locked", () => {
     await expect(page.locator("#standalone-status")).toBeHidden();
   });
 
+  test("a removed passcode is mentioned along with a message", async ({ page }) => {
+    await boot(page, { enabled: true, answers: ["pass", "cancel"] });
+    await openContracts(page);
+    await away(page, 60_000);
+    await expectLocked(page);
+    await page.evaluate('showStandaloneStatus("Restore failed.")');
+    await lock(page, (t) => { t.hasPasscode = false; });
+    await page.locator("#unlock-button").click();
+    await expect(page.locator("#standalone-status")).toContainText("Restore failed.");
+    await expect(page.locator("#standalone-status")).toContainText("this phone has no passcode");
+  });
+
   test("notifications turned back on are noticed after unlocking", async ({ page }) => {
     await boot(page, { enabled: true, answers: ["pass", "wait"], notifications: "denied" });
     await openContracts(page);
@@ -371,11 +383,14 @@ test.describe("what happened while it was locked", () => {
     await away(page, 60_000);
     await expectLocked(page);
     await lock(page, (t) => { t.notifications = "granted"; });
-    await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+    // Coming back more than once while locked still checks once.
+    for (let i = 0; i < 3; i += 1) await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
     await expectLocked(page);
     await lock(page, (t) => t.finishCheck?.());
     await expect.poll(() => lock(page, (t) => t.scheduled)).toBe(2);
-    expect(await page.evaluate("state.notificationsOff")).toBe(false);
+    await expect.poll(() => page.evaluate("state.notificationsOff")).toBe(false);
+    await page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))");
+    expect(await lock(page, (t) => t.scheduled)).toBe(2);
   });
 });
 

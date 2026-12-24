@@ -620,7 +620,7 @@ const UNDO_STATUS_MS = 10000;
 function showStandaloneStatus(message, ok = false, action = null) {
   // It can name a record, so it waits until Hearth is unlocked (#934).
   if (appLocked) {
-    statusesWhileLocked.push([message, ok, action]);
+    statusesWhileLocked.push({ message, ok, action });
     return;
   }
   if (action) pendingUndos.push(action);
@@ -990,11 +990,17 @@ async function refreshNotificationsOff() {
   }
 }
 
+let checkAfterUnlock = false;
 // Coming back from the phone's Settings.
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") return;
   // The lock screen can be up already (#934).
-  if (appLocked) await appUnlocked;
+  if (appLocked) {
+    if (checkAfterUnlock) return;
+    checkAfterUnlock = true;
+    await appUnlocked;
+    checkAfterUnlock = false;
+  }
   if (standaloneScreen.hidden) return;
   const before = state.notificationsOff;
   await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
@@ -2892,10 +2898,18 @@ async function askToUnlock() {
   // Taking the passcode off a phone needs the passcode, so this doesn't let a
   // stranger in, and refusing would lock the records away for good.
   if (result === "noPasscode") showStandaloneStatus("App lock can't check who you are: this phone has no passcode. Set one to lock Hearth again.");
+  showStatusesWhileLocked();
+  resolveAppUnlocked();
+}
+
+// In one toast, since each new one replaces the last.
+function showStatusesWhileLocked() {
   const statuses = statusesWhileLocked;
   statusesWhileLocked = [];
-  statuses.forEach((status) => showStandaloneStatus(...status));
-  resolveAppUnlocked();
+  if (statuses.length === 0) return;
+  pendingUndos.push(...statuses.flatMap(({ action }) => action ?? []));
+  const messages = [standaloneStatus.hidden ? "" : standaloneStatus.textContent, ...statuses.map(({ message }) => message)];
+  showStandaloneStatus(messages.filter(Boolean).join(" "), statuses.every(({ ok }) => ok));
 }
 
 async function onAppReturned({ awayMs } = {}) {
