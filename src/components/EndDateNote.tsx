@@ -47,3 +47,19 @@ export function AddEndDateCard({ editHref, canWrite }: { editHref: string; canWr
     </Card>
   );
 }
+
+/** #937 — on a saved Contract with a cost but no billing frequency, which Spending can't count. */
+export function AddBillingFrequencyCard({ editHref, canWrite }: { editHref: string; canWrite: boolean }) {
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm">
+        There&apos;s no billing frequency, so this cost isn&apos;t counted in the monthly total or Spending.
+      </p>
+      {canWrite && (
+        <Link href={editHref} className={buttonClass("secondary")}>
+          Add billing frequency
+        </Link>
+      )}
+    </Card>
+  );
+}
