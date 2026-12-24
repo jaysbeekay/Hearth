@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
 - **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
   "What's due in Hearth" now says what's overdue and due in the next 30 days
   without opening the app, once the phone is unlocked. In connected mode it
