@@ -488,6 +488,11 @@ model InboxDocument {
   // stable even if e.g. the matched duplicate is later deleted.
   status      InboxDocumentStatus @default(NEEDS_CLASSIFICATION)
 
+  // #798: each type's finished scan as JSON (src/lib/documents/inboxScan.ts),
+  // so opening the Inbox again doesn't send the file to the AI again. Private
+  // like extractedText: only the extract route reads it.
+  scanResults String?
+
   uploadedAt DateTime @default(now())
 
   // #252 — status backs the inbox review queue's per-status filtering;

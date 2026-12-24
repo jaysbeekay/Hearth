@@ -5,4 +5,6 @@
     <color name="colorPrimary">#8F7AFE</color>
     <color name="colorPrimaryDark">#1C1E54</color>
     <color name="colorAccent">#8F7AFE</color>
+    <!-- Same as the page background in ios-shell/www/style.css. -->
+    <color name="appLockCover">#141414</color>
 </resources>

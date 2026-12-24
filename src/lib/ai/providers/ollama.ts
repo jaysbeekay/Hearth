@@ -1,5 +1,5 @@
 import { getOllamaConfig } from "@/lib/appSettings";
-import { PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
+import { errorReply, PROVIDER_TIMEOUT_MS, type ProviderCall } from "@/lib/ai/providers/types";
 import { aiProviderFetch } from "@/lib/ai/egressProxy";
 
 // Ollama has no cloud-hosted document reader like the other BYOK providers —
@@ -8,10 +8,10 @@ import { aiProviderFetch } from "@/lib/ai/egressProxy";
 // supported since a text-generation model can't read a PDF's bytes directly;
 // PDFs fall through to the existing local-OCR extraction path instead.
 export const callOllama: ProviderCall = async ({ model, buffer, mimeType, prompt }) => {
-  if (!mimeType.startsWith("image/")) return null;
+  if (!mimeType.startsWith("image/")) return undefined;
 
   const ollama = await getOllamaConfig();
-  if (!ollama.baseUrl) return null;
+  if (!ollama.baseUrl) return undefined;
 
   const data = buffer.toString("base64");
   const controller = new AbortController();
@@ -30,7 +30,7 @@ export const callOllama: ProviderCall = async ({ model, buffer, mimeType, prompt
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return errorReply(res);
 
     const json = (await res.json()) as { response?: string };
     return json.response ?? null;

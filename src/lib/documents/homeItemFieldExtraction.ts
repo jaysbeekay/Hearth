@@ -7,6 +7,7 @@ import {
   findLabeledDate,
   findLabeledValue,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, SERVICE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
@@ -43,7 +44,7 @@ function findHomeItemType(text: string): string | undefined {
   return undefined;
 }
 
-function heuristicExtract(text: string): ExtractedHomeItemFields {
+export function heuristicExtract(text: string): ExtractedHomeItemFields {
   return {
     type: findHomeItemType(text),
     provider: findCompanyLine(text),
@@ -104,9 +105,11 @@ async function byokExtract(
   return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
-// Below this many matched fields, the regex pass is considered unreliable
-// (e.g. an unusual layout or noisy OCR) and worth retrying with an LLM.
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedHomeItemFields> = {
+  date: SERVICE_DATE_LABEL,
+  cost: TOTAL_LABEL,
+};
 
 export async function extractHomeItemFields(
   text: string,
@@ -115,14 +118,14 @@ export async function extractHomeItemFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.MAINTENANCE)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: withAmountCurrency({ ...heuristic, ...byok }, heuristic, byok, AMOUNT_KEYS), source: "byok" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, byok, CLEAR_LABELS), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -130,7 +133,7 @@ export async function extractHomeItemFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: withAmountCurrency({ ...heuristic, ...llm }, heuristic, llm, AMOUNT_KEYS), source: "llm" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, llm, CLEAR_LABELS), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

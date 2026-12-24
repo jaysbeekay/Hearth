@@ -7,6 +7,7 @@ import {
   readLabeledAmount,
   sharedCurrency,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
 import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
@@ -125,7 +126,16 @@ async function byokExtract(
   return withAiCurrency(whitelistFields(parsed, FIELD_KEYS), parsed, AMOUNT_KEYS);
 }
 
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedRentalStatementFields> = {
+  statementDate: /(statement date|invoice date|issued)/i,
+  periodStart: /(period (from|start)|rental period start)/i,
+  periodEnd: /(period (to|end)|rental period end)/i,
+  grossRent: /(gross rent|rent received|rental income)/i,
+  managementFee: /(management fee|mgmt fee|management commission)/i,
+  otherDeductions: /other deductions?/i,
+  netAmount: /(net (amount|proceeds|remittance)|amount (payable|remitted)|total payable)/i,
+};
 
 export async function extractRentalStatementFields(
   text: string,
@@ -137,14 +147,14 @@ export async function extractRentalStatementFields(
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.RENTAL_STATEMENT)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
     if (byok && countFound(byok) > 0) {
-      return { fields: withAmountCurrency({ ...heuristic, ...byok }, heuristic, byok, AMOUNT_KEYS), source: "byok" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, byok, CLEAR_LABELS), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
@@ -152,7 +162,7 @@ export async function extractRentalStatementFields(
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
     if (llm && countFound(llm) > 0) {
-      return { fields: withAmountCurrency({ ...heuristic, ...llm }, heuristic, llm, AMOUNT_KEYS), source: "llm" };
+      return { fields: withAmountCurrency(mergeAiFields(text, heuristic, llm, CLEAR_LABELS), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 

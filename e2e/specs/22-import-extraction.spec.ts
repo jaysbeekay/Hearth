@@ -301,6 +301,50 @@ test.describe("bulk document import and extraction", () => {
     await expect(row.locator('input[id$="-provider"]')).toHaveValue("Typed Energy");
   });
 
+  // #798 — opening the Inbox takes the saved scan; only the button asks for a new one.
+  test("Repeat scan asks for a new scan, and keeps what was typed", async ({ page }) => {
+    const filename = `inbox-repeat-${Date.now()}.pdf`;
+    const rescans: boolean[] = [];
+    let fail = false;
+    let id = "";
+    await page.route("**/api/documents/inbox/*/extract", (route) => {
+      const { rescan } = route.request().postDataJSON() as { rescan: boolean };
+      if (id && route.request().url().includes(id)) rescans.push(rescan);
+      if (fail) return route.fulfill({ status: 500, json: { error: "No" } });
+      const title = rescan ? "Second title" : "First title";
+      return route.fulfill({ json: { fields: { title, provider: "Scanned Energy" }, source: "byok" } });
+    });
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+      name: filename,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes([filename]),
+    });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
+    id = (await row.locator('a[href^="/api/documents/inbox/"]').getAttribute("href"))!.split("/").pop()!;
+    await page.reload();
+    await row.getByLabel(/File .* as/).selectOption("CONTRACT");
+    const title = row.locator('input[id$="-title"]');
+    const provider = row.locator('input[id$="-provider"]');
+    await expect(title).toHaveValue("First title");
+    expect(rescans.length).toBeGreaterThan(0);
+    expect(rescans).not.toContain(true);
+    await provider.fill("Typed Energy");
+
+    await row.getByRole("button", { name: "Repeat scan" }).click();
+    await expect(title).toHaveValue("Second title");
+    await expect(provider).toHaveValue("Typed Energy");
+    expect(rescans.filter(Boolean)).toHaveLength(1);
+
+    fail = true;
+    await row.getByRole("button", { name: "Repeat scan" }).click();
+    await expect(row.getByText(/Couldn't scan this document/)).toBeVisible();
+    await expect(title).toHaveValue("Second title");
+    await expect(provider).toHaveValue("Typed Energy");
+  });
+
   test("Upload says a scan was refused, and scanning again keeps the type and what was typed", async ({ page }) => {
     let refuse = true;
     await page.route("**/api/import/extract", (route) =>

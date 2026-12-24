@@ -133,4 +133,38 @@ test.describe.serial("a scanned amount's currency", () => {
     await row.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => saved(title)).toEqual([[45, "EUR"]]);
   });
+
+  // #798 — "Repeat scan" keeps what the person did to the row.
+  test("a repeat scan in the Inbox keeps the currency with its amount, and one that was picked", async ({ page }) => {
+    const title = `Repeated ${Date.now()}`;
+    let answer: object = { title, provider: "Acme", cost: "45", currency: "EUR" };
+    await page.route("**/api/documents/inbox/*/extract", (route) => route.fulfill({ json: { fields: answer, source: "heuristic" } }));
+    await page.goto("/dashboard");
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles({ ...pdf(title), name: `${title}.pdf` });
+    await expect(page.getByText("Saved to your Inbox for review.")).toBeVisible();
+    await page.goto("/documents/inbox");
+    const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: `${title}.pdf` });
+    const currency = row.getByLabel(/^Currency/);
+    const cost = row.getByLabel(/^Cost/);
+    const provider = row.getByLabel(/^Provider/);
+    const repeatScan = async (fields: { provider: string; cost?: string; currency?: string }) => {
+      answer = fields;
+      await row.getByRole("button", { name: "Repeat scan" }).click();
+      await expect(provider).toHaveValue(fields.provider);
+    };
+    await expect(currency).toHaveValue("EUR");
+
+    await repeatScan({ provider: "Second", cost: "50", currency: "USD" });
+    await expect(cost).toHaveValue("50");
+    await expect(currency).toHaveValue("USD");
+
+    await cost.fill("51");
+    await repeatScan({ provider: "Third", cost: "60", currency: "GBP" });
+    await expect(cost).toHaveValue("51");
+    await expect(currency).toHaveValue("USD");
+
+    await currency.selectOption("NZD");
+    await repeatScan({ provider: "Fourth", cost: "60", currency: "GBP" });
+    await expect(currency).toHaveValue("NZD");
+  });
 });

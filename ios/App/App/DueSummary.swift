@@ -13,10 +13,13 @@ enum DueSummary {
         /// By the phone's date, "2026-12-23".
         let answers: [String: String]
         let otherwise: String
+        /// Whether app lock was on when app.js wrote this (#841).
+        let appLock: Bool?
     }
 
     static let version = 1
     static let missing = "Hearth doesn't have a due list yet. Open Hearth, then ask again."
+    static let locked = "Hearth is locked. Open Hearth to see what's due."
     static let unreadable = "Hearth couldn't read what's due. Open Hearth, then ask again."
 
     #if os(macOS)
@@ -60,10 +63,21 @@ enum DueSummary {
         }
     }
 
-    static func answer(in folder: URL, now: Date, timeZone: TimeZone) -> String {
+    /// The saved app lock setting. Never set means off; anything but a plain
+    /// "off" counts as on.
+    static func appLockIsOn(_ setting: Any?) -> Bool {
+        guard let setting else { return false }
+        return setting as? Bool ?? true
+    }
+
+    /// While app lock is on, nothing about a record, however recently Hearth
+    /// was unlocked (#841). The setting and the file must both say it is off.
+    static func answer(in folder: URL, now: Date, timeZone: TimeZone, lockSetting: Any?) -> String {
+        guard !appLockIsOn(lockSetting) else { return locked }
         do {
             let content = try JSONDecoder().decode(Content.self, from: Data(contentsOf: file(in: folder)))
             guard content.version == version else { return unreadable }
+            guard content.appLock == false else { return locked }
             return content.answers[day(of: now, in: timeZone)] ?? content.otherwise
         } catch CocoaError.fileReadNoSuchFile {
             return missing

@@ -4,7 +4,9 @@ import { deleteInboxDocument, readInboxDocument, saveInboxDocument } from "@/lib
 import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { computeInboxIntake } from "@/lib/documents/inboxIntake";
 import { RecordNotFoundError } from "@/lib/commands/shared";
+import type { SavedScan } from "@/lib/documents/inboxScan";
 import type { InboxDocument } from "@/generated/prisma/client";
+import type { InboxTargetType } from "@/generated/prisma/enums";
 
 // The Inbox Document command (#762, ADR 0003). Every write to a Document
 // still in the Inbox goes through here: the upload actions, email ingestion,
@@ -117,8 +119,26 @@ export async function recordInboxExtractedTextCommand(id: string): Promise<void>
   const text = await extractSearchableText(await readInboxDocument(doc.storedName), doc.mimeType);
   await prisma.inboxDocument.updateMany({
     where: { id },
-    data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
+    // Scans saved from the old text no longer count.
+    data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED", scanResults: null },
   });
+}
+
+/**
+ * Saves a finished scan for one type (#798). One statement, so scans of two
+ * types at once both stay. Skipped if the Document left the Inbox meanwhile,
+ * or its text is no longer the `textRead` by the scan. No revalidation: only
+ * the extract route reads it.
+ */
+export async function saveInboxScanCommand(
+  id: string,
+  target: InboxTargetType,
+  textRead: string | null,
+  scan: SavedScan,
+): Promise<void> {
+  await prisma.$executeRaw`UPDATE "inbox_documents"
+    SET "scanResults" = json_set(CASE WHEN json_valid("scanResults") THEN "scanResults" ELSE '{}' END, ${`$.${target}`}, json(${JSON.stringify(scan)}))
+    WHERE "id" = ${id} AND "extractedText" IS ${textRead}`;
 }
 
 /** Its extraction job used its last attempt (#763): leaves PENDING, unless an earlier run finished. */

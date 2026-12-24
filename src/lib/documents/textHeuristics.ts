@@ -47,6 +47,18 @@ export function matchDate(text: string): string | undefined {
   return undefined;
 }
 
+// A date with nothing but punctuation, a format hint or a weekday before it, so
+// "24 months from 14/11/2026" isn't one. A lease form's boxed digits read as
+// "14 11 2026".
+const LEADING_DATE =
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|\d{1,2} +\d{1,2} +20\d{2})\b/i;
+
+/** The date the text starts with, if it starts with one. */
+export function leadingDate(text: string): string | undefined {
+  const date = LEADING_DATE.exec(text)?.[1];
+  return date && matchDate(date.replace(/^(\d+) +(\d+) +(\d+)$/, "$1/$2/$3"));
+}
+
 export function findLabeledDate(text: string, labels: RegExp): string | undefined {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {

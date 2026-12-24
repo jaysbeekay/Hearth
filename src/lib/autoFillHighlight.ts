@@ -107,7 +107,7 @@ export function applyScannedCurrency(
 }
 
 // Client-side mirror of the server's extraction confidence heuristic
-// (src/lib/documents/fieldExtraction.ts's LOW_CONFIDENCE_THRESHOLD) — the
+// (src/lib/documents/aiFallback.ts's LOW_CONFIDENCE_THRESHOLD) — the
 // server module is Node/Prisma-only and can't be imported into a client
 // component, so this stays a local UI-only judgment call.
 const LOW_CONFIDENCE_FIELD_COUNT = 2;
