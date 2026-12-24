@@ -5280,7 +5280,6 @@ function renderDetail() {
   const docs = latestDocuments(docsFor(ownerType, id));
   return `
     <section class="hero-card">
-      <p class="kicker">${escapeHtml(typeLabel(type))}</p>
       <h2>${escapeHtml(recordTitle(type, row))}</h2>
       <p>${escapeHtml(recordMeta(type, row) || "Saved on this phone")}</p>
     </section>

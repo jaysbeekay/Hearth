@@ -322,13 +322,6 @@ button:disabled {
   font-size: 20px;
 }
 
-.kicker {
-  margin-bottom: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .icon-button {
   width: 44px;
   min-height: 44px;

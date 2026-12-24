@@ -937,6 +937,12 @@ test("standalone screens have no kicker above their titles and speak to the pers
   await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
   expect(await upperCased()).toEqual([]);
 
+  // A record's own screen has none either.
+  await page.locator("#mobile-view [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(page.locator("#mobile-view .hero-card h2")).toBeVisible();
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+
   await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
   await expect(page.locator("#view-title")).toHaveText("More");
   await expect(page.getByRole("heading", { name: "More Hearth" })).toHaveCount(0);

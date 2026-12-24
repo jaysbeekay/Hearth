@@ -14,7 +14,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with the "More Hearth" card and its "0.16 baseline tools" label. The
   dashboard now says "1 thing needs a look" or "Nothing needs attention", and
   the Spending, Import, Assistant, Help and Settings screens describe what
-  they do instead of how the app is built.
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
 
 ## [0.23.0] - 2026-12-24
 
