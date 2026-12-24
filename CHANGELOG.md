@@ -134,6 +134,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Document scans read amounts in every currency the app offers** (#910), on
+  the server and in the phone app's standalone mode. A scan used to need a
+  sign such as `$` or one of seven codes, so "CHF 45.00", "45.00 PLN" and
+  "kr 450" were left blank. "KWD 1.234" is now read as 1.234. Codes that are
+  also words, such as ALL and TRY, count only beside an amount with
+  decimals or thousands separators.
 - **Scanning a receipt as an Item no longer takes the shop's name as the brand**
   (#802). The brand now comes from a "Brand:" or "Manufacturer:" line, as for a
   warranty, and the model and serial number are read too.

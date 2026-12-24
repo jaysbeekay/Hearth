@@ -3261,8 +3261,9 @@ type RuleCases = {
   cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-// Runs against both copies in tests/unit/invoice-scan-cases.test.ts instead (#788).
-const RUN_ELSEWHERE = ["invoice-scan-cases.json"];
+// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788)
+// and text-heuristics-cost.test.ts (#910).
+const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json"];
 // The names of the shell's functions, methods and arrow functions, nested ones
 // included. Each has to start its line, so comments and copy don't count.
 function shellFunctionNames(): string[] {
