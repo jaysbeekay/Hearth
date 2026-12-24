@@ -48,7 +48,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                 </Link>
                 {record.subtitle && <p className="truncate text-xs text-muted">{record.subtitle}</p>}
               </div>
-              <Pill>{record.kind === "CONTRACT" ? "Contract" : "Warranty"}</Pill>
+              <Pill tone="plain">{record.kind === "CONTRACT" ? "Contract" : "Warranty"}</Pill>
             </div>
             {record.fields.length === 0 ? (
               <p className="text-sm text-muted">Nothing left to check on its own: confirming keeps it as it is.</p>

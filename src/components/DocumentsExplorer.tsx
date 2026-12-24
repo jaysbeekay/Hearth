@@ -193,11 +193,11 @@ export function DocumentsExplorer({
                       </DocumentLink>
                     </td>
                     <td className="px-4 py-2">
-                      <Pill>{documentTypeLabel(doc.category)}</Pill>
+                      <Pill tone="plain">{documentTypeLabel(doc.category)}</Pill>
                     </td>
                     <td className="max-w-xs px-4 py-2">
                       <div className="flex items-center gap-2">
-                        <Pill className="shrink-0">{doc.type}</Pill>
+                        <Pill tone="plain" className="shrink-0">{doc.type}</Pill>
                         <Link href={doc.parentHref} className="truncate text-accent hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
                           {doc.parentTitle}
                         </Link>

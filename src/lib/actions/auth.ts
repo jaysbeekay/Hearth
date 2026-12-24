@@ -6,7 +6,7 @@ import { AuthError, CredentialsSignin } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { auth, signIn, signOut } from "@/lib/auth";
+import { auth, authIncludingPasswordChangeDue, signIn, signOut } from "@/lib/auth";
 import {
   changePasswordSchema,
   createUserSchema,
@@ -44,6 +44,7 @@ import { safeCallbackPath } from "@/lib/callbackUrl";
 import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
+import { CHANGE_PASSWORD_PATH } from "@/lib/passwordChangeDue";
 
 export type ActionState = {
   error?: string;
@@ -218,6 +219,15 @@ export async function login(
     };
   }
 
+  // #939 — straight to the change-password step, so that page has its own
+  // address: the proxy's redirect alone would show it under `redirectTo`'s.
+  // Only followed after a successful sign-in, so it says nothing to a
+  // guesser, and read below the throttle so a refused attempt costs no query.
+  const passwordChangeDue = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+    select: { mustChangePassword: true },
+  });
+  const landing = passwordChangeDue?.mustChangePassword ? CHANGE_PASSWORD_PATH : redirectTo;
   try {
     await signIn("credentials", {
       email: parsed.data.email,
@@ -228,7 +238,7 @@ export async function login(
       // try (and fail) to verify as a real code instead of treating it as
       // absent.
       ...(totpCode ? { totpCode } : {}),
-      redirectTo,
+      redirectTo: landing,
     });
   } catch (error) {
     // authorizeCredentials() has already counted and logged the failure.
@@ -304,6 +314,9 @@ export async function createUser(
         name: parsed.data.name,
         email: parsed.data.email,
         passwordHash,
+        // #939 — the admin knows this password, so the member has to
+        // replace it at first sign-in.
+        mustChangePassword: true,
         role: parsed.data.role,
         preferredCurrency: await newMemberCurrency(),
       },
@@ -312,7 +325,7 @@ export async function createUser(
     revalidatePath("/settings/users");
     // #944 — no email goes out on this path, so say what to pass on.
     return {
-      success: `${parsed.data.name} was added. To sign in they need this site's address, their email address and the temporary password.`,
+      success: `${parsed.data.name} was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.`,
     };
   }
 
@@ -545,7 +558,8 @@ export async function changePassword(
   _prevState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const session = await auth();
+  // #939 — the one action a member on a temporary password may use.
+  const session = await authIncludingPasswordChangeDue();
   if (!session?.user) return { error: "Not signed in." };
 
   const parsed = changePasswordSchema.safeParse({
@@ -570,6 +584,11 @@ export async function changePassword(
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
   }
 
+  // #939 — the admin who chose the temporary password still knows it.
+  if (user.mustChangePassword && parsed.data.newPassword === parsed.data.currentPassword) {
+    return { error: "Choose a password that's different from the temporary one.", field: "newPassword" };
+  }
+
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
   // the point being that a password change kicks out anyone who had the old
@@ -582,7 +601,7 @@ export async function changePassword(
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     }),
     prisma.pushSubscription.deleteMany({ where: { userId: user.id } }),
   ]);
@@ -764,7 +783,8 @@ async function setPasswordWithToken(
     if (claimed.count !== 1) return false;
     await tx.user.update({
       where: { id: token.userId },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      // #939 — a password set by link is the member's own.
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     });
     // #375 — a reset is for a lost or stolen password: stop push on every
     // device that was signed in with it. Invitations share this path; a new
@@ -896,7 +916,7 @@ export async function logout(pushEndpoint?: string) {
   const parsed = pushEndpointSchema.safeParse({ endpoint: pushEndpoint });
   if (parsed.success) {
     try {
-      const session = await auth();
+      const session = await authIncludingPasswordChangeDue();
       if (session?.user?.id) {
         await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
       }

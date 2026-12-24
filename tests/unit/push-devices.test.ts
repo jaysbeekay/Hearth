@@ -12,7 +12,11 @@ import { endpointHash } from "@/lib/pushClient";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
-vi.mock("@/lib/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+// changePassword and logout read the session with authIncludingPasswordChangeDue (#939).
+vi.mock("@/lib/auth", () => {
+  const auth = vi.fn();
+  return { auth, authIncludingPasswordChangeDue: auth, signIn: vi.fn(), signOut: vi.fn() };
+});
 vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {}, CredentialsSignin: class CredentialsSignin extends Error {} }));
 vi.mock("@/lib/net/outbound", () => ({ assertSafeOutboundUrl: vi.fn(async (u: string) => new URL(u)) }));
 

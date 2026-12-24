@@ -168,6 +168,17 @@ export function moneyInputValue(amount: number | null | undefined, currency?: st
   return Number(padded) === amount ? padded : String(amount);
 }
 
+/**
+ * #953 — format options for a view that can mix currencies (Wealth,
+ * Spending). The household's own currency reads as it does on every other
+ * page ("$1,234.50" in en-AU), and any other currency carries its ISO code
+ * ("USD 1,234.50"), so a bare symbol there can only mean the household's
+ * currency (#174).
+ */
+export function mixedCurrencyOptions(currency: string, householdCurrency: string): CurrencyFormatOptions {
+  return { showCode: currency !== householdCurrency };
+}
+
 export function formatCurrency(
   amount: number | null | undefined,
   currency: string,

@@ -23,7 +23,7 @@ test.describe("password reset and invitation flows", () => {
 
     // #944 — and says how they get in.
     await expect(page.locator("body")).toContainText(
-      "Auth Flow Test User was added. To sign in they need this site's address, their email address and the temporary password.",
+      "Auth Flow Test User was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.",
     );
     await expect(page.locator("body")).toContainText("auth-flow-test@e2e.local");
   });
