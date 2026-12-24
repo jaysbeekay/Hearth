@@ -3361,8 +3361,13 @@ type RuleCases = {
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
-// text-heuristics-cost.test.ts (#910) and scanned-currency.test.ts (#920).
-const RUN_ELSEWHERE = ["invoice-scan-cases.json", "amount-scan-cases.json", "currency-scan-cases.json"];
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+const RUN_ELSEWHERE = [
+  "invoice-scan-cases.json",
+  "amount-scan-cases.json",
+  "currency-scan-cases.json",
+  "billing-frequency-scan-cases.json",
+];
 for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
