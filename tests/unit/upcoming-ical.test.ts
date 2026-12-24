@@ -105,6 +105,21 @@ describe("the iCal feed", () => {
     ]);
   });
 
+  it("keeps the times of a trip booking that has them", async () => {
+    const booking = (id: string, startDate: Date, endDate: Date | null) =>
+      db.prisma.tripSegment.create({ data: { id, tripId: "trip", type: "FLIGHT", title: id, startDate, endDate } });
+    try {
+      await booking("timed", new Date("2026-11-04T09:30:00Z"), new Date("2026-11-04T11:15:00Z"));
+      await booking("timed-open", new Date("2026-11-05T18:00:00Z"), null);
+      expect((await feed()).filter((line) => line.startsWith("segment-timed"))).toEqual([
+        "segment-timed | 20261104T093000Z–20261104T111500Z | timed (Hobart) |  | /travel/trip",
+        "segment-timed-open | 20261105T180000Z–20261106T180000Z | timed-open (Hobart) |  | /travel/trip",
+      ]);
+    } finally {
+      await db.prisma.tripSegment.deleteMany({ where: { id: { in: ["timed", "timed-open"] } } });
+    }
+  });
+
   it("has every event Upcoming has, on the same day", async () => {
     const ctx = await getDueContext();
     const upcoming = await getCalendarEvents(await getEnabledModuleKeys(), ctx, "2027-12-31");
