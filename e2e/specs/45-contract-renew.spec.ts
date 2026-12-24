@@ -95,8 +95,8 @@ test("renewing from Needs attention keeps the old Term and restarts Reminders", 
   await expect(history).toBeVisible();
   await expect(history.getByText(shownDate(oldStart))).toBeVisible();
   await expect(history.getByText(shownDate(oldEnd))).toBeVisible();
-  await expect(history.getByText(/1,000\.00 \/ annually/)).toBeVisible();
-  await expect(page.getByText(/1,120\.00 \/ annually$/)).toBeVisible();
+  await expect(history.getByText(/1,000\.00 a year/)).toBeVisible();
+  await expect(page.getByText(/1,120\.00 a year$/)).toBeVisible();
   await expect(page.getByText("+12% vs prior term", { exact: true })).toBeVisible();
 
   // Reminders restart for the new Term: the next one is 30 days before its end.
