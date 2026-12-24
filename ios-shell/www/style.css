@@ -202,6 +202,16 @@ textarea {
   font-size: 16px;
 }
 
+/* iOS's own date field adds its padding and border to the full width, so it
+   sticks out of its card, and centres the date. */
+input[type="date"] {
+  appearance: none;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 textarea {
   min-height: 86px;
   resize: vertical;

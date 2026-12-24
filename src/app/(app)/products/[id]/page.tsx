@@ -53,7 +53,8 @@ export default async function ProductDetailPage({
   searchParams: Promise<{ docFallback?: string }>;
 }) {
   const { id } = await params;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const { docFallback } = await searchParams;
   const [product, { dateFormat, region }, memberCount, due] = await Promise.all([
     prisma.product.findUnique({
@@ -96,6 +97,7 @@ export default async function ProductDetailPage({
     ownerType: "PRODUCT",
     ownerId: product.id,
     record: { kind: "warranty", ...product },
+    userId: session?.user.id,
   });
   const photo = product.documents.find(
     (doc) => doc.kind === "PHOTO" && doc.mimeType.startsWith("image/"),
@@ -265,6 +267,7 @@ export default async function ProductDetailPage({
 
       <RecordMeta
         createdByName={product.createdBy.name}
+        creatorRemoved={product.creatorRemoved}
         updatedByName={product.updatedBy?.name}
         createdAt={product.createdAt}
         updatedAt={product.updatedAt}

@@ -4,7 +4,8 @@ import { Timestamp } from "@/components/Timestamp";
 import type { HouseholdReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { bannerClass, inlineLinkClass, sectionHeadingClass } from "@/lib/ui";
-import { channelSummary, TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
+import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
+import { channelSummary, NOTIFICATIONS_OFF, ONLY_THIS_PHONE, TURN_ON_REMINDERS } from "@/lib/notifications/reminderSummary";
 
 function pushSummary({ total, failing }: HouseholdReminderHealth["pushDevices"]) {
   const devices = `${total} ${total === 1 ? "device" : "devices"}`;
@@ -31,10 +32,10 @@ export function HouseholdReminderHealthCard({
       <div>
         <h2 className={sectionHeadingClass("flex items-center gap-2")}>
           <BellRing size={16} className="text-muted" aria-hidden />
-          Reminder delivery health
+          Reminders
         </h2>
         <p className="mt-0.5 text-xs text-muted">
-          Household-wide view of whether reminders are actually reaching a channel.
+          Whether the household&apos;s reminders are getting through.
         </p>
       </div>
 
@@ -93,6 +94,16 @@ export function HouseholdReminderHealthCard({
         </p>
       )}
 
+      {health.memberState === "others-only" && (
+        <UnlessOnForThisPhone className="block text-sm" label={`${ONLY_THIS_PHONE}.`} offLabel={NOTIFICATIONS_OFF}>
+          <p className={bannerClass("neutral", "flex items-start gap-2")}>
+            <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
+            Other members get reminders, but you don&apos;t yet. Turn on notifications on this device,
+            or reminder emails if email is set up.
+          </p>
+        </UnlessOnForThisPhone>
+      )}
+
       {!health.deliveryReady ? (
         <p className={bannerClass("neutral", "flex items-start gap-2")}>
           <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
@@ -115,10 +126,10 @@ export function HouseholdReminderHealthCard({
             {health.uncovered.length} record{health.uncovered.length === 1 ? "" : "s"} due within
             90 days {health.uncovered.length === 1 ? "has" : "have"} no working reminder coverage:
           </p>
-          <ul className="space-y-1">
+          <ul className="space-y-1 pointer-coarse:space-y-0">
             {health.uncovered.map((item, i) => (
               <li key={i} className="flex items-center justify-between gap-2 text-sm">
-                <Link href={item.href} className="min-w-0 truncate text-accent hover:underline">
+                <Link href={item.href} className="min-w-0 truncate text-accent hover:underline pointer-coarse:py-3">
                   {item.title}
                 </Link>
                 <span className="shrink-0 text-xs text-muted">{item.reason}</span>

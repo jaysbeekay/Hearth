@@ -67,7 +67,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
     entries: [
       {
         q: "How do reminders work?",
-        a: "A scheduled check compares your contracts, warranties and vehicles against their reminder thresholds (30, 14, 7 and 1 days before by default) and sends a reminder through whichever channels are set up — email, push via ntfy, and/or outbound webhooks.",
+        a: "A scheduled check compares your contracts, warranties and vehicles against their reminder thresholds (30, 14, 7 and 1 days before by default) and sends a reminder in every way that's set up: notifications on a device, email, ntfy (a free notification app) or webhooks.",
       },
       {
         q: "I added a contract that's already overdue — will I get a flood of reminders?",
@@ -114,6 +114,10 @@ export const FAQ_SECTIONS: FaqSection[] = [
       {
         q: "Can I create my own account?",
         a: "No — accounts are invite-only. An admin adds you from [[Household settings → Members]], or (if GitHub sign-in is enabled) you can sign in with GitHub once an admin has invited your email address.",
+      },
+      {
+        q: "How do I delete my account?",
+        a: "Open [[My account]], then Delete my account, and confirm with your password. The household's records stay, and the Security log keeps your email address for 90 days. If you're the only admin, make someone else an admin first.",
       },
     ],
   },

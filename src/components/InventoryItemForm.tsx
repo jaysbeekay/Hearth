@@ -2,6 +2,7 @@
 
 import { moneyInputValue } from "@/lib/utils";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Upload } from "lucide-react";
 import type { InventoryItemModel } from "@/generated/prisma/models";
@@ -24,6 +25,7 @@ import {
 import { DateInput } from "@/components/DateInput";
 import { bannerClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 const CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
@@ -50,7 +52,10 @@ export function InventoryItemForm({
   item,
   products = [],
   itemRoute = false,
+  defaultCurrency,
 }: {
+  /** The member's own currency, for a new Item. */
+  defaultCurrency?: string;
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   /** Where Cancel goes: the same place as the page's BackLink. */
   cancelHref: string;
@@ -232,17 +237,17 @@ export function InventoryItemForm({
         </Field>
       </div>
 
-      <Field label="Serial number" htmlFor="serialNumber">
-        <input
-          ref={serialNumberRef}
-          id="serialNumber"
-          name="serialNumber"
-          defaultValue={effectiveValues?.serialNumber ?? item?.serialNumber ?? ""}
-          className={inputClass}
-        />
-      </Field>
-
       <div className="grid grid-cols-2 gap-4">
+        <Field label="Serial number" htmlFor="serialNumber">
+          <input
+            ref={serialNumberRef}
+            id="serialNumber"
+            name="serialNumber"
+            defaultValue={effectiveValues?.serialNumber ?? item?.serialNumber ?? ""}
+            className={inputClass}
+          />
+        </Field>
+
         <Field label="Purchase date" htmlFor="purchaseDate">
           <DateInput
             ref={purchaseDateRef}
@@ -252,18 +257,26 @@ export function InventoryItemForm({
             className={inputClass}
           />
         </Field>
+      </div>
 
+      <div className="grid grid-cols-2 gap-4">
         <Field label="Purchase price" htmlFor="purchasePrice">
-          <input
+          <AmountInput
             ref={purchasePriceRef}
             id="purchasePrice"
             name="purchasePrice"
-            type="number"
-            step="0.01"
+            currency={item?.currency}
             min="0"
             defaultValue={effectiveValues?.purchasePrice ?? moneyInputValue(item?.purchasePrice, item?.currency)}
             placeholder="0.00"
             className={inputClass}
+          />
+        </Field>
+
+        <Field label="Currency" htmlFor="currency">
+          <CurrencySelect
+            name="currency"
+            defaultValue={effectiveValues?.currency ?? item?.currency ?? defaultCurrency}
           />
         </Field>
       </div>
@@ -290,11 +303,11 @@ export function InventoryItemForm({
 
       <fieldset className="space-y-3 rounded-lg border border-border p-4">
         <legend className="px-1 text-sm font-medium">Warranty tracking</legend>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-sm pointer-coarse:-mt-3 pointer-coarse:min-h-11">
           <input type="checkbox" name="warrantyRegistered" defaultChecked={effectiveValues?.warrantyRegistered === "on" || item?.warrantyRegistered} />
           Warranty registered
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-sm pointer-coarse:-mt-3 pointer-coarse:mb-0 pointer-coarse:min-h-11">
           <input type="checkbox" name="warrantyExtended" defaultChecked={effectiveValues?.warrantyExtended === "on" || item?.warrantyExtended} />
           Extended warranty purchased
         </label>

@@ -82,7 +82,7 @@ security notes.
   auto-fills fields like provider, dates, and cost via AI/heuristic extraction
 - Configurable reminder thresholds per contract/product (e.g. 30/14/7/1 days before expiry)
 - Reminders via email (SMTP), push notifications ([ntfy](https://ntfy.sh)), and/or Web Push to each member's own browsers and phones
-- Reminder health status per record — enabled, next reminder date, thresholds, delivery
+- Reminders card per record — enabled, next reminder date, thresholds, delivery
   channel/status, last sent, last failure — plus a one-off "Send test reminder" action
 - Auto-filled fields from a scanned document require an explicit confirmation before
   reminders go live, so an incorrect extracted date or cost can't silently slip through
@@ -1209,7 +1209,8 @@ curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://hearth.example.com/ap
 One call queues every job that is due, using the same schedules as the
 built-in scheduler (`REMINDER_CRON_SCHEDULE`, `BACKUP_CRON_SCHEDULE`,
 `EMAIL_INGEST_CRON_SCHEDULE`, and Settings), then runs them. Backups and email
-ingestion are only queued when they're set up; a price refresh is queued when
+ingestion are only queued when they're set up; replacing a deleted member's
+email address in the Security log is queued 90 days after the deletion; a price refresh is queued when
 the Wealth module is on and the last one was at least 15 minutes ago. The
 reminder check runs on every call, and sends only what hasn't been sent. Call
 it as often as the shortest schedule you want kept, every 5 to 15 minutes

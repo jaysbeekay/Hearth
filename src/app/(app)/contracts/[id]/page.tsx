@@ -32,7 +32,7 @@ import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 import { ContractTermHistory } from "@/components/ContractTermHistory";
 import { formatTermCost, formatTermCostChange, termCostChange } from "@/lib/contractTerms";
-import { CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
 import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
@@ -41,7 +41,7 @@ import { getHouseholdMemberCount } from "@/lib/household";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
@@ -61,7 +61,8 @@ export default async function ContractDetailPage({
 }) {
   const { id } = await params;
   const { docFallback, resumed, covered } = await searchParams;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [contract, { dateFormat, region }, memberCount, due] = await Promise.all([
     prisma.contract.findUnique({
       where: { id },
@@ -136,6 +137,7 @@ export default async function ContractDetailPage({
     ownerType: "CONTRACT",
     ownerId: contract.id,
     record: { kind: "contract", ...contract },
+    userId: session?.user.id,
   });
 
   return (
@@ -415,7 +417,7 @@ export default async function ContractDetailPage({
           </dl>
           <Link
             href={`/home/${contract.rentalAgreement.propertyId}/rental`}
-            className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+            className={cn("mt-3 inline-block text-sm font-medium text-accent hover:underline", tapAreaClass)}
           >
             View tenancy →
           </Link>
@@ -436,6 +438,7 @@ export default async function ContractDetailPage({
 
       <RecordMeta
         createdByName={contract.createdBy.name}
+        creatorRemoved={contract.creatorRemoved}
         updatedByName={contract.updatedBy?.name}
         createdAt={contract.createdAt}
         updatedAt={contract.updatedAt}

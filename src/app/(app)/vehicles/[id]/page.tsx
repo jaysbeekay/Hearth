@@ -65,7 +65,8 @@ export default async function VehicleDetailPage({
   await requireModuleEnabled("VEHICLES");
 
   const { id } = await params;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [vehicle, { dateFormat, region }, linkedContracts, memberCount, due] = await Promise.all([
     prisma.vehicle.findUnique({
       where: { id },
@@ -109,7 +110,7 @@ export default async function VehicleDetailPage({
     // An Archived Vehicle has no Reminders to report on (#355); a Covered date
     // is the Contract's to remind about (#456).
     date && !vehicle.archivedAt && !withCovers.coveredFields.includes(field)
-      ? getReminderHealth({ ownerType: "VEHICLE", ownerId: vehicle.id, field, record: dueRow })
+      ? getReminderHealth({ ownerType: "VEHICLE", ownerId: vehicle.id, field, record: dueRow, userId: session?.user.id })
       : null;
   const [regoHealth, insuranceHealth, serviceHealth] = await Promise.all([
     healthFor("regoExpiry", vehicle.regoExpiry),
@@ -443,6 +444,7 @@ export default async function VehicleDetailPage({
 
       <RecordMeta
         createdByName={vehicle.createdBy.name}
+        creatorRemoved={vehicle.creatorRemoved}
         updatedByName={vehicle.updatedBy?.name}
         createdAt={vehicle.createdAt}
         updatedAt={vehicle.updatedAt}

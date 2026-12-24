@@ -30,6 +30,7 @@ import { PropertyValuationForm } from "@/components/PropertyValuationForm";
 import { ContractCard } from "@/components/ContractCard";
 import { ProductCard } from "@/components/ProductCard";
 import {
+  cn,
   HOME_ITEM_TYPE_LABELS,
   OCCUPANCY_STATUS_LABELS,
   formatCurrency,
@@ -50,7 +51,7 @@ import { getReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, emptyStateClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
@@ -82,7 +83,8 @@ export default async function PropertyDetailPage({
   await requireModuleEnabled("HOME");
 
   const { id } = await params;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [property, { dateFormat, preferredCurrency, region }, linkedContracts, linkedProducts, memberCount, due] =
     await Promise.all([
       prisma.property.findUnique({
@@ -116,7 +118,7 @@ export default async function PropertyDetailPage({
   // #457 — a lease end its linked Contract Covers is the Contract's to remind about.
   const leaseCoveredBy = tenancy && isCoveringTenancy(tenancy.contract, tenancy.leaseEnd) ? tenancy.contract : null;
   const leaseReminderHealth = tenancy?.leaseEnd && !leaseCoveredBy
-    ? await getReminderHealth({ ownerType: "TENANCY", ownerId: tenancy.id, record: tenancyDueRecord(tenancy) })
+    ? await getReminderHealth({ ownerType: "TENANCY", ownerId: tenancy.id, record: tenancyDueRecord(tenancy), userId: session?.user.id })
     : null;
 
   const latestValuation = property.valuations[0] ?? null;
@@ -459,7 +461,7 @@ export default async function PropertyDetailPage({
             {property.isRented ? (
               <Link
                 href={`/home/${property.id}/rental`}
-                className="text-sm font-medium text-accent hover:underline"
+                className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
               >
                 View tenancy →
               </Link>
@@ -503,6 +505,7 @@ export default async function PropertyDetailPage({
 
       <RecordMeta
         createdByName={property.createdBy.name}
+        creatorRemoved={property.creatorRemoved}
         updatedByName={property.updatedBy?.name}
         createdAt={property.createdAt}
         updatedAt={property.updatedAt}
