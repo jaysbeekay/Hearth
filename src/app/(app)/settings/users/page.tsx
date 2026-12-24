@@ -8,6 +8,7 @@ import { isSmtpConfigured } from "@/lib/appSettings";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { CreateUserForm } from "@/components/CreateUserForm";
 import { MemberRoleForm } from "@/components/MemberRoleForm";
+import { SetMemberPasswordForm } from "@/components/SetMemberPasswordForm";
 import { formatTimestamp, ROLE_LABELS } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { BackLink } from "@/components/BackLink";
@@ -48,9 +49,16 @@ export default async function ManageUsersPage() {
                 <p className="text-xs text-muted">
                   {user.email} · joined {formatTimestamp(user.createdAt, dateFormat, displayTimeZone)}
                 </p>
+                {/* #939 — under the name, so the role menu and Remove keep their row. Another
+                    admin is reset with the server command (#810). */}
+                {user.id !== session.user.id && user.role !== "ADMIN" && (
+                  <div className="mt-2">
+                    <SetMemberPasswordForm userId={user.id} name={user.name} />
+                  </div>
+                )}
               </div>
               {user.id !== session.user.id && (
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <MemberRoleForm userId={user.id} role={user.role} name={user.name} />
                   <ConfirmForm
                     removesRow

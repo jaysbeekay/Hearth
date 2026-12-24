@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
 
 - **View document on the review cards** (#942). Upload documents and the
   Inbox review each have a "View document" button that opens the photo or PDF
@@ -51,6 +52,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
 - **Contracts saved from an upload now have a billing frequency and renewal
   type** (#937). Upload documents and the Inbox review ask for both, and pick
   the frequency the document states ("Monthly premium"), marked Auto. When a
@@ -70,6 +72,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the first time they sign in. Until they do, they can't open any other page
   or sync. This applies to anyone added with a temporary password, admins
   included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 
 ## [0.23.0] - 2026-12-24
 
