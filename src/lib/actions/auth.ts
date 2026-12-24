@@ -25,6 +25,7 @@ import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { DATE_FORMAT_OPTIONS, REGION_OPTIONS } from "@/lib/utils";
 import { isUserTimeZoneOption } from "@/lib/timezones";
+import { OWN_EMAIL_PASSWORD_MESSAGE, isOwnEmail } from "@/lib/commonPasswords";
 import { isOfferedCurrency } from "@/lib/currencyCodes";
 import { env, isAppUrlConfigured, isSetupTokenRequired } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/crypto";
@@ -550,6 +551,9 @@ export async function setMemberPassword(
     if (target.role === "ADMIN") {
       return { error: "An admin's password can't be set here. Use the server's reset-password command." };
     }
+    if (isOwnEmail(parsed.data.password, target.email)) {
+      return { error: "A password can't be the account's email address." };
+    }
     await tx.user.update({
       where: { id: userId },
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
@@ -661,6 +665,10 @@ export async function changePassword(
   );
   if (!confirmation.ok) {
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
+  }
+
+  if (isOwnEmail(parsed.data.newPassword, user.email)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE, field: "newPassword" };
   }
 
   // #939 — the admin who chose the temporary password still knows it.
@@ -881,6 +889,12 @@ async function setPasswordWithToken(
   });
 }
 
+// #944 — a link's holder choosing their own email address as the password.
+async function isOwnEmailPassword(userId: string, password: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return user ? isOwnEmail(password, user.email) : false;
+}
+
 export async function resetPassword(
   token: string,
   _prevState: ActionState,
@@ -904,6 +918,9 @@ export async function resetPassword(
     })
   ) {
     return { error: "This reset link is invalid or has expired." };
+  }
+  if (await isOwnEmailPassword(resetToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
   }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -974,6 +991,9 @@ export async function acceptInvitation(
     })
   ) {
     return { error: "This invitation link is invalid or has expired." };
+  }
+  if (await isOwnEmailPassword(inviteToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
   }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);

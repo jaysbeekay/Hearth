@@ -786,11 +786,11 @@ export function ImportClient({
                     </div>
                   </div>
 
-                  {/* #942 — the picked photo, over the form, to check the scanned values against.
-                      Not a PDF: it isn't stored yet, so it could only be framed from a blob: URL,
-                      which Safari and every iPhone draw blank (inlineView.ts). The Inbox, which
-                      frames the stored file, shows PDFs too. */}
-                  {row.status !== "saved" && isBrowserViewableImage(row.file.type) && (
+                  {/* #942 — the picked photo or PDF, over the form, to check the scanned values
+                      against. A PDF isn't stored yet, so it is framed from a blob: URL; Safari
+                      and every iPhone draw that blank (inlineView.ts), so the preview offers a
+                      new tab there instead. */}
+                  {row.status !== "saved" && (isBrowserViewableImage(row.file.type) || row.file.type === "application/pdf") && (
                     <div className="mb-3 empty:hidden">
                       <DocumentPreviewButton
                         file={row.file}

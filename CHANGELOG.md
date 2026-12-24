@@ -11,9 +11,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was
-  typed. The Inbox offers it for photos and PDFs; Upload offers it for
-  photos, since a PDF that isn't saved yet can't be shown in Safari. Word
-  files have no preview, as before.
+  typed. Both offer it for photos and PDFs. In Safari and on an
+  iPhone, a PDF picked on Upload opens in a new tab, since those browsers
+  can't show one inside the page before it is saved. Word files have no
+  preview, as before.
 
 - **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
 
@@ -35,6 +36,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **After adding a member with a temporary password** (#944), the message
   also says what they need to sign in: this site's address, their email
   address and the temporary password.
+- **Documents on a phone: filters behind one button** (#944). The "Belongs to"
+  chips and the document type and sort menus filled the first screen. Below
+  tablet width they are in the Filters sheet the Contracts and Warranties
+  lists use, beside the search box, so the first document shows straight away.
+
 - **Contracts and Warranties show as rows on a computer** (#952). From 1024px
   wide each record is one row with Name, Provider, Ends and Cost columns that
   line up, and each column sorts when you click its header (or press Enter or
@@ -83,6 +89,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with the Next 12 months total if they are renewed.
 
 ### Security
+
+- **The most common passwords are refused** (#944). Setting up Hearth, adding a
+  member, changing a password, and a reset or invitation link all refuse about
+  a hundred of the passwords people reach for first (`password123`,
+  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
+  own email address as its password. Passwords already in use are not affected.
 
 - **A temporary password must be changed at first sign-in** (#939). When an
   admin adds a member and chooses a "Temporary password" for them (households
