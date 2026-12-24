@@ -122,8 +122,9 @@ const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG 
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
 const CLEAR = 0;
-const POSSIBLE = 1;
-const RAND = 2;
+const RAND = 1;
+const POSSIBLE = 2;
+const UNLIKELY = 3;
 
 function followedBy(pattern: RegExp, text: string, at: number): boolean {
   pattern.lastIndex = at;
@@ -187,8 +188,14 @@ function rankBesideCode(mark: string, number: string): number | undefined {
   return isWord || /^0\d/.test(number) ? undefined : POSSIBLE;
 }
 
+// A single digit straight after the R ("Unit R2") is more likely a name than an amount.
+function rankRand(number: string, text: string, end: number): number | undefined {
+  if (/^0\d/.test(number) || followedBy(REFERENCE_TAIL, text, end)) return undefined;
+  return /^\d$/.test(number) && text[end - 2] === "R" ? UNLIKELY : RAND;
+}
+
 function rankAfterMark(mark: string, number: string, text: string, end: number): number | undefined {
-  if (mark === "R") return /^0\d/.test(number) || followedBy(REFERENCE_TAIL, text, end) ? undefined : RAND;
+  if (mark === "R") return rankRand(number, text, end);
   if (PLAIN_MARKS.has(mark)) return CLEAR;
   if (/^\d+$/.test(number) && followedBy(NAME_OR_DATE_TAIL, text, end)) return undefined;
   return rankBesideCode(mark, number);
@@ -207,6 +214,17 @@ function amountsAfterMarks(text: string): Amount[] {
   return amounts;
 }
 
+// "Invoice 2024 PLN" or "Tel 021 555 1234 CHF": a year, or the end of a phone
+// number or another run of numbers, not an amount. One written with decimals or
+// a thousands separator is an amount, and a date before it doesn't count as a run.
+function isYearOrRun(number: string, text: string, start: number): boolean {
+  if (/[.,'\u2019]/.test(number)) return false;
+  if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
+  const before = text.slice(Math.max(0, start - 12), start);
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+) $/.test(before)) return false;
+  return /(?:\d\)? |\+)$/.test(before);
+}
+
 function amountsBeforeCodes(text: string): Amount[] {
   const amounts: Amount[] = [];
   for (const match of text.matchAll(AMOUNT_BEFORE_CODE_PATTERN)) {
@@ -215,6 +233,8 @@ function amountsBeforeCodes(text: string): Amount[] {
     // "2 USD 45.00": the code belongs to the second number, unless only the
     // first is written as money ("45.00 PLN 12 months").
     if (next && (/^\d+$/.test(number) || /[.,]\d/.test(next))) continue;
+    // The match can start with the character before the number.
+    if (isYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
     const rank = rankBesideCode(mark, number);
     if (rank !== undefined) amounts.push({ at: match.index, value: normaliseNumber(number, mark), rank });
   }
@@ -228,11 +248,11 @@ function readAmount(text: string): Amount | undefined {
 // The first currency-marked amount in the text, as a plain decimal string
 // ("Total €1.234,56" → "1234.56"), or undefined if there isn't one. A whole
 // number beside a code other than the PLAIN_MARKS is only used when there's no
-// clearer amount ("CAD 2024 licence $500" → 500). An "R" amount is only used
-// when nothing else in the text is an amount ("Unit R2 total $500" → 500), and
-// never when it looks like a reference ("R2D2", "R2 D2") or starts with a 0
-// ("R 0412 345 678"). A malformed grouping ("$1.234.56") is skipped rather
-// than read as its first part.
+// clearer amount ("CAD 2024 licence $500" → 500). An "R" amount comes between
+// the two ("Total R 450 CAD 12" → 450), or last when it's one digit straight
+// after the R ("Unit R2 total 500 PLN" → 500). It's never used when it looks
+// like a reference ("R2D2", "R2 D2") or starts with a 0 ("R 0412 345 678"). A
+// malformed grouping ("$1.234.56") is skipped rather than read as its first part.
 export function parseAmount(text: string): string | undefined {
   return readAmount(text)?.value;
 }

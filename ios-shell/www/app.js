@@ -2196,8 +2196,9 @@ const SCAN_WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
 const SCAN_CLEAR = 0;
-const SCAN_POSSIBLE = 1;
-const SCAN_RAND = 2;
+const SCAN_RAND = 1;
+const SCAN_POSSIBLE = 2;
+const SCAN_UNLIKELY = 3;
 
 function scanFollowedBy(pattern, text, at) {
   pattern.lastIndex = at;
@@ -2255,8 +2256,14 @@ function scanRankBesideCode(mark, number) {
   return isWord || /^0\d/.test(number) ? undefined : SCAN_POSSIBLE;
 }
 
+// A single digit straight after the R ("Unit R2") is more likely a name than an amount.
+function scanRankRand(number, text, end) {
+  if (/^0\d/.test(number) || scanFollowedBy(SCAN_REFERENCE_TAIL, text, end)) return undefined;
+  return /^\d$/.test(number) && text[end - 2] === "R" ? SCAN_UNLIKELY : SCAN_RAND;
+}
+
 function scanRankAfterMark(mark, number, text, end) {
-  if (mark === "R") return /^0\d/.test(number) || scanFollowedBy(SCAN_REFERENCE_TAIL, text, end) ? undefined : SCAN_RAND;
+  if (mark === "R") return scanRankRand(number, text, end);
   if (SCAN_PLAIN_MARKS.has(mark)) return SCAN_CLEAR;
   if (/^\d+$/.test(number) && scanFollowedBy(SCAN_NAME_OR_DATE_TAIL, text, end)) return undefined;
   return scanRankBesideCode(mark, number);
@@ -2275,6 +2282,17 @@ function scanAmountsAfterMarks(text) {
   return amounts;
 }
 
+// "Invoice 2024 PLN" or "Tel 021 555 1234 CHF": a year, or the end of a phone
+// number or another run of numbers, not an amount. One written with decimals or
+// a thousands separator is an amount, and a date before it doesn't count as a run.
+function scanIsYearOrRun(number, text, start) {
+  if (/[.,'\u2019]/.test(number)) return false;
+  if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
+  const before = text.slice(Math.max(0, start - 12), start);
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+) $/.test(before)) return false;
+  return /(?:\d\)? |\+)$/.test(before);
+}
+
 function scanAmountsBeforeCodes(text) {
   const amounts = [];
   for (const match of text.matchAll(SCAN_AMOUNT_BEFORE_CODE_PATTERN)) {
@@ -2283,6 +2301,8 @@ function scanAmountsBeforeCodes(text) {
     // "2 USD 45.00": the code belongs to the second number, unless only the
     // first is written as money ("45.00 PLN 12 months").
     if (next && (/^\d+$/.test(number) || /[.,]\d/.test(next))) continue;
+    // The match can start with the character before the number.
+    if (scanIsYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
     const rank = scanRankBesideCode(mark, number);
     if (rank !== undefined) amounts.push({ at: match.index, value: scanNormaliseNumber(number, mark), rank });
   }
