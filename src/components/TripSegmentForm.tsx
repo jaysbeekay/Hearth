@@ -146,7 +146,7 @@ export function TripSegmentForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Upload a booking confirmation to fill in the details
+            Upload a booking or ticket to fill in the details
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (

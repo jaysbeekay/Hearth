@@ -39,6 +39,7 @@ export default async function IngestionSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.ingestion)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.ingestion.label}</h1>
+        <p className="mt-1 text-sm text-muted">Ways for documents to reach the Inbox without opening Hearth.</p>
       </div>
 
       <SaveChangesGroup>
