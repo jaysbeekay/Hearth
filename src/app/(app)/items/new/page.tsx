@@ -1,3 +1,4 @@
+import { getUserPreferences } from "@/lib/userPreferences";
 import { BackLink } from "@/components/BackLink";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -10,7 +11,7 @@ import { createCatalogItem } from "@/lib/actions/inventory";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Add Item" };
+export const metadata: Metadata = { title: "Add item" };
 
 export default async function NewItemPage() {
   if (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready) redirect("/products");
@@ -19,8 +20,8 @@ export default async function NewItemPage() {
   const products = await prisma.product.findMany({ where: { deletedAt: null }, select: { id: true, description: true }, orderBy: { description: "asc" } });
   return <div className="max-w-xl space-y-6">
     <BackLink href="/items" label="Items" />
-    <header><h1 className="text-2xl font-medium">Add Item</h1><p className="text-sm text-muted">Add what you own to your household catalog.</p></header>
-    <InventoryItemForm action={createCatalogItem} cancelHref="/items" products={products} itemRoute />
+    <header><h1 className="text-2xl font-medium">Add item</h1><p className="text-sm text-muted">Add what you own to your household catalog.</p></header>
+    <InventoryItemForm defaultCurrency={(await getUserPreferences()).preferredCurrency} action={createCatalogItem} cancelHref="/items" products={products} itemRoute />
     <p className="text-sm text-muted">Need a warranty record first? <Link href="/products/new" className="underline">Add a warranty</Link>.</p>
   </div>;
 }

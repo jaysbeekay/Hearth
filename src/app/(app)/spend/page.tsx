@@ -216,7 +216,7 @@ export default async function SpendPage({
               <li key={c.id}>
                 <Link
                   href={`/contracts/${c.id}`}
-                  className="flex items-center justify-between gap-3 px-4 py-2 text-sm hover:bg-hover"
+                  className="flex items-center justify-between gap-3 px-4 py-2 text-sm hover:bg-hover pointer-coarse:min-h-11"
                 >
                   <span className="min-w-0 truncate">{c.title}</span>
                   <span className="shrink-0 text-xs text-muted">Ends {formatDate(c.endDate, dateFormat)}</span>
@@ -265,7 +265,7 @@ export default async function SpendPage({
           </h2>
           <ChevronDown size={16} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
         </summary>
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-4 pointer-coarse:pt-2">
           <div className="mb-4 flex items-center justify-between gap-3">
             <p className="text-sm text-muted">{view === "yearly" ? "Last 5 years" : "Last 12 months"}</p>
             <div className="flex gap-2">
@@ -328,8 +328,9 @@ export default async function SpendPage({
       {/* Actuals by year */}
       {actualsByYear.length > 0 && (
         <Card as="section">
-          <h2 className={sectionHeadingClass("mb-3")}>Actuals by financial year</h2>
-          <div className="overflow-x-auto">
+          <h2 id="actuals-by-year" className={sectionHeadingClass("mb-3")}>Actuals by financial year</h2>
+          {/* Focusable, so the arrow keys can scroll it (#837). */}
+          <div role="region" aria-labelledby="actuals-by-year" tabIndex={0} className="overflow-x-auto">
             {/* #403 — pl-4 + nowrap keep the amount columns from running into
                 each other at phone widths; overflow-x-auto scrolls the rest. */}
             <table className="w-full text-sm">

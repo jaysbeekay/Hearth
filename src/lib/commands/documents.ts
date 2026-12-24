@@ -628,7 +628,7 @@ export async function setDocumentCategoryCommand(
   category: string | null,
   scope: DocumentScope = {},
 ) {
-  if (kind === "PRODUCT") throw new Error("A Warranty Document's type is set when it's uploaded");
+  if (kind === "PRODUCT") throw new Error("A warranty document's type is set when it's uploaded");
   await gate(kind);
   const config = KINDS[kind];
   const owner = await prisma.$transaction(async (tx) => {

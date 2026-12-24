@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { prisma } from "@/lib/prisma";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { createInventoryItem } from "@/lib/actions/inventory";
@@ -11,7 +12,7 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { inlineLinkClass } from "@/lib/ui";
 
-export const metadata: Metadata = { title: "Add Item" };
+export const metadata: Metadata = { title: "Add item" };
 
 export default async function NewInventoryItemPage() {
   await requireModuleEnabled("INVENTORY");
@@ -40,7 +41,7 @@ export default async function NewInventoryItemPage() {
         </p>
       </div>
       <Card>
-        <InventoryItemForm cancelHref="/inventory" action={createInventoryItem} products={products} />
+        <InventoryItemForm defaultCurrency={(await getUserPreferences()).preferredCurrency} cancelHref="/inventory" action={createInventoryItem} products={products} />
       </Card>
     </PageShell>
   );

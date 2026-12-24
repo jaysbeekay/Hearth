@@ -18,6 +18,19 @@ stored per standard WebAuthn/TOTP practice) — is stored in your instance's
 own SQLite database and local file storage. None of it is transmitted to the
 developer or to any Hearth-operated service, because no such service exists.
 
+You can delete your own account at any time in the app, under **My account →
+Delete my account**, after confirming your password. If you sign in with
+GitHub and never set a password, set one with Forgot password first. This removes your
+sign-in details, passkeys, two-factor authentication, notifications, calendar
+feed, preferences and Assistant chats from your server. The household's
+records and documents stay, because they belong to the household; the ones
+you added say "Added by a former member". The Security log keeps your email address for 90 days, then replaces it with
+"Deleted member". An attempt to sign in with your address after that is
+logged like one with any unknown address. Existing backups are not changed:
+each keeps what it had, including your account if it was made before, until
+your administrator's retention setting removes it. The same applies when an
+admin removes you. The only admin has to make someone else an admin first.
+
 ## The Android/iOS app specifically
 
 The mobile apps are a thin native wrapper: on first launch they ask for your

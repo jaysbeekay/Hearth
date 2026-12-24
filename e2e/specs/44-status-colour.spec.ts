@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createClient } from "@libsql/client";
 import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
 import { openFormSections } from "../formSections";
+import { turnWebhooksOff } from "../webhooks";
 
 // #412 — status colour follows the Due states: danger once Overdue, warning
 // while Due soon, a neutral grey pill for Needs review and other
@@ -9,6 +10,18 @@ import { openFormSections } from "../formSections";
 // with no pill (never green). Checked in both light and dark.
 
 test.use({ storageState: ADMIN_AUTH_FILE });
+
+// "Not configured" only shows while the household has no Reminder channel.
+const db = createClient({ url: DATABASE_URL });
+let restoreWebhooks = async () => {};
+test.beforeAll(async () => {
+  await db.execute("PRAGMA busy_timeout = 5000");
+  restoreWebhooks = await turnWebhooksOff(db);
+});
+test.afterAll(async () => {
+  await restoreWebhooks();
+  db.close();
+});
 
 // The household's today is within a day of UTC's, and every date below is
 // far enough from a boundary (the 30-day due-soon window, today) that the
@@ -81,13 +94,7 @@ test("only Overdue and Due soon are coloured, in light and dark", async ({ page 
 
   // Needs review can't be reached without a real OCR pass, so set the flag
   // the way an unattended import would.
-  const db = createClient({ url: DATABASE_URL });
-  try {
-    await db.execute("PRAGMA busy_timeout = 5000");
-    await db.execute({ sql: "UPDATE contracts SET extractionPending = 1 WHERE title = ?", args: [review] });
-  } finally {
-    db.close();
-  }
+  await db.execute({ sql: "UPDATE contracts SET extractionPending = 1 WHERE title = ?", args: [review] });
 
   for (const colorScheme of ["light", "dark"] as const) {
     await test.step(colorScheme, async () => {
@@ -113,7 +120,7 @@ test("only Overdue and Due soon are coloured, in light and dark", async ({ page 
 
       // A Vehicle's due pill takes the same tone.
       await page.goto("/vehicles");
-      expect(await style(page.locator("a", { hasText: vehicle }).getByText(/^Rego due /))).toEqual(warning);
+      expect(await style(page.locator("a", { hasText: vehicle }).getByText(/^Registration due /))).toEqual(warning);
 
       // Needs attention: the Overdue entry reads the same, and Housekeeping
       // (Needs review, Not configured) is a neutral pill.

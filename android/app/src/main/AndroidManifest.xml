@@ -59,11 +59,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- App lock (#841) needs both; USE_FINGERPRINT is for Android 8.1 and
+         older. Removing either breaks it without failing the build. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
 
-    <!-- Added by plugins, not used by Hearth (#840). Reminders use ordinary
-         alarms, and biometric unlock is off in capacitor.config.ts: an app
-         lock would need USE_BIOMETRIC back. -->
+    <!-- Added by the notifications plugin, not used by Hearth (#840):
+         reminders use ordinary alarms. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
-    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
 </manifest>

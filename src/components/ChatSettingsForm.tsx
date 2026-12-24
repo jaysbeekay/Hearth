@@ -16,7 +16,7 @@ import { FormMessage } from "@/components/FormMessage";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { SelectWrapper, inputClass, selectClass } from "@/components/SelectWrapper";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
-import { bannerClass, settingsActionRowClass } from "@/lib/ui";
+import { bannerClass, settingsActionRowClass, tapAreaClass } from "@/lib/ui";
 
 export function ChatSettingsForm({
   provider,
@@ -119,7 +119,7 @@ export function ChatSettingsForm({
           action={removeChatSettings}
           confirmText="Remove your saved assistant provider settings? The assistant will be unavailable until you configure one again."
           actionLabel="Remove settings"
-          className="inline-flex items-center gap-2 text-sm text-muted hover:text-danger"
+          className={`inline-flex items-center gap-2 text-sm text-muted hover:text-danger ${tapAreaClass}`}
         >
           <Trash2 size={16} />
           Remove

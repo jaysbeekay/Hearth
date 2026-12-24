@@ -6,6 +6,8 @@ import type { DeviceReminder } from "@/lib/notifications/deviceReminders";
 // out wins over its late answer.
 
 const plugin = {
+  checkPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
+  requestPermissions: vi.fn<() => Promise<{ display: string }>>(async () => ({ display: "granted" })),
   createChannel: vi.fn(async () => {}),
   schedule: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
   cancel: vi.fn<(arg: unknown) => Promise<void>>(async () => {}),
@@ -240,6 +242,110 @@ describe("scheduleDeviceReminders without storage", () => {
   });
 });
 
+// #787 — the phone app can drop a native call without answering it (Capacitor
+// does for an origin it doesn't trust), so the promise never settles.
+describe("when the phone app never answers", () => {
+  const never = () => new Promise<never>(() => {});
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    plugin.checkPermissions.mockReset().mockImplementation(async () => ({ display: "granted" }));
+    plugin.requestPermissions.mockReset().mockImplementation(async () => ({ display: "granted" }));
+  });
+
+  it("fails Notify this phone instead of waiting forever", async () => {
+    plugin.checkPermissions.mockImplementation(never);
+    const result = expect(native.allowDeviceNotifications()).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await result;
+    expect(plugin.requestPermissions).not.toHaveBeenCalled();
+  });
+
+  it("waits as long as it takes for the person to answer the permission prompt", async () => {
+    plugin.checkPermissions.mockResolvedValue({ display: "prompt" });
+    let answer!: (value: { display: string }) => void;
+    plugin.requestPermissions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const allowed = native.allowDeviceNotifications();
+    await vi.advanceTimersByTimeAsync(10 * native.NATIVE_ANSWER_MS);
+    answer({ display: "granted" });
+    expect(await allowed).toBe(true);
+  });
+
+  it("fails a cancel, and lets the next one through once the app answers", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockImplementationOnce(never);
+    const first = expect(native.cancelDeviceReminders()).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    const second = native.cancelDeviceReminders();
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await first;
+    await second;
+    expect(cancelledIds()).toEqual([7]);
+  });
+
+  describe("but does in the end", () => {
+    let answer!: () => void;
+    beforeEach(() => {
+      store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+      plugin.checkPermissions.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = () => resolve({ display: "granted" }))),
+      );
+    });
+    const oneSecondTooLate = async () => {
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it("still takes the last member's Reminders away on sign-out", async () => {
+      native.cancelDeviceReminders().catch(() => {});
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+      expect(cancelledIds()).toEqual([]);
+      await oneSecondTooLate();
+      expect(cancelledIds()).toEqual([7]);
+      expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+    });
+
+    it("still turns off another member's on sign-in", async () => {
+      store.set("hearth.deviceReminders.user", "alice");
+      expect(native.claimDeviceReminders("bob")).toBe(false);
+      await oneSecondTooLate();
+      expect(cancelledIds()).toEqual([7]);
+      expect(native.deviceRemindersUser()).toBeNull();
+    });
+
+    it("stays off for the other member when the page asks again before the answer", async () => {
+      store.set("hearth.deviceReminders.user", "alice");
+      native.claimDeviceReminders("bob");
+      native.claimDeviceReminders("bob");
+      await oneSecondTooLate();
+      expect(cancelledIds()).toEqual([7]);
+      expect(native.deviceRemindersUser()).toBeNull();
+    });
+
+    it("leaves Reminders scheduled since then alone", async () => {
+      native.cancelDeviceReminders().catch(() => {});
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+      // Still being scheduled when the late answer comes.
+      const scheduling = deferred();
+      plugin.schedule.mockImplementationOnce(() => scheduling.promise);
+      const sync = native.scheduleDeviceReminders("bob", [reminder("new", 3)], native.startDeviceReminderSync());
+      await oneSecondTooLate();
+      scheduling.release();
+      await sync;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelledIds()).not.toContain(id("new"));
+      expect(native.deviceRemindersUser()).toBe("bob");
+    });
+  });
+
+  it("still cancels when the permission check itself fails", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("no permission state"));
+    await native.cancelDeviceReminders();
+    expect(cancelledIds()).toEqual([7]);
+  });
+});
+
 describe("claimDeviceReminders", () => {
   it("keeps the same member's Reminders, and cancels nothing", async () => {
     store.set("hearth.deviceReminders.user", "u1");
@@ -442,6 +548,85 @@ describe("keepDeviceRemindersCurrent", () => {
     await vi.advanceTimersByTimeAsync(native.RESYNC_MS);
     expect(sync).toHaveBeenCalledTimes(2);
     stop2();
+  });
+});
+
+// #898 — turned off for Hearth in the phone's own Settings, after they were on.
+describe("notifications turned off in the phone's Settings", () => {
+  const listeners = new Set<() => void>();
+  const returnToApp = async () => {
+    listeners.forEach((fn) => fn());
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    listeners.clear();
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    });
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is noticed when the app opens and each time it comes back", async () => {
+    const changed = vi.fn();
+    const stop = native.watchDeviceNotifications(changed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.deviceNotificationsOff()).toBe(false);
+
+    // Android answers "prompt" for a permission taken away in Settings.
+    for (const display of ["denied", "prompt", "prompt-with-rationale"]) {
+      plugin.checkPermissions.mockResolvedValue({ display });
+      await returnToApp();
+      expect(native.deviceNotificationsOff(), display).toBe(true);
+    }
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("isn't claimed when the phone can't say", async () => {
+    const stop = native.watchDeviceNotifications(() => {});
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("not implemented"));
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    plugin.checkPermissions.mockResolvedValueOnce({ display: "" });
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+
+    // Nor does it bring back "on" once the phone said they're off.
+    plugin.checkPermissions.mockResolvedValueOnce({ display: "prompt" });
+    await returnToApp();
+    plugin.checkPermissions.mockRejectedValueOnce(new Error("no answer"));
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(true);
+    await returnToApp();
+    expect(native.deviceNotificationsOff()).toBe(false);
+    stop();
+  });
+
+  it("leaves what's scheduled alone, and syncs on the first return after they're back on", async () => {
+    await native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync());
+    vi.clearAllMocks();
+    fetchReminders.mockResolvedValue({ reminders: [reminder("b", 3)] });
+    plugin.checkPermissions.mockResolvedValue({ display: "denied" });
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    // Scheduling would make Android ask for the permission, out of nowhere.
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(plugin.cancel).not.toHaveBeenCalled();
+    expect(fetchReminders).toHaveBeenCalledTimes(1);
+
+    plugin.checkPermissions.mockResolvedValue({ display: "granted" });
+    await returnToApp();
+    expect(scheduledIds(0)).toEqual([id("b")]);
+    stop();
   });
 });
 

@@ -15,6 +15,7 @@ import { getAssistantAvailability, isAssistantEnabled } from "@/lib/assistant/en
 import { setAppSetting } from "@/lib/appSettings";
 import { POST as chatPost } from "@/app/api/chat/route";
 import AssistantPage from "@/app/(app)/assistant/page";
+import { aiProviderFetch } from "@/lib/ai/egressProxy";
 import { deleteChatThread } from "@/lib/actions/chatThreads";
 import { createContractFromAssistant, updateContractFromAssistant } from "@/lib/actions/contracts";
 import { createProductFromAssistant, updateProductFromAssistant } from "@/lib/actions/products";
@@ -30,6 +31,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+// Provider calls don't use the global fetch (#769), so watch their own.
+vi.mock("@/lib/ai/egressProxy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/egressProxy")>()),
+  aiProviderFetch: vi.fn(),
+}));
 vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {}, CredentialsSignin: class CredentialsSignin extends Error {} }));
 
 setupTestDb();
@@ -40,7 +46,7 @@ function form(fields: Record<string, string>): FormData {
   return data;
 }
 
-const setupFields = { name: "Ada", email: "ada@example.com", password: "correct-horse" };
+const setupFields = { name: "Ada", email: "ada@example.com", password: "correct-horse", currency: "AUD" };
 
 describe("assistant at first-run setup", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -99,6 +105,7 @@ describe("/api/chat while the assistant is off", () => {
     expect(res.status).toBe(404);
     expect(await prisma.chatThread.count()).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(aiProviderFetch).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 });
