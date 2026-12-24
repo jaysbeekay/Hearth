@@ -182,7 +182,7 @@ describe("when a Contract stops Covering", () => {
       "The vehicle's own insurance date, 24 Nov 2026, will apply again. Update it if it's out of date.",
     );
     expect(resumedDateMessage("insuranceExpiry", day("2024-03-01"), "2026-10-24", "1 Mar 2024")).toContain("already passed");
-    expect(resumedDateMessage("regoExpiry", null, "2026-10-24", null)).toContain("no rego date of its own");
+    expect(resumedDateMessage("regoExpiry", null, "2026-10-24", null)).toContain("no registration date of its own");
   });
 
   it("shows a resumed past date as overdue instead of hiding it", async () => {
@@ -200,7 +200,7 @@ describe("when a Contract stops Covering", () => {
 describe("when a Contract starts Covering", () => {
   it("names both dates, and flags an own date earlier than the Contract's end", () => {
     expect(coveredDateMessage("regoExpiry", day("2027-06-01"), day("2027-03-01"), "1 Jun 2027", "1 Mar 2027")).toBe(
-      "This contract now sets the vehicle's rego date: 1 Mar 2027. The vehicle's own date, 1 Jun 2027, no longer sends reminders.",
+      "This contract now sets the vehicle's registration date: 1 Mar 2027. The vehicle's own date, 1 Jun 2027, no longer sends reminders.",
     );
     // The reviewer's case: rego really ends 5 Nov 2026, the policy was entered as 1 Jun 2027.
     expect(coveredDateMessage("regoExpiry", day("2026-11-05"), day("2027-06-01"), "5 Nov 2026", "1 Jun 2027")).toContain(
@@ -272,7 +272,7 @@ describe("an Archived Vehicle (#355)", () => {
     }
   });
 
-  it("sends no Reminders, though a Covering Contract still sends its own", async () => {
+  it("sends no reminders, though a Covering Contract still sends its own", async () => {
     const v = await vehicleWith({ regoExpiry: day("2026-11-24") });
     const c = await policy(v.id);
     await db.prisma.vehicle.update({ where: { id: v.id }, data: { archivedAt: new Date("2026-10-01T00:00:00Z") } });

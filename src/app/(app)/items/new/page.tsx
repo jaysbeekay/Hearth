@@ -1,3 +1,4 @@
+import { getUserPreferences } from "@/lib/userPreferences";
 import { BackLink } from "@/components/BackLink";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -20,7 +21,7 @@ export default async function NewItemPage() {
   return <div className="max-w-xl space-y-6">
     <BackLink href="/items" label="Items" />
     <header><h1 className="text-2xl font-medium">Add item</h1><p className="text-sm text-muted">Add what you own to your household catalog.</p></header>
-    <InventoryItemForm action={createCatalogItem} cancelHref="/items" products={products} itemRoute />
+    <InventoryItemForm defaultCurrency={(await getUserPreferences()).preferredCurrency} action={createCatalogItem} cancelHref="/items" products={products} itemRoute />
     <p className="text-sm text-muted">Need a warranty record first? <Link href="/products/new" className="underline">Add a warranty</Link>.</p>
   </div>;
 }

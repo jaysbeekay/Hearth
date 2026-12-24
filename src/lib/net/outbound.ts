@@ -1,7 +1,7 @@
 import type { LookupAddress } from "node:dns";
 import dns from "node:dns/promises";
 import net from "node:net";
-import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
+import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit, type Response as UndiciResponse } from "undici";
 
 // Guards for outbound requests to destinations an administrator configures:
 // webhook endpoints, the ntfy server and the Ollama base URL (#167).
@@ -32,11 +32,11 @@ import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } fr
 // unsaveable. An unresolvable host is passed through and fails, if it fails,
 // at connect time with an ordinary network error.
 //
-// safeFetch also checks the addresses its connection uses (#709): its undici
-// Agent resolves the name itself and refuses an address the check above
-// would refuse, so a name that answers a permitted address to the check and
-// a metadata address to the connection isn't followed. aiProviderFetch
-// (src/lib/ai/egressProxy.ts) still checks the name only (#769).
+// safeFetch and aiProviderFetch (src/lib/ai/egressProxy.ts) also check the
+// addresses their connection uses (#709, #769), through pinnedFetch: its
+// undici Agent resolves the name itself and refuses an address the check
+// above would refuse, so a name that answers a permitted address to the check
+// and a metadata address to the connection isn't followed.
 
 export class UnsafeOutboundUrlError extends Error {}
 
@@ -265,6 +265,37 @@ async function resolveQuietly(hostname: string): Promise<string[]> {
   }
 }
 
+/**
+ * The request itself, for a URL that has just passed assertSafeOutboundUrl
+ * with the same options. The connection's lookup checks a name's addresses
+ * again, but an IP address is never looked up, so only that check covers it.
+ */
+export async function pinnedFetch(
+  url: URL,
+  init: UndiciRequestInit,
+  options: OutboundUrlOptions = {},
+): Promise<UndiciResponse> {
+  // A redirect isn't followed (#709): its target never went through the
+  // check, so a configured endpoint could bounce the request, body and
+  // signature included, to a metadata or LAN address. The 3xx comes back to
+  // the caller as a failed response instead.
+  // Set after the caller's init, so a caller can't turn following back on.
+  // False positive (node-ssrf): `url` has just passed assertSafeOutboundUrl,
+  // and this is the guarded fetch the rule asks for.
+  // The dispatcher's lookup checks the addresses this connection uses.
+  const allowLocal = options.allowLocal ?? localAllowedByDefault();
+  return undiciFetch(url, {
+    ...init,
+    redirect: "manual",
+    dispatcher: pinnedAgent(allowLocal),
+  }).catch((error: unknown) => {
+    // A refusal at connect time arrives as fetch's "fetch failed"; pass on
+    // the refusal itself, so callers can say why, as for the check above.
+    const cause = error instanceof Error ? error.cause : undefined;
+    throw cause instanceof UnsafeOutboundUrlError ? cause : error;
+  }); // nosemgrep
+}
+
 /** The request options safeFetch passes on. It sets redirect, signal and dispatcher itself. */
 export type SafeFetchInit = Pick<UndiciRequestInit, "method" | "headers" | "body" | "redirect">;
 
@@ -307,26 +338,7 @@ export async function safeFetch(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    // A redirect isn't followed (#709): its target never went through the
-    // check above, so a configured endpoint could bounce the request, body
-    // and signature included, to a metadata or LAN address. The 3xx comes
-    // back to the caller as a failed response instead.
-    // Set after the caller's init, so a caller can't turn following back on.
-    // False positive (node-ssrf): `url` has just passed assertSafeOutboundUrl,
-    // and this is the guarded fetch the rule asks for.
-    // The dispatcher's lookup checks the addresses this connection uses.
-    const allowLocal = options.allowLocal ?? localAllowedByDefault();
-    const response = await undiciFetch(url, {
-      ...init,
-      redirect: "manual",
-      signal: controller.signal,
-      dispatcher: pinnedAgent(allowLocal),
-    }).catch((error: unknown) => {
-      // A refusal at connect time arrives as fetch's "fetch failed"; pass on
-      // the refusal itself, so delivery logs say why, as for the check above.
-      const cause = error instanceof Error ? error.cause : undefined;
-      throw cause instanceof UnsafeOutboundUrlError ? cause : error;
-    }); // nosemgrep
+    const response = await pinnedFetch(url, { ...init, signal: controller.signal }, options);
     const body = await readCapped(response, maxBytes);
     return { response, body };
   } finally {
@@ -339,7 +351,7 @@ export function failureMessage(status: number): string {
   return status >= 300 && status < 400 ? `HTTP ${status}: redirects aren't followed` : `HTTP ${status}`;
 }
 
-async function readCapped(response: Awaited<ReturnType<typeof undiciFetch>>, maxBytes: number): Promise<string> {
+async function readCapped(response: UndiciResponse, maxBytes: number): Promise<string> {
   if (!response.body) return "";
 
   const reader = response.body.getReader();

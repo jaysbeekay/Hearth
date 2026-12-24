@@ -464,6 +464,7 @@ export function ProductForm({
               name="photoFile"
               accept="image/*"
               label="Drag a photo here or click to browse"
+              touchLabel="Choose a photo"
               hint="JPG, PNG, or WEBP — up to 15MB"
             />
           </div>

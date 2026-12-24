@@ -23,6 +23,7 @@ const EVENT_LABELS: Record<SecurityEventType, string> = {
   PASSWORD_RESET_REQUESTED: "Password reset requested",
   PASSWORD_RESET_EMAIL_FAILED: "Password reset email failed to send",
   PASSWORD_RESET_COMPLETED: "Password reset completed",
+  PASSWORD_RESET_LINK_CREATED: "Password reset link created on the server",
   TOTP_DISABLED: "Two-factor authentication disabled",
   ROLE_CHANGED: "Role changed",
   USER_DELETED: "User removed",
@@ -42,6 +43,7 @@ const CONCERNING_EVENTS = new Set<SecurityEventType>([
   "MCP_AUTH_FAILED",
   "MCP_THROTTLED",
   "PASSWORD_RESET_EMAIL_FAILED",
+  "PASSWORD_RESET_LINK_CREATED",
   "SECRETS_ENCRYPTION_FAILED",
 ]);
 

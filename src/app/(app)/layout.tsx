@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { Sidebar } from "@/components/Sidebar";
+import { BackLinkProvider } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
 import { BottomNav } from "@/components/BottomNav";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -46,6 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <DateFormatProvider dateFormat={dateFormat} timeZone={displayTimeZone}>
     <CanWriteProvider canWrite={canWrite(session)}>
+    <BackLinkProvider>
     <MemberIdProvider userId={session.user.id}>
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only-focusable">
@@ -94,6 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ToastContainer />
     </div>
     </MemberIdProvider>
+    </BackLinkProvider>
     </CanWriteProvider>
     </DateFormatProvider>
   );
