@@ -1293,7 +1293,7 @@ function RowField({
             <span aria-hidden="true" className={pillClass("accent")}>
               Auto
             </span>
-            <span className="sr-only">(auto-filled from the document, review before saving)</span>
+            <span className="sr-only">(auto-filled from the document. Review it before saving.)</span>
           </>
         )}
       </label>

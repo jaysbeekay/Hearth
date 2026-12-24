@@ -575,7 +575,7 @@ export function AviationStackForm({
       <Field
         label="API key"
         htmlFor="aviationstackApiKey"
-        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month, recommended for use behind a reverse proxy."
+        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month. Use it if Hearth is behind a reverse proxy."
       >
         <SensitiveField id="aviationstackApiKey" name="aviationstackApiKey" isSet={isKeySet} />
       </Field>

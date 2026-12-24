@@ -30,9 +30,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   em dash to tack on a clarification are now two short sentences or one plain
   one, across forms, settings, toasts and banners. The em dash is left only as
   the empty-value placeholder, and a unit test keeps it that way. The Tenancy
-  label "Lease ended — set the new lease end" now reads "Lease ended. Set the
-  new lease end." on the web and in the phone app, and currency options read
-  "AUD · Australian Dollar".
+  label "Lease ended — set the new lease end" now reads "Lease ended: set the
+  new lease end" on the web and in the phone app. On the web, currency options
+  read "AUD · Australian Dollar" and a detail page's due line reads "Renews
+  3 Jan (10 days left)."
 
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along

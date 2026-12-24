@@ -20,7 +20,7 @@ function Message({ entry, newEndDateMessage }: { entry: DueEntry; newEndDateMess
   if (entry.state !== "needs-new-end-date" && entry.daysLeft > 0) {
     return (
       <>
-        <DueLabelText entry={entry} />, {entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left.
+        <DueLabelText entry={entry} /> ({entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left).
       </>
     );
   }

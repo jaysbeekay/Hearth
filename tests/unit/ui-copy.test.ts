@@ -17,7 +17,12 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Blanks out comments, keeping line numbers. `/*` and `//` count only after whitespace or `{`, so "image/*" and URLs stay. */
+/**
+ * Blanks out comments, keeping line numbers. `/*` and `//` count only after
+ * whitespace, `{` or `(`, so "image/*" and URLs stay. It is a line-level
+ * approximation, not a parser: copy that itself contains " //" or " /*" would
+ * be blanked too, so don't write either in a user-facing string.
+ */
 function stripComments(text: string): string {
   const blank = (s: string) => s.replace(/[^\n]/g, " ");
   return text
@@ -28,6 +33,7 @@ function stripComments(text: string): string {
 /** Lines that use an em dash in a sentence rather than as a lone empty-value placeholder. */
 function emDashSentences(text: string): { line: number; text: string }[] {
   return stripComments(text)
+    .replace(/&mdash;|&#8212;|&#x2014;|\\u2014/gi, "—")
     .split("\n")
     .map((line, i) => ({ line: i + 1, text: line }))
     .filter(({ text: line }) => line.replace(/(["'`])—\1|>\s*—\s*</g, "").includes("—"));
@@ -36,6 +42,10 @@ function emDashSentences(text: string): { line: number; text: string }[] {
 describe("emDashSentences", () => {
   it("flags an em dash inside a sentence, in a string or JSX text", () => {
     expect(emDashSentences(`const a = "Saved — will sync";\n<p>No items yet — add one</p>`).map((l) => l.line)).toEqual([1, 2]);
+  });
+
+  it("catches an escaped em dash too", () => {
+    expect(emDashSentences([`<p>a &mdash; b</p>`, `<p>a &#8212; b</p>`, `const s = "a \\u2014 b";`].join("\n"))).toHaveLength(3);
   });
 
   it("allows the lone placeholder and comments", () => {

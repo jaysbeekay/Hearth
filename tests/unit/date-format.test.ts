@@ -54,7 +54,7 @@ describe("Due labels in the viewer's date format", () => {
       expect(label({ key: "serviceOverdue", days: 1 }, dateFormat)).toBe("Service overdue by 1 day");
       expect(label({ key: "serviceOverdue", days: 9 }, dateFormat)).toBe("Service overdue by 9 days");
       expect(label({ key: "needsNewEndDate" }, dateFormat)).toBe("Needs new end date");
-      expect(label({ key: "leaseEnded" }, dateFormat)).toBe("Lease ended. Set the new lease end.");
+      expect(label({ key: "leaseEnded" }, dateFormat)).toBe("Lease ended: set the new lease end");
     }
   });
 
