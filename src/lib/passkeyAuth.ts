@@ -19,9 +19,9 @@ import {
 // be unit tested against a real database.
 
 // #628: the Relying Party ID is APP_URL's hostname. Without APP_URL,
-// env.appUrl falls back to http://localhost:3000, and a passkey registered
-// for "localhost" stops working once APP_URL is set, so passkeys stay off
-// until it is.
+// env.appUrl falls back to http://localhost:3000 internally, and a passkey
+// registered for "localhost" stops working once APP_URL is set, so passkeys
+// stay off until it is.
 export const passkeysEnabled = () => isAppUrlConfigured();
 export const PASSKEYS_NEED_APP_URL =
   "Passkeys need APP_URL. Set it to the address you open Hearth on, then restart Hearth.";
@@ -33,9 +33,9 @@ export function requestHost(headers: Headers): string | null {
 
 /**
  * Why passkeys can't work for a request sent to `host`, or null when they
- * can. Besides an unset APP_URL, that's an APP_URL for another address: the
- * Docker Compose default is http://localhost:3000, and a browser on
- * https://hearth.lan refuses a "localhost" Relying Party ID (#759 review).
+ * can. Besides an unset APP_URL, that's an APP_URL for another address: an
+ * APP_URL of http://localhost:3000 seen from a browser on https://hearth.lan
+ * is refused as a "localhost" Relying Party ID (#759 review).
  * Only the host is compared, like originCheck.ts, so TLS ending at a reverse
  * proxy doesn't count as a mismatch.
  */

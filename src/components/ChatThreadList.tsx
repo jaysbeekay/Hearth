@@ -38,7 +38,7 @@ export function ChatThreadList({
             household-wide", so it needs to be stated, not just true. */}
         <p className="mt-2 text-center text-xs text-muted">Private to you — other household members can&apos;t see these.</p>
       </div>
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+      <nav aria-label="Conversations" className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
         {threads.length === 0 && (
           <p className="px-2 text-xs text-muted">No conversations yet.</p>
         )}
@@ -55,7 +55,7 @@ export function ChatThreadList({
             <Link
               href={`/assistant?thread=${thread.id}`}
               onClick={onNavigate}
-              className="flex-1 truncate"
+              className="flex-1 truncate pointer-coarse:-my-3 pointer-coarse:py-3"
             >
               {thread.title || "New conversation"}
             </Link>

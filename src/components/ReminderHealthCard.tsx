@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { BellOff, BellRing, AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 import { Timestamp } from "@/components/Timestamp";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
+import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
 import { WriteOnly } from "@/components/CanWriteProvider";
 import { sendTestReminder, type TestReminderTarget } from "@/lib/actions/reminders";
 import type { ReminderHealth } from "@/lib/notifications/health";
@@ -9,10 +11,13 @@ import { Card } from "@/components/ui/Card";
 import {
   channelLabel,
   channelSummary,
+  NOTIFICATIONS_OFF,
   reminderSummary,
+  TURN_ON_REMINDERS,
   type ReminderTone,
 } from "@/lib/notifications/reminderSummary";
-import { sectionHeadingClass } from "@/lib/ui";
+import { describeThresholds } from "@/lib/notifications/thresholds";
+import { inlineLinkClass, sectionHeadingClass, tapAreaClass } from "@/lib/ui";
 
 /** One dated thing a card reports on: a record's single date, or one of a Vehicle's three. */
 export interface ReminderHealthEntry {
@@ -33,21 +38,24 @@ const TONE_TEXT = new Map<ReminderTone, string>([
 ]);
 
 function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat?: string | null }) {
+  // #806 — the card's line already says why no Reminder can go out, and
+  // thresholds beside "Enabled: No" read as a contradiction.
+  const canGoOut = health.enabled || health.onHold || health.snoozedUntil != null;
   return (
     <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
-      <div className="min-w-0">
-        <dt className="text-xs text-muted">Enabled</dt>
-        <dd className="text-sm font-medium">
-          {/* #387 — a record that Needs review holds its Reminders until it's confirmed. */}
-          {health.onHold
-            ? "On hold until reviewed"
-            : health.snoozedUntil
-              ? `Snoozed until ${formatDate(health.snoozedUntil, dateFormat)}`
-              : health.enabled
-                ? "Yes"
-                : "No"}
-        </dd>
-      </div>
+      {canGoOut && (
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">Enabled</dt>
+          <dd className="text-sm font-medium">
+            {/* #387 — a record that Needs review holds its Reminders until it's confirmed. */}
+            {health.onHold
+              ? "On hold until reviewed"
+              : health.snoozedUntil
+                ? `Snoozed until ${formatDate(health.snoozedUntil, dateFormat)}`
+                : "Yes"}
+          </dd>
+        </div>
+      )}
       <div className="min-w-0">
         <dt className="text-xs text-muted">Next reminder</dt>
         <dd className="text-sm font-medium">
@@ -58,12 +66,14 @@ function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat
               : "—"}
         </dd>
       </div>
-      <div className="min-w-0">
-        <dt className="text-xs text-muted">Thresholds</dt>
-        <dd className="text-sm font-medium">
-          {health.thresholds.length > 0 ? health.thresholds.map((t) => `${t}d`).join(", ") : "—"}
-        </dd>
-      </div>
+      {canGoOut && (
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">Reminds you</dt>
+          <dd className="text-sm font-medium">
+            {health.thresholds.length > 0 ? `${describeThresholds(health.thresholds)} before` : "—"}
+          </dd>
+        </div>
+      )}
       <div className="min-w-0">
         <dt className="text-xs text-muted">Last sent</dt>
         <dd className="text-sm font-medium">
@@ -95,10 +105,11 @@ function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat
 // with the household's delivery set-up said once; the full read-out and
 // "Send test reminder" open on click.
 export function ReminderHealthCard({
-  title = "Reminder health",
+  title = "Reminders",
   health,
   testTarget,
   entries: givenEntries,
+  noticePeriodHref,
   dateFormat,
 }: {
   title?: string;
@@ -106,12 +117,17 @@ export function ReminderHealthCard({
   health?: ReminderHealth;
   testTarget?: TestReminderTarget;
   entries?: ReminderHealthEntry[];
+  /** #806 — a Contract's notice period field, linked when that's what is missing. */
+  noticePeriodHref?: string;
   dateFormat?: string | null;
 }) {
   const entries = givenEntries ?? (health ? [{ health, testTarget }] : []);
   if (entries.length === 0) return null;
-  // Delivery is household-wide: every entry shares the same channels.
-  const { channels, deliveryReady } = entries[0].health;
+  // Every entry shares the same channels: those that reach this member (#800).
+  const { channels, deliveryReady, memberState } = entries[0].health;
+  const onlyOthers = memberState === "others-only";
+  // They turned reminder emails off themselves, so that's no warning (#800).
+  const off = memberState === "off";
   const anyEnabled = entries.some((e) => e.health.enabled);
 
   return (
@@ -127,26 +143,41 @@ export function ReminderHealthCard({
           )}
           {title}
         </h2>
-        {!deliveryReady && (
-          <p className="flex items-center gap-1.5 text-sm text-warning">
-            <AlertTriangle size={16} className="shrink-0" aria-hidden />
-            Reminders can&apos;t be delivered yet — an admin needs to set up email or push.
-          </p>
+        {!deliveryReady && !off && (
+          <UnlessOnForThisPhone className="text-sm" offLabel={NOTIFICATIONS_OFF}>
+            <p className="flex items-center gap-1.5 text-sm text-warning">
+              <AlertTriangle size={16} className="shrink-0" aria-hidden />
+              <span>
+                {onlyOthers ? "Other members get reminders, but you don't yet." : "Reminders can't be delivered yet."}{" "}
+                <Link href={TURN_ON_REMINDERS.href} className={inlineLinkClass}>
+                  {TURN_ON_REMINDERS.label}
+                </Link>
+              </span>
+            </p>
+          </UnlessOnForThisPhone>
         )}
         <ul className="space-y-0.5">
           {entries.map((entry) => {
-            const { tone, text } = reminderSummary(entry.health, dateFormat);
+            const { tone, text, addNoticePeriod } = reminderSummary(entry.health, dateFormat);
             return (
               <li key={entry.label ?? "only"} className={cn("text-sm", TONE_TEXT.get(tone))}>
                 {entry.label && <span className="font-medium">{entry.label}: </span>}
                 {text}
+                {noticePeriodHref && addNoticePeriod && (
+                  <WriteOnly>
+                    {" "}
+                    <Link href={noticePeriodHref} className={inlineLinkClass}>
+                      Add notice period
+                    </Link>
+                  </WriteOnly>
+                )}
               </li>
             );
           })}
         </ul>
       </div>
       <details className="group mt-2">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <summary className={cn("inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted hover:text-foreground [&::-webkit-details-marker]:hidden", tapAreaClass)}>
           Details
           <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden />
         </summary>
@@ -155,7 +186,15 @@ export function ReminderHealthCard({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery channel</dt>
-              <dd className="text-sm font-medium">{channelSummary(channels)}</dd>
+              <dd className="text-sm font-medium">
+                {deliveryReady ? (
+                  channelSummary(channels)
+                ) : (
+                  <UnlessOnForThisPhone label="This phone" offLabel="This phone">
+                    {onlyOthers || off ? "None for you" : channelSummary(channels)}
+                  </UnlessOnForThisPhone>
+                )}
+              </dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted">Delivery status</dt>
@@ -165,11 +204,13 @@ export function ReminderHealthCard({
                     <CheckCircle2 size={16} className="text-success" aria-hidden />
                     Ready
                   </>
+                ) : off ? (
+                  <UnlessOnForThisPhone>Off for you</UnlessOnForThisPhone>
                 ) : (
-                  <>
+                  <UnlessOnForThisPhone>
                     <AlertTriangle size={16} className="text-muted" aria-hidden />
-                    Not configured
-                  </>
+                    {onlyOthers ? "Not set up for you" : "Not configured"}
+                  </UnlessOnForThisPhone>
                 )}
               </dd>
             </div>

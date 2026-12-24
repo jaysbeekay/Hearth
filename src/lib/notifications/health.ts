@@ -1,9 +1,11 @@
 import { getReminderConfig, getHouseholdToday } from "@/lib/appSettings";
-import { activeChannels, channelList } from "@/lib/notifications/channels";
+import { activeChannels, channelList, memberReach, type MemberReminderState } from "@/lib/notifications/channels";
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import {
   dayToDate,
   liveFailures,
+  noReminderReason,
+  type NoReminderReason,
   REMINDER_CHANNELS,
   type ReminderChannel,
   reminderPlan,
@@ -29,6 +31,8 @@ export type NextReminder = ({ kind: "next-check" } | { kind: "on"; date: Date })
 export interface ReminderHealth {
   /** True when a Reminder can still go out for this record: it has a Reminder entry and thresholds, and isn't on hold. */
   enabled: boolean;
+  /** #806 — why this record has nothing to be reminded of; null when it has, or has no date. */
+  noReminder: NoReminderReason | null;
   /** The record Needs review: its Reminders are held until someone confirms it. */
   onHold: boolean;
   /** #354 — the day a Snoozed record's Reminders resume, while it's Snoozed. */
@@ -36,8 +40,11 @@ export interface ReminderHealth {
   thresholds: number[];
   /** Null when no Reminder is left (or Reminders aren't enabled). */
   nextReminder: NextReminder | null;
+  /** #800 — the channels that reach the member looking, not everyone's. */
   channels: { email: boolean; ntfy: boolean; webhook: boolean; push: boolean };
   deliveryReady: boolean;
+  /** #800 — whether Reminders reach the member looking, and if not, why. */
+  memberState?: MemberReminderState;
   lastSent: { channel: string; thresholdDays: number; sentAt: Date } | null;
   /** The latest failed attempt for the current date that no later send has replaced. */
   lastFailure: { channel: string; thresholdDays: number; sentAt: Date; error: string | null } | null;
@@ -57,7 +64,8 @@ function summarize(
   field: VehicleDueField | undefined,
   logs: NotificationLog[],
   channels: Channels,
-): ReminderHealth {
+  householdChannels: Channels = channels,
+): Omit<ReminderHealth, "noReminder"> {
   const planned = field ? plan.entries.find((e) => e.entry.field === field) : plan.entries[0];
   // A Vehicle's card covers one date; a Contract's history spans its notice
   // deadline and end date.
@@ -65,9 +73,11 @@ function summarize(
 
   let nextReminder: NextReminder | null = null;
   if (planned) {
-    // With nothing configured yet, show what would happen once a channel is.
-    const considered = channelList(channels);
-    const schedules = (considered.length > 0 ? considered : [...REMINDER_CHANNELS]).map((channel) => ({
+    // Nothing reaches this member: show the household's next one. With nothing
+    // configured yet, show what would happen once a channel is.
+    const considered =
+      [channelList(channels), channelList(householdChannels)].find((list) => list.length > 0) ?? [...REMINDER_CHANNELS];
+    const schedules = considered.map((channel) => ({
       channel,
       ...planned.schedule[channel],
     }));
@@ -112,16 +122,20 @@ function summarize(
   };
 }
 
-async function loadContext(): Promise<{ ctx: DueContext; channels: Channels }> {
-  const [{ defaultDays }, today, { email, ntfy, webhook, push }] = await Promise.all([
+async function loadContext(
+  userId: string | undefined,
+): Promise<{ ctx: DueContext; channels: Channels; reach: Awaited<ReturnType<typeof memberReach>> }> {
+  const [{ defaultDays }, today, active] = await Promise.all([
     getReminderConfig(),
     getHouseholdToday(),
     // The channels the scheduler will really send on (#387 review).
     activeChannels(),
   ]);
+  const { email, ntfy, webhook, push } = active;
   return {
     ctx: { today, defaultReminderDays: defaultDays },
     channels: { email, ntfy, webhook, push },
+    reach: await memberReach(active, userId),
   };
 }
 
@@ -137,14 +151,20 @@ export async function getReminderHealth(params: {
   record: ReminderHealthRecord;
   /** Vehicle only: which of its dates this card is about. */
   field?: VehicleDueField;
+  /** #800 — the member looking, whose own push and email count. */
+  userId?: string;
 }): Promise<ReminderHealth> {
-  const [{ ctx, channels }, logsByOwner] = await Promise.all([
-    loadContext(),
+  const [{ ctx, channels, reach }, logsByOwner] = await Promise.all([
+    loadContext(params.userId),
     getNotificationLogsByOwner(params.ownerType, [params.ownerId]),
   ]);
   const logs = logsByOwner.get(params.ownerId) ?? [];
   const plan = reminderPlan(params.record, ctx, logs.map(toSentLogRow));
-  return summarize(plan, params.field, logs, channels);
+  return {
+    ...summarize(plan, params.field, logs, reach.channels, channels),
+    noReminder: noReminderReason(params.record, ctx, params.field),
+    memberState: reach.state,
+  };
 }
 
 export interface UncoveredRecord {
@@ -156,8 +176,11 @@ export interface UncoveredRecord {
 }
 
 export interface HouseholdReminderHealth {
+  /** Every member's channels: this card is about the household. */
   channels: { email: boolean; ntfy: boolean; webhook: boolean; push: boolean };
   deliveryReady: boolean;
+  /** #800 — whether Reminders reach the member looking, and if not, why. */
+  memberState?: MemberReminderState;
   /** Last 30 days, across every channel and record. */
   recentSent: number;
   recentFailed: number;
@@ -202,8 +225,8 @@ const VEHICLE_FIELD_TITLES: Record<VehicleDueField, string> = {
  * require opening every record that happens to be expiring soon. Built on
  * the same Reminder plan as the card and the scheduler.
  */
-export async function getHouseholdReminderHealth(): Promise<HouseholdReminderHealth> {
-  const { ctx, channels } = await loadContext();
+export async function getHouseholdReminderHealth(userId?: string): Promise<HouseholdReminderHealth> {
+  const { ctx, channels, reach } = await loadContext(userId);
   const deliveryReady = channelList(channels).length > 0;
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -265,6 +288,7 @@ export async function getHouseholdReminderHealth(): Promise<HouseholdReminderHea
   return {
     channels,
     deliveryReady,
+    memberState: reach.state,
     recentSent,
     recentFailed,
     pushDevices,

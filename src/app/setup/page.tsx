@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { SetupForm } from "@/components/SetupForm";
+import { suggestedCurrency } from "@/lib/currencyCodes";
 import { isSetupTokenRequired } from "@/lib/env";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
@@ -17,7 +19,7 @@ export default async function SetupPage() {
   }
 
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Set up Hearth</h1>
@@ -26,9 +28,12 @@ export default async function SetupPage() {
           </p>
         </div>
         <Card>
-          <SetupForm setupTokenRequired={isSetupTokenRequired()} />
+          <SetupForm
+            setupTokenRequired={isSetupTokenRequired()}
+            suggestedCurrency={suggestedCurrency((await headers()).get("accept-language"))}
+          />
         </Card>
       </PageShell>
-    </div>
+    </main>
   );
 }

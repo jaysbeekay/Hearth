@@ -13,6 +13,7 @@ import { ShareLinkRevokeButton } from "@/components/DocumentShareButton";
 import { listActiveShareLinks } from "@/lib/documents/shareLinks";
 import { bannerClass, sectionHeadingClass } from "@/lib/ui";
 import { secretsBackfillFailures } from "@/lib/secretsBackfill";
+import { scrubFailing } from "@/lib/securityLogRetention";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.security.label };
 
@@ -23,6 +24,7 @@ const EVENT_LABELS: Record<SecurityEventType, string> = {
   PASSWORD_RESET_REQUESTED: "Password reset requested",
   PASSWORD_RESET_EMAIL_FAILED: "Password reset email failed to send",
   PASSWORD_RESET_COMPLETED: "Password reset completed",
+  PASSWORD_RESET_LINK_CREATED: "Password reset link created on the server",
   TOTP_DISABLED: "Two-factor authentication disabled",
   ROLE_CHANGED: "Role changed",
   USER_DELETED: "User removed",
@@ -42,6 +44,7 @@ const CONCERNING_EVENTS = new Set<SecurityEventType>([
   "MCP_AUTH_FAILED",
   "MCP_THROTTLED",
   "PASSWORD_RESET_EMAIL_FAILED",
+  "PASSWORD_RESET_LINK_CREATED",
   "SECRETS_ENCRYPTION_FAILED",
 ]);
 
@@ -69,10 +72,11 @@ export default async function SecurityLogPage() {
     redirect("/settings");
   }
 
-  const [events, { dateFormat, displayTimeZone }, shareLinks] = await Promise.all([
+  const [events, { dateFormat, displayTimeZone }, shareLinks, emailScrubFailing] = await Promise.all([
     recentEvents(),
     getUserPreferences(),
     listActiveShareLinks(),
+    scrubFailing(),
   ]);
   const unencrypted = secretsBackfillFailures();
 
@@ -83,7 +87,7 @@ export default async function SecurityLogPage() {
       <p className="text-sm text-muted">
         Security and audit events across the household — failed and throttled sign-ins and MCP
         requests, password reset requests and email failures, password and role changes, two-factor
-        disablement, account removal, Documents shared by link, and who confirmed a record&apos;s
+        disablement, account removal, documents shared by link, and who confirmed a record&apos;s
         auto-filled details. The most recent 100 security events and 100 auto-fill confirmations.
       </p>
 
@@ -96,13 +100,20 @@ export default async function SecurityLogPage() {
         </p>
       )}
 
+      {emailScrubFailing && (
+        <p role="alert" className={bannerClass("warning")}>
+          A deleted member&apos;s email address is past its 90 days but couldn&apos;t be replaced in this
+          log. Hearth keeps trying. Check the server log for the cause.
+        </p>
+      )}
+
       {/* #374 — links that open a Document without signing in, until they expire. */}
       <Card as="section" aria-labelledby="share-links-heading">
         <h2 id="share-links-heading" className={sectionHeadingClass()}>
           Shared links <span className="font-normal text-muted">({shareLinks.length})</span>
         </h2>
         {shareLinks.length === 0 ? (
-          <p className="mt-1 text-sm text-muted">No Document is shared by link right now.</p>
+          <p className="mt-1 text-sm text-muted">No document is shared by link right now.</p>
         ) : (
           <ul className="mt-2 divide-y divide-border">
             {shareLinks.map((link) => (

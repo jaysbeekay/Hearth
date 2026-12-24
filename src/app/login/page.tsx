@@ -20,9 +20,9 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ passwordChanged?: string; passkeysKept?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ passwordChanged?: string; passkeysKept?: string; accountDeleted?: string; callbackUrl?: string }>;
 }) {
-  const { passwordChanged, passkeysKept, callbackUrl } = await searchParams;
+  const { passwordChanged, passkeysKept, accountDeleted, callbackUrl } = await searchParams;
   const requestHeaders = await headers();
   // #341 — where to send the user once they're signed in: the page they were
   // bounced from by src/proxy.ts, reduced to a same-origin path.
@@ -52,7 +52,7 @@ export default async function LoginPage({
   ]);
 
   return (
-    <div className={centeredPageClass}>
+    <main className={centeredPageClass}>
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-medium">Welcome back</h1>
@@ -65,6 +65,11 @@ export default async function LoginPage({
             {passkeysKept && " Your passkeys still work. You can review them under Settings, Passkeys."}
           </Banner>
         )}
+        {accountDeleted && (
+          <Banner tone="plain" role="status">
+            Your account was deleted.
+          </Banner>
+        )}
         <SignedOutCacheCleanup />
         <Card>
           <LoginForm
@@ -75,6 +80,6 @@ export default async function LoginPage({
           />
         </Card>
       </PageShell>
-    </div>
+    </main>
   );
 }

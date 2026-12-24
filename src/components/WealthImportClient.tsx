@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Upload, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { parseTradesCsv, importTrades } from "@/lib/actions/wealth";
+import { currencyDecimals } from "@/lib/currencies";
 import { buttonClass } from "@/lib/ui";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
@@ -105,7 +106,8 @@ export function WealthImportClient({ portfolioId }: Props) {
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-border">
+          {/* Focusable, so the arrow keys can scroll it (#837). */}
+          <div role="region" aria-label="Trades found" tabIndex={0} className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted">
@@ -133,7 +135,7 @@ export function WealthImportClient({ portfolioId }: Props) {
                     <td className="px-3 py-2">{row.date}</td>
                     <td className="px-3 py-2 text-right">{row.units.toLocaleString()}</td>
                     <td className="px-3 py-2 text-right">{row.pricePerUnit.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right">{row.fees > 0 ? row.fees.toFixed(2) : "—"}</td>
+                    <td className="px-3 py-2 text-right">{row.fees > 0 ? row.fees.toFixed(currencyDecimals(row.currency)) : "—"}</td>
                     <td className="px-3 py-2">{row.currency}</td>
                   </tr>
                 ))}

@@ -312,6 +312,15 @@ describe("spendSummary", () => {
     });
   });
 
+  it("keeps a three-decimal currency's decimals (#905)", async () => {
+    const user = await createTestUser();
+    await db.prisma.contract.create({
+      data: { title: "Phone", provider: "Acme", category: "TELECOM", cost: 12.345, currency: "KWD", billingFrequency: "MONTHLY", createdById: user.id },
+    });
+    expect(await spendSummary("KWD")).toMatchObject({ estimatedMonthlySpendTotal: 12.345, byCategory: { Telecom: 12.345 } });
+    expect((await queryContracts())[0].estimatedMonthlySpend).toBe(12.345);
+  });
+
   it("has categories that add up to its total, leaving out ones with no monthly spend", async () => {
     const user = await createTestUser();
     await seedContracts(user.id);

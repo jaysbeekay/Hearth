@@ -6,7 +6,7 @@ import { disableTotp, type ActionState } from "@/lib/actions/auth";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
 import { inputClass } from "@/components/SelectWrapper";
-import { buttonClass } from "@/lib/ui";
+import { buttonClass, tapAreaClass } from "@/lib/ui";
 import { Pill } from "@/components/ui/Pill";
 
 type SetupStep = "idle" | "scanning" | "recovery-codes";
@@ -95,7 +95,7 @@ export function TotpSection({ enabled }: { enabled: boolean }) {
         <button
           type="button"
           onClick={() => setShowDisableForm(true)}
-          className="text-sm text-danger hover:underline"
+          className={`text-sm text-danger hover:underline ${tapAreaClass}`}
         >
           Disable two-factor authentication
         </button>

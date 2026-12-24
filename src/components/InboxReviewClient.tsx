@@ -14,12 +14,17 @@ import { CATEGORY_LABELS, humanFileSize } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
+import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
+import { WarrantyLengthOffer } from "@/components/WarrantyLengthOffer";
 import { extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
-import { extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
+import { keepTyped, scanFailureMessage } from "@/lib/documents/scanFailure";
+import { extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
+import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass } from "@/lib/ui";
+import { CurrencyOptions } from "@/components/CurrencySelect";
+import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
   | "NEEDS_CLASSIFICATION"
@@ -82,7 +87,7 @@ function ReadOnlyInboxList({ docs }: { docs: InboxDocSummary[] }) {
       {docs.map((doc) => (
         <Card key={doc.id} as="li" className="space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline">
+            <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
               <FileText size={16} className="shrink-0 text-muted" />
               <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
             </a>
@@ -147,7 +152,20 @@ interface ProductFields {
   price: string;
   purchaseDate: string;
   warrantyEndDate: string;
+  model: string;
+  serialNumber: string;
+  vendor: string;
 }
+
+type ProductAutoFilled = Partial<Record<keyof ProductFields, boolean>>;
+
+// #788 — read by the scan, so shown and saved with the rest.
+const PRODUCT_DETAIL_FIELDS = [
+  { key: "model", label: "Model", value: (p: ProductFields) => p.model, filled: (a: ProductAutoFilled) => a.model },
+  { key: "serialNumber", label: "Serial number", value: (p: ProductFields) => p.serialNumber, filled: (a: ProductAutoFilled) => a.serialNumber },
+  { key: "vendor", label: "Vendor / retailer", value: (p: ProductFields) => p.vendor, filled: (a: ProductAutoFilled) => a.vendor },
+] as const;
+
 interface InventoryFields {
   label: string;
   category: string;
@@ -160,9 +178,13 @@ interface RowState {
   type: EntityType;
   error?: string;
   scanMessage?: string;
+  /** #827 — the types whose last scan was refused or failed, so it can be run again. */
+  failedScans: EntityType[];
   source?: ExtractionSource;
   // #359 — the person changed a field or link on this row before saving.
   edited?: boolean;
+  /** #817 — starts as the member's own currency, whichever type the row is. */
+  currency: string;
   contract: ContractFields;
   // #327 — link a filed policy/warranty to a home or vehicle during review.
   // Kept outside ContractFields/ProductFields since it's a user selection,
@@ -170,21 +192,25 @@ interface RowState {
   contractPropertyId: string;
   contractVehicleId: string;
   product: ProductFields;
+  /** #788 — a scanned warranty length, offered as an end date. */
+  warrantyMonths?: string;
   productPropertyId: string;
   inventory: InventoryFields;
   contractAutoFilled: Partial<Record<keyof ContractFields, boolean>>;
-  productAutoFilled: Partial<Record<keyof ProductFields, boolean>>;
+  productAutoFilled: ProductAutoFilled;
   inventoryAutoFilled: Partial<Record<keyof InventoryFields, boolean>>;
 }
 
-function emptyRowState(initialType: EntityType = "CONTRACT"): RowState {
+function emptyRowState(currency: string, initialType: EntityType = "CONTRACT"): RowState {
   return {
     status: "scanning",
     type: initialType,
+    failedScans: [],
+    currency,
     contract: { title: "", provider: "", category: "OTHER", cost: "", startDate: "", endDate: "" },
     contractPropertyId: "",
     contractVehicleId: "",
-    product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "" },
+    product: { description: "", manufacturer: "", price: "", purchaseDate: "", warrantyEndDate: "", model: "", serialNumber: "", vendor: "" },
     productPropertyId: "",
     inventory: { label: "", category: "OTHER", brand: "", purchasePrice: "" },
     contractAutoFilled: {},
@@ -285,15 +311,103 @@ function RowField({
   );
 }
 
-async function previewFields(docId: string, type: EntityType, filename: string) {
+type ScanAnswer = Awaited<ReturnType<typeof previewFields>>;
+
+/** What a scan's answer changes on its row. */
+function scannedRow(row: RowState, type: EntityType, filename: string, answer: ScanAnswer): Partial<RowState> {
+  const fields: Partial<Record<string, string>> = answer.fields;
+  const { source, textUnavailable, failure } = answer;
+  const untouched = emptyRowState(row.currency);
+  const baseName = filename.replace(/\.[^.]+$/, "");
+  // After a failed scan for this type, its fields hold only what the person
+  // typed since (#827). Otherwise the scan replaces them, as when the type changes.
+  const keep = <F extends object, A extends object>(current: F, before: F, scanned: F, autoFilled: A) =>
+    row.failedScans.includes(type) ? keepTyped(current, before, scanned, autoFilled) : { values: scanned, autoFilled };
+  const base = {
+    status: "ready" as const,
+    source,
+    failedScans: [...row.failedScans.filter((t) => t !== type), ...(failure === undefined ? [] : [type])],
+    scanMessage: failure ?? extractionMessage(source, Object.keys(fields).length, textUnavailable),
+  };
+  if (type === "CONTRACT") {
+    const { values, autoFilled } = keep(
+      row.contract,
+      { ...untouched.contract, title: baseName },
+      {
+        title: fields.title ?? baseName,
+        provider: fields.provider ?? "",
+        category: "OTHER",
+        cost: fields.cost ?? "",
+        startDate: fields.startDate ?? "",
+        endDate: fields.endDate ?? "",
+      },
+      {
+        title: Boolean(fields.title),
+        provider: Boolean(fields.provider),
+        cost: Boolean(fields.cost),
+        startDate: Boolean(fields.startDate),
+        endDate: Boolean(fields.endDate),
+      },
+    );
+    return { ...base, contract: values, contractAutoFilled: autoFilled };
+  }
+  if (type === "PRODUCT") {
+    const { values, autoFilled } = keep(
+      row.product,
+      { ...untouched.product, description: baseName },
+      {
+        description: fields.description ?? baseName,
+        manufacturer: fields.manufacturer ?? "",
+        price: fields.price ?? "",
+        purchaseDate: fields.purchaseDate ?? "",
+        warrantyEndDate: fields.warrantyEndDate ?? "",
+        model: fields.model ?? "",
+        serialNumber: fields.serialNumber ?? "",
+        vendor: fields.vendor ?? "",
+      },
+      {
+        description: Boolean(fields.description),
+        manufacturer: Boolean(fields.manufacturer),
+        price: Boolean(fields.price),
+        purchaseDate: Boolean(fields.purchaseDate),
+        warrantyEndDate: Boolean(fields.warrantyEndDate),
+        model: Boolean(fields.model),
+        serialNumber: Boolean(fields.serialNumber),
+        vendor: Boolean(fields.vendor),
+      },
+    );
+    return { ...base, product: values, warrantyMonths: fields.warrantyMonths, productAutoFilled: autoFilled };
+  }
+  const { values, autoFilled } = keep(
+    row.inventory,
+    { ...untouched.inventory, label: baseName },
+    {
+      label: fields.label ?? baseName,
+      category: fields.category ?? "OTHER",
+      brand: fields.brand ?? "",
+      purchasePrice: fields.purchasePrice ?? "",
+    },
+    {
+      label: Boolean(fields.label),
+      category: Boolean(fields.category),
+      brand: Boolean(fields.brand),
+      purchasePrice: Boolean(fields.purchasePrice),
+    },
+  );
+  return { ...base, inventory: values, inventoryAutoFilled: autoFilled };
+}
+
+async function previewFields(docId: string, type: EntityType) {
   const res = await fetch(`/api/documents/inbox/${docId}/extract`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target: type }),
-  });
-  if (!res.ok) return { fields: {} as Record<string, string>, source: "none" as ExtractionSource };
+  }).catch(() => undefined);
+  if (!res?.ok) {
+    return { fields: {}, source: "none" as ExtractionSource, failure: scanFailureMessage(res) };
+  }
   const data = (await res.json()) as {
-    fields: Record<string, string>;
+    fields: Partial<Record<string, string>>;
     source?: ExtractionSource;
     textUnavailable?: boolean;
   };
@@ -301,7 +415,6 @@ async function previewFields(docId: string, type: EntityType, filename: string) 
     fields: data.fields,
     source: data.source ?? "none",
     textUnavailable: data.textUnavailable === true,
-    fallbackName: filename.replace(/\.[^.]+$/, ""),
   };
 }
 
@@ -312,7 +425,9 @@ export function InboxReviewClient({
   vehicles = [],
   homeEnabled = false,
   vehiclesEnabled = false,
+  defaultCurrency,
 }: {
+  defaultCurrency: string;
   docs: InboxDocSummary[];
   inventoryEnabled: boolean;
   properties?: { id: string; label: string }[];
@@ -322,7 +437,7 @@ export function InboxReviewClient({
 }) {
   const [visibleIds, setVisibleIds] = useState(() => docs.map((d) => d.id));
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
-    Object.fromEntries(docs.map((d) => [d.id, emptyRowState(d.guessedType ?? "CONTRACT")])),
+    Object.fromEntries(docs.map((d) => [d.id, emptyRowState(defaultCurrency, d.guessedType ?? "CONTRACT")])),
   );
   const [statusFilter, setStatusFilter] = useState<InboxDocumentStatus | "ALL">("ALL");
   // Rows the user explicitly chose "keep as separate" for this session —
@@ -367,77 +482,31 @@ export function InboxReviewClient({
     updateRow(id, { ...patch, edited: true });
   }
 
+  // Counts each row's scans. Only the newest may fill the row in: an older one
+  // that answers late would overwrite what the member has typed since.
+  const scanCounts = useRef(new Map<string, number>());
+
   async function scan(id: string, type: EntityType, filename: string) {
+    const scanNumber = (scanCounts.current.get(id) ?? 0) + 1;
+    scanCounts.current.set(id, scanNumber);
     updateRow(id, { status: "scanning" });
-    const { fields, source, textUnavailable } = await previewFields(id, type, filename);
-    const filledCount = Object.keys(fields).length;
-    const scanMessage = extractionMessage(source, filledCount, textUnavailable);
-    if (type === "CONTRACT") {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        contract: {
-          title: fields.title ?? filename.replace(/\.[^.]+$/, ""),
-          provider: fields.provider ?? "",
-          category: "OTHER",
-          cost: fields.cost ?? "",
-          startDate: fields.startDate ?? "",
-          endDate: fields.endDate ?? "",
-        },
-        contractAutoFilled: {
-          title: Boolean(fields.title),
-          provider: Boolean(fields.provider),
-          cost: Boolean(fields.cost),
-          startDate: Boolean(fields.startDate),
-          endDate: Boolean(fields.endDate),
-        },
-      });
-    } else if (type === "PRODUCT") {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        product: {
-          description: fields.description ?? filename.replace(/\.[^.]+$/, ""),
-          manufacturer: fields.manufacturer ?? "",
-          price: fields.price ?? "",
-          purchaseDate: fields.purchaseDate ?? "",
-          warrantyEndDate: fields.warrantyEndDate ?? "",
-        },
-        productAutoFilled: {
-          description: Boolean(fields.description),
-          manufacturer: Boolean(fields.manufacturer),
-          price: Boolean(fields.price),
-          purchaseDate: Boolean(fields.purchaseDate),
-          warrantyEndDate: Boolean(fields.warrantyEndDate),
-        },
-      });
-    } else {
-      updateRow(id, {
-        status: "ready",
-        scanMessage,
-        source,
-        inventory: {
-          label: fields.label ?? filename.replace(/\.[^.]+$/, ""),
-          category: fields.category ?? "OTHER",
-          brand: fields.brand ?? "",
-          purchasePrice: fields.purchasePrice ?? "",
-        },
-        inventoryAutoFilled: {
-          label: Boolean(fields.label),
-          category: Boolean(fields.category),
-          brand: Boolean(fields.brand),
-          purchasePrice: Boolean(fields.purchasePrice),
-        },
-      });
-    }
+    const answer = await previewFields(id, type);
+    if (scanCounts.current.get(id) !== scanNumber) return;
+    setRows((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([rowId, row]) => [
+          rowId,
+          rowId === id ? { ...row, ...scannedRow(row, type, filename, answer) } : row,
+        ]),
+      ),
+    );
   }
 
   async function classify(doc: InboxDocSummary) {
     const row = rows[doc.id];
     updateRow(doc.id, { status: "saving", error: undefined });
     const fields = new FormData();
+    fields.append("currency", row.currency);
     if (row.type === "CONTRACT") {
       fields.append("title", row.contract.title);
       fields.append("provider", row.contract.provider);
@@ -454,7 +523,7 @@ export function InboxReviewClient({
         extractionReviewedOnSave({
           edited: row.edited === true,
           source: row.source ?? "none",
-          autoFilledCount: Object.values(row.contractAutoFilled).filter(Boolean).length,
+          autoFilledCount: scannedFieldCount(row.contractAutoFilled),
         })
           ? "1"
           : "0",
@@ -466,6 +535,7 @@ export function InboxReviewClient({
       fields.append("price", row.product.price);
       fields.append("purchaseDate", row.product.purchaseDate);
       fields.append("warrantyEndDate", row.product.warrantyEndDate);
+      for (const { key, value } of PRODUCT_DETAIL_FIELDS) fields.append(key, value(row.product));
       if (row.productPropertyId) fields.append("propertyId", row.productPropertyId);
       fields.append("extractionUsed", Object.values(row.productAutoFilled).some(Boolean) ? "1" : "0");
       fields.append(
@@ -473,7 +543,7 @@ export function InboxReviewClient({
         extractionReviewedOnSave({
           edited: row.edited === true,
           source: row.source ?? "none",
-          autoFilledCount: Object.values(row.productAutoFilled).filter(Boolean).length,
+          autoFilledCount: scannedFieldCount(row.productAutoFilled),
         })
           ? "1"
           : "0",
@@ -601,7 +671,7 @@ export function InboxReviewClient({
                 Stack them below sm and let the metadata wrap instead. */}
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-                <a href={doc.downloadHref} className="flex min-w-0 items-center gap-2 hover:underline">
+                <a href={doc.downloadHref} className={`flex min-w-0 items-center gap-2 hover:underline ${tapAreaClass}`}>
                   <FileText size={16} className="shrink-0 text-muted" />
                   <span className="min-w-0 truncate text-sm font-medium">{doc.filename}</span>
                 </a>
@@ -650,7 +720,7 @@ export function InboxReviewClient({
                         Matches {KIND_LABELS[match.kind] ?? match.kind}:{" "}
                       </span>
                       {match.ownerHref ? (
-                        <Link href={match.ownerHref} className="font-medium text-accent hover:underline">
+                        <Link href={match.ownerHref} className="font-medium text-accent hover:underline pointer-coarse:inline-block pointer-coarse:min-w-11 pointer-coarse:py-3">
                           {match.filename}
                         </Link>
                       ) : (
@@ -691,6 +761,16 @@ export function InboxReviewClient({
               <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                 {row.scanMessage}
               </p>
+            )}
+
+            {!isDuplicatePending && row.failedScans.includes(row.type) && (row.status === "ready" || row.status === "error") && (
+              <button
+                type="button"
+                onClick={() => void scan(doc.id, row.type, doc.filename)}
+                className={buttonClass("secondary", {}, "mb-2")}
+              >
+                Scan again
+              </button>
             )}
 
             {!isDuplicatePending && row.status !== "scanning" && missingRequired.length > 0 && (
@@ -764,10 +844,20 @@ export function InboxReviewClient({
                       className={fieldClass(row.contractAutoFilled.cost, rowIsAi)}
                     />
                   </RowField>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                    <select
+                      id={`${doc.id}-currency`}
+                      value={row.currency}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => { editRow(doc.id, { currency: e.target.value }); }}
+                      className={fieldClass(false)}
+                    >
+                      <CurrencyOptions current={row.currency} />
+                    </select>
+                  </RowField>
                   <RowField label="Start date" htmlFor={`${doc.id}-startDate`} autoFilled={row.contractAutoFilled.startDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-startDate`}
-                      type="date"
                       value={row.contract.startDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -780,9 +870,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="End date" htmlFor={`${doc.id}-endDate`} autoFilled={row.contractAutoFilled.endDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-endDate`}
-                      type="date"
+                      aria-describedby={row.contract.endDate ? undefined : `${doc.id}-endDate-note`}
                       value={row.contract.endDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -793,9 +883,11 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.contractAutoFilled.endDate, rowIsAi)}
                     />
+                    {!row.contract.endDate && <EndDateNote id={`${doc.id}-endDate-note`} />}
                   </RowField>
                   <LinkedToField
                     id={`${doc.id}-contractLink`}
+                    defaultValue={{ propertyId: row.contractPropertyId, vehicleId: row.contractVehicleId }}
                     properties={properties}
                     vehicles={vehicles}
                     homeEnabled={homeEnabled}
@@ -831,7 +923,7 @@ export function InboxReviewClient({
                       className={fieldClass(row.productAutoFilled.description, rowIsAi)}
                     />
                   </RowField>
-                  <RowField label="Manufacturer" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
+                  <RowField label="Brand" htmlFor={`${doc.id}-manufacturer`} autoFilled={row.productAutoFilled.manufacturer} isAi={rowIsAi}>
                     <input
                       id={`${doc.id}-manufacturer`}
                       value={row.product.manufacturer}
@@ -860,10 +952,22 @@ export function InboxReviewClient({
                       className={fieldClass(row.productAutoFilled.price, rowIsAi)}
                     />
                   </RowField>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                    <select
+                      id={`${doc.id}-currency`}
+                      value={row.currency}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => {
+                        editRow(doc.id, { currency: e.target.value });
+                      }}
+                      className={fieldClass(false)}
+                    >
+                      <CurrencyOptions current={row.currency} />
+                    </select>
+                  </RowField>
                   <RowField label="Purchase date" htmlFor={`${doc.id}-purchaseDate`} autoFilled={row.productAutoFilled.purchaseDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-purchaseDate`}
-                      type="date"
                       value={row.product.purchaseDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -876,9 +980,9 @@ export function InboxReviewClient({
                     />
                   </RowField>
                   <RowField label="Warranty end date" htmlFor={`${doc.id}-warrantyEndDate`} autoFilled={row.productAutoFilled.warrantyEndDate} isAi={rowIsAi}>
-                    <input
+                    <DateInput
                       id={`${doc.id}-warrantyEndDate`}
-                      type="date"
+                      aria-describedby={row.product.warrantyEndDate ? undefined : `${doc.id}-warrantyEndDate-note`}
                       value={row.product.warrantyEndDate}
                       disabled={row.status === "saving"}
                       onChange={(e) => {
@@ -889,9 +993,36 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(row.productAutoFilled.warrantyEndDate, rowIsAi)}
                     />
+                    {!row.product.warrantyEndDate && <EndDateNote id={`${doc.id}-warrantyEndDate-note`} />}
+                    <WarrantyLengthOffer
+                      purchaseDate={row.product.purchaseDate}
+                      endDate={row.product.warrantyEndDate}
+                      months={row.warrantyMonths}
+                      disabled={row.status === "saving"}
+                      onUse={(day) => {
+                        editRow(doc.id, { product: { ...row.product, warrantyEndDate: day } });
+                      }}
+                    />
                   </RowField>
+                  {PRODUCT_DETAIL_FIELDS.map(({ key, label, value, filled }) => (
+                    <RowField key={key} label={label} htmlFor={`${doc.id}-${key}`} autoFilled={filled(row.productAutoFilled)} isAi={rowIsAi}>
+                      <input
+                        id={`${doc.id}-${key}`}
+                        value={value(row.product)}
+                        disabled={row.status === "saving"}
+                        onChange={(e) => {
+                          editRow(doc.id, {
+                            product: { ...row.product, [key]: e.target.value },
+                            productAutoFilled: { ...row.productAutoFilled, [key]: false },
+                          });
+                        }}
+                        className={fieldClass(filled(row.productAutoFilled), rowIsAi)}
+                      />
+                    </RowField>
+                  ))}
                   <LinkedToField
                     id={`${doc.id}-productLink`}
+                    defaultValue={{ propertyId: row.productPropertyId }}
                     properties={properties}
                     homeEnabled={homeEnabled}
                     recordNoun="warranty"
@@ -974,6 +1105,19 @@ export function InboxReviewClient({
                       className={fieldClass(row.inventoryAutoFilled.purchasePrice, rowIsAi)}
                     />
                   </RowField>
+                  <RowField label="Currency" htmlFor={`${doc.id}-currency`}>
+                    <select
+                      id={`${doc.id}-currency`}
+                      value={row.currency}
+                      disabled={row.status === "saving"}
+                      onChange={(e) => {
+                        editRow(doc.id, { currency: e.target.value });
+                      }}
+                      className={fieldClass(false)}
+                    >
+                      <CurrencyOptions current={row.currency} />
+                    </select>
+                  </RowField>
                 </div>
               )}
 
@@ -981,13 +1125,14 @@ export function InboxReviewClient({
               <p className="mt-2 text-xs text-danger">{row.error}</p>
             )}
 
-            {!isDuplicatePending && (row.status === "ready" || row.status === "error") && (
+            {!isDuplicatePending && row.status !== "scanning" && (
               <button
                 type="button"
                 onClick={() => classify(doc)}
+                disabled={row.status === "saving"}
                 className={buttonClass("primary", {}, "mt-3")}
               >
-                Save
+                {row.status === "saving" ? "Saving…" : "Save"}
               </button>
             )}
           </Card>

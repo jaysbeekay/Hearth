@@ -17,6 +17,8 @@ import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillH
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
+import { checkboxLabelClass } from "@/lib/ui";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -177,13 +179,12 @@ export function HomeItemForm({
         </Field>
 
         <Field label="Cost" htmlFor="cost">
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? item?.currency ?? defaultCurrency}
             defaultValue={state?.values?.cost ?? moneyInputValue(item?.cost, item?.currency)}
             className={inputClass}
           />
@@ -209,7 +210,7 @@ export function HomeItemForm({
           }
           className="size-4 rounded border-border accent-accent"
         />
-        <label htmlFor="isTaxDeductible" className="text-sm">
+        <label htmlFor="isTaxDeductible" className={checkboxLabelClass}>
           Tax deductible
         </label>
       </div>

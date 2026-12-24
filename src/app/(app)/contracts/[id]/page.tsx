@@ -26,12 +26,13 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 import { ContractTermHistory } from "@/components/ContractTermHistory";
 import { formatTermCost, formatTermCostChange, termCostChange } from "@/lib/contractTerms";
-import { CATEGORY_LABELS, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
 import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
@@ -40,7 +41,7 @@ import { getHouseholdMemberCount } from "@/lib/household";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
@@ -60,7 +61,8 @@ export default async function ContractDetailPage({
 }) {
   const { id } = await params;
   const { docFallback, resumed, covered } = await searchParams;
-  const canWrite = sessionCanWrite(await auth());
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
   const [contract, { dateFormat, region }, memberCount, due] = await Promise.all([
     prisma.contract.findUnique({
       where: { id },
@@ -135,6 +137,7 @@ export default async function ContractDetailPage({
     ownerType: "CONTRACT",
     ownerId: contract.id,
     record: { kind: "contract", ...contract },
+    userId: session?.user.id,
   });
 
   return (
@@ -287,7 +290,7 @@ export default async function ContractDetailPage({
 
       <Card>
         <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
-          <Detail label="Contract number" value={contract.contractNumber ?? "—"} copyable />
+          <Detail label={contractNumberLabel(contract.category)} value={contract.contractNumber ?? "—"} copyable />
           <Detail label="Start date" value={formatDate(contract.startDate, dateFormat)} />
           <Detail label="End date" value={formatDate(contract.endDate, dateFormat)} />
           <Detail
@@ -319,7 +322,11 @@ export default async function ContractDetailPage({
           health={reminderHealth}
           dateFormat={dateFormat}
           testTarget={{ kind: "contract", id: contract.id }}
+          noticePeriodHref={`/contracts/${contract.id}/edit#noticePeriodDays`}
         />
+      )}
+      {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
+        <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (
@@ -366,7 +373,7 @@ export default async function ContractDetailPage({
                   <span className="block text-sm font-medium">{contract.vehicle.label}</span>
                   <span className="block text-xs text-muted">
                     {winning
-                      ? `Covers its ${winning.field === "regoExpiry" ? "rego" : "insurance"} date`
+                      ? `Covers its ${winning.field === "regoExpiry" ? "registration" : "insurance"} date`
                       : isCovering(contract)
                         ? "Vehicle · a later-ending contract sets its date"
                         : "Vehicle"}
@@ -410,7 +417,7 @@ export default async function ContractDetailPage({
           </dl>
           <Link
             href={`/home/${contract.rentalAgreement.propertyId}/rental`}
-            className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+            className={cn("mt-3 inline-block text-sm font-medium text-accent hover:underline", tapAreaClass)}
           >
             View tenancy →
           </Link>
@@ -431,6 +438,7 @@ export default async function ContractDetailPage({
 
       <RecordMeta
         createdByName={contract.createdBy.name}
+        creatorRemoved={contract.creatorRemoved}
         updatedByName={contract.updatedBy?.name}
         createdAt={contract.createdAt}
         updatedAt={contract.updatedAt}
