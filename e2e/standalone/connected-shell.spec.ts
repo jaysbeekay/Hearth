@@ -249,7 +249,8 @@ test("a saved home network address isn't opened at launch until its warning is a
   await expect.poll(() => connectedNavigations(page)).toEqual([serverUrl]);
 
   // The next start asks again: the pass was used up by that connection, and
-  // an old one left behind (a minute or more) doesn't count either.
+  // neither an old one left behind (a minute or more) nor an answer an
+  // earlier build remembered for the address counts.
   expect(
     await page.evaluate(() =>
       (window as unknown as { Capacitor: { Plugins: { Preferences: { get(o: { key: string }): Promise<{ value: string | null }> } } } }).Capacitor.Plugins.Preferences.get({ key: "hearth.mobile.httpPass" }),
@@ -264,6 +265,7 @@ test("a saved home network address isn't opened at launch until its warning is a
       preferences: [
         ["hearth.mobile.runtimeMode", "connected"],
         ["hearth.mobile.httpPass", JSON.stringify({ origin, at: Date.now() - 61_000 })],
+        [`hearth.mobile.httpAccepted:${origin}`, "yes"],
       ],
       url,
       savedUrls: [],
