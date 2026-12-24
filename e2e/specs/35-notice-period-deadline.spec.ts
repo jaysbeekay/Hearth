@@ -31,7 +31,7 @@ test("an auto-renewing contract with a notice period counts down to the notice d
   await expect(page.getByText(/30 days · give notice by /)).toBeVisible();
 
   await page.goto("/contracts?due=soon");
-  await expect(page.getByText(title)).toBeVisible();
+  await expect(page.getByText(title).filter({ visible: true })).toBeVisible();
 
   await page.goto("/calendar");
   await expect(page.getByText("Last day to give notice · Notice Provider")).toBeVisible();
