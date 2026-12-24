@@ -10,7 +10,7 @@ import { documentPreviewAlt, isPreviewable } from "@/lib/documents/documentList"
 import { inlineViewHref } from "@/lib/documents/inlineView";
 import { overlayClass, buttonClass } from "@/lib/ui";
 
-// pdf.js is large, so it's fetched only when an unsaved PDF's preview opens.
+// pdf.js is large, so it's fetched when an unsaved PDF's preview opens, not with the page.
 const PickedPdfPreview = dynamic(
   () => import("@/components/PickedPdfPreview").then((m) => m.PickedPdfPreview),
   { ssr: false, loading: () => <p className="text-sm text-muted">Loading preview…</p> },

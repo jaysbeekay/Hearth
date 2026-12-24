@@ -6,6 +6,12 @@ import withSerwistInit from "@serwist/next";
 const withSerwist = withSerwistInit({
   swSrc: "src/sw.ts",
   swDest: "public/sw.js",
+  // The PDF preview's library (#942) is fetched only when an unsaved PDF is
+  // previewed on Upload, which needs the server anyway, so it stays out of
+  // the copy every browser downloads for offline use: its chunk, its worker,
+  // and the scan decoders in public/pdfjs.
+  exclude: [/pdf\.worker/, /chunks\/pdfjs\./],
+  globPublicPatterns: ["*", "!(pdfjs)/**"],
   disable: process.env.NODE_ENV === "development",
 });
 
