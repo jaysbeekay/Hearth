@@ -7,6 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Search names groups as the menu does** (#940). Warranties are listed under
+  "Warranties" instead of "Products", and properties under "Properties"
+  instead of "Property".
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { formatDate, formatPropertyAddress } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { recordSection } from "@/lib/recordTitles";
 import { TRADE_TYPE_LABELS } from "@/lib/validation/wealth";
 import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS } from "@/lib/documents/kinds";
 import type { DocumentKind } from "@/lib/documents/documentQueries";
@@ -221,7 +223,7 @@ export async function GET(request: NextRequest) {
               ? [r.provider, r.contractNumber].filter(Boolean).join(" · ")
               : r.provider,
           href: `/contracts/${r.id}`,
-          group: "Contracts",
+          group: recordSection("contract"),
           matchedInDocument: textOk && !isContractAlias ? !matchedViaFields(q, [r.title, r.provider, r.contractNumber]) : false,
         })),
       ),
@@ -278,7 +280,7 @@ export async function GET(request: NextRequest) {
               ? [r.manufacturer, `# ${r.serialNumber ?? r.barcode}`].filter(Boolean).join(" · ")
               : (r.manufacturer ?? undefined),
           href: `/products/${r.id}`,
-          group: "Products",
+          group: recordSection("product"),
           matchedInDocument: textOk && !isProductAlias
             ? !matchedViaFields(q, [r.description, r.manufacturer, r.vendor, r.serialNumber, r.barcode])
             : false,
@@ -384,7 +386,7 @@ export async function GET(request: NextRequest) {
               r.archivedAt,
             ),
             href: `/vehicles/${r.id}`,
-            group: "Vehicles",
+            group: recordSection("vehicle"),
           })),
         ),
     );
@@ -431,7 +433,7 @@ export async function GET(request: NextRequest) {
             title: r.title,
             subtitle: r.destination ?? undefined,
             href: `/travel/${r.id}`,
-            group: "Travel",
+            group: recordSection("trip"),
           })),
         ),
     );
@@ -449,7 +451,7 @@ export async function GET(request: NextRequest) {
             title: r.title,
             subtitle: [r.trip.title, `Conf. ${r.confirmationCode}`].filter(Boolean).join(" · "),
             href: `/travel/${r.tripId}`,
-            group: "Travel",
+            group: recordSection("trip"),
           })),
         ),
     );
@@ -515,7 +517,7 @@ export async function GET(request: NextRequest) {
             title: r.label,
             subtitle: withArchived(formatPropertyAddress(r) || undefined, r.archivedAt),
             href: `/home/${r.id}`,
-            group: "Property",
+            group: recordSection("property"),
           })),
         ),
     );
@@ -538,7 +540,7 @@ export async function GET(request: NextRequest) {
             title: r.title,
             subtitle: r.property.label,
             href: `/home/${r.propertyId}`,
-            group: "Property",
+            group: recordSection("property"),
           })),
         ),
     );
@@ -629,7 +631,7 @@ export async function GET(request: NextRequest) {
             title: r.label,
             subtitle: filters.missingDetails ? missingSubtitle(inventoryMissingParts(r)) : (r.brand ?? undefined),
             href: `/inventory/${r.id}`,
-            group: "Inventory",
+            group: MODULE_REGISTRY.INVENTORY.label,
           })),
         ),
     );
@@ -671,7 +673,7 @@ export async function GET(request: NextRequest) {
             id: r.id,
             title: r.name,
             href: `/wealth/portfolios/${r.id}`,
-            group: "Wealth",
+            group: MODULE_REGISTRY.WEALTH.label,
           })),
         ),
     );
