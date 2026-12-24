@@ -228,12 +228,12 @@
     {
       "name": "tenancy: past its lease end needs its new lease end (Housekeeping, not Due)",
       "record": { "kind": "tenancy", "leaseEnd": "2026-10-14" },
-      "expected": [{ "field": "leaseEnd", "date": "2026-10-14", "daysLeft": -10, "state": "needs-new-end-date", "label": "Lease ended — set the new lease end" }]
+      "expected": [{ "field": "leaseEnd", "date": "2026-10-14", "daysLeft": -10, "state": "needs-new-end-date", "label": "Lease ended. Set the new lease end." }]
     },
     {
       "name": "tenancy: the day after its lease end it already needs its new lease end",
       "record": { "kind": "tenancy", "leaseEnd": "2026-10-23" },
-      "expected": [{ "field": "leaseEnd", "date": "2026-10-23", "daysLeft": -1, "state": "needs-new-end-date", "label": "Lease ended — set the new lease end" }]
+      "expected": [{ "field": "leaseEnd", "date": "2026-10-23", "daysLeft": -1, "state": "needs-new-end-date", "label": "Lease ended. Set the new lease end." }]
     },
     {
       "name": "tenancy: a lease end its linked Contract Covers has no entry of its own (#457)",
@@ -253,7 +253,7 @@
     {
       "name": "tenancy: once a fixed-term Covering Contract has ended, the lease needs its new end date (#457)",
       "record": { "kind": "tenancy", "leaseEnd": "2026-10-19", "reminderDaysBefore": null, "coveredFields": ["leaseEnd"], "fixedTermCoverEnds": { "leaseEnd": "2026-10-19" } },
-      "expected": [{ "field": "leaseEnd", "date": "2026-10-19", "daysLeft": -5, "state": "needs-new-end-date", "label": "Lease ended — set the new lease end" }]
+      "expected": [{ "field": "leaseEnd", "date": "2026-10-19", "daysLeft": -5, "state": "needs-new-end-date", "label": "Lease ended. Set the new lease end." }]
     },
     {
       "name": "contract: a manual renewal whose notice deadline was yesterday counts to its end date",

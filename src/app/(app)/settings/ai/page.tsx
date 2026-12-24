@@ -140,11 +140,11 @@ export default async function AiSettingsPage({
             <h2 className={sectionHeadingClass()}>AI Assistant</h2>
             <p className="text-xs text-muted mt-0.5">
               Bring your own API key to enable an assistant that can answer questions using the
-              household&apos;s own data — contracts, warranties, trips, vehicles, properties,
+              household&apos;s own data: contracts, warranties, trips, vehicles, properties,
               inventory and wealth. It can also propose creating or updating a contract or warranty, but
               nothing is ever written without the requesting member&apos;s explicit confirmation
-              first. Configure a different provider/model here than document extraction if you like
-              — the two are independent.
+              first. It is set up separately from document extraction, so it can use a different
+              provider or model.
             </p>
           </div>
           <AssistantEnabledToggle

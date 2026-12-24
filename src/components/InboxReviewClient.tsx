@@ -319,7 +319,7 @@ function RowField({
             >
               Auto
             </span>
-            <span className="sr-only">(auto-filled from document — review before saving)</span>
+            <span className="sr-only">(auto-filled from the document, review before saving)</span>
           </>
         )}
       </label>

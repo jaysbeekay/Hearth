@@ -47,7 +47,7 @@ export function CreateWebhookForm() {
         <p className="text-xs text-muted">
           If set, each delivery includes an X-Webhook-Signature header (HMAC-SHA256 of the
           request body) so the receiver can verify it came from this app. Stored as-is in the
-          database — leave blank to send unsigned.
+          database. Leave blank to send unsigned.
         </p>
       </div>
       <div className="md:col-span-2">

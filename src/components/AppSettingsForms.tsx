@@ -87,7 +87,7 @@ export function SmtpForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.host && current.user && (
         <p className="text-xs text-muted">
-          Testing sends against the saved settings — save your changes first if you just edited them.
+          Testing sends against the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -157,7 +157,7 @@ export function EmailIngestForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.host && current.user && (
         <p className="text-xs text-muted">
-          Testing connects against the saved settings — save your changes first if you just edited
+          Testing connects against the saved settings, so save your changes first if you just edited
           them.
         </p>
       )}
@@ -192,14 +192,14 @@ export function NtfyForm({
         <Field label="Topic" htmlFor="ntfyTopic">
           <input id="ntfyTopic" name="ntfyTopic" defaultValue={current.topic} placeholder="my-secret-topic" className={inputClass} />
         </Field>
-        <Field label="Access token" htmlFor="ntfyToken" hint="Optional — required for private topics">
+        <Field label="Access token" htmlFor="ntfyToken" hint="Optional. Needed for private topics.">
           <SensitiveField id="ntfyToken" name="ntfyToken" isSet={current.tokenIsSet} />
         </Field>
       </div>
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.url && current.topic && (
         <p className="text-xs text-muted">
-          Testing sends against the saved settings — save your changes first if you just edited them.
+          Testing sends against the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -237,7 +237,7 @@ export function OllamaForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.baseUrl && (
         <p className="text-xs text-muted">
-          Testing connects using the saved settings — save your changes first if you just edited them.
+          Testing connects using the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -271,7 +271,7 @@ export function BarcodeForm({
             <label htmlFor="barcodeEnabled" className={checkboxLabelClass}>Enable barcode lookup</label>
           </div>
         </Field>
-        <Field label="UPCitemdb API key" htmlFor="barcodeApiKey" hint="Optional — uses rate-limited free tier if unset">
+        <Field label="UPCitemdb API key" htmlFor="barcodeApiKey" hint="Optional. Without it, the rate-limited free tier is used.">
           <SensitiveField id="barcodeApiKey" name="barcodeApiKey" isSet={current.apiKeyIsSet} />
         </Field>
       </div>
@@ -575,7 +575,7 @@ export function AviationStackForm({
       <Field
         label="API key"
         htmlFor="aviationstackApiKey"
-        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month — recommended for use behind a reverse proxy."
+        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month, recommended for use behind a reverse proxy."
       >
         <SensitiveField id="aviationstackApiKey" name="aviationstackApiKey" isSet={isKeySet} />
       </Field>

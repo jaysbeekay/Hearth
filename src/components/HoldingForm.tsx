@@ -36,7 +36,7 @@ export function HoldingForm({
       parentId: holding?.portfolioId ?? portfolioId,
       baseUpdatedAt: holding?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -92,7 +92,7 @@ export function HoldingForm({
               defaultValue={state?.values?.exchange ?? (holding ? holding.exchange ?? "" : "ASX")}
               className={selectClass}
             >
-              <option value="">— Select —</option>
+              <option value="">Not set</option>
               {/* An exchange outside the common list (e.g. from an import)
                   stays selectable, or saving would post it blank (#413). */}
               {holding?.exchange && !COMMON_EXCHANGES.includes(holding.exchange) && (

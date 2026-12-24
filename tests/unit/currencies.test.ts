@@ -46,7 +46,7 @@ describe("CurrencySelect", () => {
     expect(offered).toEqual([...POPULAR_CURRENCIES, ...OTHER_CURRENCIES]);
     expect(html).toContain('<optgroup label="Common">');
     expect(html).toContain('<optgroup label="All currencies">');
-    expect(html).toContain('<option value="KWD" selected="">KWD — Kuwaiti Dinar</option>');
+    expect(html).toContain('<option value="KWD" selected="">KWD · Kuwaiti Dinar</option>');
   });
 
   it("keeps a saved currency that isn't in the list", () => {

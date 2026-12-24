@@ -26,7 +26,7 @@ test("an auto-renewing contract with a notice period counts down to the notice d
 
   // #384 — the banner shows the Due policy's label for the notice deadline;
   // #405 — the header badge would only repeat it, so it's hidden.
-  await expect(page.getByText(/^Cancel by .+ — 10 days left\.$/)).toBeVisible();
+  await expect(page.getByText(/^Cancel by .+, 10 days left\.$/)).toBeVisible();
   await expect(page.getByText(DAY_LABEL("Cancel by"))).toHaveCount(0);
   await expect(page.getByText(/30 days · give notice by /)).toBeVisible();
 

@@ -100,7 +100,7 @@ export function ConfirmForm({
             if (undo.href) router.push(undo.href);
             else router.refresh();
           } catch {
-            showToast("Couldn't restore it — find it in Household settings → Recently deleted.", "error");
+            showToast("Couldn't restore it. Find it in Household settings → Recently deleted.", "error");
           }
         },
       },
@@ -160,7 +160,7 @@ export function ConfirmForm({
                   window.dispatchEvent(new Event("offline-queued"));
                   // Nothing has reached the server yet, so undoing just
                   // drops the queued delete.
-                  showToast("Delete queued — will sync when you reconnect.", "success", {
+                  showToast("Delete queued. It will sync when you reconnect.", "success", {
                     action: opId
                       ? {
                           label: "Undo",

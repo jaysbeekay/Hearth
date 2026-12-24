@@ -117,7 +117,7 @@ export default async function ContractDetailPage({
   const statusDismissLabel = cancelled ? undefined : "Keep contract";
   const statusConfirmText = cancelled
     ? "Mark this contract as active again?"
-    : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
+    : "Mark this contract as cancelled? This only changes its status. It won't delete the contract or its documents.";
   // #456 - what this Contract does for its Vehicle: whether it Covers a date,
   // and, once it has stopped (cancelled, or just unlinked or re-categorised),
   // which of the Vehicle's own dates applies again.

@@ -85,7 +85,7 @@ export default async function SecurityLogPage() {
       <BackLink {...settingsBackLink(SETTINGS_ROUTES.security)} />
       <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.security.label}</h1>
       <p className="text-sm text-muted">
-        Security and audit events across the household — failed and throttled sign-ins and MCP
+        Security and audit events across the household: failed and throttled sign-ins and MCP
         requests, password reset requests and email failures, password and role changes, two-factor
         disablement, account removal, documents shared by link, and who confirmed a record&apos;s
         auto-filled details. The most recent 100 security events and 100 auto-fill confirmations.

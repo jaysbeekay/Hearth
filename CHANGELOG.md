@@ -26,6 +26,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Plainer sentences in the web app** (#946, part 1). Sentences that used an
+  em dash to tack on a clarification are now two short sentences or one plain
+  one, across forms, settings, toasts and banners. The em dash is left only as
+  the empty-value placeholder, and a unit test keeps it that way. The Tenancy
+  label "Lease ended — set the new lease end" now reads "Lease ended. Set the
+  new lease end." on the web and in the phone app, and currency options read
+  "AUD · Australian Dollar".
+
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The
