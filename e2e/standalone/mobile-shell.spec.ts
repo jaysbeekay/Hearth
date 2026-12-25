@@ -1375,7 +1375,7 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
 
   await view.locator('[name="purchaseDate"]').fill("2026-08-31");
   await length.fill("18");
-  const offer = view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" });
+  const offer = view.getByRole("button", { name: "Use 29 Feb 2028 (18 months from purchase)" });
   await expect(offer).toBeVisible();
   // The date is only offered: nothing is filled in until it's taken.
   await expect(end).toHaveValue("");
@@ -1394,7 +1394,7 @@ test("a warranty length offers the end date it gives, and isn't saved (#941)", a
   await end.fill("");
   await expect(length).toBeVisible();
   await expect(length).toHaveValue("18");
-  await view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" }).click();
+  await view.getByRole("button", { name: "Use 29 Feb 2028 (18 months from purchase)" }).click();
 
   // Saved: the end date, and nothing about the length.
   await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
