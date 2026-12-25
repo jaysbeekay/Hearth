@@ -25,6 +25,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   when you take it; without one, it says a purchase date is needed. The length
   is only a calculator and isn't saved. A scanned length still fills it in.
 
+- **Phone app: says when a contract's cost isn't counted** (#957). On the
+  standalone Contract form, a cost with no billing frequency gets the web's
+  note under Billing, and the contract's screen says the cost isn't counted
+  in the monthly total or Spending, with an Add billing frequency button.
+
 ### Changed
 
 - **Phone app: readable dates, money and status** (#948). Standalone cards and

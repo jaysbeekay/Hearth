@@ -1414,6 +1414,52 @@ test("a contract that renews by itself asks for a notice period, on the form and
   await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
 });
 
+// #957 — as on the web (#937): a cost with no billing frequency isn't counted
+// in the monthly total or Spending, and the form and the record say so.
+test("the contract form says when a cost has no billing frequency (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const note = view.getByText(
+    "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set.",
+  );
+  const cost = view.locator('input[name="cost"]');
+  const billing = view.getByLabel("Billing");
+  await expect(note).toBeHidden();
+  await cost.fill("49.95");
+  await expect(note).toBeVisible();
+  await billing.selectOption("MONTHLY");
+  await expect(note).toBeHidden();
+  await billing.selectOption("");
+  await expect(note).toBeVisible();
+  await cost.fill("");
+  await expect(note).toBeHidden();
+});
+
+test("a contract with a cost but no billing frequency offers to add one (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  const nav = page.locator(".bottom-nav");
+  const missing = "There's no billing frequency, so this cost isn't counted in the monthly total or Spending.";
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.locator('input[name="title"]').fill("Uncounted Gym");
+  await view.locator('input[name="provider"]').fill("Gym Co");
+  await view.locator('input[name="cost"]').fill("49.95");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Uncounted Gym/ }).click();
+  await expect(view).toContainText(missing);
+
+  // The form opens with its note showing, since the saved cost has no frequency.
+  await view.getByRole("button", { name: "Add billing frequency" }).click();
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeVisible();
+  await view.getByLabel("Billing").selectOption("MONTHLY");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view).not.toContainText(missing);
+  await expect(view.getByRole("button", { name: "Add billing frequency" })).toHaveCount(0);
+});
+
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
