@@ -453,7 +453,6 @@ button:disabled {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.stat-card,
 .mini-card {
   display: grid;
   gap: 4px;
@@ -466,12 +465,6 @@ button:disabled {
   text-align: left;
 }
 
-.stat-card strong {
-  font-size: 26px;
-  font-weight: 500;
-}
-
-.stat-card span,
 .mini-card span {
   color: var(--muted);
   font-size: 12px;
@@ -488,7 +481,6 @@ button:disabled {
   background: var(--danger-soft);
 }
 
-.tabs,
 .chips,
 .actions {
   display: flex;
@@ -502,36 +494,24 @@ button:disabled {
   overflow-x: visible;
 }
 
-.tab,
+/* #949 — a filter chip is a pill with small text and no fill, so it reads
+   lighter than the navigation in the bottom bar. It keeps a 44px hit area. */
 .chip {
   position: relative;
   flex: 0 0 auto;
   min-height: 44px;
   border: 1px solid var(--border-control);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 999px;
+  background: transparent;
   color: var(--muted);
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.tab[aria-current],
 .chip[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-/* The current record-type tab: a bar along its bottom edge, the in-page
-   counterpart of the bottom nav's bar. */
-.tab[aria-current]::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 3px;
-  left: 12px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--accent);
 }
 
 /* A pressed filter chip leads with a check mark (an aria-hidden span from
@@ -562,7 +542,24 @@ button:disabled {
 
 .list {
   display: grid;
-  gap: 10px;
+}
+
+/* #949 — a list is full-width rows with a divider between them. Only a row
+   that is Overdue or Due soon keeps its card. */
+.list .record-card:not(.warning-card, .danger-card) {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.list .warning-card,
+.list .danger-card {
+  margin-block: 5px;
+}
+
+.list .empty {
+  margin-top: 10px;
 }
 
 .record-card {
@@ -576,6 +573,11 @@ button:disabled {
 
 .record-card h3 {
   margin: 0;
+}
+
+/* A badge straight in a row is as wide as its label, not the row. */
+.record-card > .badge {
+  justify-self: start;
 }
 
 /* A Needs attention card with its Snooze button under it. */
