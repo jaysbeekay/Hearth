@@ -24,6 +24,7 @@ import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { VEHICLE_ITEM_TYPE_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getHouseholdMemberCount } from "@/lib/household";
+import type { VehicleDueField } from "@/lib/duePolicy";
 import { vehicleView } from "@/lib/views/vehicleView";
 import { DetailStatusBanner } from "@/components/DetailStatusBanner";
 import { auth } from "@/lib/auth";
@@ -44,7 +45,11 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   OTHER: Tag,
 };
 
-const CARD_LABELS = { regoExpiry: "Registration", insuranceExpiry: "Insurance", nextServiceDue: "Service" } as const;
+const CARD_LABELS = new Map<VehicleDueField, string>([
+  ["regoExpiry", "Registration"],
+  ["insuranceExpiry", "Insurance"],
+  ["nextServiceDue", "Service"],
+]);
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -214,7 +219,7 @@ export default async function VehicleDetailPage({
       <ReminderHealthCard
         dateFormat={dateFormat}
         entries={view.reminderCards.map(({ field, health }) => ({
-          label: CARD_LABELS[field],
+          label: CARD_LABELS.get(field),
           health,
           testTarget: { kind: "vehicle", id: vehicle.id, field },
         }))}
