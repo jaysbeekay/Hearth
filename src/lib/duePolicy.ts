@@ -244,14 +244,15 @@ export function addDays(day: CalendarDay, days: number): CalendarDay {
   return dayOf((dayNumber(day) + days) * DAY_MS) ?? day;
 }
 
-/** The same day of the month `months` later, or that month's last day when it is shorter (31 Aug + 6 = 28 Feb). */
+/** `day` moved by whole months, clamped to the end of a shorter month (31 Jan + 1 month = 28/29 Feb). */
 export function addMonths(day: CalendarDay, months: number): CalendarDay {
   const [y, m, d] = day.split("-").map(Number);
-  const first = new Date(utcMidnight(y, m, 1));
-  first.setUTCMonth(first.getUTCMonth() + months);
-  // Day 0 of the following month is this month's last day.
-  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  return dayOf(first.getTime() + (Math.min(d, lastDay) - 1) * DAY_MS) ?? day;
+  const index = y * 12 + (m - 1) + months;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
 }
 
 /** Days from `from` to `to` (negative when `to` is earlier). */
@@ -402,6 +403,9 @@ function upcoming(
 
 type ContractDueRecord = Extract<DueRecord, { kind: "contract" }>;
 
+/** The longest interval between Cost reviews: ten years. */
+export const MAX_COST_REVIEW_MONTHS = 120;
+
 /**
  * The day a Contract's Cost review falls on (ADR 0005), or null when it has
  * none. It has one when Cost reviews are on and it is not Cancelled,
@@ -414,7 +418,8 @@ type ContractDueRecord = Extract<DueRecord, { kind: "contract" }>;
  */
 export function costReviewDay(record: ContractDueRecord, ctx: Pick<DueContext, "costReview">): CalendarDay | null {
   const setting = ctx.costReview;
-  if (!setting || !Number.isInteger(setting.intervalMonths) || setting.intervalMonths < 1) return null;
+  if (!setting || !Number.isInteger(setting.intervalMonths)) return null;
+  if (setting.intervalMonths < 1 || setting.intervalMonths > MAX_COST_REVIEW_MONTHS) return null;
   if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return null;
   if (typeof record.cost !== "number" || !(record.cost > 0)) return null;
   if (noticeDeadline(record)) return null;

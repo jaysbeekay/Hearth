@@ -3522,7 +3522,7 @@ const RUN_ELSEWHERE = [
 // list, and the test below fails if a Cost review reaches the shell first.
 const NOT_PORTED_YET = ["cost-review-cases.json"];
 test("the shell has no Cost review until its shared cases run here (#243)", async () => {
-  expect(readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8")).not.toMatch(/costReview/);
+  expect(readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8")).not.toMatch(/cost.?review/i);
 });
 for (const file of readdirSync(fixturesDir).filter(
   (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name) && !NOT_PORTED_YET.includes(name),
