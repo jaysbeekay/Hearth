@@ -82,6 +82,7 @@ security notes.
   auto-fills fields like provider, dates, and cost via AI/heuristic extraction
 - Configurable reminder thresholds per contract/product (e.g. 30/14/7/1 days before expiry)
 - Reminders via email (SMTP), push notifications ([ntfy](https://ntfy.sh)), and/or Web Push to each member's own browsers and phones
+- Cost reviews: a contract that renews automatically, has a cost and has no notice deadline comes up in Needs attention every six months, with what it costs a year, until someone marks it **Still needed** or cancels it. Reminders go out for it like any other date. An admin sets how often, or switches them off, under **Household settings → Reminders → Cost reviews**
 - Reminders card per record — enabled, next reminder date, thresholds, delivery
   channel/status, last sent, last failure — plus a one-off "Send test reminder" action
 - Auto-filled fields from a scanned document require an explicit confirmation before
@@ -1049,7 +1050,7 @@ Each delivery is a `POST` with a JSON body and these headers:
 | `X-Webhook-Signature` | `sha256=<hex>`, an HMAC-SHA256 of the raw request body using the endpoint's signing secret. Only sent if a secret is configured. |
 
 Verify it by recomputing the HMAC over the exact request body with your
-secret and comparing to the header. Five events exist:
+secret and comparing to the header. Six events exist:
 
 - **`contract.expiring`** / **`warranty.expiring`** / **`vehicle.expiring`** —
   sent once per record per threshold crossed (same dedup behavior as
@@ -1075,6 +1076,25 @@ secret and comparing to the header. Five events exist:
     "endDate": "2026-07-03",
     "cancelBy": "2026-06-03",
     "noticePeriodDays": 30,
+    "url": "https://<your APP_URL>/contracts/..."
+  }
+  ```
+
+- **`contract.cost_review`** — a contract's Cost review is coming up (see
+  Cost reviews above). Nothing is expiring and the contract often has no end
+  date, so the review's day goes out as `costReviewOn`, and `daysRemaining`
+  counts down to it. There is no `endDate`, `cancelBy` or
+  `noticePeriodDays`. Sent once per threshold crossed, like the others. Body:
+
+  ```json
+  {
+    "event": "contract.cost_review",
+    "kind": "contract",
+    "id": "...",
+    "title": "...",
+    "detail": "...",
+    "daysRemaining": 7,
+    "costReviewOn": "2026-11-08",
     "url": "https://<your APP_URL>/contracts/..."
   }
   ```

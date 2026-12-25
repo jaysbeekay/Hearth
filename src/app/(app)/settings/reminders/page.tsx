@@ -6,11 +6,12 @@ import {
   getSmtpConfig,
   getNtfyConfig,
   getReminderConfig,
+  getCostReviewSetting,
   getServerDefaultTimeZone,
   isAppSettingSet,
 } from "@/lib/appSettings";
-import { saveSmtpSettings, saveNtfySettings, saveReminderSchedule } from "@/lib/actions/app-settings";
-import { SmtpForm, NtfyForm, ReminderScheduleForm } from "@/components/AppSettingsForms";
+import { saveSmtpSettings, saveNtfySettings, saveReminderSchedule, saveCostReviewSetting } from "@/lib/actions/app-settings";
+import { SmtpForm, NtfyForm, ReminderScheduleForm, CostReviewForm } from "@/components/AppSettingsForms";
 import { HouseholdReminderHealthCard } from "@/components/HouseholdReminderHealthCard";
 import { getHouseholdReminderHealth } from "@/lib/notifications/health";
 import { SaveChangesGroup } from "@/components/SaveChangesGroup";
@@ -28,10 +29,11 @@ export default async function ReminderSettingsPage() {
   const session = await auth();
   if (session?.user.role !== "ADMIN") redirect("/settings");
 
-  const [smtp, ntfy, reminder, smtpPasswordIsSet, ntfyTokenIsSet, reminderHealth] = await Promise.all([
+  const [smtp, ntfy, reminder, costReview, smtpPasswordIsSet, ntfyTokenIsSet, reminderHealth] = await Promise.all([
     getSmtpConfig(),
     getNtfyConfig(),
     getReminderConfig(),
+    getCostReviewSetting(),
     isAppSettingSet("smtp.password"),
     isAppSettingSet("ntfy.token"),
     getHouseholdReminderHealth(session.user.id),
@@ -91,6 +93,16 @@ export default async function ReminderSettingsPage() {
             current={{ cron: reminder.cron, defaultDays: reminder.defaultDays }}
             serverTimeZone={getServerDefaultTimeZone()}
           />
+        </Card>
+
+        <Card as="section" className="space-y-4">
+          <div>
+            <h2 className={sectionHeadingClass()}>Cost reviews</h2>
+            <p className="text-xs text-muted mt-0.5">
+              A regular check on whether a subscription or membership is still needed
+            </p>
+          </div>
+          <CostReviewForm action={saveCostReviewSetting} current={costReview.months} />
         </Card>
       </SaveChangesGroup>
     </PageShell>

@@ -529,7 +529,9 @@ const CONTRACT_SHAPE =
   "and `state`, its most pressing entry's state. States: later, due-soon, overdue (an Expired " +
   "manual-renewal Contract, still Due until renewed or Cancelled), ended (a fixed-term Contract " +
   "past its end date; never Due), needs-new-end-date (an auto-renewing Contract past its end date, " +
-  "which carried on into its next Term). A Cancelled Contract has no Due entries.";
+  "which carried on into its next Term). A Due entry whose field is costReview is a Cost review: " +
+  "the day to check that an auto-renewing Contract with a cost is still needed, counted from " +
+  "`lastCostReviewAt` once it has been reviewed. A Cancelled Contract has no Due entries.";
 
 const DUE_SHAPE =
   "`due`: its Due entries (field, date, daysLeft, state, label), and `state`, its most pressing entry's state";
