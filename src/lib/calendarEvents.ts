@@ -89,6 +89,8 @@ function contractEvents({ row, entries }: Extract<LoadedDueRecord, { kind: "cont
   const dates = [
     { field: "noticeDeadline", id: `contract-${row.id}-notice`, date: noticeDeadline(row), name: "Last day to give notice", summary: "last day to give notice" },
     { field: "endDate", id: `contract-${row.id}`, date: calendarDayOf(row.endDate), name: "End date", summary: verb },
+    // #243 — its Cost review (ADR 0005), when it has one.
+    { field: "costReview", id: `contract-${row.id}-cost-review`, date: entries.find((e) => e.field === "costReview")?.date ?? null, name: "Cost review", summary: "cost review" },
   ];
   return dates.flatMap(({ field, id, date, name, summary }) =>
     date

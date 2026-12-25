@@ -32,6 +32,12 @@ export interface ReminderInput {
    * the last day to give notice, not the end date.
    */
   notice?: { cancelBy: Date; noticePeriodDays: number };
+  /**
+   * #243 — set when the Reminder is about a Contract's Cost review (ADR
+   * 0005): `endDate` is then the review's day, since such a Contract often
+   * has no end date.
+   */
+  costReview?: boolean;
   /** The recipient's (email) or household's (ntfy, webhook) date format preference. */
   dateFormat?: string | null;
   /** APP_URL when it's configured; null leaves the link out rather than pointing at a guess. */
@@ -152,6 +158,14 @@ function sentenceStart(input: ReminderInput, quote: (s: string) => string): stri
   return `Your ${noun} ${quote(input.title)}${detail ? ` (${detail})` : ""} ${verb}`;
 }
 
+/** "Your contract "X" (Allianz) is up for a cost review on" */
+function costReviewStart(input: ReminderInput, quote: (s: string) => string): string {
+  const detail = input.detail?.trim();
+  return `Your contract ${quote(input.title)}${detail ? ` (${detail})` : ""} is up for a cost review on`;
+}
+
+const COST_REVIEW_TAIL = "It renews automatically, so check that it's still needed.";
+
 /** "The last day to give notice on your contract "X" (Allianz) is" */
 function noticeStart(input: ReminderInput, quote: (s: string) => string): string {
   const detail = input.detail?.trim();
@@ -172,7 +186,9 @@ export function buildReminderEmail(input: ReminderInput): { subject: string; tex
 
   const test = input.test ? "[Test] " : "";
   const subject = oneLine(
-    input.notice
+    input.costReview
+      ? `${test}Reminder: cost review for "${input.title}" ${when}`
+      : input.notice
       ? `${test}Reminder: notice deadline for "${input.title}" ${noun} ${when}`
       : input.kind === "tenancy"
         ? `${test}Reminder: lease for "${input.title}" ${verb} ${when}`
@@ -180,7 +196,9 @@ export function buildReminderEmail(input: ReminderInput): { subject: string; tex
   );
 
   const testNote = input.test ? `${testNoteText(input)}\n\n` : "";
-  const lead = input.notice
+  const lead = input.costReview
+    ? `${costReviewStart(input, (s) => `"${s}"`)} ${date} (${when}). ${COST_REVIEW_TAIL}`
+    : input.notice
     ? `${noticeStart(input, (s) => `"${s}"`)} ${date} (${when}). ${noticeTail(input, endDate)}`
     : `${sentenceStart(input, (s) => `"${s}"`)} on ${date} (${when}).`;
   const text = url
@@ -189,7 +207,9 @@ export function buildReminderEmail(input: ReminderInput): { subject: string; tex
 
   const htmlInput = { ...input, detail: input.detail ? escapeHtml(input.detail) : undefined };
   const strong = (s: string) => `<strong>${escapeHtml(s)}</strong>`;
-  const htmlLead = input.notice
+  const htmlLead = input.costReview
+    ? `${costReviewStart(htmlInput, strong)} ${strong(date)} (${when}). ${escapeHtml(COST_REVIEW_TAIL)}`
+    : input.notice
     ? `${noticeStart(htmlInput, strong)} ${strong(date)} (${when}). ${escapeHtml(noticeTail(input, endDate))}`
     : `${sentenceStart(htmlInput, strong)} on ${strong(date)} (${when}).`;
   const html = [
@@ -219,7 +239,9 @@ export function buildNtfyReminder(fullInput: ReminderInput): { headers: Record<s
 
   const headers: Record<string, string> = {
     Title: oneLine(
-      input.notice
+      input.costReview
+        ? `${test}${input.title}: cost review ${when}`
+        : input.notice
         ? `${test}${input.title}: notice deadline ${when}`
         : input.kind === "tenancy"
           ? `${test}Lease for ${input.title} ${verb} ${when}`
@@ -232,7 +254,9 @@ export function buildNtfyReminder(fullInput: ReminderInput): { headers: Record<s
     headers.Click = url;
     headers.Actions = `view, Open in Hearth, ${url}`;
   }
-  const lead = input.notice
+  const lead = input.costReview
+    ? `${costReviewStart(input, (s) => `"${s}"`)} ${endDate}. ${COST_REVIEW_TAIL}`
+    : input.notice
     ? `${noticeStart(input, (s) => `"${s}"`)} ${formatReminderDate(input.notice.cancelBy, input.dateFormat)}. ${noticeTail(input, endDate)}`
     : `${sentenceStart(input, (s) => `"${s}"`)} on ${endDate}.`;
   // A test that previews the schedule says when (or whether) the real one goes.
@@ -253,11 +277,25 @@ export function buildPushReminder(input: ReminderInput): { title: string; body: 
     body,
     url: `/${recordPath(input.kind)}/${encodeURIComponent(id)}`,
     // One notification per record and date: a newer Reminder replaces an older one.
-    tag: `hearth-${input.kind}-${input.id}-${input.vehicleField ?? (input.notice ? "notice" : "end")}`,
+    tag: `hearth-${input.kind}-${input.id}-${input.vehicleField ?? (input.costReview ? "cost-review" : input.notice ? "notice" : "end")}`,
   };
 }
 
 export function buildReminderWebhookBody(input: ReminderInput): Record<string, unknown> {
+  // #243 — a Cost review is its own event: nothing is expiring, and the
+  // Contract often has no end date, so the day goes out as `costReviewOn`.
+  if (input.costReview) {
+    return {
+      event: "contract.cost_review",
+      kind: input.kind,
+      id: input.id,
+      title: input.title,
+      detail: input.detail ?? "",
+      daysRemaining: input.daysRemaining,
+      costReviewOn: input.endDate.toISOString().slice(0, 10),
+      url: inputUrl(input),
+    };
+  }
   return {
     event: `${input.kind}.expiring`,
     kind: input.kind,

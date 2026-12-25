@@ -44,6 +44,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   vehicle's registration or insurance has ended, the card now says that date
   has passed, where it used to say nothing.
 
+- **Phone app: a tab bar drawn as each phone draws its own** (#951). In
+  standalone mode, the current tab is shown on iPhone by the accent colour
+  and a filled icon, and on Android by a filled icon with a pill behind it.
+  The line along the top of the current tab is gone. On Android,
+  every button, field and tab is now at least 48px tall and wide to press,
+  as Android asks; on iPhone the least stays 44px.
+
 - **Phone app: controls that look and feel like the phone's own** (#950). In
   standalone mode, Back is a drawn chevron with its label on iPhone and an
   arrow on Android, in place of typed characters in boxes. Switch mode has
