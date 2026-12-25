@@ -26,6 +26,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   is only a calculator and isn't saved. A scanned length still fills it in.
   The phone app's on-device mode has the same field on its warranty form.
 
+- **Phone app: says when a contract's cost isn't counted** (#957). On the
+  standalone Contract form, a cost with no billing frequency gets the web's
+  note under Billing, and the contract's screen says the cost isn't counted
+  in the monthly total or Spending, with an Add billing frequency button.
+
 ### Changed
 
 - **Plainer sentences in the web app** (#946, part 1). Sentences that used an

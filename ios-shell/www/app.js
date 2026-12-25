@@ -2260,6 +2260,20 @@ function updateReminderNotes(form) {
   endNote.hidden = hasEndDate || needsNotice;
 }
 
+// #957: a cost with no billing frequency adds nothing to the monthly total or
+// Spending. Same words as the web (NO_BILLING_FREQUENCY_NOTE in
+// src/components/EndDateNote.tsx).
+const NO_BILLING_FREQUENCY_NOTE = "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set.";
+
+function lacksBillingFrequency(cost, billingFrequency) {
+  return String(cost ?? "").trim() !== "" && !billingFrequency;
+}
+
+function updateBillingNote(form) {
+  const note = form?.querySelector("[data-no-billing-frequency]");
+  if (note) note.hidden = !lacksBillingFrequency(fieldValue(form, "cost"), fieldValue(form, "billingFrequency"));
+}
+
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
 // review so reminders wait until a person has checked the guesses.
 function prefillFromScan(form, text) {
@@ -2283,6 +2297,7 @@ function prefillFromScan(form, text) {
     }
   }
   updateReminderNotes(form);
+  updateBillingNote(form);
   updateWarrantyLength(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
@@ -5335,27 +5350,29 @@ const MISSING_DETAILS_KINDS = new Map([
 ]);
 
 function missingInfo(type, row) {
+  return recordMissingParts(type, row).length > 0;
+}
+
+function recordMissingParts(type, row) {
   const kind = MISSING_DETAILS_KINDS.get(type);
-  if (!kind) return false;
+  if (!kind) return [];
   // Blank text is no value, as the web's forms save it.
   const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
-  return (
-    missingParts({
-      kind,
-      deletedAt: value("deleted_at"),
-      archivedAt: value("archived_at"),
-      status: row.status,
-      endDate: value("end_date"),
-      renewalType: row.renewal_type,
-      cost: value("cost"),
-      billingFrequency: value("billing_frequency"),
-      warrantyEndDate: value("warranty_end_date"),
-      serialNumber: value("serial_number"),
-      barcode: value("barcode"),
-      vin: value("vin"),
-      licensePlate: value("license_plate"),
-    }).length > 0
-  );
+  return missingParts({
+    kind,
+    deletedAt: value("deleted_at"),
+    archivedAt: value("archived_at"),
+    status: row.status,
+    endDate: value("end_date"),
+    renewalType: row.renewal_type,
+    cost: value("cost"),
+    billingFrequency: value("billing_frequency"),
+    warrantyEndDate: value("warranty_end_date"),
+    serialNumber: value("serial_number"),
+    barcode: value("barcode"),
+    vin: value("vin"),
+    licensePlate: value("license_plate"),
+  });
 }
 
 function recordSearchText(type, row) {
@@ -5478,6 +5495,7 @@ function renderDetail() {
       ${isArchived(row) ? `<p class="card-meta">Archived on ${escapeHtml(readableTimestamp(row.archived_at))}. It no longer reminds you or shows in Needs attention.</p>` : ""}
       <div class="detail-grid">${renderDetailRows(type, row)}</div>
       ${renderRecordReminderHealth(type, row)}
+      ${renderAddBillingFrequency(type, row)}
     </section>
     ${type === "contracts" ? renderPreviousTerms(row.id) : ""}
     ${type === "vehicles" ? renderVehicleContracts(row) : ""}
@@ -5760,6 +5778,17 @@ function thresholdsLine(type, row) {
   if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
   const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
   return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
+}
+
+// #957: as the web's AddBillingFrequencyCard (src/components/EndDateNote.tsx).
+function renderAddBillingFrequency(type, row) {
+  if (type !== "contracts" || !recordMissingParts(type, row).includes("No billing frequency")) return "";
+  return `
+    <div class="subsection">
+      <p class="card-meta">There's no billing frequency, so this cost isn't counted in the monthly total or Spending.</p>
+      <div class="actions"><button class="secondary" data-form-type="contracts" data-id="${escapeAttr(row.id)}">Add billing frequency</button></div>
+    </div>
+  `;
 }
 
 function renderRecordReminderHealth(type, row) {
@@ -6244,6 +6273,7 @@ function formFields(type, row) {
         <p class="muted" data-no-notice-period ${lacksNoticePeriod(row?.renewal_type, row?.notice_period_days) ? "" : "hidden"}>${noticePeriodNote(Boolean(row?.end_date))}</p>
         <label>Cost<input name="cost" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.cost)}" data-amount value="${escapeAttr(moneyInputValue(row?.cost, row?.currency))}" /></label>
         <label>Billing<select name="billingFrequency">${options(["", "WEEKLY", "FORTNIGHTLY", "MONTHLY", "QUARTERLY", "ANNUALLY", "ONE_OFF"], row?.billing_frequency ?? "")}</select></label>
+        <p class="muted" data-no-billing-frequency ${lacksBillingFrequency(row?.cost, row?.billing_frequency) ? "" : "hidden"}>${NO_BILLING_FREQUENCY_NOTE}</p>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review (holds reminders until confirmed)</label>
         ${moduleEnabled("vehicles") ? `<label>Linked vehicle<select name="vehicleId"><option value="">Not linked</option>${cache.vehicles.map((vehicle) => `<option value="${escapeAttr(vehicle.id)}" ${vehicle.id === (row ? row.vehicle_id : state.form?.parentId) ? "selected" : ""}>${escapeHtml(recordTitle("vehicles", vehicle))}</option>`).join("")}</select></label>` : ""}
@@ -8529,6 +8559,7 @@ mobileView.addEventListener("keydown", (event) => {
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
   updateReminderNotes(event.target.closest?.("form"));
+  updateBillingNote(event.target.closest?.("form"));
   updateWarrantyLength(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
