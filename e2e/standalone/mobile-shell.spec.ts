@@ -1052,7 +1052,7 @@ for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as con
   });
 }
 
-test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
+test("standalone nav and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.
     const probe = document.createElement("div");
@@ -4090,6 +4090,37 @@ test("standalone lists are rows with dividers, with one row of filter chips (#94
   await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   await expect(view.locator(".chips")).toHaveCount(1);
+  // A record sits under its own type's entry, not the list last visited: a
+  // vehicle under More, then a contract opened from the dashboard under Contracts.
+  await view.locator("#record-results [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await nav.getByRole("button", { name: "Dashboard" }).click();
+  await view.locator('[data-open-record="contracts"]').first().click();
+  await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+});
+
+test("standalone list keeps the card for a row that is due (#949)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.contracts = [
+      { id: "late", title: "Late Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2099-01-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+      { id: "far", title: "Far Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2100-06-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-02-01T12:00:00"));
+  await reloadStandalone(page);
+  // Every contract has its key details, so the dashboard has no row for them.
+  await expect(page.locator('#mobile-view [data-record-filter="missing-info"][data-record-type="contracts"]')).toHaveCount(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const look = (title: string) =>
+    page.locator("#record-results .record-card").filter({ hasText: title }).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { danger: el.classList.contains("danger-card"), top: style.borderTopWidth, left: style.borderLeftWidth, filled: style.backgroundColor !== "rgba(0, 0, 0, 0)" };
+    });
+  expect(await look("Late Plan")).toEqual({ danger: true, top: "1px", left: "1px", filled: true });
+  expect(await look("Far Plan")).toEqual({ danger: false, top: "0px", left: "0px", filled: false });
 });
 
 type SqliteRun = { statement: string; values: unknown[]; transaction?: boolean };

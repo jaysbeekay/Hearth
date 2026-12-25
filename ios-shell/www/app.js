@@ -550,13 +550,27 @@ const BACKUP_TABLES = [
 function navCurrentFor(button, route) {
   const nav = button.dataset.nav;
   const navRecordType = button.dataset.recordType;
-  const recordTypeMatches = navRecordType ? state.recordType === navRecordType : true;
-  if (route === nav && recordTypeMatches) return "page";
-  if (["detail", "form"].includes(route) && nav === "records" && recordTypeMatches) return "true";
+  if (route === nav && (!navRecordType || state.recordType === navRecordType)) return "page";
   if (isSecondaryRoute(route) && nav === "more") return "true";
-  // #949 — a module's list, record or form is reached from More.
-  if (nav === "more" && ["records", "detail", "form"].includes(route) && !["contracts", "products"].includes(state.recordType)) return "true";
-  return null;
+  if (!["records", "detail", "form"].includes(route)) return null;
+  // #949 — a record or form sits under the bar entry for its own type, and a
+  // module's list, record or form sits under More, where it is reached from.
+  const section = navSectionFor(screenRecordType(route));
+  if (section === "more") return nav === "more" ? "true" : null;
+  return route !== "records" && nav === "records" && navRecordType === section ? "true" : null;
+}
+
+// The record type of the screen that is open, not of the list last visited.
+function screenRecordType(route) {
+  if (route === "detail") return state.detail?.type;
+  if (route === "form") return state.form?.type === "snooze" ? state.form.recordType : state.form?.type;
+  return state.recordType;
+}
+
+function navSectionFor(type) {
+  if (type === "contracts" || type === "contractRenewal") return "contracts";
+  if (type === "products") return "products";
+  return type ? "more" : null;
 }
 
 // The standalone screens with an on-screen Back.
@@ -3320,9 +3334,8 @@ function renderDashboard() {
         <h2>What needs attention</h2>
         <button class="subtle-button" data-nav="calendar">Upcoming</button>
       </div>
-      <p class="muted">${attentionSummary(attention.length)}</p>
+      ${attention.length > 0 ? `<p class="muted">${nextLine ? `Nothing due. ${escapeHtml(nextLine)}` : attentionSummary(attention.length)}</p>` : ""}
       <div class="list">
-        ${attention.length > 0 && nextLine ? `<p class="muted">Nothing due. ${escapeHtml(nextLine)}</p>` : ""}
         ${attention.length === 0 ? empty("Nothing due", nextLine ?? "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
       </div>
     </section>
@@ -5406,7 +5419,7 @@ function renderRecordCard(type, row) {
   const docCount = docsFor(ownerTypeForRecordType(type), row.id).length;
   const meta = recordMeta(type, row);
   return `
-    <button class="record-card" data-open-record="${escapeAttr(type)}" data-id="${escapeAttr(row.id)}">
+    <button class="record-card ${attention?.tone === "danger" ? "danger-card" : attention?.tone === "warning" ? "warning-card" : ""}" data-open-record="${escapeAttr(type)}" data-id="${escapeAttr(row.id)}">
       <div class="badge-row">
         ${attention ? `<span class="badge ${escapeAttr(attention.tone === "neutral" ? "" : attention.tone)}">${escapeHtml(attention.label)}</span>` : ""}
         ${isArchived(row) ? '<span class="badge">Archived</span>' : ""}
