@@ -71,6 +71,10 @@ const requiredDependencies = [
   "@capacitor/preferences",
   "@capacitor/network",
   "@capacitor/share",
+  // #950: native confirmations and haptics.
+  "@capacitor/dialog",
+  "@capacitor/action-sheet",
+  "@capacitor/haptics",
   "@revenuecat/purchases-capacitor",
 ];
 for (const dependency of requiredDependencies) {
@@ -124,6 +128,10 @@ for (const marker of [
   "Local profile",
   "Default currency",
   "const Purchases = Plugins.Purchases",
+  "const Dialog = Plugins.Dialog",
+  "const ActionSheet = Plugins.ActionSheet",
+  "const Haptics = Plugins.Haptics",
+  "function confirmAction",
   "function ensurePurchasesConfigured",
   "function isStandaloneUnlocked",
   "function purchaseStandaloneUnlock",
@@ -164,6 +172,9 @@ for (const plugin of [
   "Network",
   "Purchases",
   "Share",
+  "Dialog",
+  "ActionSheet",
+  "Haptics",
 ]) {
   assertIncludes(androidPlugins, plugin, "Android Capacitor plugins");
 }
@@ -271,6 +282,8 @@ assertEqual(
     "android.permission.RECEIVE_BOOT_COMPLETED",
     "android.permission.USE_BIOMETRIC",
     "android.permission.USE_FINGERPRINT",
+    // #950: the Haptics plugin's, for the tap after a save or delete. No prompt.
+    "android.permission.VIBRATE",
     "android.permission.WAKE_LOCK",
     "com.android.vending.BILLING",
     "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",

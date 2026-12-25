@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { axeViolations } from "../axe";
-import { colourLook, filledPrimaryButtons } from "./buttons";
+import { colourLook, filledPrimaryButtons, switchMode } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
@@ -44,6 +44,8 @@ test.beforeEach(async ({ page }) => {
     const fileTimes = new Map<string, number>();
     // Every Share.share call, with the text of each shared file at the time.
     const shares: { files: string[]; contents: (string | null)[] }[] = [];
+    // Every Dialog, Action Sheet and Haptics call (#950).
+    const nativeCalls: { plugin: string; options: unknown }[] = [];
     let renames = 0;
     const fileKey = (args: { directory?: string; path?: string }) => `${args.directory ?? ""}:${args.path ?? ""}`;
     // See Filesystem.stat in the mock.
@@ -630,6 +632,7 @@ test.beforeEach(async ({ page }) => {
       files,
       fileTimes,
       shares,
+      nativeCalls,
       preferences,
       get renames() {
         return renames;
@@ -808,6 +811,44 @@ test.beforeEach(async ({ page }) => {
                 },
               },
             }),
+        // #950: "hearth-test-native-confirm" = "accept" or "cancel" gives the
+        // shell the native Dialog and Action Sheet plugins, which answer every
+        // confirmation that way. "hold" leaves the sheet open until the test
+        // calls window.__hearthAnswerConfirm(index), and "error" fails it.
+        // Without the flag the shell has neither plugin, as outside the apps,
+        // and asks with the browser's confirm.
+        ...(testFlag("hearth-test-native-confirm")
+          ? {
+              Dialog: {
+                confirm: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "Dialog", options });
+                  return { value: testFlag("hearth-test-native-confirm") === "accept" };
+                },
+              },
+              ActionSheet: {
+                showActions: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "ActionSheet", options });
+                  const outcome = testFlag("hearth-test-native-confirm");
+                  if (outcome === "error") throw new Error("The sheet could not open");
+                  if (outcome === "hold") {
+                    const index = await new Promise<number>((resolve) => {
+                      (window as Window & { __hearthAnswerConfirm?: (index: number) => void }).__hearthAnswerConfirm = resolve;
+                    });
+                    return { index, canceled: false };
+                  }
+                  // A tap outside the sheet answers with the Cancel button's index.
+                  return { index: testFlag("hearth-test-native-confirm") === "accept" ? 0 : 1, canceled: false };
+                },
+              },
+            }
+          : {}),
+        // "hearth-test-haptics" = "error": the phone can't play it.
+        Haptics: {
+          notification: async (options: unknown) => {
+            nativeCalls.push({ plugin: "Haptics", options });
+            if (testFlag("hearth-test-haptics") === "error") throw new Error("Haptics unavailable");
+          },
+        },
         // "hearth-test-share" = "cancel" (the user closes the share sheet) or
         // "error" (it fails); otherwise sharing succeeds.
         Share: {
@@ -1614,10 +1655,10 @@ test("standalone warranty form's inline \"add one\" link has a 44px hit area ins
 
 test("standalone dashboard header and stats remain readable on mobile", async ({ page }) => {
   const titleBox = await page.locator("#view-title").boundingBox();
-  const switchBox = await page.locator("#switch-mode-button").boundingBox();
   expect(titleBox).not.toBeNull();
-  expect(switchBox).not.toBeNull();
-  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(switchBox!.x);
+  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // #950: Switch mode is in Settings and Help, not in every screen's header.
+  await expect(page.locator(".mobile-header button:visible")).toHaveCount(0);
 
   await expect(page.locator("#back-button")).not.toHaveAttribute("hidden", "");
   await expect(page.locator("#back-button")).toHaveAttribute("aria-hidden", "true");
@@ -3023,7 +3064,7 @@ test("standalone launch retries a restore recovery that failed, instead of reusi
 
   // Entering standalone mode again in the same session runs recovery again.
   await page.evaluate(() => localStorage.removeItem("hearth-test-query-error"));
-  await page.locator("#switch-mode-button").click();
+  await switchMode(page);
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
   await expect.poll(journalKept).toBe(false);
@@ -5466,5 +5507,179 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await upgrade()).toEqual([]);
     expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null });
     db.close();
+  });
+});
+
+test.describe("standalone native controls (#950)", () => {
+  const nativeCalls = (page: ShellPage) =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { nativeCalls: { plugin: string; options: unknown }[] } }).__hearthStandaloneTest.nativeCalls);
+  const deleteBroadbandPlan = async (page: ShellPage) => {
+    await openBroadbandPlan(page);
+    await page.locator('button[data-delete-record="contracts"][data-id="contract-1"]').click();
+  };
+  const question = { title: 'Delete "Broadband Plan"?', message: "Its documents are kept for 30 days, then their files are deleted." };
+
+  test("an iPhone confirms a delete on an action sheet with the destructive choice marked", async ({ page }) => {
+    let browserDialogs = 0;
+    page.on("dialog", (dialog) => {
+      browserDialogs += 1;
+      void dialog.dismiss();
+    });
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([
+      {
+        plugin: "ActionSheet",
+        options: {
+          ...question,
+          options: [
+            { title: "Delete", style: "DESTRUCTIVE" },
+            { title: "Cancel", style: "CANCEL" },
+          ],
+        },
+      },
+    ]);
+    // Cancel keeps the record, and nothing is felt.
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    await expect(page.locator("#standalone-status")).toBeHidden();
+
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "accept" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).at(-1)).toEqual({ plugin: "Haptics", options: { type: "SUCCESS" } });
+    expect(browserDialogs).toBe(0);
+  });
+
+  test("an Android phone confirms a delete in a dialog, and a refusal deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel", "hearth-test-platform": "android" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([{ plugin: "Dialog", options: { ...question, okButtonTitle: "Delete", cancelButtonTitle: "Cancel" } }]);
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    expect((await shellTestState(page)).runs.filter((run) => run.statement.includes("deleted_at = ?"))).toEqual([]);
+  });
+
+  test("a save is felt, and a phone that can't play it still saves", async ({ page }) => {
+    const saveProfile = async () => {
+      await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
+      await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    };
+    await saveProfile();
+    expect(await nativeCalls(page)).toEqual([{ plugin: "Haptics", options: { type: "SUCCESS" } }]);
+
+    await reloadWithTestFlags(page, { "hearth-test-haptics": "error" });
+    await saveProfile();
+    expect(await nativeCalls(page)).toHaveLength(1);
+  });
+
+  test("no button is labelled with a typed glyph, and Back is drawn as the platform draws it", async ({ page }) => {
+    const glyphLabels = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("button")]
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => (button.textContent ?? "").trim())
+          .filter((label) => !/[\p{L}\p{N}]/u.test(label)),
+      );
+    const back = page.locator("#back-button");
+    expect(await glyphLabels()).toEqual([]);
+    await openBroadbandPlan(page);
+    expect(await glyphLabels()).toEqual([]);
+    await expect(back).toHaveText("Back");
+    await expect(back.locator(".back-chevron")).toBeVisible();
+    await expect(back.locator(".back-arrow")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+
+    await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+    await openBroadbandPlan(page);
+    await expect(back).toHaveAccessibleName("Back");
+    await expect(back.locator(".back-arrow")).toBeVisible();
+    await expect(back.locator(".back-chevron")).toBeHidden();
+    await expect(back.locator("span")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+    await back.click();
+    await expect(page.locator("#view-title")).toHaveText("Contracts");
+  });
+
+  test("a file is chosen with a styled button that names the chosen file", async ({ page }) => {
+    await openBackupSettings(page);
+    const field = page.locator("form[data-import-standalone-backup-form] .file-field");
+    const input = field.locator('input[type="file"]');
+    await expect(field.locator(".file-picker-button")).toHaveText("Choose file");
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    // The browser's own control is still the field, but isn't what is seen.
+    await expect(input).toHaveCSS("opacity", "0");
+    await expect(input).toHaveAccessibleName("Backup file");
+    // A long name is cut short, not pushed off the side of the screen.
+    const name = `family-backup-${"long-".repeat(12)}name.hearthbackup`;
+    await input.setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+    await expect(field.locator("[data-file-name]")).toHaveText(name);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await input.setInputFiles([]);
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+  });
+
+  test("a second tap while the sheet is open asks nothing more, and deletes once", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "hold" });
+    await openBroadbandPlan(page);
+    const button = page.locator('button[data-delete-record="contracts"][data-id="contract-1"]');
+    await button.click();
+    await button.click();
+    await expect.poll(async () => (await nativeCalls(page)).length).toBe(1);
+    await page.evaluate(() => (window as unknown as { __hearthAnswerConfirm: (index: number) => void }).__hearthAnswerConfirm(0));
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).map((call) => call.plugin)).toEqual(["ActionSheet", "Haptics"]);
+  });
+
+  test("a sheet that can't open says so, and deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "error" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("The sheet could not open");
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+  });
+
+  test("a phone that can't open its data still offers Switch mode", async ({ page }) => {
+    const url = new URL(page.url());
+    url.searchParams.set("hearth-test-query-error", "SELECT");
+    await page.goto(url.toString());
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Bridge timed out");
+    await page.locator("#mobile-view").getByRole("button", { name: "Switch mode" }).click();
+    await expect(page.locator("#mode-screen")).toBeVisible();
+  });
+
+  test("a scan takes the chosen file's place in the picker", async ({ page }) => {
+    await withHearthScan(page);
+    await page.getByRole("button", { name: "Contract", exact: true }).click();
+    const form = page.locator("form[data-save-type='contracts']");
+    await form.locator('input[type="file"]').setInputFiles({ name: "lease.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+    await expect(form.locator("[data-file-name]")).toHaveText("lease.pdf");
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+    await expect(form.locator("[data-file-name]")).toHaveText(/^Scan \d{4}-\d{2}-\d{2}\.pdf$/);
+  });
+
+  test("a control shows that it is being pressed", async ({ page }) => {
+    const pressed = async (selector: string, property: string) => {
+      const target = page.locator(selector).first();
+      const before = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      const during = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      // Let go somewhere else, so nothing is tapped.
+      await page.mouse.move(1, 1);
+      await page.mouse.up();
+      return { before, during };
+    };
+    expect(await pressed('.nav-item[data-nav="more"]', "opacity")).toEqual({ before: "1", during: "0.6" });
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    const row = await pressed('.record-card[data-id="contract-1"]', "background-color");
+    expect(row.during).not.toBe(row.before);
+    // A card that isn't a control stays as it is.
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    const card = await pressed("article.record-card", "background-color");
+    expect(card.during).toBe(card.before);
   });
 });
