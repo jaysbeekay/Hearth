@@ -47,7 +47,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the Help answers no longer tack a clarification on with an em dash.
   Calendar and Upcoming entries, and the reminder card's list of uncovered
   records, read "Hatch · Registration" instead of "Hatch — Registration".
-
 - **Less brochure copy** (#946, part 3). The sign-in page says "Sign in to
   Hearth" instead of "Welcome back". Subtitles that restated the page title
   are gone (Dashboard, Add a contract, Add a warranty, Add a property,
