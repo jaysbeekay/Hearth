@@ -43,12 +43,9 @@ jobs:
           else
             VERSION="${REF_NAME#v}"
           fi
-          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::Invalid version '$VERSION' (expected x.y.z or x.y.z-suffix)."
-            exit 1
-          fi
+          PARTS="$(scripts/release-version.sh "$VERSION")"
+          echo "$PARTS" >> "$GITHUB_OUTPUT"
           echo "name=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # The Release body is the short note in docs/releases/vX.Y.Z.md when
       # one exists, with a link to the full CHANGELOG section. Without one it
@@ -93,6 +90,8 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           target_commitish: ${{ github.sha }}
           name: ${{ steps.tag.outputs.name }}
+          # Keeps an -rc.N from being listed as the latest release.
+          prerelease: ${{ steps.tag.outputs.prerelease == 'true' }}
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: ${{ steps.notes.outputs.generated == 'true' }}
 

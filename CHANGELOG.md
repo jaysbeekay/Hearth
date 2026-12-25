@@ -88,6 +88,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   one. On Spending, the line about contracts that renew manually now leads
   with the Next 12 months total if they are renewed.
 
+- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
+  failed on the suffix, and GitHub would have listed the test release as the
+  latest one. It is now marked as a pre-release. Android version codes have two
+  more digits, so a test release and the final version get different codes.
+
 ### Security
 
 - **The most common passwords are refused** (#944). Setting up Hearth, adding a
