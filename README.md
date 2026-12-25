@@ -1417,7 +1417,11 @@ A green release run means the artifacts were published; if a build fails, the
 release run fails too and its summary links the failed run.
 
 `release.yml` only runs from `main` (manual dispatch) or a pushed `v*` tag,
-and validates the version as `x.y.z` (optionally `-suffix`).
+and validates the version as `x.y.z` or, for a test release, `x.y.z-rc.N`
+(N from 1 to 98). A test release is marked as a pre-release on GitHub, so it is
+never shown as the latest one, and Docker `latest` doesn't move. Its Android
+version code is lower than the final version's, so Google Play accepts both
+(`scripts/release-version.sh` works the code out).
 
 `android-build.yml` signs **only tag runs** (`refs/tags/v*`) and only if the
 signing secrets exist; it then attaches the signed APK/AAB to the release. A
