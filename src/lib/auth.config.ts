@@ -14,13 +14,16 @@ declare module "next-auth" {
       name?: string | null;
       email?: string | null;
     };
+    // #1013 — which sign-in this session came from, so signing out can end
+    // it on the server. Absent on a session from before sessions had one.
+    sessionId?: string;
   }
 }
 
 // `next-auth/jwt`'s package exports map isn't resolvable by TS's ambient
 // `declare module` augmentation lookup, so the JWT token is narrowed with a
 // local type instead of global augmentation.
-type AppJwt = { role?: Role; sub?: string; mustChangePassword?: boolean };
+type AppJwt = { role?: Role; sub?: string; mustChangePassword?: boolean; sid?: string };
 
 const PUBLIC_PATHS = [
   "/login",
@@ -76,6 +79,7 @@ export const authConfig: NextAuthConfig = {
       if (appToken.sub) session.user.id = appToken.sub;
       if (appToken.role) session.user.role = appToken.role;
       if (appToken.mustChangePassword) session.user.mustChangePassword = true;
+      if (appToken.sid) session.sessionId = appToken.sid;
       return session;
     },
   },
