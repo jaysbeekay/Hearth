@@ -80,7 +80,7 @@ export function ChatSettingsForm({
               </div>
             ) : (
               <p className="text-xs text-muted">
-                No API key needed — Ollama uses the base URL set under Local AI (Ollama) on this
+                No API key needed. Ollama uses the base URL set under Local AI (Ollama) on this
                 page.
               </p>
             )}

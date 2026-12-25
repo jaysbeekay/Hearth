@@ -62,7 +62,7 @@ export function RentalStatementForm({
       parentId: statement?.propertyId ?? propertyId,
       baseUpdatedAt: statement?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);

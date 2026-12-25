@@ -3721,7 +3721,7 @@ test("standalone a Tenancy's lease end comes back when its Contract stops Coveri
     review: ["due-soon: Lease ends 20 Sep"],
     otherDay: ["due-soon: Lease ends 20 Sep"],
     unlinked: ["due-soon: Lease ends 20 Sep"],
-    fixedEnded: ["needs-new-end-date: Lease ended — set the new lease end"],
+    fixedEnded: ["needs-new-end-date: Lease ended: set the new lease end"],
   });
 });
 

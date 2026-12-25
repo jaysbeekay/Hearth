@@ -33,7 +33,7 @@ export function PortfolioForm({
       entityId: portfolio?.id,
       baseUpdatedAt: portfolio?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -87,7 +87,7 @@ export function PortfolioForm({
         </SelectWrapper>
         <p className="text-xs text-muted">
           Determines how gains/losses are calculated when units are sold. Changing this
-          recalculates cost basis for existing trades — check it matches how you report
+          recalculates cost basis for existing trades, so check it matches how you report
           capital gains.
         </p>
       </Field>

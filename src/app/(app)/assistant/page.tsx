@@ -64,7 +64,7 @@ export default async function AssistantPage({
       <div>
         <h1 className="text-2xl font-medium">Assistant</h1>
         <p className="text-sm text-muted">
-          Ask about your household data — it can also propose creating or updating a contract or
+          Ask about your household data. It can also propose creating or updating a contract or
           warranty, but nothing is written without your explicit confirmation first.
         </p>
       </div>

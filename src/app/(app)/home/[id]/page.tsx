@@ -392,8 +392,8 @@ export default async function PropertyDetailPage({
           <Banner className="flex items-center gap-2">
             <AlertTriangle size={16} className="shrink-0" />
             {latestValuation
-              ? "Valuation is over 12 months old — consider updating."
-              : "No valuation recorded yet — add one to include this property in your net worth."}
+              ? "Valuation is over 12 months old. Consider updating it."
+              : "No valuation recorded yet. Add one to include this property in your net worth."}
           </Banner>
         )}
 
@@ -476,7 +476,7 @@ export default async function PropertyDetailPage({
           </div>
           {property.isRented && (
             <p className="mt-2 text-sm text-muted">
-              This property is rented — track statements and reconcile rent income.
+              This property is rented. Track statements and reconcile rent income.
             </p>
           )}
         </Card>

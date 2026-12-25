@@ -160,7 +160,7 @@ export default async function TrashPage() {
       <div>
         <h1 className="text-2xl font-medium" data-focus-list-fallback>{SETTINGS_ROUTES.trash.label}</h1>
         <p className="text-sm text-muted">
-          Deleted records stay here for {TRASH_RETENTION_DAYS} days — restore them, or delete
+          Deleted records stay here for {TRASH_RETENTION_DAYS} days. Restore them, or delete them
           permanently right away. Their documents are kept until then too.
         </p>
       </div>
@@ -201,7 +201,7 @@ export default async function TrashPage() {
                     <ConfirmForm
                       removesRow
                       action={meta.permanentlyDelete}
-                      confirmText={`Permanently delete "${entry.label}"? This removes it and its documents for everyone in the household — it can't be undone.`}
+                      confirmText={`Permanently delete "${entry.label}"? This removes it and its documents for everyone in the household. It can't be undone.`}
                       actionLabel="Delete permanently"
                       successMessage="Deleted permanently."
                       className={buttonClass("secondary", { destructive: true })}

@@ -51,7 +51,7 @@ export function VehicleItemForm({
       parentId: item?.vehicleId ?? vehicleId,
       baseUpdatedAt: item?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);

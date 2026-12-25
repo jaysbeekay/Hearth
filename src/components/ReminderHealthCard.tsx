@@ -91,7 +91,7 @@ function HealthGrid({ health, dateFormat }: { health: ReminderHealth; dateFormat
           <dt className="text-xs text-danger">Last failure</dt>
           <dd className="text-sm font-medium text-danger">
             <Timestamp value={health.lastFailure.sentAt} /> via {channelLabel(health.lastFailure.channel)}
-            {health.lastFailure.error ? ` — ${health.lastFailure.error}` : ""}
+            {health.lastFailure.error ? `: ${health.lastFailure.error}` : ""}
           </dd>
         </div>
       )}

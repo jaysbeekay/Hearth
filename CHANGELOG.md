@@ -28,6 +28,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Plainer sentences in the web app** (#946, part 1). Sentences that used an
+  em dash to tack on a clarification are now two short sentences or one plain
+  one, across forms, settings, toasts and banners. The em dash is left only as
+  the empty-value placeholder, and a unit test keeps it that way. The Tenancy
+  label "Lease ended — set the new lease end" now reads "Lease ended: set the
+  new lease end" on the web and in the phone app. On the web, currency options
+  read "AUD · Australian Dollar" and a detail page's due line reads "Renews
+  3 Jan (10 days left)."
 - **Phone app: readable dates, money and status** (#948). Standalone cards and
   record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
   "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money

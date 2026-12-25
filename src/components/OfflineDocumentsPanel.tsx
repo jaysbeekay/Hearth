@@ -56,7 +56,7 @@ export function OfflineDocumentsPanel({ inRow = false }: { inRow?: boolean }) {
       </div>
       {docs.length === 0 ? (
         <p className="text-sm text-muted">
-          No documents downloaded for offline use yet — tap the download icon next to any
+          No documents downloaded for offline use yet. Tap the download icon next to any
           document to make it available without a connection.
         </p>
       ) : (

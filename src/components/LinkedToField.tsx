@@ -153,18 +153,18 @@ export function LinkedToField({
       )}
       {homeEnabled && properties.length === 0 && (
         <p className="text-xs text-muted">
-          No properties yet —{" "}
+          No properties yet.{" "}
           <Link href="/home/new" className={inlineLinkClass} {...hintLinkProps}>
-            add one
+            Add one
           </Link>{" "}
           to link this {recordNoun} to a property.
         </p>
       )}
       {vehiclesEnabled && vehicles.length === 0 && (
         <p className="text-xs text-muted">
-          No vehicles yet —{" "}
+          No vehicles yet.{" "}
           <Link href="/vehicles/new" className={inlineLinkClass} {...hintLinkProps}>
-            add one
+            Add one
           </Link>{" "}
           to link this {recordNoun} to a vehicle.
         </p>
