@@ -9,6 +9,7 @@ import type { Role } from "@/generated/prisma/enums";
 import { credentialsProviderOptions } from "@/lib/credentialsAuth";
 import { authorizePasskey, challengeFromCookieHeader } from "@/lib/passkeyAuth";
 import { sessionUnlessPasswordChangeDue } from "@/lib/passwordChangeDue";
+import { endSessionOfToken, liveSessionUser } from "@/lib/sessionRevocation";
 
 // #939 — "must change password", carried in the token so src/proxy.ts (which
 // can't read the database) can send the member to /change-password.
@@ -37,6 +38,12 @@ const nextAuth = NextAuth({
       ? [GitHub({ clientId: env.github.clientId, clientSecret: env.github.clientSecret })]
       : []),
   ],
+  events: {
+    // #1013 — logout() in src/lib/actions/auth.ts ends the session itself,
+    // where a failure can be shown. This covers NextAuth's own sign-out
+    // route, which swallows a failure here and clears the cookie regardless.
+    signOut: (message) => endSessionOfToken("token" in message ? message.token : null),
+  },
   callbacks: {
     ...authConfig.callbacks,
     // Revalidates the session against the database on every read (#168).
@@ -50,7 +57,13 @@ const nextAuth = NextAuth({
     // page and server action calls auth() from here, which is what actually
     // gates data.
     jwt: async ({ token, user }) => {
-      const appToken = token as typeof token & { role?: Role; sub?: string; sv?: number; mustChangePassword?: boolean };
+      const appToken = token as typeof token & {
+        role?: Role;
+        sub?: string;
+        sv?: number;
+        sid?: string;
+        mustChangePassword?: boolean;
+      };
 
       if (user) {
         appToken.role = user.role;
@@ -59,20 +72,17 @@ const nextAuth = NextAuth({
           select: { sessionVersion: true, mustChangePassword: true },
         });
         appToken.sv = fresh?.sessionVersion ?? 0;
+        // #1013 — names this sign-in, so signing out can end it alone.
+        appToken.sid = crypto.randomUUID();
         stampPasswordChangeDue(appToken, fresh?.mustChangePassword);
         return appToken;
       }
 
-      if (!appToken.sub) return null;
-
-      const current = await prisma.user.findUnique({
-        where: { id: appToken.sub },
-        select: { role: true, sessionVersion: true, mustChangePassword: true },
-      });
-
-      // Account deleted, or the session was explicitly invalidated by a
-      // password or role change. Returning null drops the session.
-      if (!current || current.sessionVersion !== (appToken.sv ?? 0)) return null;
+      // Account deleted, the session was explicitly invalidated by a
+      // password or role change, or it was signed out (#1013). Returning
+      // null drops the session.
+      const current = await liveSessionUser(appToken);
+      if (!current) return null;
 
       // Pick up role changes that didn't warrant invalidation.
       appToken.role = current.role;

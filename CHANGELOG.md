@@ -53,6 +53,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **Phone app: a tab bar drawn as each phone draws its own** (#951). In
+  standalone mode, the current tab is shown on iPhone by the accent colour
+  and a filled icon, and on Android by a filled icon with a pill behind it.
+  The line along the top of the current tab is gone. On Android,
+  every button, field and tab is now at least 48px tall and wide to press,
+  as Android asks; on iPhone the least stays 44px.
+
 - **Phone app: controls that look and feel like the phone's own** (#950). In
   standalone mode, Back is a drawn chevron with its label on iPhone and an
   arrow on Android, in place of typed characters in boxes. Switch mode has
@@ -171,6 +178,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   more digits, so a test release and the final version get different codes.
 
 ### Security
+
+- **Signing out ends that session on the server** (#1013). Sign out removed
+  the session from the browser, but the server went on accepting it until it
+  expired. A session that was signed out is now refused from then on. Your
+  other browsers and devices stay signed in. A session that began before this
+  update is signed out everywhere the first time you choose Sign out.
 
 - **The most common passwords are refused** (#944). Setting up Hearth, adding a
   member, changing a password, and a reset or invitation link all refuse about

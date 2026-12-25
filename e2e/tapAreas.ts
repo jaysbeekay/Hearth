@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 const CONTROLS = "a[href], button, summary, select, textarea, input:not([type=hidden]), [role=button]";
 
 /**
- * One line per visible control with a tap area under 44x44px (#616, #838). A
+ * One line per visible control with a tap area under `minimum` px each way
+ * (44, as #616 and #838 ask; the phone shell passes 48 on Android, #951). A
  * tap area is the control's box, widened by an absolutely placed ::before or
  * ::after (placed from the padding box, as the shared buttons do).
  *
@@ -13,8 +14,8 @@ const CONTROLS = "a[href], button, summary, select, textarea, input:not([type=hi
  * that reaches over another control is reported too. The phone shell passes
  * its own `controls`, and gets the size check alone with no exemptions.
  */
-export async function tapAreaProblems(page: Page, controls?: string): Promise<string[]> {
-  return page.evaluate(({ selector, web }) => {
+export async function tapAreaProblems(page: Page, controls?: string, minimum = 44): Promise<string[]> {
+  return page.evaluate(({ selector, web, minimum }) => {
     interface Box { left: number; top: number; right: number; bottom: number }
     const union = (a: Box, b: Box): Box => ({
       left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom),
@@ -79,7 +80,7 @@ export async function tapAreaProblems(page: Page, controls?: string): Promise<st
     const problems: string[] = [];
     for (const { el, area, floats, behind, exempt } of areas) {
       const [width, height] = [area.right - area.left, area.bottom - area.top];
-      if ((width < 43.5 || height < 43.5) && !exempt) problems.push(`${name(el)} is ${Math.round(width)}x${Math.round(height)}`);
+      if ((width < minimum - 0.5 || height < minimum - 0.5) && !exempt) problems.push(`${name(el)} is ${Math.round(width)}x${Math.round(height)}`);
       if (!web || behind) continue;
       for (const other of areas) {
         if (el.contains(other.el) || other.el.contains(el) || other.behind || other.exempt || other.floats !== floats) continue;
@@ -89,5 +90,5 @@ export async function tapAreaProblems(page: Page, controls?: string): Promise<st
       }
     }
     return problems;
-  }, { selector: controls ?? CONTROLS, web: controls === undefined });
+  }, { selector: controls ?? CONTROLS, web: controls === undefined, minimum });
 }
