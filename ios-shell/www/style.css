@@ -546,7 +546,7 @@ button:disabled {
 
 /* #949 — a list is full-width rows with a divider between them. Only a row
    that is Overdue or Due soon keeps its card. */
-.list .record-card:not(.warning-card):not(.danger-card) {
+.list .record-card:not(.warning-card, .danger-card) {
   border-width: 0 0 1px;
   border-radius: 0;
   background: transparent;
