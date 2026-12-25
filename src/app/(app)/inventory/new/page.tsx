@@ -35,7 +35,7 @@ export default async function NewInventoryItemPage() {
           Inventory is a catalogue of what you own — no warranty tracking. Need to track a
           warranty instead? Try{" "}
           <Link href="/products/new" className={inlineLinkClass}>
-            add a warranty
+            adding a warranty
           </Link>
           .
         </p>

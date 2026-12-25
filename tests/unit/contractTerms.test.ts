@@ -102,9 +102,13 @@ describe("formatting", () => {
   });
 
   it("formats a Term's cost with its billing frequency", () => {
-    expect(formatTermCost({ cost: 1200, currency: "AUD", billingFrequency: "ANNUALLY" }, "en-AU")).toBe(
-      "$1,200.00 / annually",
-    );
+    // #944 — "a year", not "/ annually".
+    expect(formatTermCost({ cost: 1200, currency: "AUD", billingFrequency: "ANNUALLY" }, "en-AU")).toBe("$1,200.00 a year");
+    expect(formatTermCost({ cost: 45, currency: "AUD", billingFrequency: "MONTHLY" }, "en-AU")).toBe("$45.00 a month");
+    expect(formatTermCost({ cost: 9, currency: "AUD", billingFrequency: "WEEKLY" }, "en-AU")).toBe("$9.00 a week");
+    expect(formatTermCost({ cost: 90, currency: "AUD", billingFrequency: "QUARTERLY" }, "en-AU")).toBe("$90.00 a quarter");
+    expect(formatTermCost({ cost: 300, currency: "AUD", billingFrequency: "ONE_OFF" }, "en-AU")).toBe("$300.00 one-off");
+    expect(formatTermCost({ cost: 300, currency: "AUD", billingFrequency: "NOT_A_FREQUENCY" }, "en-AU")).toBe("$300.00");
     expect(formatTermCost({ cost: 10, currency: "AUD", billingFrequency: null }, "en-AU")).toBe("$10.00");
     expect(formatTermCost({ cost: null, currency: "AUD", billingFrequency: null })).toBe("—");
     expect(billingFrequencyText("NOT_A_FREQUENCY")).toBeNull();

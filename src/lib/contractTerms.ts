@@ -148,11 +148,25 @@ export function billingFrequencyText(billingFrequency: string | null | undefined
   return BILLING.get(billingFrequency)?.toLowerCase() ?? null;
 }
 
-/** A Term's cost as "$1,200.00 / annually", or "—" with no cost. */
+// #944 — how often a cost is paid, to follow the amount: "$45.00 a month".
+const COST_PERIOD = new Map([
+  ["WEEKLY", "a week"],
+  ["MONTHLY", "a month"],
+  ["QUARTERLY", "a quarter"],
+  ["ANNUALLY", "a year"],
+  ["ONE_OFF", "one-off"],
+]);
+
+/** A cost with how often it's paid, as "$1,200.00 a year"; the amount alone with no billing frequency. */
+export function formatCostPerPeriod(amount: string, billingFrequency: string | null | undefined): string {
+  const period = billingFrequency ? COST_PERIOD.get(billingFrequency) : undefined;
+  return period ? `${amount} ${period}` : amount;
+}
+
+/** A Term's cost as "$1,200.00 a year", or "—" with no cost. */
 export function formatTermCost(term: TermCost, region?: string): string {
   if (term.cost == null) return "—";
-  const frequency = billingFrequencyText(term.billingFrequency);
-  return `${formatCurrency(term.cost, term.currency, undefined, region)}${frequency ? ` / ${frequency}` : ""}`;
+  return formatCostPerPeriod(formatCurrency(term.cost, term.currency, undefined, region), term.billingFrequency);
 }
 
 /** "+12% vs prior term", "−5% vs prior term" or "Same as prior term", to the nearest whole percent. */
