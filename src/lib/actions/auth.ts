@@ -47,6 +47,7 @@ import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 import { CHANGE_PASSWORD_PATH } from "@/lib/passwordChangeDue";
+import { endSession } from "@/lib/sessionRevocation";
 
 export type ActionState = {
   error?: string;
@@ -1009,19 +1010,22 @@ export async function acceptInvitation(
 // The caller (SignOutButton) does a full page load to /login afterwards, so
 // no client-side router cache of the signed-out user's pages survives.
 export async function logout(pushEndpoint?: string) {
+  const session = await authIncludingPasswordChangeDue();
   // #375 — drop this device's push subscription with the session, so the
   // next person on it doesn't get this member's Reminders. Best effort: it
   // must never stop the sign-out itself.
   const parsed = pushEndpointSchema.safeParse({ endpoint: pushEndpoint });
-  if (parsed.success) {
+  if (parsed.success && session?.user?.id) {
     try {
-      const session = await authIncludingPasswordChangeDue();
-      if (session?.user?.id) {
-        await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
-      }
+      await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
     } catch (error) {
       console.error("[logout] couldn't drop this device's push subscription:", error);
     }
   }
+  // #1013 — end the session on the server before the cookie goes, so a copy
+  // of the cookie, or one put back by an answer that arrives late, is
+  // refused. Not best effort: if this fails the member is still signed in,
+  // and SignOutButton tells them so.
+  if (session?.user?.id) await endSession(session.user.id, session.sessionId);
   await signOut({ redirect: false });
 }

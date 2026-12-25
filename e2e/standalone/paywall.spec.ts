@@ -31,7 +31,8 @@ async function mockCapacitor(page: Page, { entitled }: { entitled: boolean }) {
     };
 
     (window as Window & { Capacitor?: unknown }).Capacitor = {
-      getPlatform: () => "ios",
+      // "hearth-test-platform" = "android" in the page's address runs the shell as on Android.
+      getPlatform: () => new URLSearchParams(location.search).get("hearth-test-platform") ?? "ios",
       Plugins: {
         Purchases: {
           configure: async (args: unknown) => {
@@ -190,10 +191,13 @@ test("connected mode never configures or calls Purchases", async ({ page }) => {
   expect(calls).toEqual([]);
 });
 
-test("the mode, paywall and connect screens have 44px hit areas (#616)", async ({ page }) => {
+// Also run by the standalone-android project, where the least is 48px (#951).
+test("the mode, paywall and connect screens have 44px hit areas, 48px on Android (#616, #951)", { tag: "@android" }, async ({ page }, testInfo) => {
+  const android = testInfo.project.name.endsWith("android");
   await mockCapacitor(page, { entitled: false });
-  await page.goto(shellUrl);
+  await page.goto(android ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
   await expect(page.locator("#mode-screen")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-platform", android ? "android" : "ios");
   expect(await tooSmallHitAreas(page), "mode").toEqual([]);
 
   await page.getByRole("button", { name: "Use on this device" }).click();
