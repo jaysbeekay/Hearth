@@ -53,8 +53,17 @@ export async function endSession(userId: string, sessionId: string | undefined):
 
 /**
  * For NextAuth's own sign-out route (POST /api/auth/signout), which the app
- * doesn't use but which is there: ends the session its cookie named.
+ * doesn't use but which is there: ends the session its cookie named. That
+ * route hands over the cookie's token unchecked, so a token with no id moves
+ * sessionVersion only while it is still the live one: a token a password
+ * change already ended can't sign the member out everywhere. It is also why
+ * the second call logout() causes, through signOut(), changes nothing.
  */
 export async function endSessionOfToken(token: SessionToken | null | undefined): Promise<void> {
-  if (token?.sub) await endSession(token.sub, token.sid);
+  if (!token?.sub) return;
+  if (token.sid) return endSession(token.sub, token.sid);
+  await prisma.user.updateMany({
+    where: { id: token.sub, sessionVersion: token.sv ?? 0 },
+    data: { sessionVersion: { increment: 1 } },
+  });
 }

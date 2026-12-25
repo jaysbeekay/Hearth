@@ -118,6 +118,24 @@ describe("signing out", () => {
     expect(await liveSessionUser({ sub: user.id, sv: 0, sid: "the-phone" })).not.toBeNull();
   });
 
+  it("lets a token from before sessions had an id sign the member out everywhere once, and never after it is dead", async () => {
+    const user = await createTestUser();
+    const version = async () => (await db.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).sessionVersion;
+
+    await endSessionOfToken({ sub: user.id, sv: 0 });
+    expect(await version()).toBe(1);
+    // The same token again, as logout() then signOut() present it, or a copy replayed later.
+    await endSessionOfToken({ sub: user.id, sv: 0 });
+    await endSessionOfToken({ sub: user.id });
+    expect(await version()).toBe(1);
+  });
+
+  it("fails without clearing the cookie when the session can't be read", async () => {
+    vi.mocked(auth).mockRejectedValue(new Error("database is locked"));
+    await expect(logout()).rejects.toThrow("database is locked");
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   it("forgets a member's signed-out sessions when the account is deleted", async () => {
     const user = await createTestUser();
     await endSession(user.id, "this-browser");
