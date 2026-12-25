@@ -4,7 +4,6 @@ import { useRef, useTransition } from "react";
 import { Check } from "lucide-react";
 import { showToast } from "@/components/Toast";
 import { markContractStillNeeded, undoContractStillNeeded } from "@/lib/actions/contracts";
-import type { CostReviewBefore } from "@/lib/commands/contracts";
 import { captureFocusOrigin, returnFocus } from "@/lib/focusReturn";
 import { buttonClass } from "@/lib/ui";
 
@@ -24,17 +23,17 @@ export function StillNeededButton({
 
   // A slip would put the question off by a whole interval, so the toast
   // offers Undo, and offers it again if the Undo itself couldn't be sent.
-  function offerUndo(message: string, before: CostReviewBefore, variant: "success" | "error" = "success") {
+  function offerUndo(message: string, variant: "success" | "error" = "success") {
     showToast(message, variant, {
       action: {
         label: "Undo",
         onClick: async () => {
           try {
-            const undone = await undoContractStillNeeded(contractId, before);
+            const undone = await undoContractStillNeeded(contractId);
             if (undone?.error) showToast(undone.error, "error");
             else showToast(undone?.success ?? "Cost review is due again.");
           } catch {
-            offerUndo("Couldn't undo that. Check your connection and try again.", before, "error");
+            offerUndo("Couldn't undo that. Check your connection and try again.", "error");
           }
         },
       },
@@ -51,9 +50,8 @@ export function StillNeededButton({
           showToast(result.error, "error");
           return;
         }
-        const before = result?.undo;
         const success = result?.success ?? "Marked as still needed.";
-        if (before) offerUndo(success, before);
+        if (result?.canUndo) offerUndo(success);
         else showToast(success);
         returnFocus(origin, { removed: true });
       } catch {

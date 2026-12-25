@@ -6,7 +6,6 @@ import { auth } from "@/lib/auth";
 import { getHouseholdToday } from "@/lib/appSettings";
 import {
   contractSchema,
-  costReviewBeforeSchema,
   contractPatchSchema,
   contractRenewalSchema,
   CONTRACT_STATUSES,
@@ -35,7 +34,6 @@ import {
   restoreContractCommand,
   permanentlyDeleteContractCommand,
   undoContractStillNeededCommand,
-  type CostReviewBefore,
 } from "@/lib/commands/contracts";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
@@ -415,29 +413,25 @@ export async function permanentlyDeleteContract(contractId: string): Promise<Act
 
 // #243 — answers a Contract's Cost review: it is still needed, so the next
 // one is an interval on. Open to every member who can edit records.
-export async function markContractStillNeeded(
-  contractId: string,
-): Promise<ActionState & { undo?: CostReviewBefore }> {
+export async function markContractStillNeeded(contractId: string): Promise<ActionState & { canUndo?: boolean }> {
   const user = await requireUser();
   // A bound server action's arguments can still be tampered with.
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
   try {
-    const undo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
-    return { success: "Marked as still needed.", ...(undo ? { undo } : {}) };
+    const canUndo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    return { success: "Marked as still needed.", canUndo };
   } catch (error) {
     return commandError(error);
   }
 }
 
-/** The toast's Undo for Still needed: `before` is what markContractStillNeeded returned. */
-export async function undoContractStillNeeded(contractId: string, before: CostReviewBefore): Promise<ActionState> {
+/** The toast's Undo for Still needed: the member's own answer of today, taken back. */
+export async function undoContractStillNeeded(contractId: string): Promise<ActionState> {
   const user = await requireUser();
   // A bound server action's arguments can still be tampered with.
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
-  const parsed = costReviewBeforeSchema.safeParse(before);
-  if (!parsed.success) return { error: "That review can't be undone." };
   try {
-    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id, parsed.data);
+    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
   } catch (error) {
     return commandError(error);
   }

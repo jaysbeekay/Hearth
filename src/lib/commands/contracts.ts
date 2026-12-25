@@ -312,11 +312,7 @@ export async function renewContractCommand(
 // that can have a Cost review takes the answer, whatever the household's
 // setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
 // notice deadline is refused.
-export async function markContractStillNeededCommand(
-  id: string,
-  today: CalendarDay,
-  actorId: string,
-): Promise<CostReviewBefore | null> {
+export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string): Promise<boolean> {
   const before = await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
@@ -330,53 +326,59 @@ export async function markContractStillNeededCommand(
     ({ updatedAt, lastCostReviewAt, lastCostReviewById }) =>
       prisma.contract.updateMany({
         where: { id, updatedAt, deletedAt: null, lastCostReviewAt, lastCostReviewById },
-        data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
+        data: {
+          lastCostReviewAt: dayToDate(today),
+          lastCostReviewById: actorId,
+          // Answered again the same day by the same member: the review to go
+          // back to is still the one from before their first answer.
+          ...(answeredToday({ lastCostReviewAt, lastCostReviewById }, today, actorId)
+            ? {}
+            : { costReviewBeforeAt: lastCostReviewAt, costReviewBeforeById: lastCostReviewById }),
+          updatedAt,
+        },
       }),
   );
   revalidateContract(id);
   revalidatePath("/calendar");
-  const at = calendarDayOf(before.lastCostReviewAt);
-  // Answered again the same day by the same member: nothing an Undo could put back.
-  if (at === today && before.lastCostReviewById === actorId) return null;
-  return { at, byId: before.lastCostReviewById };
+  return !answeredToday(before, today, actorId);
 }
 
-/** A Contract's last Cost review as it was before a Still needed answer, for its Undo. */
-export interface CostReviewBefore {
-  at: CalendarDay | null;
-  byId: string | null;
+/** Whether a Contract's last Cost review is `actorId`'s own answer of today. */
+function answeredToday(
+  contract: Pick<Contract, "lastCostReviewAt" | "lastCostReviewById">,
+  today: CalendarDay,
+  actorId: string,
+): boolean {
+  return calendarDayOf(contract.lastCostReviewAt) === today && contract.lastCostReviewById === actorId;
 }
 
 /**
  * Takes back a Still needed answer (#243): puts the Contract's last Cost
- * review back to what it was. Only the member who answered can, and only on
- * the day they did, so it can't touch an older review or someone else's
- * answer. `before` comes back from the member's browser: it is their own
- * same-day answer being replaced, by a day that isn't in the future. A
- * reviewer who has since been removed is left out.
+ * review back to what it was before, as kept on the Contract when the answer
+ * was written, never from anything the browser sends. Only the member who
+ * answered can, and only on the day they did, so it can't touch an older
+ * review or someone else's answer. A reviewer who has since been removed is
+ * left out.
  */
-export async function undoContractStillNeededCommand(
-  id: string,
-  today: CalendarDay,
-  actorId: string,
-  before: CostReviewBefore,
-) {
-  if (before.at != null && before.at > today) throw new RecordValidationError("That review can't be undone.");
-  const byId = before.byId && (await prisma.user.findUnique({ where: { id: before.byId }, select: { id: true } }))?.id;
+export async function undoContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
   await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
-      if (calendarDayOf(contract.lastCostReviewAt) !== today || contract.lastCostReviewById !== actorId) {
+      if (!answeredToday(contract, today, actorId)) {
         throw new RecordValidationError("That review can't be undone any more.");
       }
-      return contract;
+      const byId = contract.costReviewBeforeById;
+      const reviewer = byId ? await prisma.user.findUnique({ where: { id: byId }, select: { id: true } }) : null;
+      return { ...contract, reviewerId: reviewer?.id ?? null };
     },
-    ({ updatedAt }) =>
+    ({ updatedAt, costReviewBeforeAt, reviewerId }) =>
       prisma.contract.updateMany({
         where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
         data: {
-          lastCostReviewAt: before.at == null ? null : dayToDate(before.at),
-          lastCostReviewById: before.at == null ? null : (byId ?? null),
+          lastCostReviewAt: costReviewBeforeAt,
+          lastCostReviewById: costReviewBeforeAt ? reviewerId : null,
+          costReviewBeforeAt: null,
+          costReviewBeforeById: null,
           updatedAt,
         },
       }),
