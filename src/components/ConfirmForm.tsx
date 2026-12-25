@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { showToast } from "@/components/Toast";
 import { deleteOperation, enqueueOperation, OfflineQueueRefusedError } from "@/lib/offlineQueue";
 import { Dialog } from "@/components/Dialog";
-import { useOverflowMenuButton } from "@/components/DetailOverflowMenu";
+import { useCloseOverflowMenu, useOverflowMenuButton } from "@/components/DetailOverflowMenu";
 import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/lib/focusReturn";
 import { buttonClass } from "@/lib/ui";
 
@@ -14,6 +14,7 @@ export function ConfirmForm({
   confirmText,
   actionLabel = "Confirm",
   dismissLabel = "Cancel",
+  confirmVariant = "danger",
   children,
   className,
   ariaLabel,
@@ -31,6 +32,9 @@ export function ConfirmForm({
   actionLabel?: string;
   // #938 — the way out, where "Cancel" could be read as the action itself.
   dismissLabel?: string;
+  // #997: "primary" for an action that deletes or removes nothing (a
+  // Contract's status change), so its confirm button isn't red like a delete's.
+  confirmVariant?: "danger" | "primary";
   children: React.ReactNode;
   className?: string;
   ariaLabel?: string;
@@ -58,6 +62,9 @@ export function ConfirmForm({
   const [pending, setPending] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useOverflowMenuButton();
+  // #996: a confirmed action that stays on the page (a status change) closes
+  // the ⋮ menu it was chosen from. Backing out of the dialog leaves it open.
+  const closeMenu = useCloseOverflowMenu();
   // Captured when the dialog opens: a trigger in a row menu is unmounted as
   // soon as the menu closes, taking its ref with it.
   const originRef = useRef<FocusOrigin | null>(null);
@@ -172,6 +179,7 @@ export function ConfirmForm({
                         }
                       : undefined,
                   });
+                  closeMenu();
                   close();
                   return;
                 }
@@ -180,7 +188,10 @@ export function ConfirmForm({
                 // than throwing; show it instead of the success toast.
                 const failure = (result as { error?: string } | undefined)?.error;
                 if (failure) showToast(failure, "error");
-                else showDoneToast();
+                else {
+                  showDoneToast();
+                  closeMenu();
+                }
                 close({ removed: Boolean(removesRow) && !failure });
               } catch (err) {
                 // Server actions that redirect() throw a special signal
@@ -201,7 +212,7 @@ export function ConfirmForm({
                 setPending(false);
               }
             }}
-            className={buttonClass("danger")}
+            className={buttonClass(confirmVariant)}
           >
             {pending ? "Working…" : confirmLabel}
           </button>

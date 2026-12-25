@@ -21,10 +21,13 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",
     "@capacitor-community/sqlite": "^8.1.0",
+    "@capacitor/action-sheet": "^8.1.2",
     "@capacitor/android": "^8.7.1",
     "@capacitor/app": "^8.1.0",
     "@capacitor/core": "^8.7.1",
+    "@capacitor/dialog": "^8.0.2",
     "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/haptics": "^8.0.3",
     "@capacitor/ios": "^8.7.1",
     "@capacitor/local-notifications": "^8.2.1",
     "@capacitor/network": "^8.0.1",
