@@ -551,7 +551,7 @@ const BACKUP_TABLES = [
 // #616: mirrors src/lib/navCurrent.ts (#558). The bottom-nav entry for the
 // screen being shown is the current "page"; the section a detail, form or
 // More screen sits under is "true", so it isn't announced as a second current
-// page. style.css draws the entry's bar from this attribute.
+// page. style.css marks the entry from this attribute, as each platform does (#951).
 function navCurrentFor(button, route) {
   const nav = button.dataset.nav;
   const navRecordType = button.dataset.recordType;

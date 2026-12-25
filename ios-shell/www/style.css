@@ -7,8 +7,8 @@
  * app's 10% tints (bg-accent/10 and so on) of the same tokens.
  *
  * Shapes follow src/lib/ui.ts (#411): 8px corners (rounded-lg) on controls,
- * cards and badges, full rounding only on the current-entry bar; no card
- * shadows, one overlay shadow for the floating status toast.
+ * cards and badges, full rounding only on chips and Android's current-tab
+ * pill; no card shadows, one overlay shadow for the floating status toast.
  */
 :root {
   color-scheme: light dark;
@@ -40,6 +40,17 @@
   --warning-soft: color-mix(in srgb, var(--warning) 10%, transparent);
   --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --muted-soft: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+
+/* #951 — the smallest hit area: 44px as Apple asks, 48px on Android, as
+   Material asks (app.js sets data-platform). Kept out of :root, which mirrors
+   globals.css. */
+html {
+  --tap: 44px;
+}
+
+html[data-platform="android"] {
+  --tap: 48px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -193,7 +204,7 @@ input,
 select,
 textarea {
   width: 100%;
-  min-height: 46px;
+  min-height: calc(var(--tap) + 2px);
   border: 1px solid var(--border-control);
   border-radius: 8px;
   padding: 11px 12px;
@@ -218,7 +229,7 @@ textarea {
 }
 
 button {
-  min-height: 44px;
+  min-height: var(--tap);
   border: 0;
   border-radius: 8px;
   padding: 10px 14px;
@@ -243,7 +254,7 @@ button {
 a.link-button {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 10px 14px;
   font-size: 15px;
   text-decoration: underline;
@@ -290,7 +301,7 @@ a.link-button:active,
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 46px;
+  min-height: calc(var(--tap) + 2px);
 }
 
 .file-picker-button {
@@ -389,7 +400,7 @@ button:disabled {
   flex: 1;
   align-items: center;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--tap);
 }
 
 /* #950 — Back as each platform draws it: a chevron and the word on iOS, an
@@ -398,8 +409,8 @@ button:disabled {
   display: inline-flex;
   flex: none;
   align-items: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   margin-left: -8px;
   padding: 0 6px 0 0;
   font-size: 17px;
@@ -459,8 +470,8 @@ button:disabled {
   display: grid;
   /* Each tab gets its label's width and an equal share of what's left. If
      Android's font size setting makes the labels wider than the screen, they
-     are cut short instead, and More keeps a 44px tap area. */
-  grid-template-columns: repeat(4, minmax(0, auto)) minmax(44px, auto);
+     are cut short instead, and More keeps its tap area. */
+  grid-template-columns: repeat(4, minmax(0, auto)) minmax(var(--tap), auto);
   padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -496,22 +507,86 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* The current entry is marked by a bar as well as the accent colour, as the
-   web app's tabActiveClass (#590): accent and muted text differ in hue alone,
-   so colour can't be the only cue (WCAG 1.4.1). app.js sets aria-current. */
+/* #951 — the current tab, as each platform marks it (app.js sets aria-current
+   and data-platform). On both, the icon is filled, so colour is never the
+   only cue (WCAG 1.4.1). The icons are the web's outlines
+   (tests/unit/standalone-tab-icons.test.ts), so the fill is drawn here: the
+   shape is filled and the lines inside it are cut out in the colour behind
+   the icon (--tab-cut). iOS adds the accent colour on the whole tab. */
+.nav-item {
+  --tab-cut: var(--surface);
+}
+
 .nav-item[aria-current] {
   color: var(--accent);
 }
 
-.nav-item[aria-current]::after {
+.nav-item[aria-current] svg > rect,
+.nav-item[aria-current] svg > path:first-child {
+  fill: currentColor;
+}
+
+.nav-item[aria-current] svg > path:not(:first-child) {
+  stroke: var(--tab-cut);
+}
+
+/* Documents: the folded corner is filled in the colour behind, and the sheet
+   behind stays an outline. */
+.nav-item[aria-current][data-nav="documents"] svg > path:nth-child(2) {
+  fill: var(--tab-cut);
+  stroke: currentColor;
+}
+
+.nav-item[aria-current][data-nav="documents"] svg > path:nth-child(3) {
+  stroke: currentColor;
+}
+
+/* More's dots have nothing to fill, so they are drawn heavier. */
+.nav-item[aria-current] svg > circle {
+  fill: currentColor;
+  stroke-width: 3;
+}
+
+/* Android adds a pill behind the icon, which alone takes the accent colour.
+   The label keeps one weight, so the tabs don't shift when the current one
+   changes. */
+[data-platform="android"] .mobile-app {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+[data-platform="android"] .nav-item {
+  --tab-pill: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --tab-cut: var(--tab-pill);
+  min-height: 64px;
+  padding-top: 6px;
+  font-weight: 500;
+}
+
+[data-platform="android"] .nav-item svg {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: 4px auto 8px;
+}
+
+[data-platform="android"] .nav-item[aria-current] {
+  color: var(--foreground);
+}
+
+[data-platform="android"] .nav-item[aria-current] svg {
+  color: var(--accent);
+}
+
+[data-platform="android"] .nav-item[aria-current]::before {
   content: "";
   position: absolute;
-  top: 0;
-  right: 12px;
-  left: 12px;
-  height: 2px;
+  top: 6px;
+  left: 50%;
+  width: min(56px, 100% - 4px);
+  height: 32px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--tab-pill);
+  transform: translateX(-50%);
 }
 
 .hero-card,
@@ -596,11 +671,11 @@ button:disabled {
 }
 
 /* #949 — a filter chip is a pill with small text and no fill, so it reads
-   lighter than the navigation in the bottom bar. It keeps a 44px hit area. */
+   lighter than the navigation in the bottom bar. It keeps a --tap hit area. */
 .chip {
   position: relative;
   flex: 0 0 auto;
-  min-height: 44px;
+  min-height: var(--tap);
   border: 1px solid var(--border-control);
   border-radius: 999px;
   background: transparent;
@@ -742,12 +817,12 @@ button.record-card:not(:disabled):active {
   gap: 10px;
 }
 
-/* The whole label is the checkbox's tap target, so it's at least 44px tall. */
+/* The whole label is the checkbox's tap target, so it's at least --tap tall. */
 .checkbox-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: var(--tap);
   color: var(--muted);
   font-size: 13px;
 }
@@ -767,12 +842,12 @@ button.record-card:not(:disabled):active {
 }
 
 /* An inline link in a hint: the text stays in the line, and the ::before
-   reaches past it so the hit area is 44px tall, as the web app's buttons.
-   The hint pads itself by the same 13px (an 18px line + 2 x 13px = 44px), so
+   reaches past it so the hit area is --tap tall, as the web app's buttons.
+   The hint pads itself to match (an 18px line + 2 x 13px = 44px on iOS), so
    the hit area stays inside the hint's own box and never reaches over the
    field above or below; the link doesn't wrap, so it's one box. */
 .field-hint:has(.link-button) {
-  padding-block: 13px;
+  padding-block: calc((var(--tap) - 18px) / 2);
 }
 
 .field-hint .link-button {
@@ -792,7 +867,7 @@ button.record-card:not(:disabled):active {
   top: 50%;
   left: -4px;
   right: -4px;
-  height: 44px;
+  height: var(--tap);
   transform: translateY(-50%);
 }
 
@@ -833,8 +908,8 @@ button.record-card:not(:disabled):active {
 }
 
 /* A small Copy button beside a value, quiet like the web's DetailField copy
-   button: 28px to look at, with a ::before that reaches 8px past each edge
-   for a 44px hit area. */
+   button: 28px to look at, with a ::before that reaches past each edge
+   (8px, for 44px) for a --tap hit area. */
 .inline-copy {
   position: relative;
   display: inline-flex;
@@ -849,7 +924,7 @@ button.record-card:not(:disabled):active {
 .inline-copy::before {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: calc((28px - var(--tap)) / 2);
 }
 
 .version-history {
@@ -858,7 +933,7 @@ button.record-card:not(:disabled):active {
 }
 
 .version-history summary {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 12px 0;
   color: var(--accent);
   font-size: 12px;
@@ -885,8 +960,8 @@ button.record-card:not(:disabled):active {
 }
 
 .subtle-button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 7px 0;
 }
 
@@ -896,7 +971,7 @@ button.record-card:not(:disabled):active {
   }
 }
 
-/* Undo button in the status toast: the default button's 44px height, quiet
+/* Undo button in the status toast: the default button's --tap height, quiet
    like the web toast's action (buttonClass("quiet") with accent text), so the
    toast never adds a second filled primary to the screen under it (#630).
    Accent text on the toast's surface clears 4.5:1 in both themes. */
