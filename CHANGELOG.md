@@ -65,6 +65,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Plainer sentences in the web app** (#946, part 1). Sentences that used an
+  em dash to tack on a clarification are now two short sentences or one plain
+  one, across forms, settings, toasts and banners. The em dash is left only as
+  the empty-value placeholder, and a unit test keeps it that way. The Tenancy
+  label "Lease ended — set the new lease end" now reads "Lease ended: set the
+  new lease end" on the web and in the phone app. On the web, currency options
+  read "AUD · Australian Dollar" and a detail page's due line reads "Renews
+  3 Jan (10 days left)."
 - **Phone app: readable dates, money and status** (#948). Standalone cards and
   record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
   "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money
@@ -207,6 +215,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
 - **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
 - **Clearer wording when cancelling a contract** (#938). The dashboard button
   says "Mark cancelled", and the confirmation's way out says "Keep contract"

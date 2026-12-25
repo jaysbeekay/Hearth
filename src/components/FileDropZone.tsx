@@ -31,7 +31,7 @@ export function FileDropZone({
   onFileSelected,
   label,
   touchLabel,
-  hint = "PDF, Word, or image — up to 15MB",
+  hint = "PDF, Word or image, up to 15MB",
 }: {
   name?: string;
   accept?: string;

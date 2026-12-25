@@ -1220,7 +1220,7 @@ export function ImportClient({
                   {(row.status === "ready" || row.status === "saving" || row.status === "error") &&
                     row.type === "INBOX" && (
                       <p className="text-sm text-muted">
-                        Saved to the Inbox as-is — say whether it&apos;s a contract, warranty or other
+                        Saved to the Inbox as-is. Say whether it&apos;s a contract, warranty or other
                         record later from{" "}
                         <a href="/documents/inbox" className={inlineLinkClass}>
                           Inbox
@@ -1293,7 +1293,7 @@ function RowField({
             <span aria-hidden="true" className={pillClass("accent")}>
               Auto
             </span>
-            <span className="sr-only">(auto-filled from document — review before saving)</span>
+            <span className="sr-only">(auto-filled from the document. Review it before saving.)</span>
           </>
         )}
       </label>

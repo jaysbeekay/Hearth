@@ -134,7 +134,7 @@ export function ProposedActionCard({
 
   function handleCancel() {
     setResolved(true);
-    onResolved({ success: false, message: "Cancelled — nothing was saved." });
+    onResolved({ success: false, message: "Cancelled. Nothing was saved." });
   }
 
   if (resolved) return null;

@@ -73,7 +73,7 @@ export function InventoryItemForm({
       entityId: item?.id,
       baseUpdatedAt: item?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -160,7 +160,7 @@ export function InventoryItemForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       {!item && (

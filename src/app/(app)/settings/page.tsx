@@ -107,15 +107,14 @@ export default async function SettingsPage() {
                   Email and ntfy, a free notification app, aren&apos;t set up
                   {user.role === "ADMIN" ? (
                     <>
-                      {" "}
-                      — set them up in{" "}
+                      . Set them up in{" "}
                       <Link href={SETTINGS_ROUTES.reminders.href} className="underline">
                         {SETTINGS_ROUTES.household.label} → {SETTINGS_ROUTES.reminders.label}
                       </Link>
                       .
                     </>
                   ) : (
-                    " — ask an admin if you'd like them."
+                    ". Ask an admin if you'd like them."
                   )}
                 </span>
               )}

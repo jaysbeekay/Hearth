@@ -151,8 +151,8 @@ export default async function SpendPage({
 
       {hasUnconverted && (
         <p className="text-xs text-warning">
-          Some contracts are billed in a currency that couldn&apos;t be converted right now — totals
-          below may be incomplete until exchange rates are available.
+          Some contracts are billed in a currency that couldn&apos;t be converted right now, so
+          totals below may be incomplete until exchange rates are available.
         </p>
       )}
 

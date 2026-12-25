@@ -215,7 +215,7 @@ describe("Due rows follow the Due policy (#384)", () => {
       ["lease-soon", "due"],
       ["lease-ended-ended", "housekeeping"],
     ]);
-    expect(items[1].entry?.label).toBe("Lease ended — set the new lease end");
+    expect(items[1].entry?.label).toBe("Lease ended: set the new lease end");
   });
 
   it("a Tenancy's own Reminder thresholds set its due-soon window (#388)", () => {

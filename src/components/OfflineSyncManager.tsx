@@ -65,12 +65,12 @@ export function OfflineSyncManager() {
       } else {
         setSyncState("error");
         setMessage(
-          `${successCount} synced, ${failCount} failed — check your connection and try again.`,
+          `${successCount} synced, ${failCount} failed. Check your connection and try again.`,
         );
       }
     } catch {
       setSyncState("error");
-      setMessage("Sync failed — will retry when reconnected.");
+      setMessage("Sync failed. It will retry when you reconnect.");
     } finally {
       syncingRef.current = false;
       await refreshCount();
@@ -114,13 +114,13 @@ export function OfflineSyncManager() {
           const { bytes } = await getPendingFilesTotalSize();
           if (bytes > PENDING_FILES_WARN_BYTES) {
             showToast(
-              `${humanFileSize(bytes)} of files queued offline — sync soon to free up space on this device.`,
+              `${humanFileSize(bytes)} of files queued offline. Sync soon to free up space on this device.`,
               "info",
             );
           }
         })
         .catch(() => {});
-      showToast("Saved offline — will sync when reconnected.", "info");
+      showToast("Saved offline. It will sync when you reconnect.", "info");
     };
     window.addEventListener("offline-queued", onQueued);
     return () => window.removeEventListener("offline-queued", onQueued);

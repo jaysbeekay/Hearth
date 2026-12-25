@@ -163,7 +163,7 @@ async function claimOperation(userId: string, opId: string): Promise<ClaimResult
   return {
     ok: false,
     success: false,
-    error: "This change is already being synced elsewhere — try again shortly.",
+    error: "This change is already being synced elsewhere. Try again shortly.",
   };
 }
 
