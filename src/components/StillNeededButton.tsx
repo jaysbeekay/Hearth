@@ -4,6 +4,7 @@ import { useRef, useTransition } from "react";
 import { Check } from "lucide-react";
 import { showToast } from "@/components/Toast";
 import { markContractStillNeeded, undoContractStillNeeded } from "@/lib/actions/contracts";
+import type { CostReviewBefore } from "@/lib/commands/contracts";
 import { captureFocusOrigin, returnFocus } from "@/lib/focusReturn";
 import { buttonClass } from "@/lib/ui";
 
@@ -21,6 +22,25 @@ export function StillNeededButton({
   const [pending, startTransition] = useTransition();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
+  // A slip would put the question off by a whole interval, so the toast
+  // offers Undo, and offers it again if the Undo itself couldn't be sent.
+  function offerUndo(message: string, before: CostReviewBefore, variant: "success" | "error" = "success") {
+    showToast(message, variant, {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          try {
+            const undone = await undoContractStillNeeded(contractId, before);
+            if (undone?.error) showToast(undone.error, "error");
+            else showToast(undone?.success ?? "Cost review is due again.");
+          } catch {
+            offerUndo("Couldn't undo that. Check your connection and try again.", before, "error");
+          }
+        },
+      },
+    });
+  }
+
   function answer() {
     // Captured now: answering takes this button's row off the page.
     const origin = captureFocusOrigin(buttonRef.current);
@@ -32,20 +52,9 @@ export function StillNeededButton({
           return;
         }
         const before = result?.undo;
-        // A slip would put the question off by a whole interval, so the toast offers Undo.
-        showToast(result?.success ?? "Marked as still needed.", "success", {
-          action: before && {
-            label: "Undo",
-            onClick: async () => {
-              try {
-                const undone = await undoContractStillNeeded(contractId, before);
-                showToast(undone?.error ?? undone?.success ?? "Cost review is due again.", undone?.error ? "error" : "success");
-              } catch {
-                showToast("Couldn't undo that. Check your connection and try again.", "error");
-              }
-            },
-          },
-        });
+        const success = result?.success ?? "Marked as still needed.";
+        if (before) offerUndo(success, before);
+        else showToast(success);
         returnFocus(origin, { removed: true });
       } catch {
         showToast("Something went wrong. Please try again.", "error");

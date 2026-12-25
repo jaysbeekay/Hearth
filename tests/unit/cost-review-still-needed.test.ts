@@ -163,7 +163,7 @@ describe("undoContractStillNeededCommand", () => {
     const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
     expect(before).toEqual({ at: null, byId: null });
     expect((await entry())?.date).not.toBe(due?.date);
-    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before);
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before!);
     const after = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
     expect(after).toMatchObject({ lastCostReviewAt: null, lastCostReviewById: null, updatedAt: contract.updatedAt });
     expect(await entry()).toEqual(due);
@@ -175,7 +175,7 @@ describe("undoContractStillNeededCommand", () => {
     const contract = await gym({ lastCostReviewAt: day("2026-03-01"), lastCostReviewById: earlier.id });
     const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
     expect(before).toEqual({ at: "2026-03-01", byId: earlier.id });
-    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before);
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before!);
     expect(await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).toMatchObject({
       lastCostReviewAt: day("2026-03-01"),
       lastCostReviewById: earlier.id,
@@ -207,6 +207,60 @@ describe("undoContractStillNeededCommand", () => {
       lastCostReviewAt: day(TODAY),
       lastCostReviewById: actorId,
     });
+  });
+});
+
+describe("Still needed and its Undo beside other writes", () => {
+  // Runs `write` between a command's first read of the Contract and its write.
+  function between(write: () => Promise<unknown>) {
+    const find = vi.spyOn(db.prisma.contract, "findUnique");
+    find.mockImplementationOnce(((args: never) => {
+      const read = db.prisma.contract.findUnique(args);
+      return (read as unknown as Promise<unknown>).then(async (row) => {
+        await write();
+        return row;
+      });
+    }) as never);
+    return find;
+  }
+
+  it("an Undo doesn't overwrite another member's answer that landed in between", async () => {
+    const other = await createTestUser();
+    const contract = await gym();
+    const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    const find = between(() => markContractStillNeededCommand(contract.id, TODAY, other.id));
+    await expect(undoContractStillNeededCommand(contract.id, TODAY, actorId, before!)).rejects.toThrow(
+      "That review can't be undone any more.",
+    );
+    find.mockRestore();
+    expect(await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).toMatchObject({
+      lastCostReviewAt: day(TODAY),
+      lastCostReviewById: other.id,
+    });
+  });
+
+  it("a second answer in between is seen: the later one's Undo puts back the first, not nothing", async () => {
+    const other = await createTestUser();
+    const contract = await gym();
+    const find = between(() => markContractStillNeededCommand(contract.id, TODAY, other.id));
+    const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    find.mockRestore();
+    expect(before).toEqual({ at: TODAY, byId: other.id });
+  });
+
+  it("answering again the same day offers no Undo: there is nothing to put back", async () => {
+    const contract = await gym();
+    await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    expect(await markContractStillNeededCommand(contract.id, TODAY, actorId)).toBeNull();
+  });
+
+  it("an Undo brings back the Snooze that Still needed ended", async () => {
+    const contract = await gym();
+    await snoozeRecordCommand("contract", contract.id, "2026-11-20", TODAY, actorId);
+    const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before!);
+    const undone = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
+    expect(activeSnoozeUntil({ kind: "contract", ...undone }, TODAY)).toBe("2026-11-20");
   });
 });
 
@@ -255,7 +309,8 @@ describe("markContractStillNeeded (the action)", () => {
     const contract = await gym();
     signIn("MEMBER");
     const { undo } = await markContractStillNeeded(contract.id);
-    for (const bad of [null, { at: "soon", byId: null }, { at: 20261027, byId: null }]) {
+    const bads = [null, { at: "soon", byId: null }, { at: 20261027, byId: null }, { at: ["2026-03-01"], byId: null }, { at: "2026-02-30", byId: null }, { at: null, byId: "" }];
+    for (const bad of bads) {
       expect(await undoContractStillNeeded(contract.id, bad as never)).toEqual({ error: "That review can't be undone." });
     }
     expect(await undoContractStillNeeded("", undo!)).toEqual({ error: "Contract not found." });

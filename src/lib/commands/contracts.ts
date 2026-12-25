@@ -316,7 +316,7 @@ export async function markContractStillNeededCommand(
   id: string,
   today: CalendarDay,
   actorId: string,
-): Promise<CostReviewBefore> {
+): Promise<CostReviewBefore | null> {
   const before = await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
@@ -325,14 +325,20 @@ export async function markContractStillNeededCommand(
       }
       return contract;
     },
-    ({ updatedAt }) =>
+    // Still needed doesn't move updatedAt, so the last review is part of the
+    // condition too: someone else's answer in between is read again.
+    ({ updatedAt, lastCostReviewAt, lastCostReviewById }) =>
       prisma.contract.updateMany({
-        where: { id, updatedAt, deletedAt: null },
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt, lastCostReviewById },
         data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
       }),
   );
   revalidateContract(id);
-  revalidatePath("/calendar");  return { at: calendarDayOf(before.lastCostReviewAt), byId: before.lastCostReviewById };
+  revalidatePath("/calendar");
+  const at = calendarDayOf(before.lastCostReviewAt);
+  // Answered again the same day by the same member: nothing an Undo could put back.
+  if (at === today && before.lastCostReviewById === actorId) return null;
+  return { at, byId: before.lastCostReviewById };
 }
 
 /** A Contract's last Cost review as it was before a Still needed answer, for its Undo. */
@@ -344,7 +350,9 @@ export interface CostReviewBefore {
 /**
  * Takes back a Still needed answer (#243): puts the Contract's last Cost
  * review back to what it was. Only the member who answered can, and only on
- * the day they did, so it can't be used to rewrite an older review. A
+ * the day they did, so it can't touch an older review or someone else's
+ * answer. `before` comes back from the member's browser: it is their own
+ * same-day answer being replaced, by a day that isn't in the future. A
  * reviewer who has since been removed is left out.
  */
 export async function undoContractStillNeededCommand(
@@ -365,7 +373,7 @@ export async function undoContractStillNeededCommand(
     },
     ({ updatedAt }) =>
       prisma.contract.updateMany({
-        where: { id, updatedAt, deletedAt: null },
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
         data: {
           lastCostReviewAt: before.at == null ? null : dayToDate(before.at),
           lastCostReviewById: before.at == null ? null : (byId ?? null),

@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { getHouseholdToday } from "@/lib/appSettings";
 import {
   contractSchema,
+  costReviewBeforeSchema,
   contractPatchSchema,
   contractRenewalSchema,
   CONTRACT_STATUSES,
@@ -36,7 +37,6 @@ import {
   undoContractStillNeededCommand,
   type CostReviewBefore,
 } from "@/lib/commands/contracts";
-import { calendarDayOf } from "@/lib/duePolicy";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
@@ -423,7 +423,7 @@ export async function markContractStillNeeded(
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
   try {
     const undo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
-    return { success: "Marked as still needed.", undo };
+    return { success: "Marked as still needed.", ...(undo ? { undo } : {}) };
   } catch (error) {
     return commandError(error);
   }
@@ -434,11 +434,10 @@ export async function undoContractStillNeeded(contractId: string, before: CostRe
   const user = await requireUser();
   // A bound server action's arguments can still be tampered with.
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
-  const at = before?.at == null ? null : calendarDayOf(before.at);
-  const byId = typeof before?.byId === "string" ? before.byId : null;
-  if (before == null || (before.at != null && at == null)) return { error: "That review can't be undone." };
+  const parsed = costReviewBeforeSchema.safeParse(before);
+  if (!parsed.success) return { error: "That review can't be undone." };
   try {
-    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id, { at, byId });
+    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id, parsed.data);
   } catch (error) {
     return commandError(error);
   }

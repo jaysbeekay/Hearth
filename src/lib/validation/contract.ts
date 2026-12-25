@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarDayOf } from "@/lib/duePolicy";
 import { capAmounts } from "@/lib/validation/amounts";
 import { reminderDaysBeforeField } from "@/lib/validation/reminderThresholds";
 
@@ -99,3 +100,13 @@ export const contractRenewalSchema = z
   .refine(contractDatesInOrder, contractDateOrderIssue);
 
 export type ContractRenewalInput = z.infer<typeof contractRenewalSchema>;
+
+// #243 — a Contract's last Cost review before a Still needed answer, handed
+// back by the toast's Undo: a real calendar day (or none) and who reviewed.
+export const costReviewBeforeSchema = z.object({
+  at: z
+    .string()
+    .refine((day) => calendarDayOf(day) === day)
+    .nullable(),
+  byId: z.string().min(1).nullable(),
+});

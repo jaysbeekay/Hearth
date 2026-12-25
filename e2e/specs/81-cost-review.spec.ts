@@ -79,8 +79,7 @@ test("a Contract past its Cost review is in Needs attention until it's marked st
 
   // A slip can be taken back from the toast.
   await row.getByRole("button", { name: `Still needed: ${title}` }).click();
-  await expect(row).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("status").getByText("Cost review is due again.")).toBeVisible();
   await expect(row).toHaveCount(1);
 

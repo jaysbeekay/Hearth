@@ -268,7 +268,7 @@ export async function writeKeepingUpdatedAt<Row extends { updatedAt: Date }>(
   for (let attempt = 0; attempt < KEEP_UPDATED_AT_ATTEMPTS; attempt++) {
     const row = await read();
     const { count } = await write(row);
-    // The row as it was just before the write.
+    // The row the write was conditional on.
     if (count === 1) return row;
   }
   throw new RecordValidationError("This record was just changed by someone else. Please try again.");
