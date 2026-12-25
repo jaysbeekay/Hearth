@@ -14,6 +14,7 @@ export function ConfirmForm({
   confirmText,
   actionLabel = "Confirm",
   dismissLabel = "Cancel",
+  confirmVariant = "danger",
   children,
   className,
   ariaLabel,
@@ -31,6 +32,9 @@ export function ConfirmForm({
   actionLabel?: string;
   // #938 — the way out, where "Cancel" could be read as the action itself.
   dismissLabel?: string;
+  // #997: "primary" for an action that deletes or removes nothing (a
+  // Contract's status change), so its confirm button isn't red like a delete's.
+  confirmVariant?: "danger" | "primary";
   children: React.ReactNode;
   className?: string;
   ariaLabel?: string;
@@ -208,7 +212,7 @@ export function ConfirmForm({
                 setPending(false);
               }
             }}
-            className={buttonClass("danger")}
+            className={buttonClass(confirmVariant)}
           >
             {pending ? "Working…" : confirmLabel}
           </button>

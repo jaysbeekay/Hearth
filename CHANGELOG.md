@@ -119,6 +119,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   toast afterwards says "Contract cancelled." or "Contract reactivated.", not
   "Removed.", and stopping a property's tenancy tracking says "Stopped
   tracking tenancy.".
+- **Red confirm buttons only where something is deleted** (#997). Confirming
+  "Mark as active", "Mark as cancelled" or "Stop tracking tenancy" now uses
+  the normal primary button. Deletes and removes keep the red one.
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
