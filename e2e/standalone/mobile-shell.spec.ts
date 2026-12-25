@@ -3518,7 +3518,15 @@ const RUN_ELSEWHERE = [
   "currency-scan-cases.json",
   "billing-frequency-scan-cases.json",
 ];
-for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
+// #243 — the shell has no Cost review yet. Its port takes this file off the
+// list, and the test below fails if a Cost review reaches the shell first.
+const NOT_PORTED_YET = ["cost-review-cases.json"];
+test("the shell has no Cost review until its shared cases run here (#243)", async () => {
+  expect(readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8")).not.toMatch(/costReview/);
+});
+for (const file of readdirSync(fixturesDir).filter(
+  (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name) && !NOT_PORTED_YET.includes(name),
+)) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);

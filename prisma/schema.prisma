@@ -238,6 +238,7 @@ model User {
   updatedVehicles       Vehicle[]            @relation("VehicleUpdatedBy")
   updatedInventoryItems InventoryItem[]      @relation("InventoryItemUpdatedBy")
   snoozedContracts      Contract[]           @relation("ContractSnoozedBy")
+  costReviewedContracts Contract[]           @relation("ContractCostReviewedBy")
   snoozedProducts       Product[]            @relation("ProductSnoozedBy")
   snoozedVehicles       Vehicle[]            @relation("VehicleSnoozedBy")
   inboxDocuments        InboxDocument[]
@@ -369,6 +370,11 @@ model Contract {
   snoozedFor   String?
   snoozedById  String?
   snoozedBy    User?     @relation("ContractSnoozedBy", fields: [snoozedById], references: [id], onDelete: SetNull)
+  // #243 — the last Cost review (ADR 0005): the household day someone marked
+  // the Contract Still needed, and who. The next Cost review counts from it.
+  lastCostReviewAt   DateTime?
+  lastCostReviewById String?
+  lastCostReviewBy   User?     @relation("ContractCostReviewedBy", fields: [lastCostReviewById], references: [id], onDelete: SetNull)
 
   propertyId String?
   property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)

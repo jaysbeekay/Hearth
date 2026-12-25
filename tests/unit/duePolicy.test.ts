@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  addMonths,
+  costReviewDay,
   dueEntries,
   householdDay,
   isDue,
@@ -9,6 +11,7 @@ import {
   renderDueLabel,
   resolveTimeZone,
   serverTimeZone,
+  type DueContext,
   type DueEntry,
   type DueRecord,
 } from "@/lib/duePolicy";
@@ -54,6 +57,45 @@ describe("Due policy shared cases", () => {
     const states = new Set(fixture.cases.flatMap((c) => c.expected.map((e) => e.state)));
     expect([...kinds].sort()).toEqual(["contract", "tenancy", "vehicle", "warranty"]);
     expect([...states].sort()).toEqual(["due-soon", "ended", "lapsed", "later", "needs-new-end-date", "overdue"]);
+  });
+});
+
+// Cost review (ADR 0005, #243): the same shape, plus the household's setting.
+const costReviewFixture = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../fixtures/cost-review-cases.json"), "utf8"),
+) as {
+  defaults: Required<Pick<DueCase, "now" | "timezone" | "defaultReminderDays">> & { costReview: DueContext["costReview"] };
+  cases: (DueCase & { costReview?: DueContext["costReview"] })[];
+};
+
+describe("Cost review shared cases", () => {
+  it.each(costReviewFixture.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    const { now, timezone, defaultReminderDays, costReview } = { ...costReviewFixture.defaults, ...c };
+    const today = householdDay(new Date(now), timezone);
+    const entries = dueEntries(c.record, { today, defaultReminderDays, costReview });
+    expect(entries.map(plain)).toEqual(c.expected);
+    for (const entry of entries) expect(renderDueLabel(entry.labelParts)).toBe(entry.label);
+  });
+
+  it("is off unless the context carries the household's setting", () => {
+    const record = costReviewFixture.cases[0].record;
+    expect(dueEntries(record, { today: "2026-10-24", defaultReminderDays: "30,14,7,1" })).toEqual([]);
+  });
+
+  it("ignores a setting that can't be used", () => {
+    const record = costReviewFixture.cases[0].record as Extract<DueRecord, { kind: "contract" }>;
+    expect(costReviewDay(record, { costReview: { intervalMonths: 1.5, since: "2026-01-01" } })).toBeNull();
+    // No usable switch-on day: it still counts from the Contract's own start.
+    expect(costReviewDay(record, { costReview: { intervalMonths: 6, since: "not a date" } })).toBe("2025-09-10");
+    expect(costReviewDay({ ...record, startDate: null, createdAt: null }, { costReview: { intervalMonths: 6, since: null } })).toBeNull();
+  });
+
+  it("addMonths keeps the day of the month, or takes the month's last day", () => {
+    expect(addMonths("2026-01-15", 6)).toBe("2026-07-15");
+    expect(addMonths("2026-08-31", 6)).toBe("2027-02-28");
+    expect(addMonths("2027-08-31", 6)).toBe("2028-02-29");
+    expect(addMonths("2026-11-30", 3)).toBe("2027-02-28");
+    expect(addMonths("2026-12-31", 12)).toBe("2027-12-31");
   });
 });
 

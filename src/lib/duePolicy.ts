@@ -30,6 +30,8 @@
 //   including lowercase spellings, is treated as MANUAL_RENEWAL.
 // - Reminder thresholds and notice periods must be whole days; anything
 //   else is unusable and ignored.
+// - A Contract's `createdAt` and `lastCostReviewAt` are read like any other
+//   date, as their UTC date.
 
 import { isValidTimeZone, isoDay, resolveTimeZone, shortMonthName, zonedDayParts } from "@/lib/dateParts";
 import { parseThresholds } from "@/lib/notifications/thresholds";
@@ -45,7 +47,7 @@ export type DueState = "later" | "due-soon" | "overdue" | "ended" | "lapsed" | "
 
 export type VehicleDueField = "regoExpiry" | "insuranceExpiry" | "nextServiceDue";
 
-export type DueField = "noticeDeadline" | "endDate" | "warrantyEndDate" | VehicleDueField | "leaseEnd";
+export type DueField = "noticeDeadline" | "endDate" | "costReview" | "warrantyEndDate" | VehicleDueField | "leaseEnd";
 
 export interface DueEntry {
   field: DueField;
@@ -82,13 +84,14 @@ export type DueLabel =
         | "insuranceDue"
         | "serviceDue"
         | "leaseEnds"
+        | "costReview"
         | "ended"
         | "lapsed";
       date: CalendarDay;
       /** The household's today: for "today", and for leaving out the current year. */
       today: CalendarDay;
     }
-  | { key: "expiredAgo" | "regoExpiredAgo" | "insuranceExpiredAgo" | "serviceOverdue"; days: number }
+  | { key: "expiredAgo" | "regoExpiredAgo" | "insuranceExpiredAgo" | "serviceOverdue" | "costReviewOverdue"; days: number }
   | { key: "needsNewEndDate" | "leaseEnded" };
 
 export type DueRecord =
@@ -99,6 +102,15 @@ export type DueRecord =
       renewalType: string;
       status: string;
       reminderDaysBefore?: string | null;
+      /**
+       * What a Cost review (ADR 0005) reads. A Contract with no cost has
+       * none; one never reviewed counts from its start date, else the day it
+       * was added.
+       */
+      cost?: number | null;
+      startDate?: DateInput;
+      createdAt?: DateInput;
+      lastCostReviewAt?: DateInput;
     }
   | { kind: "warranty"; warrantyEndDate: DateInput; reminderDaysBefore?: string | null }
   | {
@@ -148,6 +160,12 @@ export interface DueContext {
   today: CalendarDay;
   /** The household default Reminder thresholds, as `getReminderConfig().defaultDays`. */
   defaultReminderDays: string;
+  /**
+   * The household's Cost review setting (ADR 0005): how many months apart,
+   * and the day Cost reviews were switched on. Left out or null, they are
+   * off and no Contract has one.
+   */
+  costReview?: { intervalMonths: number; since: DateInput } | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -226,6 +244,16 @@ export function addDays(day: CalendarDay, days: number): CalendarDay {
   return dayOf((dayNumber(day) + days) * DAY_MS) ?? day;
 }
 
+/** The same day of the month `months` later, or that month's last day when it is shorter (31 Aug + 6 = 28 Feb). */
+export function addMonths(day: CalendarDay, months: number): CalendarDay {
+  const [y, m, d] = day.split("-").map(Number);
+  const first = new Date(utcMidnight(y, m, 1));
+  first.setUTCMonth(first.getUTCMonth() + months);
+  // Day 0 of the following month is this month's last day.
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return dayOf(first.getTime() + (Math.min(d, lastDay) - 1) * DAY_MS) ?? day;
+}
+
 /** Days from `from` to `to` (negative when `to` is earlier). */
 export function daysBetween(from: CalendarDay, to: CalendarDay): number {
   return dayNumber(to) - dayNumber(from);
@@ -273,6 +301,8 @@ function upcomingVerb(key: DatedLabelKey): string {
       return "Service due";
     case "leaseEnds":
       return "Lease ends";
+    case "costReview":
+      return "Cost review";
     case "ended":
       return "Ended";
     case "lapsed":
@@ -295,6 +325,8 @@ export function renderDueLabel(label: DueLabel, format: DueLabelFormat = PLAIN_D
       return `Insurance expired ${ago(label.days)}`;
     case "serviceOverdue":
       return `Service overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
+    case "costReviewOverdue":
+      return `Cost review overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
     case "needsNewEndDate":
       return "Needs new end date";
     case "leaseEnded":
@@ -368,7 +400,42 @@ function upcoming(
   return makeEntry(field, date, daysLeft, daysLeft <= window ? "due-soon" : "later", { key, date, today });
 }
 
-function contractEntries(record: Extract<DueRecord, { kind: "contract" }>, ctx: DueContext): DueEntry[] {
+type ContractDueRecord = Extract<DueRecord, { kind: "contract" }>;
+
+/**
+ * The day a Contract's Cost review falls on (ADR 0005), or null when it has
+ * none. It has one when Cost reviews are on and it is not Cancelled,
+ * auto-renews, has a cost and has no notice deadline, which already asks the
+ * same question. The day is the household's interval after its last Cost
+ * review or, never reviewed, its start date (else the day it was added).
+ * It never counts from before the day Cost reviews were switched on, so
+ * switching them on doesn't make every old Contract Overdue. Its end date
+ * plays no part, so renewing doesn't move it.
+ */
+export function costReviewDay(record: ContractDueRecord, ctx: Pick<DueContext, "costReview">): CalendarDay | null {
+  const setting = ctx.costReview;
+  if (!setting || !Number.isInteger(setting.intervalMonths) || setting.intervalMonths < 1) return null;
+  if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return null;
+  if (typeof record.cost !== "number" || !(record.cost > 0)) return null;
+  if (noticeDeadline(record)) return null;
+  const last = toDay(record.lastCostReviewAt) ?? toDay(record.startDate) ?? toDay(record.createdAt);
+  const from = [last, toDay(setting.since)].filter((day) => day != null).sort().at(-1);
+  return from ? addMonths(from, setting.intervalMonths) : null;
+}
+
+function contractEntries(record: ContractDueRecord, ctx: DueContext): DueEntry[] {
+  const entries = contractDateEntries(record, ctx);
+  const review = costReviewDay(record, ctx);
+  if (!review) return entries;
+  const daysLeft = daysBetween(ctx.today, review);
+  // Once its day passes it is Overdue until someone answers it.
+  if (daysLeft < 0) return [...entries, makeEntry("costReview", review, daysLeft, "overdue", { key: "costReviewOverdue", days: -daysLeft })];
+  const window = dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays);
+  return [...entries, upcoming("costReview", review, daysLeft, window, "costReview", ctx.today)];
+}
+
+// The notice deadline or the end date: only ever one of them.
+function contractDateEntries(record: ContractDueRecord, ctx: DueContext): DueEntry[] {
   // Enum values match exactly: see the input contract at the top.
   if (record.status === "CANCELLED") return [];
   const end = toDay(record.endDate);
