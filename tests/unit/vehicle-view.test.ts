@@ -157,6 +157,41 @@ describe("vehicleView", () => {
     expect(view?.reminderCards[0].health).toMatchObject({ enabled: false, snoozedUntil: day("2027-01-03") });
   });
 
+  it("keeps the Snooze, so it can be ended, after a Contract takes over the only date", async () => {
+    const dates = { regoExpiry: day("2027-01-05"), insuranceExpiry: null, nextServiceDue: null };
+    const v = await vehicle({ ...dates, snoozedUntil: day("2027-01-03"), snoozedFor: snoozeKey({ kind: "vehicle", ...dates }) });
+    await contract({ category: "REGISTRATION", vehicleId: v.id, endDate: day("2027-06-30") });
+    const view = await vehicleView(v.id, { context });
+    expect(view?.entries).toEqual([]);
+    expect(view?.reminderCards).toEqual([]);
+    expect(view?.snooze).toEqual({ until: "2027-01-03", byName: null });
+  });
+
+  it("gives a Vehicle with no dates and no Snooze nothing to Snooze", async () => {
+    const v = await vehicle();
+    expect((await vehicleView(v.id, { context }))?.snooze).toBeNull();
+  });
+
+  it("reads each card's history from its own date's log rows", async () => {
+    const v = await vehicle({ regoExpiry: day("2027-01-20"), insuranceExpiry: day("2027-01-25") });
+    await db.prisma.notificationLog.create({
+      data: {
+        ownerType: "VEHICLE",
+        ownerId: v.id,
+        field: "insuranceExpiry",
+        channel: "EMAIL",
+        thresholdDays: 30,
+        dueDate: day("2027-01-25"),
+        status: "SENT",
+      },
+    });
+    const view = await vehicleView(v.id, { context });
+    expect(view?.reminderCards.map((c) => [c.field, c.health.lastSent?.thresholdDays ?? null])).toEqual([
+      ["regoExpiry", null],
+      ["insuranceExpiry", 30],
+    ]);
+  });
+
   it("returns null for a Vehicle that doesn't exist or is in Trash", async () => {
     const trashed = await vehicle({ deletedAt: new Date() });
     await expect(vehicleView("no-such-id", { context })).resolves.toBeNull();

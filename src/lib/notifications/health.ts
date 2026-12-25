@@ -1,4 +1,4 @@
-import { getReminderConfig, getHouseholdToday } from "@/lib/appSettings";
+import { getDueContext } from "@/lib/appSettings";
 import { activeChannels, channelList, memberReach, type MemberReminderState } from "@/lib/notifications/channels";
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import {
@@ -127,15 +127,14 @@ async function loadContext(
   // The caller's Due context when it has already loaded one (#675), so a page loads it once.
   given?: DueContext,
 ): Promise<{ ctx: DueContext; channels: Channels; reach: Awaited<ReturnType<typeof memberReach>> }> {
-  const [{ defaultDays }, today, active] = await Promise.all([
-    given ? { defaultDays: given.defaultReminderDays } : getReminderConfig(),
-    given ? given.today : getHouseholdToday(),
+  const [ctx, active] = await Promise.all([
+    given ?? getDueContext(),
     // The channels the scheduler will really send on (#387 review).
     activeChannels(),
   ]);
   const { email, ntfy, webhook, push } = active;
   return {
-    ctx: given ?? { today, defaultReminderDays: defaultDays },
+    ctx,
     channels: { email, ntfy, webhook, push },
     reach: await memberReach(active, userId),
   };

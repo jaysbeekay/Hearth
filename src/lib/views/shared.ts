@@ -34,16 +34,20 @@ export interface SnoozeState {
 }
 
 /**
- * A record's Snooze, for its banner. Null when it has nothing that could be
- * Snoozed: no Due entry (an Archived Vehicle, a Cancelled Contract).
+ * A record's Snooze, for its banner. Null when there is nothing to Snooze
+ * and no Snooze to end: the record has no Due entry (an Archived Vehicle, a
+ * Cancelled Contract) and isn't Snoozed. A Snooze that is still running is
+ * always returned, so the banner can end it even when a Contract has since
+ * taken over every date.
  */
 export function snoozeState(
   loaded: LoadedDueRecord,
   context: DueContext,
   snoozedBy: { name: string } | null,
 ): SnoozeState | null {
-  if (loaded.entries.length === 0) return null;
-  return { until: activeSnoozeUntil(loaded.record, context.today), byName: snoozedBy?.name ?? null };
+  const until = activeSnoozeUntil(loaded.record, context.today);
+  if (!until && loaded.entries.length === 0) return null;
+  return { until, byName: snoozedBy?.name ?? null };
 }
 
 export interface ReminderCard<F extends DueField = DueField> {
@@ -62,7 +66,7 @@ const VEHICLE_CARD_ORDER: readonly VehicleDueField[] = ["regoExpiry", "insurance
  * keeps its card, and the card's health says why nothing is going out.
  *
  * A Vehicle has a card per date, in a fixed order. Every other record has
- * one card, for its most pressing entry.
+ * one card for the whole record, named after its most pressing Due entry.
  */
 export function reminderCards(
   loaded: Extract<LoadedDueRecord, { kind: "vehicle" }>,
