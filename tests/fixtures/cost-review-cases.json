@@ -1,6 +1,6 @@
 {
   "$comment": "Shared Cost review cases (ADR 0005, #243). Run by tests/unit/duePolicy.test.ts against src/lib/duePolicy.ts. Each case: work out today as the calendar day `now` falls on in `timezone`, then dueEntries(record, { today, defaultReminderDays, costReview }) must equal `expected` exactly, in order (soonest first). Fields a case leaves out come from `defaults`; `costReview: null` means Cost reviews are off. The standalone shell has no Cost review yet; these run there once it is ported (e2e/standalone/mobile-shell.spec.ts, NOT_PORTED_YET).",
-  "$inputs": "As due-policy-cases.json. A Contract in Trash never reaches the policy, and one that Needs review has its Reminders held by the Reminder plan, as for every Due entry.",
+  "$inputs": "As due-policy-cases.json. A Contract in Trash never reaches the policy, and one that Needs review has its Reminders held by the Reminder plan, as for every Due entry. `createdAt` is a moment: its day is the one it falls on in `costReview.timeZone` (UTC when left out).",
   "shell": "dueEntries",
   "defaults": {
     "now": "2026-10-24T02:00:00.000Z",
@@ -85,6 +85,59 @@
       ]
     },
     {
+      "name": "the day it was added is the household's: just after midnight in Johannesburg, still the day before in UTC",
+      "costReview": {
+        "intervalMonths": 6,
+        "since": "2026-01-01",
+        "timeZone": "Africa/Johannesburg"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T22:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-21",
+          "daysLeft": 58,
+          "state": "later",
+          "label": "Cost review 21 Dec"
+        }
+      ]
+    },
+    {
+      "name": "with no zone given, the day it was added is its UTC date",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T22:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-20",
+          "daysLeft": 57,
+          "state": "later",
+          "label": "Cost review 20 Dec"
+        }
+      ]
+    },
+    {
       "name": "a start date wins over the day it was added",
       "record": {
         "kind": "contract",
@@ -133,7 +186,7 @@
       ]
     },
     {
-      "name": "reviewed before Cost reviews were switched on again: counts from the switch-on day",
+      "name": "reviewed before Cost reviews were switched on again: still counts from the last Cost review",
       "costReview": {
         "intervalMonths": 6,
         "since": "2026-06-01"
@@ -153,10 +206,10 @@
       "expected": [
         {
           "field": "costReview",
-          "date": "2026-12-01",
-          "daysLeft": 38,
-          "state": "later",
-          "label": "Cost review 1 Dec"
+          "date": "2026-06-01",
+          "daysLeft": -145,
+          "state": "overdue",
+          "label": "Cost review overdue by 145 days"
         }
       ]
     },
