@@ -231,7 +231,8 @@ button {
 .secondary,
 .link-button,
 .chip,
-.icon-button,
+.back-button,
+.file-picker-button,
 .subtle-button,
 .inline-copy {
   background: transparent;
@@ -248,8 +249,69 @@ a.link-button {
   text-decoration: underline;
 }
 
-.secondary {
+.secondary,
+.file-picker-button {
   border: 1px solid var(--border-control);
+}
+
+/* #950 — every control shows it is being pressed, in place of the browser's
+   grey tap flash. */
+button,
+a.link-button,
+.file-field {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):active,
+a.link-button:active,
+.file-field:active .file-picker-button {
+  opacity: 0.6;
+}
+
+/* #950 — the browser's file control, drawn as a button with the chosen file's
+   name beside it (fileField in app.js). The control itself lies unseen under
+   the button, so the form's own "choose a file" message points at it. */
+.file-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.file-field input {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.file-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+}
+
+.file-picker-button {
+  flex: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.file-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-field input:focus-visible + .file-picker .file-picker-button {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* #630, the web app's Buttons rule (src/lib/ui.ts, #411): at most one primary
@@ -308,8 +370,7 @@ button:disabled {
   position: sticky;
   z-index: 2;
   top: 0;
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  display: flex;
   align-items: center;
   gap: 8px;
   padding: max(12px, env(safe-area-inset-top)) 16px 12px;
@@ -322,19 +383,59 @@ button:disabled {
   font-size: 20px;
 }
 
-.icon-button {
-  width: 44px;
+/* The title keeps the header's height on a screen with no Back. */
+.mobile-header > div {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
   min-height: 44px;
-  padding: 0;
-  border: 1px solid var(--border-control);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 22px;
 }
 
-.icon-button.is-hidden {
-  visibility: hidden;
-  pointer-events: none;
+/* #950 — Back as each platform draws it: a chevron and the word on iOS, an
+   arrow alone on Android (app.js sets data-platform). */
+.back-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: -8px;
+  padding: 0 6px 0 0;
+  font-size: 17px;
+}
+
+.back-button svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.back-button .back-arrow,
+[data-platform="android"] .back-button .back-chevron,
+[data-platform="android"] .back-button span {
+  display: none;
+}
+
+[data-platform="android"] .back-button {
+  justify-content: center;
+  margin-left: -10px;
+  padding: 0;
+  color: var(--foreground);
+}
+
+[data-platform="android"] .back-button .back-arrow {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.back-button.is-hidden {
+  display: none;
 }
 
 .mobile-view {
@@ -560,6 +661,13 @@ button:disabled {
 
 .list .empty {
   margin-top: 10px;
+}
+
+/* #950 — a pressed row dims its background, as a list row does on a phone. */
+.list .record-card:not(:disabled):active,
+.record-card:not(:disabled):active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--foreground) 8%, var(--surface));
 }
 
 .record-card {

@@ -26,6 +26,12 @@ const Intents = Plugins.Intents;
 const AppLifecycle = Plugins.App;
 // ios/App/App/AppLockPlugin.swift and its Android counterpart (#841).
 const AppLock = Plugins.AppLock;
+// #950: native confirmations and haptics. Absent outside the native apps.
+const Dialog = Plugins.Dialog;
+const ActionSheet = Plugins.ActionSheet;
+const Haptics = Plugins.Haptics;
+// style.css draws the Back button as each platform does.
+document.documentElement.dataset.platform = Capacitor?.getPlatform?.() ?? "web";
 
 // RevenueCat public SDK keys — safe to embed client-side (same class of key
 // as a Stripe publishable key), but these are placeholders until a
@@ -480,7 +486,6 @@ const paywallStatus = $("paywall-status");
 const mobileView = $("mobile-view");
 const viewTitle = $("view-title");
 const backButton = $("back-button");
-const switchModeButton = $("switch-mode-button");
 
 const state = {
   route: "dashboard",
@@ -632,6 +637,48 @@ const STATUS_MS = 3600;
 const UNDO_STATUS_MS = 10000;
 
 // `action` ({ run }) puts an Undo button on the toast.
+// #950: a native confirmation. On iOS a delete is an action sheet with the
+// destructive choice marked. Android's sheet shows neither the message nor the
+// style, so it gets a dialog there, as does a confirmation that deletes
+// nothing. Outside the native apps it is the browser's own confirm.
+async function confirmAction({ title, message = "", confirmLabel, destructive = false }) {
+  if (destructive && ActionSheet && Capacitor.getPlatform() === "ios") {
+    const { index, canceled } = await ActionSheet.showActions({
+      title,
+      message,
+      options: [
+        { title: confirmLabel, style: "DESTRUCTIVE" },
+        { title: "Cancel", style: "CANCEL" },
+      ],
+    });
+    return index === 0 && !canceled;
+  }
+  if (Dialog) {
+    // A dialog needs a message, so a question with nothing to add is the message.
+    const text = message ? { title, message } : { message: title };
+    const { value } = await Dialog.confirm({ ...text, okButtonTitle: confirmLabel, cancelButtonTitle: "Cancel" });
+    return value === true;
+  }
+  return window.confirm(message ? `${title} ${message}` : title);
+}
+
+// #950: a tap the hand can feel when a save or delete has gone through. The
+// work is already done, so a phone that can't play it changes nothing.
+function hapticSuccess() {
+  Haptics?.notification({ type: "SUCCESS" }).catch(() => undefined);
+}
+
+// #950: the browser's file control stays in the page, for the form, its label
+// and screen readers, but is drawn as a button with the chosen file's name.
+function fileField(label, attributes) {
+  return `<label class="file-field">${label}<input name="file" type="file" ${attributes}/><span class="file-picker" aria-hidden="true"><span class="file-picker-button">Choose file</span><span class="file-picker-name" data-file-name>No file chosen</span></span></label>`;
+}
+
+document.addEventListener("change", (event) => {
+  const name = event.target.closest?.(".file-field")?.querySelector("[data-file-name]");
+  if (name) name.textContent = event.target.files?.[0]?.name ?? "No file chosen";
+});
+
 function showStandaloneStatus(message, ok = false, action = null) {
   // It can name a record, so it waits until Hearth is unlocked (#934).
   if (appLocked) {
@@ -2145,7 +2192,7 @@ function withTimeout(promise, ms, message) {
 }
 
 function documentFileInput(required = false) {
-  const input = `<label>Document file<input name="file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}/></label>`;
+  const input = fileField("Document file", `accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp,image/heic" ${required ? "required " : ""}`);
   if (!HearthScan || !scannerAvailable) return input;
   return `${input}
       <button type="button" class="secondary" data-scan-document>Scan with camera</button>
@@ -4469,7 +4516,13 @@ async function deleteLegacyPlaintextBackups() {
   const names = await listLegacyPlaintextBackups();
   if (names.length === 0) return;
   const label = `${names.length} unencrypted backup${names.length === 1 ? "" : "s"}`;
-  if (!window.confirm(`Delete ${label} from an older version of Hearth? Make sure you have exported an encrypted backup first.`)) return;
+  const confirmed = await confirmAction({
+    title: `Delete ${label} from an older version of Hearth?`,
+    message: "Make sure you have exported an encrypted backup first.",
+    confirmLabel: "Delete",
+    destructive: true,
+  });
+  if (!confirmed) return;
   let failed = 0;
   for (const name of names) {
     await Filesystem.deleteFile({ directory: LEGACY_BACKUP_DIRECTORY, path: `${BACKUP_ROOT}/${name}` }).catch(() => {
@@ -4478,6 +4531,7 @@ async function deleteLegacyPlaintextBackups() {
   }
   state.legacyPlaintextBackups = await listLegacyPlaintextBackups();
   showStandaloneStatus(failed === 0 ? `Deleted ${label}.` : `${failed} of ${names.length} could not be deleted. Try again.`, failed === 0);
+  if (failed === 0) hapticSuccess();
 }
 
 async function dismissLegacyBackupNotice() {
@@ -4922,7 +4976,12 @@ async function unreadableRestoreJournalPending() {
 async function clearUnreadableRestoreJournal() {
   await withExclusiveDb(async () => {
     if (!(await unreadableRestoreJournalPending())) return;
-    if (!window.confirm("Clear the unfinished restore? The document files it set aside are kept in Hearth's storage, and restoring works again.")) return;
+    const confirmed = await confirmAction({
+      title: "Clear the unfinished restore?",
+      message: "The document files it set aside are kept in Hearth's storage, and restoring works again.",
+      confirmLabel: "Clear",
+    });
+    if (!confirmed) return;
     const keptPath = `${RESTORE_ASIDE_ROOT}-kept-${Date.now()}`;
     if ((await countFilesUnder(RESTORE_ASIDE_ROOT)) > 0) {
       await Filesystem.rename({ directory: FILE_DIRECTORY, from: RESTORE_ASIDE_ROOT, to: keptPath });
@@ -5115,7 +5174,7 @@ function renderBackupSettings() {
       <h2>Restore from a file</h2>
       <p class="muted">Choose a .hearthbackup file (or an older Hearth JSON backup) from Files, iCloud Drive or Google Drive.</p>
       <form data-import-standalone-backup-form class="field-grid">
-        <label>Backup file<input name="file" type="file" required /></label>
+        ${fileField("Backup file", "required ")}
         <label>Backup password<input name="password" type="password" autocomplete="current-password" /></label>
         ${renderRestoreModeFields()}
         <button type="submit" class="secondary">Restore backup</button>
@@ -5606,7 +5665,7 @@ function renderTradeCsvImportSection(portfolioId) {
       </div>
       <p class="muted">Import CommSec, SelfWealth, Stake or generic CSV files with Date, Ticker, Type, Units, Price, Fees and Currency columns.</p>
       <form data-import-trades-portfolio-id="${escapeAttr(portfolioId)}" class="field-grid">
-        <label>CSV file<input name="file" type="file" accept=".csv,text/csv" required /></label>
+        ${fileField("CSV file", 'accept=".csv,text/csv" required ')}
         <button type="submit" class="secondary">Import CSV trades</button>
       </form>
     </section>
@@ -6610,6 +6669,7 @@ async function saveForm(form) {
   state.route = state.backTo ?? (["vehicleItems", "homeItems", "rentalAgreements", "rentalStatements", "tripSegments", "holdings", "trades"].includes(type) ? "detail" : "records");
   state.form = null;
   showStandaloneStatus("Saved.", true);
+  hapticSuccess();
   await render();
 }
 
@@ -7319,7 +7379,12 @@ async function maybeStoreFormFile(form, ownerType, id) {
 async function deleteRecord(type, id) {
   const row = getRecord(type, id);
   if (!row) return;
-  const confirmed = window.confirm(`Delete "${recordTitle(type, row)}"? Its documents are kept for ${TRASH_RETENTION_DAYS} days, then their files are deleted.`);
+  const confirmed = await confirmAction({
+    title: `Delete "${recordTitle(type, row)}"?`,
+    message: `Its documents are kept for ${TRASH_RETENTION_DAYS} days, then their files are deleted.`,
+    confirmLabel: "Delete",
+    destructive: true,
+  });
   if (!confirmed) return;
   await softDeleteRecord(type, id);
   if (state.localRemindersEnabled && REMINDER_RECORD_TYPES.includes(type)) {
@@ -7328,6 +7393,7 @@ async function deleteRecord(type, id) {
   state.route = "records";
   state.detail = null;
   showStandaloneStatus("Deleted.", true);
+  hapticSuccess();
   await render();
 }
 
@@ -7421,6 +7487,7 @@ async function deleteDocument(id) {
   await trashDocument(id);
   await syncDocumentHeads(doc.owner_type, doc.owner_id);
   showStandaloneStatus(`"${doc.filename}" deleted.`, true, { run: () => restoreDocument(id) });
+  hapticSuccess();
   await render();
 }
 
@@ -7492,7 +7559,13 @@ async function purgeTrashedDocument(id) {
       await showStaleTrashRow();
       return;
     }
-    if (!window.confirm(`Permanently delete "${doc.filename}"? This is the only copy of it on this phone. Its file is removed and it can't be undone.`)) return;
+    const confirmed = await confirmAction({
+      title: `Permanently delete "${doc.filename}"?`,
+      message: "This is the only copy of it on this phone. Its file is removed and it can't be undone.",
+      confirmLabel: "Delete permanently",
+      destructive: true,
+    });
+    if (!confirmed) return;
     // The same purge the 30-day cleanup uses: file and row together, chain relinked.
     if (!(await purgeDocument(id))) {
       await showStaleTrashRow();
@@ -7501,6 +7574,7 @@ async function purgeTrashedDocument(id) {
     await syncDocumentHeads(doc.owner_type, doc.owner_id);
     hideStandaloneStatus();
     showStandaloneStatus("Deleted permanently.", true);
+    hapticSuccess();
     await render();
   } finally {
     setTrashBusy(false);
@@ -7648,7 +7722,7 @@ async function purgeExpiredTrashedDocuments() {
 async function deleteInboxDocument(id, rerender = true) {
   const doc = cache.inboxDocuments.find((item) => item.id === id);
   if (!doc) return;
-  const confirmed = !rerender || window.confirm(`Delete "${doc.filename}" from inbox?`);
+  const confirmed = !rerender || (await confirmAction({ title: `Delete "${doc.filename}" from inbox?`, confirmLabel: "Delete", destructive: true }));
   if (!confirmed) return;
   // Re-checked at the gate, with the file delete and the row update as one
   // step: the entry must still be live, and a file a document now points at
@@ -7662,6 +7736,7 @@ async function deleteInboxDocument(id, rerender = true) {
   });
   if (rerender) {
     showStandaloneStatus("Inbox document deleted.", true);
+    hapticSuccess();
     await render();
   }
 }
@@ -7735,7 +7810,10 @@ async function saveDefaultReminderDays(form) {
       showStandaloneStatus(`Default saved, but reminders could not be rescheduled: ${error?.message || "unknown error"}`);
     });
   }
-  if (rescheduled) showStandaloneStatus("Default reminder thresholds saved.", true);
+  if (rescheduled) {
+    showStandaloneStatus("Default reminder thresholds saved.", true);
+    hapticSuccess();
+  }
   await render();
 }
 
@@ -7748,6 +7826,7 @@ async function saveLocalProfile(form) {
     ["local", displayName, currency, "local", now, now, "local"],
   );
   showStandaloneStatus("Local profile saved.", true);
+  hapticSuccess();
   await render();
 }
 
@@ -8204,14 +8283,11 @@ $("paywall-restore-button").addEventListener("click", (event) =>
   }),
 );
 
-switchModeButton.addEventListener("click", async () => {
-  await prefRemove(MODE_KEY);
-  state.route = "dashboard";
-  show("mode");
-  await clearDueSummary();
-});
-
 backButton.addEventListener("click", goBack);
+
+// #950: WebKit only applies :active to a touched element when the page
+// listens for touches.
+document.addEventListener("touchstart", () => undefined, { passive: true });
 
 async function backToModeScreen() {
   await prefRemove(MODE_KEY);

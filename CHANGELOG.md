@@ -37,6 +37,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **Phone app: controls that look and feel like the phone's own** (#950). In
+  standalone mode, Back is a drawn chevron with its label on iPhone and an
+  arrow on Android, in place of typed characters in boxes. Switch mode has
+  left the header of every screen and is in Settings and Help, where it
+  already was. Choosing a file is a Choose file button with the file's name
+  beside it. A delete asks in the phone's own sheet on iPhone, with Delete
+  marked in red, and in the phone's own dialog on Android. Buttons, tabs and
+  rows show when they are pressed, and a save or delete that went through
+  gives a short tap. The apps now include Capacitor's Dialog, Action Sheet
+  and Haptics plugins.
+
 - **Phone app: the dashboard leads with what is due, and lists are rows (#949).** The standalone dashboard opens on the Needs attention list instead of a grid of count tiles. The counts are one line under it, the money figures are plain rows, and a "missing key details" row shows only when there is something to fix. Lists are full-width rows with dividers, and only an Overdue or Due soon row keeps its card. A list no longer repeats the record types above its filters: reach them from the tab bar and More, which stays marked while you are in a module. Filter chips are lighter pills, and the link beside the dashboard heading now opens Upcoming.
 
 - **Plainer sentences in the web app** (#946, part 1). Sentences that used an
