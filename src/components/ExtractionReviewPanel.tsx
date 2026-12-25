@@ -55,9 +55,11 @@ function inputTypeFor(fieldName: string): string {
   return "text";
 }
 
+const BILLING_LABEL_MAP = new Map<string, string>(Object.entries(BILLING_LABELS));
+
 /** What a read-only member sees: a billing frequency by its name, not its code. */
 function displayValue({ fieldName, currentValue }: ReviewFieldSpec): string {
-  if (fieldName === "billingFrequency") return BILLING_LABELS[currentValue] ?? currentValue;
+  if (fieldName === "billingFrequency") return BILLING_LABEL_MAP.get(currentValue) ?? currentValue;
   return currentValue;
 }
 
