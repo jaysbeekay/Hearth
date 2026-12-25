@@ -24,6 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   purchase date, Hearth offers the end date it gives, and fills it in only
   when you take it; without one, it says a purchase date is needed. The length
   is only a calculator and isn't saved. A scanned length still fills it in.
+  The phone app's on-device mode has the same field on its warranty form.
 
 ### Changed
 

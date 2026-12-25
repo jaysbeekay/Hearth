@@ -1,0 +1,21 @@
+{
+  "$comment": "Run by both suites, against src (tests/unit/sharedRuleCases.test.ts) and the standalone app (e2e/standalone/mobile-shell.spec.ts). Expected: the warranty end date a typed length gives from the purchase date, or null (#941).",
+  "shell": "warrantyLengthEnd",
+  "defaults": {"now": "2026-10-24T02:00:00.000Z", "timezone": "UTC", "defaultReminderDays": "30,14,7,1"},
+  "cases": [
+    {"name": "two years", "input": {"purchaseDate": "2026-11-14", "months": "24"}, "expected": "2028-11-14"},
+    {"name": "spaces around the number", "input": {"purchaseDate": "2026-11-14", "months": " 6 "}, "expected": "2027-05-14"},
+    {"name": "ends on the last day of a shorter month", "input": {"purchaseDate": "2026-08-31", "months": "18"}, "expected": "2028-02-29"},
+    {"name": "a leap day in a common year", "input": {"purchaseDate": "2028-02-29", "months": "12"}, "expected": "2029-02-28"},
+    {"name": "across a year end", "input": {"purchaseDate": "2026-12-31", "months": "1"}, "expected": "2027-01-31"},
+    {"name": "the longest length", "input": {"purchaseDate": "2026-01-15", "months": "600"}, "expected": "2076-01-15"},
+    {"name": "past the longest length", "input": {"purchaseDate": "2026-01-15", "months": "601"}, "expected": null},
+    {"name": "zero months", "input": {"purchaseDate": "2026-01-15", "months": "0"}, "expected": null},
+    {"name": "a fraction", "input": {"purchaseDate": "2026-01-15", "months": "1.5"}, "expected": null},
+    {"name": "words", "input": {"purchaseDate": "2026-01-15", "months": "two years"}, "expected": null},
+    {"name": "no length", "input": {"purchaseDate": "2026-01-15", "months": ""}, "expected": null},
+    {"name": "no purchase date", "input": {"purchaseDate": "", "months": "24"}, "expected": null},
+    {"name": "a day that doesn't exist", "input": {"purchaseDate": "2026-02-30", "months": "24"}, "expected": null},
+    {"name": "a date in another format", "input": {"purchaseDate": "14/11/2026", "months": "24"}, "expected": null}
+  ]
+}
