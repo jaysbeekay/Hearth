@@ -10,6 +10,7 @@ import { DismissibleRow } from "@/components/DismissibleRow";
 import { SnoozeButton } from "@/components/SnoozeButton";
 import type { AttentionItem } from "@/lib/needsAttention";
 import { ONLY_THIS_PHONE } from "@/lib/notifications/reminderSummary";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
 import { Card } from "@/components/ui/Card";
 import { buttonClass, emptyStateClass, inlineLinkClass, tapAreaClass } from "@/lib/ui";
 
@@ -127,9 +128,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                 {item.cancelContractId && (
                   <ConfirmForm
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
-                    confirmText="Mark this contract as cancelled? This only changes its status. It won't delete the contract or its documents."
-                    actionLabel="Mark as cancelled"
-                    dismissLabel="Keep contract"
+                    {...contractStatusConfirm(false)}
                     ariaLabel={`Mark cancelled: ${item.title}`}
                     className={buttonClass("secondary")}
                   >

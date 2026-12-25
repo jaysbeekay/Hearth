@@ -99,10 +99,11 @@ describe("the phone app's copy", () => {
     expect(HALVES.map(([amount, currency]) => phone.capAmount(amount, currency))).toEqual(ROUNDED);
   });
 
-  it("shows amounts with their decimals", () => {
-    expect(phone.money(1.234, "KWD")).toBe("KWD 1.234");
-    expect(phone.money(1.236, "AUD")).toBe("AUD 1.24");
-    expect(phone.money(500, "JPY")).toBe("JPY 500");
+  it("shows amounts with their decimals, as the web does (#948)", () => {
+    for (const [amount, currency] of [[1.234, "KWD"], [1.236, "AUD"], [500, "JPY"], [89, "AUD"], [12.5, "USD"]] as const) {
+      expect(phone.money(amount, currency, "en-AU")).toBe(formatCurrency(amount, currency, undefined, "en-AU"));
+    }
+    expect(phone.money(89, "AUD", "en-AU")).toBe("$89.00");
   });
 });
 

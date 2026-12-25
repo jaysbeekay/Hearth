@@ -1351,6 +1351,60 @@ test("contract and warranty forms say what a blank end date costs (#789)", async
   }
 });
 
+test("a warranty length offers the end date it gives, and isn't saved (#941)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const length = view.getByLabel("Warranty length (months)");
+  const end = view.locator('[name="warrantyEndDate"]');
+  const savedWarranties = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter(
+        (run) => run.statement.includes("INSERT INTO products") && run.values.includes("Length Kettle"),
+      ),
+    );
+
+  // Without a purchase date there's nothing to count from.
+  await length.fill("24");
+  await expect(view.getByText("Add a purchase date to work out the end date.")).toBeVisible();
+  await expect(view.getByRole("button", { name: /^Use / })).toBeHidden();
+  await length.fill("two years");
+  await expect(view.getByText("Enter a whole number of months, up to 600.")).toBeVisible();
+  // Typing a length alone is nothing to lose: the form isn't marked as changed.
+  expect(await page.evaluate("state.formDirty")).toBe(false);
+
+  await view.locator('[name="purchaseDate"]').fill("2026-08-31");
+  await length.fill("18");
+  const offer = view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" });
+  await expect(offer).toBeVisible();
+  // The date is only offered: nothing is filled in until it's taken.
+  await expect(end).toHaveValue("");
+  // Enter in the calculator doesn't save the form, though it is complete.
+  await view.getByLabel("Description").fill("Length Kettle");
+  await length.press("Enter");
+  await expect(length).toBeVisible();
+  expect(await savedWarranties()).toEqual([]);
+
+  await offer.click();
+  await expect(end).toHaveValue("2028-02-29");
+  await expect(length).toBeHidden();
+  await expect(view.getByText("Without an end date, Hearth can't remind you.")).toBeHidden();
+
+  // Clearing the end date brings the calculator back.
+  await end.fill("");
+  await expect(length).toBeVisible();
+  await expect(length).toHaveValue("18");
+  await view.getByRole("button", { name: "Use 2028-02-29 (18 months from purchase)" }).click();
+
+  // Saved: the end date, and nothing about the length.
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await savedWarranties()).length).toBe(1);
+  const [saved] = await savedWarranties();
+  expect(saved.values).toContain("2028-02-29");
+  expect(saved.statement).not.toMatch(/month|length/i);
+  expect(saved.values.filter((value) => value === "18" || value === 18)).toEqual([]);
+});
+
 // #789, #806 — a Contract that renews by itself needs a notice period to be
 // reminded of, not an end date.
 test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
@@ -1410,7 +1464,7 @@ test("a contract that renews by itself asks for a notice period, on the form and
   await page.clock.setFixedTime(new Date("2099-09-17T12:00:00"));
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await view.getByRole("button", { name: /Quiet Cover/ }).click();
-  await expect(view).toContainText("The notice deadline has passed. This contract renews on 2099-10-16.");
+  await expect(view).toContainText("The notice deadline has passed. This contract renews on 16 Oct 2099.");
   await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
 });
 
@@ -1646,11 +1700,11 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
   await expect(page.getByRole("heading", { name: "Tenancies" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Tenancy · Alex Tenant/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rental statements" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Statement · 2099-02-01/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Statement · 1 Feb 2099/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Tenancy · Alex Tenant/ }).click();
   await expect(page.getByText("Weekly rent")).toBeVisible();
-  await expect(page.getByText("AUD 650", { exact: true })).toBeVisible();
+  await expect(page.getByText("$650.00", { exact: true })).toBeVisible();
   await page.locator("#back-button").click();
 
   await page.locator('button[data-form-type="rentalStatements"]').click();
@@ -1739,7 +1793,7 @@ test("standalone detail screens expose copyable baseline identifiers", async ({ 
 test("standalone reminders hold unconfirmed records and record local schedule history", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
-  await expect(page.getByText("Last scheduled 2099-02-13 (30d)")).toBeVisible();
+  await expect(page.getByText("Last scheduled 13 Feb 2099 (30d)")).toBeVisible();
   await page.getByRole("button", { name: "Enable reminders" }).click();
 
   const snapshot = await page.evaluate(() => {
@@ -2982,10 +3036,10 @@ test("standalone wealth portfolio imports generic CSV trades locally", async ({ 
 test("standalone dashboard lists net-worth parts separately and they sum to the total (#440)", async ({ page }) => {
   const cards = page.locator(".mini-card");
   // Fixture: property 900,000 + items 1,800 + holdings (10 × 100) = 902,800.
-  await expect(cards.filter({ hasText: "Net worth" }).locator("strong")).toHaveText("AUD 902,800");
-  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator("strong")).toHaveText("AUD 1,000");
-  await expect(cards.filter({ hasText: "Property" }).locator("strong")).toHaveText("AUD 900,000");
-  await expect(cards.filter({ hasText: "Items" }).locator("strong")).toHaveText("AUD 1,800");
+  await expect(cards.filter({ hasText: "Net worth" }).locator("strong")).toHaveText("$902,800.00");
+  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator("strong")).toHaveText("$1,000.00");
+  await expect(cards.filter({ hasText: "Property" }).locator("strong")).toHaveText("$900,000.00");
+  await expect(cards.filter({ hasText: "Items" }).locator("strong")).toHaveText("$1,800.00");
   // The old combined tile is gone, and the listed parts add up to the total.
   await expect(cards.filter({ hasText: "Home + inventory" })).toHaveCount(0);
   const parts = await cards.filter({ hasText: /Shares, ETFs and crypto|Property|Items/ }).locator("strong").allTextContents();
@@ -3140,7 +3194,7 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   // at today but says In progress and keeps its real start date. Neutral.
   const stay = card("Tokyo Hotel");
   await expect(stay).toContainText("In progress");
-  await expect(stay).toContainText("Since 2099-09-05");
+  await expect(stay).toContainText("Since 5 Sep 2099");
   await expect(stay).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Kyoto Car")).toContainText("In progress");
   await expect(card("Sumo Tickets")).toHaveCount(0);
@@ -3711,7 +3765,7 @@ test("standalone notice deadlines feed Upcoming and Reminders; an auto-renew end
   const power = scheduled.filter((n) => n.extra?.recordId === "contract-notice");
   // 2099-09-16 is 10 days out: the 7- and 1-day Reminders are still ahead.
   expect(power.map((n) => n.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7]);
-  expect(power.every((n) => n.body?.includes("Cancel by 2099-09-16"))).toBe(true);
+  expect(power.every((n) => n.body?.includes("Cancel by 16 Sep 2099"))).toBe(true);
   expect(scheduled.filter((n) => n.extra?.recordId === "contract-renews")).toEqual([]);
 });
 
@@ -3740,8 +3794,8 @@ test("standalone schedules a Contract's end date Reminders along with its notice
       const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
       return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
     }, id);
-  const cancelBy = [1, 7, 14].map((days) => `Cancel by 2099-12-11 or it renews (${days} days to go).`);
-  const ends = [1, 7, 14].map((days) => `Contract is due 2100-01-10 (${days} days to go).`);
+  const cancelBy = [1, 7, 14].map((days) => `Cancel by 11 Dec 2099 or it renews (${days} days to go).`);
+  const ends = [1, 7, 14].map((days) => `Contract is due 10 Jan 2100 (${days} days to go).`);
   expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
   expect(await bodies("auto")).toEqual(cancelBy);
   // Back on 1 January: only the end date's last two are still ahead.
@@ -3814,7 +3868,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   const card = page.locator(".record-card").filter({ hasText: "Lease" }).filter({ hasText: "Home" });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText("2099-12-31");
+  await expect(card).toContainText("31 Dec 2099");
 
   await page.getByRole("button", { name: "Enable reminders" }).click();
   const scheduled = await page.evaluate(() => {
@@ -3827,7 +3881,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   const lease = scheduled.filter((notification) => notification.extra?.recordId === "rental-agreement-1");
   expect(lease.map((notification) => notification.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7, 14, 30]);
   expect(lease.every((notification) => notification.extra?.ownerType === "TENANCY" && notification.extra?.field === "leaseEnd")).toBe(true);
-  expect(lease[0].body).toContain("Lease for Home ends 2099-12-31");
+  expect(lease[0].body).toContain("Lease for Home ends 31 Dec 2099");
 
   // A Tenancy has no page of its own: the card opens its Property.
   await card.click();
@@ -3852,7 +3906,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('form[data-save-type="rentalAgreements"]').getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Saved");
   await expect.poll(leaseBodies).toHaveLength(4);
-  expect((await leaseBodies()).every((body) => body.includes("ends 2099-11-30"))).toBe(true);
+  expect((await leaseBodies()).every((body) => body.includes("ends 30 Nov 2099"))).toBe(true);
 
   // Deleting the Tenancy cancels them.
   page.once("dialog", (dialog) => dialog.accept());
@@ -3956,13 +4010,29 @@ async function openBroadbandRenewal(page: import("@playwright/test").Page) {
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
 }
 
+// #948 — cards and record screens write dates, money and status as the web does, not as stored.
+test("standalone cards and records show readable dates, money and status (#948)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const card = page.getByRole("button", { name: /Broadband Plan/ });
+  await expect(card.locator(".card-meta")).toHaveText("Fibre Co · Ends 30 Jun 2099 · $89.00 a month · Active");
+  await card.click();
+  const detail = (label: string) =>
+    page.locator(".detail-row").filter({ has: page.locator(".detail-label", { hasText: new RegExp(`^${label}$`) }) }).locator(".detail-value");
+  await expect(detail("Status")).toHaveText("Active");
+  await expect(detail("Billing")).toHaveText("Monthly");
+  await expect(detail("End")).toHaveText("30 Jun 2099");
+  await expect(detail("Cost")).toContainText("$89.00 a month · +11% vs prior term");
+  await expect(page.getByText("$80.00 a month", { exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/\b(ACTIVE|MONTHLY|AUD \d|\d{4}-\d{2}-\d{2})\b/);
+});
+
 test("standalone Renew keeps the current Term as history and pre-fills the next one (#353)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
   await expect(page.getByRole("heading", { name: "Previous terms" })).toBeVisible();
-  await expect(page.getByText("2097-07-01 – 2098-06-30")).toBeVisible();
+  await expect(page.getByText("1 Jul 2097 – 30 Jun 2098")).toBeVisible();
   // $89 a month now against $80 the Term before.
-  await expect(page.getByText(/AUD 89 · \+11% vs prior term/)).toBeVisible();
+  await expect(page.getByText(/\$89\.00 a month · \+11% vs prior term/)).toBeVisible();
 
   await page.getByRole("button", { name: "Renew" }).click();
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
@@ -4491,7 +4561,7 @@ test("standalone Recently deleted lists Trash and restores a Document (#488)", a
   const rows = trashRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("30 days left");
-  await expect(rows.first()).toContainText(/Deleted \d{4}-\d{2}-\d{2}/);
+  await expect(rows.first()).toContainText(/Deleted \d{1,2} [A-Z][a-z]{2} \d{4}/);
   expect((await rows.getByRole("heading").allTextContents()).sort()).toEqual(["insurance.pdf", "lease-v3.pdf"]);
   await expect(rows.filter({ hasText: "lease-v3.pdf" })).toContainText("Contract · Broadband Plan");
   await expect(page.getByRole("button", { name: "Delete permanently, lease-v3.pdf" })).toBeVisible();
@@ -4513,7 +4583,7 @@ test("standalone Recently deleted orders newest first and counts days left (#488
   const rows = trashRows(page);
   await expect(rows).toHaveCount(25);
   await expect(rows.first().getByRole("heading")).toHaveText("trash-24.pdf");
-  await expect(rows.first()).toContainText("Deleted 2099-01-25");
+  await expect(rows.first()).toContainText("Deleted 25 Jan 2099");
   await expect(rows.first()).toContainText("26 days left");
   await expect(rows.last().getByRole("heading")).toHaveText("trash-0.pdf");
   await expect(rows.last()).toContainText("2 days left");
@@ -4825,7 +4895,7 @@ test.describe("standalone first launch on a South African phone (#818)", () => {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.locator("#standalone-screen")).toBeVisible();
     expect(await savedCurrency(page)).toEqual(["ZAR"]);
-    await expect(page.locator("#mobile-view")).toContainText("ZAR 0");
+    await expect(page.locator("#mobile-view")).toContainText("R 0,00");
     await expect(page.locator("#mobile-view")).not.toContainText("AUD");
   });
 
@@ -4999,7 +5069,7 @@ test.describe("standalone Snooze (#914)", () => {
     const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
     await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
     await expect(view(page)).toContainText("Nothing due");
-    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
     await expect(view(page)).not.toContainText("coming due will appear here");
     expect(await axeViolations(page)).toEqual([]);
   });
@@ -5008,7 +5078,7 @@ test.describe("standalone Snooze (#914)", () => {
     // Needs review is Housekeeping, not Due.
     await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
     await expect(view(page)).toContainText("Needs review");
-    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 1 Feb 2099.");
     expect(await axeViolations(page)).toEqual([]);
   });
 
@@ -5019,7 +5089,7 @@ test.describe("standalone Snooze (#914)", () => {
     });
     // The Ute is nearer than the Kettle, but Vehicles is off.
     await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
-    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
     await goTo(page, "calendar");
     await expect(view(page)).toContainText("Kettle");
     await expect(view(page)).not.toContainText("Work Ute");
@@ -5043,7 +5113,7 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await axeViolations(page)).toEqual([]);
     expect(await filledPrimaryButtons(page)).toEqual(["Snooze until date"]);
     await page.getByRole("button", { name: "1 week", exact: true }).click();
-    await expect(status(page)).toHaveText("Snoozed until 2099-06-17.");
+    await expect(status(page)).toHaveText("Snoozed until 17 Jun 2099.");
     await expect(view(page)).not.toContainText("Phone Plan");
     // Not an edit: only the Snooze is written.
     expect(await stored(page, "contracts", "plan")).toEqual({ ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
@@ -5067,7 +5137,7 @@ test.describe("standalone Snooze (#914)", () => {
       ["", "Choose a date."],
       ["2099-06-10", "Choose a day after today."],
       ["2099-06-09", "Choose a day after today."],
-      ["2100-06-12", "A snooze can run for a year at most (until 2100-06-11)."],
+      ["2100-06-12", "A snooze can run for a year at most (until 11 Jun 2100)."],
     ]) {
       await page.getByLabel("Or until a date").fill(date);
       await submit.click();
@@ -5076,7 +5146,7 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await stored(page, "contracts", "plan")).toEqual(plan);
     await page.getByLabel("Or until a date").fill("2100-06-11");
     await submit.click();
-    await expect(status(page)).toHaveText("Snoozed until 2100-06-11.");
+    await expect(status(page)).toHaveText("Snoozed until 11 Jun 2100.");
   });
 
   test("a write that fails says so and leaves the record where it was", async ({ page }) => {
@@ -5129,10 +5199,10 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await siri("2099-06-16")).toContain("Nothing is due");
     expect(await siri("2099-06-17")).toContain("Phone Plan");
     await goTo(page, "calendar");
-    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 2099-06-17");
+    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 17 Jun 2099");
     await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
     await page.getByRole("button", { name: /Phone Plan/ }).click();
-    await expect(view(page)).toContainText("Snoozed until 2099-06-17. Its reminders resume then.");
+    await expect(view(page)).toContainText("Snoozed until 17 Jun 2099. Its reminders resume then.");
     await expect(snoozeButton(page, "Phone Plan")).toHaveCount(0);
     expect(await axeViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Unsnooze" }).click();
@@ -5151,12 +5221,12 @@ test.describe("standalone Snooze (#914)", () => {
     await snoozeButton(page, "Phone Plan").click();
     await page.getByLabel("Or until a date").fill("2099-06-13");
     await page.getByRole("button", { name: "Snooze until date" }).click();
-    await expect(status(page)).toHaveText("Snoozed until 2099-06-13.");
+    await expect(status(page)).toHaveText("Snoozed until 13 Jun 2099.");
     // The one on the day it ends is kept.
     expect(await reminderDays(page, "plan")).toEqual(["2099-06-13", "2099-06-19"]);
 
     await goTo(page, "reminders");
-    await expect(view(page)).toContainText("Snoozed: reminders resume on 2099-06-13.");
+    await expect(view(page)).toContainText("Snoozed: reminders resume on 13 Jun 2099.");
     await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
     await page.getByRole("button", { name: /Phone Plan/ }).click();
     await page.getByRole("button", { name: "Unsnooze" }).click();
