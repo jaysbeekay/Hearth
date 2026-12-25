@@ -99,11 +99,13 @@ const BACKUP_NUDGE_DAYS = 30;
 // Preferences that travel with a backup. Backup bookkeeping does not.
 // The household's default Reminder thresholds (#536) travel with a backup
 // too; an unreadable value falls back to 30,14,7,1 when it's loaded.
-const BACKUP_PREFERENCE_KEYS = [STANDALONE_MODULES_KEY, LOCAL_REMINDERS_KEY, DEFAULT_REMINDER_DAYS_KEY];
+const BACKUP_PREFERENCE_KEYS = [STANDALONE_MODULES_KEY, LOCAL_REMINDERS_KEY, DEFAULT_REMINDER_DAYS_KEY, COST_REVIEW_MONTHS_KEY, COST_REVIEW_SINCE_KEY];
 const BACKUP_PREFERENCE_LABELS = {
   [STANDALONE_MODULES_KEY]: "which modules are turned on",
   [LOCAL_REMINDERS_KEY]: "phone reminders on or off",
   [DEFAULT_REMINDER_DAYS_KEY]: "default reminder thresholds",
+  [COST_REVIEW_MONTHS_KEY]: "how often costs are reviewed",
+  [COST_REVIEW_SINCE_KEY]: "when cost reviews were switched on",
 };
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -1615,7 +1617,8 @@ async function loadCostReviewSetting() {
   let since = dueDay(await prefGet(COST_REVIEW_SINCE_KEY));
   if (!since) {
     since = localTermToday();
-    await prefSet(COST_REVIEW_SINCE_KEY, since);
+    // Not worth failing to open over: it is stored again on the next read.
+    await prefSet(COST_REVIEW_SINCE_KEY, since).catch((error) => console.warn("Cost review start not saved:", error?.message));
   }
   return {
     intervalMonths: Number.isInteger(months) && months >= 1 && months <= MAX_COST_REVIEW_MONTHS ? months : DEFAULT_COST_REVIEW_MONTHS,
@@ -3378,7 +3381,7 @@ async function refreshDueSummary() {
   if (!dueSummaryReady || standaloneScreen.hidden) return;
   const today = localTermToday();
   const { contracts, products, vehicles, properties, rentalAgreements } = cache;
-  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.costReview, state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
   if (input === dueSummaryInput) return;
   dueSummaryInput = input;
   const answers = {};
@@ -3857,7 +3860,15 @@ function recordReminderTargets(type, row, kind, ctx = dueContext()) {
     // #243 - a Cost review is its own target, about the review's own day.
     reminderTarget(type, row, entry.field === "costReview" ? "Cost review" : kind, entry, entry.field === "costReview" ? entry.date : dateField, remindable.some((candidate) => candidate.field === entry.field)),
   );
-  return pauseWhileSnoozed(targets, activeSnoozeUntil(record, ctx));
+  return pauseWhileSnoozed(entries.some((entry) => entry.field === "costReview") ? targets.map(endDateBesideCostReview) : targets, activeSnoozeUntil(record, ctx));
+}
+
+// #243 - beside a Cost review, an auto-renewing Contract's end date isn't
+// missing a notice period: the Cost review is what asks about it.
+function endDateBesideCostReview(target) {
+  if (!target.health.noNoticePeriod) return target;
+  const summary = `${target.entry.label}. No reminders for the end date: it renews automatically, and its cost review asks whether it's still needed.`;
+  return { ...target, health: { ...target.health, noNoticePeriod: false, tone: "neutral", summary } };
 }
 
 // #914 — a Snoozed record's Reminders wait until it's back.
@@ -8001,25 +8012,26 @@ async function afterCostReviewChange(done, action = null) {
 // today. The toast offers Undo in case of a slip, which puts back the review
 // it had (or none).
 async function markContractStillNeeded(id) {
-  const [row] = await query("SELECT last_cost_review_at FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  const [row] = await query("SELECT last_cost_review_at, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
   if (!row) throw new Error("That contract no longer exists.");
+  const before = { last_cost_review_at: row.last_cost_review_at ?? null, updated_at: row.updated_at, version: row.version };
   const today = localTermToday();
-  const before = row.last_cost_review_at ?? null;
-  await writeCostReview(id, today);
+  // An edit here, unlike on the web: the newer version is what lets a Merge
+  // restore keep the answer.
+  await run("UPDATE contracts SET last_cost_review_at = ?, updated_at = ?, version = version + 1 WHERE id = ?", [today, nowIso(), id]);
   // Answered again on the same day: there is no earlier answer to go back to.
-  const undo = before === today ? null : { run: () => undoContractStillNeeded(id, today, before) };
+  const undo = before.last_cost_review_at === today ? null : { run: () => undoContractStillNeeded(id, today, before) };
   await afterCostReviewChange("Marked as still needed", undo);
 }
 
+// Puts the Contract back as it was before the answer, version and all, so a
+// slip and its Undo don't count as two edits. Refused once anything else has
+// changed it.
 async function undoContractStillNeeded(id, answered, before) {
-  const [row] = await query("SELECT last_cost_review_at FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
-  if (!row || row.last_cost_review_at !== answered) throw new Error("That review can't be undone any more.");
-  await writeCostReview(id, before);
+  const [row] = await query("SELECT last_cost_review_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  if (!row || row.last_cost_review_at !== answered || Number(row.version) !== Number(before.version) + 1) throw new Error("That review can't be undone any more.");
+  await run("UPDATE contracts SET last_cost_review_at = ?, updated_at = ?, version = ? WHERE id = ?", [before.last_cost_review_at, before.updated_at, before.version, id]);
   await afterCostReviewChange("Cost review is due again");
-}
-
-async function writeCostReview(id, day) {
-  await run("UPDATE contracts SET last_cost_review_at = ?, updated_at = ?, version = version + 1 WHERE id = ?", [day, nowIso(), id]);
 }
 
 // The other answer to a Cost review: the Contract is no longer needed.
@@ -8818,11 +8830,11 @@ mobileView.addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.stillNeeded) {
-    await markContractStillNeeded(button.dataset.stillNeeded);
+    await markContractStillNeeded(button.dataset.stillNeeded).catch((error) => showStandaloneStatus(error.message || "Could not save."));
     return;
   }
   if (button.dataset.cancelContract) {
-    await cancelContract(button.dataset.cancelContract);
+    await cancelContract(button.dataset.cancelContract).catch((error) => showStandaloneStatus(error.message || "Could not save."));
     return;
   }
   if (button.dataset.snoozeRecord) {
