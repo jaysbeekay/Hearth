@@ -18,7 +18,7 @@ import { roundMoney } from "@/lib/currencies";
 import { currencyCodeSchema, isCurrencyCode } from "@/lib/currencyCodes";
 import { calendarDayOf, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { withVehicleCovers } from "@/lib/covers";
-import { contractDue, currentTenancy, warrantyDue } from "@/lib/dueRecords";
+import { contractDue, currentTenancy, headlineEntry, warrantyDue } from "@/lib/dueRecords";
 import { loadDueRecords, type DueRecordKind, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { getFxRateMap, refreshFxRates } from "@/lib/fx";
@@ -234,6 +234,7 @@ const CONTRACT_SELECT = {
   notes: true,
   isTaxDeductible: true,
   reminderDaysBefore: true,
+  lastCostReviewAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -258,7 +259,7 @@ function dueEntryJson(entry: DueEntry): DueEntryJson {
  * `state`: the first one's state, or null when it has none.
  */
 function dueJson(entries: DueEntry[]) {
-  return { state: entries[0]?.state ?? null, due: entries.map(dueEntryJson) };
+  return { state: headlineEntry(entries)?.state ?? null, due: entries.map(dueEntryJson) };
 }
 
 interface ContractRow {
@@ -267,6 +268,7 @@ interface ContractRow {
   createdAt: Date;
   updatedAt: Date;
   cost: number | null;
+  lastCostReviewAt: Date | null;
   currency: string;
   billingFrequency: string | null;
   noticePeriodDays: number | null;
@@ -287,6 +289,7 @@ export function serializeContract<T extends ContractRow>(contract: T, ctx: DueCo
     // createdAt and updatedAt are moments, so they stay full timestamps.
     startDate: calendarDayOf(contract.startDate),
     endDate: calendarDayOf(contract.endDate),
+    lastCostReviewAt: calendarDayOf(contract.lastCostReviewAt),
     createdAt: contract.createdAt.toISOString(),
     updatedAt: contract.updatedAt.toISOString(),
     ...dueJson(contractDue(contract, ctx)),

@@ -63,7 +63,9 @@ function reminderContent(loaded: LoadedDueRecord): (entry: DueEntry) => Reminder
         title: contract.title,
         detail: contract.provider,
         daysRemaining: entry.daysLeft,
-        endDate: contract.endDate!,
+        // #243 — a Cost review's Reminder is about the review's own day.
+        endDate: entry.field === "costReview" ? dayToDate(entry.date) : contract.endDate!,
+        costReview: entry.field === "costReview" ? true : undefined,
         // #351 — a notice-deadline Reminder is about the last day to give notice.
         notice:
           entry.field === "noticeDeadline"

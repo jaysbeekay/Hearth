@@ -36,6 +36,11 @@ export const CONTRACT_DUE_SELECT = {
   noticePeriodDays: true,
   renewalType: true,
   reminderDaysBefore: true,
+  // #243 — what a Cost review reads.
+  cost: true,
+  startDate: true,
+  createdAt: true,
+  lastCostReviewAt: true,
 } as const satisfies Prisma.ContractSelect;
 
 export const WARRANTY_DUE_SELECT = {
