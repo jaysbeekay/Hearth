@@ -275,8 +275,9 @@ export async function saveReminderSchedule(
 }
 
 // #243 — how often Cost reviews come round, or Off (ADR 0005). Switching
-// them on stores the household's day, so Contracts that have never been
-// reviewed count from then and aren't Overdue at once.
+// them on, or choosing a shorter interval, stores the household's day, so
+// Contracts that have never been reviewed count from then and aren't Overdue
+// at once.
 export async function saveCostReviewSetting(
   _prevState: ActionState,
   formData: FormData,
@@ -292,7 +293,10 @@ export async function saveCostReviewSetting(
 
   try {
     const before = await getCostReviewSetting();
-    if (!off && (before.months == null || before.since == null)) {
+    // A shorter interval counts from today too, or every Contract not yet
+    // reviewed could be Overdue the moment it's saved.
+    const shorter = months != null && before.months != null && months < before.months;
+    if (!off && (before.months == null || before.since == null || shorter)) {
       await setAppSetting("costReview.since", await getHouseholdToday());
     }
     await setAppSetting("costReview.months", off ? "off" : String(months));

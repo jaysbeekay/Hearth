@@ -8,6 +8,8 @@ import { getCalendarFeedEvents } from "@/lib/calendarEvents";
 import { upcomingRenewals, whatsDue } from "@/lib/domainQueries";
 import { loadDueRecords } from "@/lib/loadDueRecords";
 import { sendTestReminder } from "@/lib/actions/reminders";
+import { deviceReminderSchedule } from "@/lib/notifications/deviceReminders";
+import { getReminderHealth } from "@/lib/notifications/health";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { sendReminderEmail } from "@/lib/notifications/email";
 import { sendExpiryWebhooks } from "@/lib/notifications/webhook";
@@ -143,6 +145,16 @@ describe("the Cost review setting", () => {
     expect(await stored()).toEqual({ "costReview.months": "12", "costReview.since": "2027-01-01" });
   });
 
+  it("a shorter interval counts from today, so it can't make every Contract Overdue", async () => {
+    const contract = await streaming({ startDate: day("2025-05-01") });
+    await setAppSetting("costReview.since", "2026-06-15");
+    // Three months after 15 Jun would be 15 Sep: Overdue by 47 days.
+    await saveCostReviewSetting(null, form("3"));
+    expect(await stored()).toEqual({ "costReview.months": "3", "costReview.since": "2026-11-01" });
+    const { records } = await loadDueRecords();
+    expect(records.find((r) => r.id === contract.id)?.entries).toMatchObject([{ date: "2027-02-01", state: "later" }]);
+  });
+
   it.each(["0", "121", "1.5", "-3", "six", ""])("refuses %j and stores nothing", async (value) => {
     expect(await saveCostReviewSetting(null, form(value))).toEqual({
       error: "Choose Off, or a whole number of months from 1 to 120.",
@@ -189,6 +201,22 @@ describe("a Cost review from the stored setting", () => {
       "owner@example.test",
       { id: contract.id, costReview: true, test: true, endDate: day("2026-11-08"), daysRemaining: 7 },
     ]);
+  });
+
+  it("is on the phone's reminder schedule and in the household's reminder health", async () => {
+    const contract = await streaming({ startDate: day("2026-05-08") });
+    const keys = async () => (await deviceReminderSchedule(adminId)).map((r) => r.key);
+    expect(await keys()).toEqual([
+      `CONTRACT:${contract.id}:costReview:2026-11-08:7`,
+      `CONTRACT:${contract.id}:costReview:2026-11-08:1`,
+    ]);
+    const health = async () =>
+      (await getReminderHealth({ ownerType: "CONTRACT", ownerId: contract.id, record: { kind: "contract", ...contract } })).enabled;
+    expect(await health()).toBe(true);
+
+    await setAppSetting("costReview.months", "off");
+    expect(await keys()).toEqual([]);
+    expect(await health()).toBe(false);
   });
 
   it("sends its Reminder once, logged against the review day, and again for the next review after Still needed", async () => {

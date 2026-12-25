@@ -100,6 +100,9 @@ test("an admin can switch Cost reviews off, which takes them all away", async ({
   await interval.selectOption("off");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status").getByText("Cost reviews switched off.")).toBeVisible();
+  // The choice is still there on a fresh load.
+  await page.reload();
+  await expect(page.getByLabel("Review recurring costs every")).toHaveValue("off");
 
   await page.goto("/dashboard");
   await expect(page.locator("li", { hasText: title })).toHaveCount(0);
