@@ -372,9 +372,10 @@ export function broadcastSession(message: SessionBroadcast): void {
 
 /**
  * #927 — the handler a signed-in tab listens with: `leave` runs on the first
- * broadcast that isn't this user signing in, and never again. A sign-out
- * arrives more than once (the sign-in page loads twice, and each load tells
- * the other tabs), and a second reload would abort the one already on its way.
+ * broadcast that isn't this user signing in, and never again. A sign-out can
+ * arrive more than once (every sign-in page load that finds nobody signed in
+ * tells the other tabs; in development Strict Mode runs that check twice), and
+ * a second reload would abort the one already on its way.
  */
 export function leaveOnceOnOtherSession(userId: string, leave: () => void): (message: SessionBroadcast) => void {
   let left = false;

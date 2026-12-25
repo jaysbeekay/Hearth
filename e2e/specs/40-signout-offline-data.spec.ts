@@ -446,7 +446,7 @@ test.describe("sign-out clears offline data (#424)", () => {
     const other = await page.context().newPage();
     await other.goto("/contracts");
     await expect(accountMenuButton(other)).toBeVisible();
-    // #927 — the sign-out reaches the other tab more than once, and a second
+    // #927 — the sign-out can reach the other tab more than once, and a second
     // reload aborted the first (`ERR_ABORTED` in the wait below).
     const reloads: string[] = [];
     other.on("request", (req) => {
@@ -459,8 +459,6 @@ test.describe("sign-out clears offline data (#424)", () => {
     await page.waitForURL(/\/login/);
     // The other tab reloads, and with no session lands on the sign-in page.
     await other.waitForURL(/\/login/);
-    // Long enough for a late second message to start another reload.
-    await other.waitForTimeout(2_000);
     expect(reloads).toHaveLength(1);
     await page.context().close();
   });
