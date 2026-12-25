@@ -37,6 +37,17 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **Phone app: controls that look and feel like the phone's own** (#950). In
+  standalone mode, Back is a drawn chevron with its label on iPhone and an
+  arrow on Android, in place of typed characters in boxes. Switch mode has
+  left the header of every screen and is in Settings and Help, where it
+  already was. Choosing a file is a Choose file button with the file's name
+  beside it. A delete asks in the phone's own sheet on iPhone, with Delete
+  marked in red, and in the phone's own dialog on Android. Buttons, tabs and
+  rows show when they are pressed, and a save or delete that went through
+  gives a short tap. The apps now include Capacitor's Dialog, Action Sheet
+  and Haptics plugins.
+
 - **Phone app: the dashboard leads with what is due, and lists are rows (#949).** The standalone dashboard opens on the Needs attention list instead of a grid of count tiles. The counts are one line under it, the money figures are plain rows, and a "missing key details" row shows only when there is something to fix. Lists are full-width rows with dividers, and only an Overdue or Due soon row keeps its card. A list no longer repeats the record types above its filters: reach them from the tab bar and More, which stays marked while you are in a module. Filter chips are lighter pills, and the link beside the dashboard heading now opens Upcoming.
 
 - **Plainer sentences in the web app** (#946, part 1). Sentences that used an
@@ -110,6 +121,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
+- **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
 - **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
 - **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
 - **Clearer wording when cancelling a contract** (#938). The dashboard button
@@ -118,6 +131,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   toast afterwards says "Contract cancelled." or "Contract reactivated.", not
   "Removed.", and stopping a property's tenancy tracking says "Stopped
   tracking tenancy.".
+- **Red confirm buttons only where something is deleted** (#997). Confirming
+  "Mark as active", "Mark as cancelled" or "Stop tracking tenancy" now uses
+  the normal primary button. Deletes and removes keep the red one.
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
