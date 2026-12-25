@@ -43,7 +43,7 @@ export type ContractPatch = ClearablePatch<ContractInput> & ContractExtractionFi
 
 /** The fields a field-level extraction review can correct (#331). */
 export type ContractReviewCorrections = ClearablePatch<
-  Pick<ContractInput, "title" | "provider" | "cost" | "startDate" | "endDate">
+  Pick<ContractInput, "title" | "provider" | "cost" | "billingFrequency" | "startDate" | "endDate">
 >;
 
 type ContractClient = Pick<Prisma.TransactionClient, "contract">;

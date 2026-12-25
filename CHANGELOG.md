@@ -8,6 +8,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **Billing frequency in the review panel and Quick check** (#958). A billing
+  frequency read by a scan is now listed with the other scanned fields when a
+  contract is saved for later review, so a wrong one can be changed there
+  before confirming. One you chose yourself isn't listed.
+
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was

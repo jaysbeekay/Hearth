@@ -190,6 +190,38 @@ test.describe("scanning on the contract form", () => {
     await expect(endDateRow).toHaveText(/15 Aug(ust)? 2027/);
   });
 
+  // #958 — a billing frequency the scan read is in the review panel too, so
+  // a wrong one is corrected there and not only on the edit form.
+  test("a scanned billing frequency can be corrected in the review panel", async ({ page }) => {
+    test.setTimeout(90_000);
+    const title = `Scan Frequency Later ${Date.now()}`;
+    await page.goto("/contracts/new");
+    const scanned = page.waitForResponse((r) => r.url().endsWith("/api/documents/extract"));
+    await page.locator('input[type="file"][name="file"]').first().setInputFiles({
+      name: `form-scan-frequency-${Date.now()}.pdf`,
+      mimeType: "application/pdf",
+      buffer: textPdfBytes(["ACME Insurance Pty Ltd", "Monthly premium: $45.00", "End Date: 2027-06-01"]),
+    });
+    expect((await scanned).status()).toBe(200);
+    await expect(page.locator("#billingFrequency")).toHaveValue("MONTHLY", { timeout: 30_000 });
+    await page.locator("#title").fill(title);
+    await page.locator("#category").selectOption("OTHER");
+    const provider = page.locator("#provider");
+    if (!(await provider.inputValue())) await provider.fill("ACME Insurance Pty Ltd");
+    await Promise.all([
+      page.waitForURL(/\/contracts\/(?!new$)[^/?]+/),
+      page.getByRole("button", { name: "Save for later review" }).click(),
+    ]);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+
+    const frequency = page.getByLabel("Billing frequency");
+    await expect(frequency).toHaveValue("MONTHLY");
+    await frequency.selectOption("ANNUALLY");
+    await page.getByRole("button", { name: "Confirm reviewed details" }).click();
+    await expect(page.getByText(/Needs review/)).toHaveCount(0);
+    await expect(page.locator("main")).toContainText("$45.00 a year");
+  });
+
   // #359 — how the form is submitted doesn't change what it means: Enter in a
   // field and a script's requestSubmit() are the default Save, so confirmed;
   // "Save for later review" as the submitter keeps Needs review.

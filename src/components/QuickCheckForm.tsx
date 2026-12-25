@@ -4,13 +4,11 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { confirmAllExtractions } from "@/lib/actions/review";
 import type { ActionState } from "@/lib/actions/auth";
-import { fieldLabel, type ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
+import { fieldLabel, ReviewFieldInput, type ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-import { inputClass } from "@/lib/ui";
-import { amountStep } from "@/lib/currencies";
 
 export interface QuickCheckRecord {
   kind: "CONTRACT" | "PRODUCT";
@@ -22,9 +20,6 @@ export interface QuickCheckRecord {
   version: string;
   fields: ReviewFieldSpec[];
 }
-
-const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
-const NUMBER_FIELDS = new Set(["cost", "price"]);
 
 // #358 — every record waiting for a check, its auto-filled fields editable
 // in place, and one "Confirm all". Each record is confirmed on its own (see
@@ -61,15 +56,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                       <label htmlFor={id} className="text-xs font-medium text-muted">
                         {fieldLabel(field)}
                       </label>
-                      <input
-                        id={id}
-                        name={id}
-                        type={DATE_FIELDS.has(field.fieldName) ? "date" : NUMBER_FIELDS.has(field.fieldName) ? "number" : "text"}
-                        step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
-                        defaultValue={field.currentValue}
-                        disabled={!canWrite}
-                        className={inputClass}
-                      />
+                      <ReviewFieldInput id={id} field={field} disabled={!canWrite} />
                     </div>
                   );
                 })}

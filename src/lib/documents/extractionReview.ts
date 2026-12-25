@@ -3,7 +3,7 @@ import { moneyInputValue } from "@/lib/utils";
 import type { ContractReviewCorrections } from "@/lib/commands/contracts";
 import type { ProductReviewCorrections } from "@/lib/commands/products";
 import { RecordValidationError } from "@/lib/commands/shared";
-import { contractSchema } from "@/lib/validation/contract";
+import { BILLING_FREQUENCIES, contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import type { ZodType } from "zod";
 
@@ -107,7 +107,7 @@ export interface PendingReviewField {
 // appendReviewFields in each). Never widen this to an arbitrary
 // formData-supplied column name. The corrections built below name each
 // field explicitly; this list decides which pending fields the panel shows.
-const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "startDate", "endDate"] as const;
+const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "billingFrequency", "startDate", "endDate"] as const;
 const PRODUCT_REVIEWABLE_FIELDS = [
   "description",
   "manufacturer",
@@ -190,6 +190,16 @@ function requiredText(field: ZodType, raw: string | undefined): string | undefin
   return reviewedText(field, raw) ?? undefined;
 }
 
+// #958 — a blank choice ("Not set") clears it; anything that isn't one of
+// the frequencies is refused, not saved.
+function optionalFrequency(raw: string | undefined): (typeof BILLING_FREQUENCIES)[number] | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === "") return null;
+  const frequency = BILLING_FREQUENCIES.find((value) => value === raw);
+  if (!frequency) throw new RecordValidationError("Choose a billing frequency from the list");
+  return frequency;
+}
+
 function optionalAmount(raw: string | undefined, label: string): number | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === "") return null;
@@ -226,6 +236,7 @@ export function contractReviewCorrectionsFromForm(formData: FormData) {
       title: requiredText(shape.title, value("title")),
       provider: requiredText(shape.provider, value("provider")),
       cost: optionalAmount(value("cost"), "Cost"),
+      billingFrequency: optionalFrequency(value("billingFrequency")),
       startDate: optionalDate(value("startDate"), "Start date"),
       endDate: optionalDate(value("endDate"), "End date"),
     });

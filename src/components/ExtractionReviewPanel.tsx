@@ -5,11 +5,12 @@ import { AlertCircle } from "lucide-react";
 import type { ActionState } from "@/lib/actions/auth";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
-import { inputClass } from "@/components/SelectWrapper";
+import { inputClass, selectClass, SelectWrapper } from "@/components/SelectWrapper";
 import { isAiExtractionSource, type ExtractionSource } from "@/lib/autoFillHighlight";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { bannerClass } from "@/lib/ui";
 import { amountStep } from "@/lib/currencies";
+import { BILLING_LABELS, cn } from "@/lib/utils";
 
 export interface ReviewFieldSpec {
   fieldName: string;
@@ -24,6 +25,7 @@ const FIELD_LABELS: Record<string, string> = {
   title: "Title",
   provider: "Provider",
   cost: "Cost",
+  billingFrequency: "Billing frequency",
   startDate: "Start date",
   endDate: "End date",
   description: "Description",
@@ -51,6 +53,54 @@ function inputTypeFor(fieldName: string): string {
   if (DATE_FIELDS.has(fieldName)) return "date";
   if (NUMBER_FIELDS.has(fieldName)) return "number";
   return "text";
+}
+
+/** What a read-only member sees: a billing frequency by its name, not its code. */
+function displayValue({ fieldName, currentValue }: ReviewFieldSpec): string {
+  if (fieldName === "billingFrequency") return BILLING_LABELS[currentValue] ?? currentValue;
+  return currentValue;
+}
+
+/**
+ * One field's control, shared with Quick check: a billing frequency is
+ * chosen from the form's own list (#958), the rest are typed.
+ */
+export function ReviewFieldInput({
+  id,
+  field,
+  disabled,
+  className,
+}: {
+  id: string;
+  field: ReviewFieldSpec;
+  disabled?: boolean;
+  className?: string;
+}) {
+  if (field.fieldName === "billingFrequency") {
+    return (
+      <SelectWrapper>
+        <select id={id} name={id} defaultValue={field.currentValue} disabled={disabled} className={selectClass}>
+          <option value="">Not set</option>
+          {Object.entries(BILLING_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </SelectWrapper>
+    );
+  }
+  return (
+    <input
+      id={id}
+      name={id}
+      type={inputTypeFor(field.fieldName)}
+      step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
+      defaultValue={field.currentValue}
+      disabled={disabled}
+      className={cn(inputClass, className)}
+    />
+  );
 }
 
 function sourceLabel(source: string): string {
@@ -94,7 +144,7 @@ export function ExtractionReviewPanel({
                 {fieldLabel(field)}
               </dt>
               <dd className="flex flex-wrap items-center gap-2 text-sm">
-                {field.currentValue || "—"}
+                {displayValue(field) || "—"}
                 <span className="rounded bg-current/10 px-1.5 py-0.5 text-xs font-medium text-muted">
                   {sourceLabel(field.source)}
                 </span>
@@ -129,14 +179,7 @@ export function ExtractionReviewPanel({
               {fieldLabel(field)}
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <input
-                id={`reviewField:${field.fieldName}`}
-                name={`reviewField:${field.fieldName}`}
-                type={inputTypeFor(field.fieldName)}
-                step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
-                defaultValue={field.currentValue}
-                className={`${inputClass} max-w-xs`}
-              />
+              <ReviewFieldInput id={`reviewField:${field.fieldName}`} field={field} className="max-w-xs" />
               <span className="rounded bg-current/10 px-1.5 py-0.5 text-xs font-medium text-muted">
                 {sourceLabel(field.source)}
               </span>
