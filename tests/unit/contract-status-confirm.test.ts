@@ -20,6 +20,12 @@ describe("contractStatusConfirm", () => {
     });
   });
 
+  // #997: marking a contract active again deletes nothing, so its confirm
+  // button is the primary one, not the red one a delete gets.
+  it("confirms a reactivation with the primary button", () => {
+    expect(contractStatusConfirm(true).confirmVariant).toBe("primary");
+  });
+
   it("never offers a bare Cancel beside a cancel action", () => {
     for (const cancelled of [false, true]) {
       expect(contractStatusConfirm(cancelled).dismissLabel).not.toBe("Cancel");

@@ -69,7 +69,11 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await expect(reactivate).toHaveCount(0);
 
   reactivate = await markActive();
-  await reactivate.getByRole("button", { name: "Mark as active", exact: true }).click();
+  // #997: red is for deleting. Putting a contract back is the plain primary button.
+  const confirmActive = reactivate.getByRole("button", { name: "Mark as active", exact: true });
+  await expect(confirmActive).toHaveClass(/(^|\s)bg-accent(\s|$)/);
+  await expect(confirmActive).not.toHaveClass(/(^|\s)bg-danger(\s|$)/);
+  await confirmActive.click();
   await expect(page.getByText("Contract reactivated.")).toBeVisible();
 });
 
@@ -98,7 +102,10 @@ test("#371: deleting a contract from its page can be undone", async ({ page }) =
 
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Delete" }).first().click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  // #997: a delete keeps the red confirm button.
+  const confirmDelete = page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true });
+  await expect(confirmDelete).toHaveClass(/(^|\s)bg-danger(\s|$)/);
+  await confirmDelete.click();
   await page.waitForURL(/\/contracts$/);
 
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
