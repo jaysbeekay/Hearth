@@ -43,6 +43,7 @@ const writes: [string, () => Promise<unknown>][] = [
   ["saveBarcodeSettings", () => appSettings.saveBarcodeSettings(null, form({ barcodeApiKey: "k" }))],
   ["saveBackupDestination", () => appSettings.saveBackupDestination(null, form({ backupDestination: "local", backupLocalPath: "/tmp/x" }))],
   ["saveReminderSchedule", () => appSettings.saveReminderSchedule(null, form({ reminderCron: "0 9 * * *", reminderDefaultDays: "30,7" }))],
+  ["saveCostReviewSetting", () => appSettings.saveCostReviewSetting(null, form({ costReviewMonths: "12" }))],
   ["saveBackupSchedule", () => appSettings.saveBackupSchedule(null, form({ backupCron: "0 3 * * *", retentionCount: "5" }))],
   ["saveHouseholdTimeZone", () => appSettings.saveHouseholdTimeZone(null, form({ householdTimeZone: "Africa/Johannesburg" }))],
   ["saveHouseholdCurrency", () => appSettings.saveHouseholdCurrency(null, form({ householdCurrency: "ZAR" }))],
