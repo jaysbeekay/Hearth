@@ -19,6 +19,7 @@ import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { DetailStatusBanner } from "@/components/DetailStatusBanner";
+import { StillNeededButton } from "@/components/StillNeededButton";
 import { activeSnoozeUntil } from "@/lib/snooze";
 import { ExtractionReviewPanel } from "@/components/ExtractionReviewPanel";
 import { DetailField as Detail } from "@/components/DetailField";
@@ -73,6 +74,7 @@ export default async function ContractDetailPage({
         createdBy: true,
         updatedBy: true,
         snoozedBy: { select: { name: true } },
+        lastCostReviewBy: { select: { name: true } },
         property: true,
         vehicle: true,
         rentalAgreement: { include: { property: true } },
@@ -266,6 +268,16 @@ export default async function ContractDetailPage({
               </ConfirmForm>
             )
           }
+          // #243 — a Cost review's two answers (ADR 0005).
+          costReviewActions={
+            <>
+              <ConfirmForm action={statusAction} {...statusConfirm} className={buttonClass("secondary")}>
+                <Ban size={16} />
+                Mark as cancelled
+              </ConfirmForm>
+              <StillNeededButton contractId={contract.id} title={contract.title} />
+            </>
+          }
           snooze={{
             kind: "contract",
             recordId: contract.id,
@@ -309,6 +321,14 @@ export default async function ContractDetailPage({
             value={formatTermCost(contract, region)}
             note={costChange != null ? formatTermCostChange(costChange) : undefined}
           />
+          {contract.lastCostReviewAt && (
+            <Detail
+              label="Cost review"
+              value={`Last reviewed ${formatDate(contract.lastCostReviewAt, dateFormat)}${
+                contract.lastCostReviewBy ? ` by ${contract.lastCostReviewBy.name}` : ""
+              }`}
+            />
+          )}
         </dl>
       </Card>
 

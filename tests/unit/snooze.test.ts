@@ -84,6 +84,8 @@ describe("Needs attention while Snoozed", () => {
     provider: "Provider",
     ...contractRow,
     cost: null,
+    billingFrequency: null,
+    currency: "AUD",
     startDate: null,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     lastCostReviewAt: null,

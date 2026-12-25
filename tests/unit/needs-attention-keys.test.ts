@@ -34,6 +34,8 @@ const contract = {
   status: "ACTIVE",
   reminderDaysBefore: null,
   cost: null as number | null,
+  billingFrequency: null,
+  currency: "AUD",
   startDate: null as Date | null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   lastCostReviewAt: null as Date | null,

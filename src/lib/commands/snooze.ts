@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
+import { RecordNotFoundError, RecordValidationError, writeKeepingUpdatedAt } from "@/lib/commands/shared";
 import { assertModuleEnabled } from "@/lib/modules/enablement";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 import { addDays, daysBetween, type CalendarDay } from "@/lib/duePolicy";
@@ -34,28 +34,26 @@ function revalidate(kind: SnoozeKind, id: string) {
 type SnoozeData = { snoozedUntil: Date | null; snoozedFor: string | null; snoozedById: string | null };
 
 // Reads the live record's Snooze key and writes `data` without moving
-// `updatedAt`. A record in Trash counts as not found. The write only lands
-// if the record still has the `updatedAt` it was read with, so a Snooze can
-// never restore an older `updatedAt` over a concurrent edit or key itself to
-// dates that edit just replaced; it re-reads and tries again instead.
-const SNOOZE_WRITE_ATTEMPTS = 3;
-
+// `updatedAt` (writeKeepingUpdatedAt). A record in Trash counts as not found,
+// and the key is of the dates the write lands on, never ones a concurrent
+// edit just replaced.
 type Snoozable = { updatedAt: Date; deletedAt: Date | null };
 
-async function writeSnoozeWith<Row extends Snoozable>(
+function writeSnoozeWith<Row extends Snoozable>(
   kind: SnoozeKind,
   read: () => Promise<Row | null>,
   keyOf: (row: Row) => string,
   write: (updatedAt: Date, data: SnoozeData & { updatedAt: Date }) => Promise<{ count: number }>,
   data: (key: string) => SnoozeData,
 ) {
-  for (let attempt = 0; attempt < SNOOZE_WRITE_ATTEMPTS; attempt++) {
-    const row = await read();
-    if (!row || row.deletedAt) throw new RecordNotFoundError(NOT_FOUND[kind]);
-    const { count } = await write(row.updatedAt, { ...data(keyOf(row)), updatedAt: row.updatedAt });
-    if (count === 1) return;
-  }
-  throw new RecordValidationError("This record was just changed by someone else. Please try again.");
+  return writeKeepingUpdatedAt(
+    async () => {
+      const row = await read();
+      if (!row || row.deletedAt) throw new RecordNotFoundError(NOT_FOUND[kind]);
+      return row;
+    },
+    (row) => write(row.updatedAt, { ...data(keyOf(row)), updatedAt: row.updatedAt }),
+  );
 }
 
 async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => SnoozeData) {

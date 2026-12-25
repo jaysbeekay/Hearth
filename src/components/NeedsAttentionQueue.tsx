@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { AlertCircle, Ban } from "lucide-react";
 import { setContractStatus } from "@/lib/actions/contracts";
+import { StillNeededButton } from "@/components/StillNeededButton";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
@@ -139,6 +140,9 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                 )}
                 {item.snooze && (
                   <SnoozeButton kind={item.snooze.kind} recordId={item.snooze.recordId} title={item.title} />
+                )}
+                {item.stillNeededContractId && (
+                  <StillNeededButton contractId={item.stillNeededContractId} title={item.title} />
                 )}
                 {item.action && (
                   <Link
