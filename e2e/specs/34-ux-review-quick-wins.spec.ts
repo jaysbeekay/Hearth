@@ -133,3 +133,22 @@ test("Upload's back link returns to the page you came from", async ({ page }) =>
   await expect(back).toHaveText("Back to Documents");
   await expect(back).toHaveAttribute("href", "/documents");
 });
+
+test.describe("#996 on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the More actions sheet closes after a confirmed status change", async ({ page }) => {
+    await createContract(page, `Status Sheet Contract ${Date.now()}`);
+
+    const moreActions = page.getByRole("button", { name: "More actions", exact: true });
+    await moreActions.click();
+    const sheet = page.getByRole("dialog", { name: "More actions", exact: true });
+    await sheet.getByRole("button", { name: "Mark as cancelled", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" }).click();
+
+    await expect(page.getByText("Contract cancelled.")).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    await expect(moreActions).toHaveAttribute("aria-expanded", "false");
+    await expect(moreActions).toBeFocused();
+  });
+});
