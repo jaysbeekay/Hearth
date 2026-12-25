@@ -264,10 +264,12 @@ const KEEP_UPDATED_AT_ATTEMPTS = 3;
 export async function writeKeepingUpdatedAt<Row extends { updatedAt: Date }>(
   read: () => Promise<Row>,
   write: (row: Row) => Promise<{ count: number }>,
-): Promise<void> {
+): Promise<Row> {
   for (let attempt = 0; attempt < KEEP_UPDATED_AT_ATTEMPTS; attempt++) {
-    const { count } = await write(await read());
-    if (count === 1) return;
+    const row = await read();
+    const { count } = await write(row);
+    // The row as it was just before the write.
+    if (count === 1) return row;
   }
   throw new RecordValidationError("This record was just changed by someone else. Please try again.");
 }

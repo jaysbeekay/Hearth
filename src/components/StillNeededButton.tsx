@@ -3,7 +3,7 @@
 import { useRef, useTransition } from "react";
 import { Check } from "lucide-react";
 import { showToast } from "@/components/Toast";
-import { markContractStillNeeded } from "@/lib/actions/contracts";
+import { markContractStillNeeded, undoContractStillNeeded } from "@/lib/actions/contracts";
 import { captureFocusOrigin, returnFocus } from "@/lib/focusReturn";
 import { buttonClass } from "@/lib/ui";
 
@@ -31,7 +31,21 @@ export function StillNeededButton({
           showToast(result.error, "error");
           return;
         }
-        showToast(result?.success ?? "Marked as still needed.");
+        const before = result?.undo;
+        // A slip would put the question off by a whole interval, so the toast offers Undo.
+        showToast(result?.success ?? "Marked as still needed.", "success", {
+          action: before && {
+            label: "Undo",
+            onClick: async () => {
+              try {
+                const undone = await undoContractStillNeeded(contractId, before);
+                showToast(undone?.error ?? undone?.success ?? "Cost review is due again.", undone?.error ? "error" : "success");
+              } catch {
+                showToast("Couldn't undo that. Check your connection and try again.", "error");
+              }
+            },
+          },
+        });
         returnFocus(origin, { removed: true });
       } catch {
         showToast("Something went wrong. Please try again.", "error");

@@ -11,8 +11,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Cost reviews** (#243). A contract that renews automatically, has a cost
   and has no notice deadline now comes up in Needs attention every six
   months, with what it costs a year, so a subscription nobody uses gets
-  looked at. **Still needed** sets the next review; **Mark as cancelled**
-  ends them. The contract's page shows who last reviewed it and when. A
+  looked at. **Still needed** sets the next review, with an Undo on the
+  toast in case of a slip; **Mark as cancelled** ends them. The contract's page shows who last reviewed it and when. A
   review is on Upcoming and in the calendar feed, can be snoozed, and sends
   reminders like any other date. They are on from this release: contracts
   already in Hearth get their first review six months after you update, so

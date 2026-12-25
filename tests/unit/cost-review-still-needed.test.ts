@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
-import { markContractStillNeeded } from "@/lib/actions/contracts";
+import { markContractStillNeeded, undoContractStillNeeded } from "@/lib/actions/contracts";
 import { auth } from "@/lib/auth";
-import { markContractStillNeededCommand } from "@/lib/commands/contracts";
+import { markContractStillNeededCommand, undoContractStillNeededCommand } from "@/lib/commands/contracts";
 import { RecordNotFoundError } from "@/lib/commands/shared";
 import { snoozeRecordCommand } from "@/lib/commands/snooze";
 import type { DueContext } from "@/lib/duePolicy";
@@ -155,6 +155,61 @@ describe("markContractStillNeededCommand", () => {
   });
 });
 
+describe("undoContractStillNeededCommand", () => {
+  it("puts back a Contract never reviewed, so its Cost review is due again, without counting as an edit", async () => {
+    const contract = await gym();
+    const entry = async () => (await loadDueRecords({ context: ctx })).records.find((r) => r.id === contract.id)?.entries[0];
+    const due = await entry();
+    const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    expect(before).toEqual({ at: null, byId: null });
+    expect((await entry())?.date).not.toBe(due?.date);
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before);
+    const after = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
+    expect(after).toMatchObject({ lastCostReviewAt: null, lastCostReviewById: null, updatedAt: contract.updatedAt });
+    expect(await entry()).toEqual(due);
+    expect(due?.field).toBe("costReview");
+  });
+
+  it("puts back the earlier review and its reviewer, leaving out one who has been removed", async () => {
+    const earlier = await createTestUser();
+    const contract = await gym({ lastCostReviewAt: day("2026-03-01"), lastCostReviewById: earlier.id });
+    const before = await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    expect(before).toEqual({ at: "2026-03-01", byId: earlier.id });
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, before);
+    expect(await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).toMatchObject({
+      lastCostReviewAt: day("2026-03-01"),
+      lastCostReviewById: earlier.id,
+    });
+
+    await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    await undoContractStillNeededCommand(contract.id, TODAY, actorId, { at: "2026-03-01", byId: "no-such-user" });
+    expect(await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).toMatchObject({
+      lastCostReviewAt: day("2026-03-01"),
+      lastCostReviewById: null,
+    });
+  });
+
+  it("refuses anyone but the member who answered, a later day, a review not made, and a day ahead", async () => {
+    const other = await createTestUser();
+    const contract = await gym();
+    const none = { at: null, byId: null };
+    const gone = "That review can't be undone any more.";
+    // Nothing to undo yet.
+    await expect(undoContractStillNeededCommand(contract.id, TODAY, actorId, none)).rejects.toThrow(gone);
+    await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    await expect(undoContractStillNeededCommand(contract.id, TODAY, other.id, none)).rejects.toThrow(gone);
+    await expect(undoContractStillNeededCommand(contract.id, "2026-10-28", actorId, none)).rejects.toThrow(gone);
+    await expect(
+      undoContractStillNeededCommand(contract.id, TODAY, actorId, { at: "2026-10-28", byId: null }),
+    ).rejects.toThrow("That review can't be undone.");
+    await expect(undoContractStillNeededCommand("missing", TODAY, actorId, none)).rejects.toBeInstanceOf(RecordNotFoundError);
+    expect(await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).toMatchObject({
+      lastCostReviewAt: day(TODAY),
+      lastCostReviewById: actorId,
+    });
+  });
+});
+
 describe("markContractStillNeeded (the action)", () => {
   const signIn = (role: "ADMIN" | "MEMBER" | "READONLY") =>
     vi.mocked(auth).mockResolvedValue({ user: { id: actorId, role }, expires: "" } as never);
@@ -166,7 +221,10 @@ describe("markContractStillNeeded (the action)", () => {
     signIn("MEMBER");
     vi.useFakeTimers({ now: new Date("2026-12-31T13:30:00.000Z"), toFake: ["Date"] });
     try {
-      expect(await markContractStillNeeded(contract.id)).toEqual({ success: "Marked as still needed." });
+      expect(await markContractStillNeeded(contract.id)).toEqual({
+        success: "Marked as still needed.",
+        undo: { at: null, byId: null },
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -181,6 +239,31 @@ describe("markContractStillNeeded (the action)", () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     await expect(markContractStillNeeded(contract.id)).rejects.toThrow("Not signed in");
     expect(await reviewed(contract.id)).toBeNull();
+  });
+
+  it("can be undone by the member who answered, the same day", async () => {
+    const contract = await gym();
+    signIn("MEMBER");
+    const { undo } = await markContractStillNeeded(contract.id);
+    expect(await undoContractStillNeeded(contract.id, undo!)).toEqual({ success: "Cost review is due again." });
+    expect(await reviewed(contract.id)).toBeNull();
+    // Already undone: nothing left to take back.
+    expect(await undoContractStillNeeded(contract.id, undo!)).toEqual({ error: "That review can't be undone any more." });
+  });
+
+  it("refuses an Undo from a read-only member, a signed-out caller, or with values that aren't a day", async () => {
+    const contract = await gym();
+    signIn("MEMBER");
+    const { undo } = await markContractStillNeeded(contract.id);
+    for (const bad of [null, { at: "soon", byId: null }, { at: 20261027, byId: null }]) {
+      expect(await undoContractStillNeeded(contract.id, bad as never)).toEqual({ error: "That review can't be undone." });
+    }
+    expect(await undoContractStillNeeded("", undo!)).toEqual({ error: "Contract not found." });
+    signIn("READONLY");
+    await expect(undoContractStillNeeded(contract.id, undo!)).rejects.toThrow("read-only");
+    vi.mocked(auth).mockResolvedValue(null as never);
+    await expect(undoContractStillNeeded(contract.id, undo!)).rejects.toThrow("Not signed in");
+    expect(await reviewed(contract.id)).not.toBeNull();
   });
 
   it("reports an id that isn't one, or names no Contract", async () => {

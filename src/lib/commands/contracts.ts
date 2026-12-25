@@ -19,7 +19,7 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
-import { costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
+import { calendarDayOf, costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
@@ -312,8 +312,12 @@ export async function renewContractCommand(
 // that can have a Cost review takes the answer, whatever the household's
 // setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
 // notice deadline is refused.
-export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
-  await writeKeepingUpdatedAt(
+export async function markContractStillNeededCommand(
+  id: string,
+  today: CalendarDay,
+  actorId: string,
+): Promise<CostReviewBefore> {
+  const before = await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
       if (!costReviewApplies({ kind: "contract", ...contract })) {
@@ -325,6 +329,48 @@ export async function markContractStillNeededCommand(id: string, today: Calendar
       prisma.contract.updateMany({
         where: { id, updatedAt, deletedAt: null },
         data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");  return { at: calendarDayOf(before.lastCostReviewAt), byId: before.lastCostReviewById };
+}
+
+/** A Contract's last Cost review as it was before a Still needed answer, for its Undo. */
+export interface CostReviewBefore {
+  at: CalendarDay | null;
+  byId: string | null;
+}
+
+/**
+ * Takes back a Still needed answer (#243): puts the Contract's last Cost
+ * review back to what it was. Only the member who answered can, and only on
+ * the day they did, so it can't be used to rewrite an older review. A
+ * reviewer who has since been removed is left out.
+ */
+export async function undoContractStillNeededCommand(
+  id: string,
+  today: CalendarDay,
+  actorId: string,
+  before: CostReviewBefore,
+) {
+  if (before.at != null && before.at > today) throw new RecordValidationError("That review can't be undone.");
+  const byId = before.byId && (await prisma.user.findUnique({ where: { id: before.byId }, select: { id: true } }))?.id;
+  await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (calendarDayOf(contract.lastCostReviewAt) !== today || contract.lastCostReviewById !== actorId) {
+        throw new RecordValidationError("That review can't be undone any more.");
+      }
+      return contract;
+    },
+    ({ updatedAt }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null },
+        data: {
+          lastCostReviewAt: before.at == null ? null : dayToDate(before.at),
+          lastCostReviewById: before.at == null ? null : (byId ?? null),
+          updatedAt,
+        },
       }),
   );
   revalidateContract(id);

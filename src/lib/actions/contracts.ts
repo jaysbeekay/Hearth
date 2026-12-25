@@ -33,7 +33,10 @@ import {
   deleteContractCommand,
   restoreContractCommand,
   permanentlyDeleteContractCommand,
+  undoContractStillNeededCommand,
+  type CostReviewBefore,
 } from "@/lib/commands/contracts";
+import { calendarDayOf } from "@/lib/duePolicy";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
@@ -412,16 +415,34 @@ export async function permanentlyDeleteContract(contractId: string): Promise<Act
 
 // #243 — answers a Contract's Cost review: it is still needed, so the next
 // one is an interval on. Open to every member who can edit records.
-export async function markContractStillNeeded(contractId: string): Promise<ActionState> {
+export async function markContractStillNeeded(
+  contractId: string,
+): Promise<ActionState & { undo?: CostReviewBefore }> {
   const user = await requireUser();
   // A bound server action's arguments can still be tampered with.
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
   try {
-    await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    const undo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    return { success: "Marked as still needed.", undo };
   } catch (error) {
     return commandError(error);
   }
-  return { success: "Marked as still needed." };
+}
+
+/** The toast's Undo for Still needed: `before` is what markContractStillNeeded returned. */
+export async function undoContractStillNeeded(contractId: string, before: CostReviewBefore): Promise<ActionState> {
+  const user = await requireUser();
+  // A bound server action's arguments can still be tampered with.
+  if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
+  const at = before?.at == null ? null : calendarDayOf(before.at);
+  const byId = typeof before?.byId === "string" ? before.byId : null;
+  if (before == null || (before.at != null && at == null)) return { error: "That review can't be undone." };
+  try {
+    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id, { at, byId });
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Cost review is due again." };
 }
 
 export async function setContractStatus(
