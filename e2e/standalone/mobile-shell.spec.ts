@@ -1080,11 +1080,9 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
   expect(await bar(nav.getByRole("button", { name: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
   expect((await bar(nav.getByRole("button", { name: "Dashboard" }))).content).toBe("none");
 
-  const tabs = page.locator(".tabs .tab");
-  await expect(tabs.filter({ hasText: "Contracts" })).toHaveAttribute("aria-current", "true");
-  await expect(page.locator(".tabs [aria-current]")).toHaveCount(1);
-  expect(await bar(tabs.filter({ hasText: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(tabs.filter({ hasText: "Warranties" }))).content).toBe("none");
+  // #949: the bottom bar is the only navigation here; the list has no row of
+  // record-type tabs repeating it.
+  await expect(page.locator("#mobile-view [aria-current]")).toHaveCount(0);
 
   const chips = page.locator('.chips[aria-label="Filters"] .chip');
   const chip = (name: string) => chips.and(page.getByRole("button", { name, exact: true }));
@@ -1624,7 +1622,7 @@ test("standalone dashboard header and stats remain readable on mobile", async ({
   await expect(page.locator("#back-button")).not.toHaveAttribute("hidden", "");
   await expect(page.locator("#back-button")).toHaveAttribute("aria-hidden", "true");
 
-  const statValueColor = await page.locator(".stat-card strong").first().evaluate((node) => {
+  const statValueColor = await page.locator("[data-dashboard-figures] .detail-value").first().evaluate((node) => {
     return window.getComputedStyle(node).color;
   });
   expect(statValueColor).not.toBe("rgb(255, 255, 255)");
@@ -3057,7 +3055,7 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("button", { name: /Wealth/ })).toHaveCount(0);
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs")).not.toContainText("Wealth");
+  await expect(page.locator("#mobile-view")).not.toContainText("Wealth");
   await page.locator(".search-row").getByRole("button", { name: "Add" }).click();
   await page.locator('input[name="title"]').fill("USD Contract");
   await page.locator('input[name="provider"]').fill("Provider");
@@ -3091,15 +3089,15 @@ test("standalone wealth portfolio imports generic CSV trades locally", async ({ 
 });
 
 test("standalone dashboard lists net-worth parts separately and they sum to the total (#440)", async ({ page }) => {
-  const cards = page.locator(".mini-card");
+  const cards = page.locator("[data-dashboard-figures] .detail-row");
   // Fixture: property 900,000 + items 1,800 + holdings (10 × 100) = 902,800.
-  await expect(cards.filter({ hasText: "Net worth" }).locator("strong")).toHaveText("$902,800.00");
-  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator("strong")).toHaveText("$1,000.00");
-  await expect(cards.filter({ hasText: "Property" }).locator("strong")).toHaveText("$900,000.00");
-  await expect(cards.filter({ hasText: "Items" }).locator("strong")).toHaveText("$1,800.00");
+  await expect(cards.filter({ hasText: "Net worth" }).locator(".detail-value")).toHaveText("$902,800.00");
+  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator(".detail-value")).toHaveText("$1,000.00");
+  await expect(cards.filter({ hasText: /^Property/ }).locator(".detail-value")).toHaveText("$900,000.00");
+  await expect(cards.filter({ hasText: /^Items/ }).locator(".detail-value")).toHaveText("$1,800.00");
   // The old combined tile is gone, and the listed parts add up to the total.
   await expect(cards.filter({ hasText: "Home + inventory" })).toHaveCount(0);
-  const parts = await cards.filter({ hasText: /Shares, ETFs and crypto|Property|Items/ }).locator("strong").allTextContents();
+  const parts = await cards.filter({ hasText: /^(Shares, ETFs and crypto|Property|Items)/ }).locator(".detail-value").allTextContents();
   const total = parts.reduce((sum, text) => sum + Number(text.replace(/[^0-9.]/g, "")), 0);
   expect(total).toBe(902800);
 });
@@ -3168,8 +3166,9 @@ test("standalone document import accepts content-sniffed files with generic mobi
 
 test("standalone records view uses the policies/warranties terminology", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Contracts" })).toBeVisible();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toBeVisible();
+  await expect(page.locator("#view-title")).toHaveText("Contracts");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
 });
 
 test("standalone warranty form links a warranty to a property", async ({ page }) => {
@@ -3565,9 +3564,11 @@ test("standalone Needs attention and Missing key details follow the shared rules
   // Its own card still has the one badge.
   await expect(results).toContainText(["Needs review"]);
   await expect(results).not.toContainText(["Due soon"]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
   await page.locator('button[data-record-filter="missing-info"]').click();
   await expect(results).toHaveText([/Blank Ute/]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
   await page.locator('button[data-record-filter="missing-info"]').click();
   await expect(results).toHaveText([/Old Bike/]);
@@ -4031,12 +4032,64 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
   await expect(leaseCard()).toHaveCount(0);
 });
 
-test("standalone dashboard's missing-info stat card deep-links into a pre-filtered warranty list", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toContainText("No end date, or no serial number or barcode");
-  await page.getByRole("button", { name: /Warranties missing key details/ }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "true");
+test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /warrant(y|ies) missing key details/ })).toContainText("No end date, or no serial number or barcode");
+  await page.getByRole("button", { name: /warrant(y|ies) missing key details/ }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
+  await expect(page.locator(".bottom-nav").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator('.chip[aria-pressed="true"]')).toHaveAccessibleName("Missing key details");
   await expect(page.locator(".list").getByRole("button", { name: /Laptop/ })).toBeVisible();
+});
+
+// #949
+test("standalone dashboard leads with what is due, with the counts on one line", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  // The Due list is the first thing on the screen, inside the first screenful.
+  const first = view.locator(":scope > *").first();
+  await expect(first.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  const firstDue = first.locator(".list [data-open-record]").first();
+  await expect(firstDue).toBeVisible();
+  const box = (await firstDue.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  // No grid of count tiles: one line of counts, below the Due list.
+  await expect(view.locator(".stat-card, .mini-card")).toHaveCount(0);
+  const counts = view.locator("[data-dashboard-counts]");
+  await expect(counts).toHaveCount(1);
+  await expect(counts).toContainText(/\d+ active contracts? · \d+ warrant(y|ies)/);
+  await expect(counts).toContainText(/\d+ documents?$/);
+  expect((await counts.boundingBox())!.y).toBeGreaterThan(box.y);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+});
+
+test("standalone lists are rows with dividers, with one row of filter chips (#949)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const view = page.locator("#mobile-view");
+  // One row of chips, the filters: no record-type tabs repeating the tab bar.
+  await expect(view.locator(".tabs, .tab")).toHaveCount(0);
+  await expect(view.locator(".chips")).toHaveCount(1);
+  // A filter chip is a pill with no fill, unlike the bottom bar's entries.
+  const chipLook = await view.locator('.chip[aria-pressed="false"]').first().evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(chipLook).toEqual({ radius: "999px", background: "rgba(0, 0, 0, 0)" });
+  // A row that isn't Due has a divider under it and no card around it.
+  const row = view.locator("#record-results .record-card:not(.warning-card):not(.danger-card)").first();
+  const rowLook = await row.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { top: style.borderTopWidth, bottom: style.borderBottomWidth, left: style.borderLeftWidth, radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(rowLook).toEqual({ top: "0px", bottom: "1px", left: "0px", radius: "0px", background: "rgba(0, 0, 0, 0)" });
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+
+  // A module's list is reached from More, which stays marked as where you are.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-record-type="vehicles"]').click();
+  await expect(page.locator("#view-title")).toHaveText("Vehicles");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  await expect(view.locator(".chips")).toHaveCount(1);
 });
 
 type SqliteRun = { statement: string; values: unknown[]; transaction?: boolean };

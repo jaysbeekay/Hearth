@@ -554,6 +554,8 @@ function navCurrentFor(button, route) {
   if (route === nav && recordTypeMatches) return "page";
   if (["detail", "form"].includes(route) && nav === "records" && recordTypeMatches) return "true";
   if (isSecondaryRoute(route) && nav === "more") return "true";
+  // #949 — a module's list, record or form is reached from More.
+  if (nav === "more" && ["records", "detail", "form"].includes(route) && !["contracts", "products"].includes(state.recordType)) return "true";
   return null;
 }
 
@@ -3298,45 +3300,50 @@ function renderDashboard() {
   const contractsMissingInfo = activeContracts.filter((row) => missingInfo("contracts", row)).length;
   const productsMissingInfo = cache.products.filter((row) => missingInfo("products", row)).length;
   const vehiclesMissingInfo = moduleEnabled("vehicles") ? activeRows(cache.vehicles).filter((row) => missingInfo("vehicles", row)).length : 0;
+  const currency = defaultCurrency();
+  const amount = (value) => money(value, currency) ?? `${currency} 0`;
+  const counts = [
+    countLabel(activeContracts.length, "active contract"),
+    countLabel(cache.products.length, "warranty", "warranties"),
+    moduleEnabled("vehicles") ? countLabel(activeRows(cache.vehicles).length, "vehicle") : null,
+    moduleEnabled("properties") ? countLabel(activeRows(cache.properties).length, "property", "properties") : null,
+    moduleEnabled("inventoryItems") ? countLabel(cache.inventoryItems.length, "item") : null,
+    moduleEnabled("trips") ? countLabel(cache.trips.length, "trip") : null,
+    moduleEnabled("portfolios") ? countLabel(cache.portfolios.length, "portfolio") : null,
+    countLabel(cache.documents.length + cache.inboxDocuments.length, "document"),
+  ].filter(Boolean).join(" · ");
+  // #949 — what is Due leads, as on the web dashboard. The counts are one
+  // line under it, and a missing-details row shows only when it has something.
   return `
-    <section class="hero-card">
-      <h2>What needs attention</h2>
-      <p>${attentionSummary(attention.length)}</p>
+    <section>
+      <div class="section-title">
+        <h2>What needs attention</h2>
+        <button class="subtle-button" data-nav="calendar">Upcoming</button>
+      </div>
+      <p class="muted">${attentionSummary(attention.length)}</p>
+      <div class="list">
+        ${attention.length > 0 && nextLine ? `<p class="muted">Nothing due. ${escapeHtml(nextLine)}</p>` : ""}
+        ${attention.length === 0 ? empty("Nothing due", nextLine ?? "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+      </div>
     </section>
     ${renderLegacyBackupNotice({ dashboard: true })}
     ${renderBackupNudge()}
 
-    <section class="grid-2">
-      ${statCard("Active contracts", activeContracts.length, "records", "contracts")}
-      ${statCard("Warranties tracked", cache.products.length, "records", "products")}
-      ${moduleEnabled("vehicles") ? statCard("Vehicles", activeRows(cache.vehicles).length, "records", "vehicles") : ""}
-      ${statCard("Documents", cache.documents.length + cache.inboxDocuments.length, "documents")}
-      ${moduleEnabled("properties") ? statCard("Properties", activeRows(cache.properties).length, "records", "properties") : ""}
-      ${moduleEnabled("inventoryItems") ? statCard("Inventory", cache.inventoryItems.length, "records", "inventoryItems") : ""}
-      ${moduleEnabled("trips") ? statCard("Trips", cache.trips.length, "records", "trips") : ""}
-      ${moduleEnabled("portfolios") ? statCard("Portfolios", cache.portfolios.length, "records", "portfolios") : ""}
-      ${statCard("Contracts missing key details", contractsMissingInfo, "records", "contracts", "missing-info", "No end date, or a cost with no billing frequency")}
-      ${statCard("Warranties missing key details", productsMissingInfo, "records", "products", "missing-info", "No end date, or no serial number or barcode")}
-      ${moduleEnabled("vehicles") ? statCard("Vehicles missing key details", vehiclesMissingInfo, "records", "vehicles", "missing-info", "No VIN or plate") : ""}
-    </section>
-
-    <section class="grid-2">
-      ${miniCard("Est. monthly cost", money(monthlySpend, defaultCurrency()) ?? `${defaultCurrency()} 0`, "Private local estimate")}
-      ${miniCard("Needs review", String(docsNeedingReview.length), "Documents without extracted text")}
-      ${(moduleEnabled("portfolios") || moduleEnabled("properties") || moduleEnabled("inventoryItems")) ? miniCard("Net worth", money(netWorthTotal, defaultCurrency()) ?? `${defaultCurrency()} 0`, "Sum of the parts below") : ""}
-      ${moduleEnabled("portfolios") ? miniCard("Shares, ETFs and crypto", money(holdingsValue, defaultCurrency()) ?? `${defaultCurrency()} 0`, "Trade-derived holdings") : ""}
-      ${moduleEnabled("properties") ? miniCard("Property", money(propertyValue, defaultCurrency()) ?? `${defaultCurrency()} 0`, "Local estimate") : ""}
-      ${moduleEnabled("inventoryItems") ? miniCard("Items", money(inventoryValue, defaultCurrency()) ?? `${defaultCurrency()} 0`, "Purchase-price estimate") : ""}
-    </section>
-
     <section>
-      <div class="section-title">
-        <h2>Needs attention</h2>
-        <button class="subtle-button" data-nav="records">View records</button>
-      </div>
+      <h2>On this phone</h2>
+      <p class="muted" data-dashboard-counts>${escapeHtml(counts)}</p>
       <div class="list">
-        ${attention.length > 0 && nextLine ? `<p class="muted">Nothing due. ${escapeHtml(nextLine)}</p>` : ""}
-        ${attention.length === 0 ? empty("Nothing due", nextLine ?? "Contracts, warranties, registration and insurance coming due will appear here.") : attention.slice(0, 6).map(renderAttentionCard).join("")}
+        ${missingDetailsRow(contractsMissingInfo, "contract", "contracts", "No end date, or a cost with no billing frequency")}
+        ${missingDetailsRow(productsMissingInfo, "warranty", "products", "No end date, or no serial number or barcode", "warranties")}
+        ${moduleEnabled("vehicles") ? missingDetailsRow(vehiclesMissingInfo, "vehicle", "vehicles", "No VIN or plate") : ""}
+      </div>
+      <div class="detail-grid" data-dashboard-figures>
+        ${figureRow("Est. monthly cost", amount(monthlySpend))}
+        ${figureRow("Documents without extracted text", String(docsNeedingReview.length))}
+        ${(moduleEnabled("portfolios") || moduleEnabled("properties") || moduleEnabled("inventoryItems")) ? figureRow("Net worth", amount(netWorthTotal)) : ""}
+        ${moduleEnabled("portfolios") ? figureRow("Shares, ETFs and crypto", amount(holdingsValue)) : ""}
+        ${moduleEnabled("properties") ? figureRow("Property", amount(propertyValue)) : ""}
+        ${moduleEnabled("inventoryItems") ? figureRow("Items", amount(inventoryValue)) : ""}
       </div>
     </section>
 
@@ -5229,14 +5236,23 @@ function monthlyEquivalent(cost, frequency) {
   return cost * factor;
 }
 
-function statCard(label, value, nav, recordType = "", recordFilter = "", hint = "") {
+function countLabel(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+// A dashboard row into a list filtered to the records missing key details.
+function missingDetailsRow(count, singular, recordType, hint, plural = `${singular}s`) {
+  if (count === 0) return "";
   return `
-    <button class="stat-card" data-nav="${escapeAttr(nav)}" data-record-type="${escapeAttr(recordType)}" data-record-filter="${escapeAttr(recordFilter)}">
-      <strong>${escapeHtml(value)}</strong>
-      <span>${escapeHtml(label)}</span>
-      ${hint ? `<span>${escapeHtml(hint)}</span>` : ""}
+    <button class="record-card" data-nav="records" data-record-type="${escapeAttr(recordType)}" data-record-filter="missing-info">
+      <h3>${escapeHtml(countLabel(count, singular, plural))} missing key details</h3>
+      <p class="card-meta">${escapeHtml(hint)}</p>
     </button>
   `;
+}
+
+function figureRow(label, value) {
+  return `<div class="detail-row"><span class="detail-label">${escapeHtml(label)}</span><span class="detail-value">${escapeHtml(value)}</span></div>`;
 }
 
 function miniCard(title, value, meta) {
@@ -5266,13 +5282,9 @@ function snoozeButton(type, row) {
 
 function renderRecords() {
   const rows = filteredRecords();
-  const optionalTabs = visibleOptionalModules().map((module) => recordTab(module.recordType, module.title)).join("");
+  // #949 — record types are reached from the tab bar and More; the only row
+  // of chips here is the filters.
   return `
-    <section class="tabs" aria-label="Record types">
-      ${recordTab("contracts", "Contracts")}
-      ${recordTab("products", "Warranties")}
-      ${optionalTabs}
-    </section>
     <section class="search-row">
       <input id="record-search" value="${escapeAttr(state.recordQuery)}" placeholder="Search ${escapeAttr(typeLabel(state.recordType).toLowerCase())}…" />
       <button data-form-type="${escapeAttr(state.recordType)}">Add</button>
@@ -5289,10 +5301,6 @@ function renderRecords() {
       ${rows.length === 0 ? empty("No matching records", "Add a record or adjust the search/filter.") : rows.map((row) => renderRecordCard(state.recordType, row)).join("")}
     </section>
   `;
-}
-
-function recordTab(type, label) {
-  return `<button class="tab"${state.recordType === type ? ' aria-current="true"' : ""} data-record-type="${escapeAttr(type)}">${escapeHtml(label)}</button>`;
 }
 
 // #616: a pressed chip leads with a check mark so it doesn't rely on the

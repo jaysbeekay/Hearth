@@ -10,7 +10,6 @@ const INTERACTIVE = [
   "input:not([type=checkbox]):not([type=hidden])",
   ".checkbox-row",
   ".nav-item",
-  ".tab",
   ".chip",
   ".subtle-button",
   ".inline-copy",
