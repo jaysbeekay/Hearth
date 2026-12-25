@@ -192,9 +192,7 @@ test.describe("scanning on the contract form", () => {
 
   // #958 — a billing frequency the scan read is in the review panel too, so
   // a wrong one is corrected there and not only on the edit form.
-  test("a scanned billing frequency can be corrected in the review panel", async ({ page }) => {
-    test.setTimeout(90_000);
-    const title = `Scan Frequency Later ${Date.now()}`;
+  async function scanFrequencyAndSaveForLater(page: import("@playwright/test").Page, title: string, chooseByHand?: string) {
     await page.goto("/contracts/new");
     const scanned = page.waitForResponse((r) => r.url().endsWith("/api/documents/extract"));
     await page.locator('input[type="file"][name="file"]').first().setInputFiles({
@@ -204,6 +202,7 @@ test.describe("scanning on the contract form", () => {
     });
     expect((await scanned).status()).toBe(200);
     await expect(page.locator("#billingFrequency")).toHaveValue("MONTHLY", { timeout: 30_000 });
+    if (chooseByHand) await page.locator("#billingFrequency").selectOption(chooseByHand);
     await page.locator("#title").fill(title);
     await page.locator("#category").selectOption("OTHER");
     const provider = page.locator("#provider");
@@ -213,12 +212,44 @@ test.describe("scanning on the contract form", () => {
       page.getByRole("button", { name: "Save for later review" }).click(),
     ]);
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  }
+
+  test("a scanned billing frequency can be corrected in the review panel", async ({ page }) => {
+    test.setTimeout(90_000);
+    await scanFrequencyAndSaveForLater(page, `Scan Frequency Later ${Date.now()}`);
 
     const frequency = page.getByLabel("Billing frequency");
     await expect(frequency).toHaveValue("MONTHLY");
     await frequency.selectOption("ANNUALLY");
     await page.getByRole("button", { name: "Confirm reviewed details" }).click();
     await expect(page.getByText(/Needs review/)).toHaveCount(0);
+    await expect(page.locator("main")).toContainText("$45.00 a year");
+  });
+
+  test("a scanned billing frequency can be corrected on Quick check", async ({ page }) => {
+    test.setTimeout(90_000);
+    const title = `Scan Frequency Quick ${Date.now()}`;
+    await scanFrequencyAndSaveForLater(page, title);
+    const recordUrl = page.url();
+
+    await page.goto("/review");
+    const card = page.getByRole("region", { name: title });
+    await expect(card.getByLabel("Billing frequency")).toHaveValue("MONTHLY");
+    await card.getByLabel("Billing frequency").selectOption("QUARTERLY");
+    await page.getByRole("button", { name: /^Confirm all/ }).click();
+    await expect(page.getByRole("region", { name: title })).toHaveCount(0);
+
+    await page.goto(recordUrl);
+    await expect(page.locator("main")).toContainText("$45.00 a quarter");
+  });
+
+  test("a billing frequency chosen by hand after a scan isn't listed for review", async ({ page }) => {
+    test.setTimeout(90_000);
+    await scanFrequencyAndSaveForLater(page, `Scan Frequency By Hand ${Date.now()}`, "ANNUALLY");
+
+    // The other scanned fields are still waiting; the frequency isn't one of them.
+    await expect(page.locator('input[id="reviewField:endDate"]')).toHaveValue("2027-06-01");
+    await expect(page.getByLabel("Billing frequency")).toHaveCount(0);
     await expect(page.locator("main")).toContainText("$45.00 a year");
   });
 
