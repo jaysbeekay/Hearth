@@ -209,7 +209,7 @@ function titleAndHref(loaded: LoadedDueRecord): [title: string, href: string] {
     case "vehicle":
       return [loaded.row.label, `/vehicles/${loaded.id}`];
     case "tenancy":
-      return [`${loaded.row.propertyLabel} — Lease`, `/home/${loaded.row.propertyId}`];
+      return [`${loaded.row.propertyLabel} · Lease`, `/home/${loaded.row.propertyId}`];
   }
 }
 
@@ -270,7 +270,7 @@ export async function getHouseholdReminderHealth(userId?: string): Promise<House
       for (const { entry } of plan.entries) {
         if (entry.daysLeft > UNCOVERED_HORIZON_DAYS) continue;
         const field = record.kind === "vehicle" ? (entry.field as VehicleDueField) : undefined;
-        const entryTitle = field ? `${title} — ${VEHICLE_FIELD_TITLES[field]}` : title;
+        const entryTitle = field ? `${title} · ${VEHICLE_FIELD_TITLES[field]}` : title;
         if (plan.thresholds.length === 0) {
           uncovered.push({ ownerType, title: entryTitle, href, reason: "No reminder thresholds set" });
         } else if (summarize(plan, field, logs, channels).lastFailure) {

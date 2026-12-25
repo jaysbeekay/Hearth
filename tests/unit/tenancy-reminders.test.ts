@@ -348,7 +348,7 @@ describe("Reminder health", () => {
     expect(household.uncovered).toEqual([
       {
         ownerType: "TENANCY",
-        title: "Beach Flat — Lease",
+        title: "Beach Flat · Lease",
         href: `/home/${property.id}`,
         reason: "Last delivery attempt failed",
       },

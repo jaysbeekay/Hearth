@@ -132,7 +132,7 @@ describe("reminderSummary", () => {
         ...base,
         lastFailure: { channel: "EMAIL", thresholdDays: 7, sentAt: new Date(), error: "SMTP refused" },
       }),
-    ).toEqual({ tone: "danger", text: "The last reminder failed via email — SMTP refused." });
+    ).toEqual({ tone: "danger", text: "The last reminder failed via email: SMTP refused." });
   });
 
   it("tells apart no thresholds, no scheduled Reminder and all sent (#516 review)", () => {

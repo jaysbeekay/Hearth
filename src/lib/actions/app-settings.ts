@@ -403,7 +403,7 @@ export async function testSmtpSettings(): Promise<ActionState> {
     return { error: "Your account has no email address to send a test to." };
   }
   if (!(await isSmtpConfigured())) {
-    return { error: "SMTP isn't configured yet — save settings first." };
+    return { error: "SMTP isn't configured yet. Save the settings first." };
   }
 
   try {
@@ -417,7 +417,7 @@ export async function testSmtpSettings(): Promise<ActionState> {
 export async function testNtfySettings(): Promise<ActionState> {
   await requireAdmin();
   if (!(await isNtfyConfigured())) {
-    return { error: "ntfy isn't configured yet — save settings first." };
+    return { error: "ntfy isn't configured yet. Save the settings first." };
   }
 
   try {
@@ -431,7 +431,7 @@ export async function testNtfySettings(): Promise<ActionState> {
 export async function testEmailIngestConnection(): Promise<ActionState> {
   await requireAdmin();
   if (!(await isEmailIngestionConfigured())) {
-    return { error: "Email ingestion isn't configured yet — save settings first." };
+    return { error: "Email ingestion isn't configured yet. Save the settings first." };
   }
 
   const config = await getEmailIngestConfig();
@@ -485,7 +485,7 @@ export async function testOllamaConnection(): Promise<ActionState> {
         }.`,
       };
     }
-    return { success: `Connected — ${names.length} model${names.length === 1 ? "" : "s"} available.` };
+    return { success: `Connected. ${names.length} model${names.length === 1 ? "" : "s"} available.` };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Connection failed." };
   } finally {

@@ -166,6 +166,6 @@ describe("extractionMessage when text extraction is unavailable", () => {
   });
 
   it("keeps the normal message when a fallback (cloud AI) still filled fields", () => {
-    expect(extractionMessage("byok", 3, true)).toMatch(/using AI/);
+    expect(extractionMessage("byok", 3, true)).toMatch(/with AI/);
   });
 });

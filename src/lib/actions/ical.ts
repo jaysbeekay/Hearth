@@ -28,7 +28,7 @@ export async function generateIcalToken(): Promise<IcalActionState> {
 
   revalidatePath("/settings");
   return {
-    success: "Calendar feed created. Copy the URL now — it won't be shown again.",
+    success: "Calendar feed created. Copy the URL now. It won't be shown again.",
     token,
   };
 }

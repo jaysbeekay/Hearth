@@ -62,11 +62,11 @@ describe("Upcoming", () => {
       "2026-11-20 | Gym | Last day to give notice · Provider | due-soon |  | /contracts/gym",
       "2026-11-20 | Fridge | Bosch | due-soon |  | /products/fridge",
       "2026-11-25 | Flat lease | End date · Provider | due-soon |  | /contracts/flat-lease",
-      "2026-11-28 | Unit — Lease end | Sam | due-soon |  | /home/unit/rental",
+      "2026-11-28 | Unit · Lease end | Sam | due-soon |  | /home/unit/rental",
       // Every type of service record, as on the Vehicle's own page.
       "2026-12-01 | Purchase receipt | Car |  |  | /vehicles/car",
       "2026-12-20 | Gym | End date · Provider |  |  | /contracts/gym",
-      "2026-12-25 | Car — Service |  | later |  | /vehicles/car",
+      "2026-12-25 | Car · Service |  | later |  | /vehicles/car",
     ]);
   });
 });

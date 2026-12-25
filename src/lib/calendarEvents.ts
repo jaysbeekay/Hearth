@@ -137,7 +137,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
       return entries.map((entry) => ({
         id: `${VEHICLE_FEED.get(entry.field)?.id ?? entry.field}-${id}`,
         date: entry.date,
-        title: `${label} — ${VEHICLE_TITLES.get(entry.field) ?? entry.field}`,
+        title: `${label} · ${VEHICLE_TITLES.get(entry.field) ?? entry.field}`,
         href: `/vehicles/${id}`,
         kind: "vehicle",
         entry,
@@ -149,7 +149,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
       return entries.map((entry) => ({
         id: `lease-${tenancy.id}`,
         date: entry.date,
-        title: `${propertyLabel} — Lease end`,
+        title: `${propertyLabel} · Lease end`,
         subtitle: tenancy.tenantName ?? undefined,
         href: `/home/${propertyId}/rental`,
         kind: "tenancy",

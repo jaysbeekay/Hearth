@@ -42,6 +42,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   follows the phone's region and each amount's currency; dates read "Jun 30,
   2099" where the region puts the month first. Upload and deletion days are
   the day on the phone's clock. Stored values don't change.
+- **Plainer messages and Help answers** (#946, part 2). Toasts and errors from
+  settings, invites, imports and webhooks, the auto-fill notes on upload, and
+  the Help answers no longer tack a clarification on with an em dash.
+  Calendar and Upcoming entries, and the reminder card's list of uncovered
+  records, read "Hatch · Registration" instead of "Hatch — Registration".
 
 - **Contract and warranty cards say their date once** (#944). The badge
   already reads "Expires 1 Mar 2027" or "No end date", so the line under it
