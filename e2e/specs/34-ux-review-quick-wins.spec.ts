@@ -55,6 +55,12 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   // Not the generic "Removed.": nothing was deleted.
   await expect(page.getByText("Contract cancelled.")).toBeVisible();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+  // #996: the menu the action was chosen from closes once it is confirmed,
+  // and focus goes back to its button.
+  const moreActions = page.getByRole("button", { name: "More actions", exact: true });
+  await expect(moreActions).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("dialog", { name: "More actions", exact: true })).toHaveCount(0);
+  await expect(moreActions).toBeFocused();
 
   // Marking it active again doesn't offer "Cancel" either.
   const markActive = async () => {
@@ -67,6 +73,8 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await expect(reactivate.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await reactivate.getByRole("button", { name: "Keep cancelled", exact: true }).click();
   await expect(reactivate).toHaveCount(0);
+  // #996: backing out leaves the menu as it was.
+  await expect(moreActions).toHaveAttribute("aria-expanded", "true");
 
   reactivate = await markActive();
   await reactivate.getByRole("button", { name: "Mark as active", exact: true }).click();
