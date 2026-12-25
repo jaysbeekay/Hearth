@@ -942,10 +942,12 @@ test.beforeEach(async ({ page }, testInfo) => {
   });
 
   // #951: the standalone-android project runs its tests as on Android.
-  await page.goto(testInfo.project.name === "standalone-android" ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
+  await page.goto(testInfo.project.name.endsWith("android") ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
   await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
+  // So a renamed project can't quietly run its tests as on iOS.
+  await expect(page.locator("html")).toHaveAttribute("data-platform", testInfo.project.name.endsWith("android") ? "android" : "ios");
   expect(pageErrors).toEqual([]);
 });
 
@@ -1112,7 +1114,7 @@ function tabLook(tab: import("@playwright/test").Locator) {
   });
 }
 
-test("standalone tab bar on Android marks the current tab with a pill behind an outlined icon (#951)", async ({ page }) => {
+test("standalone tab bar on Android marks the current tab with a pill behind a filled icon (#951)", async ({ page }) => {
   await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
   const nav = page.locator(".bottom-nav");
   const [accent, foreground] = await page.evaluate(() =>
@@ -1131,7 +1133,7 @@ test("standalone tab bar on Android marks the current tab with a pill behind an 
     expect(await tabLook(nav.getByRole("button", { name })), name).toEqual({
       colour: foreground,
       iconColour: accent,
-      fill: "none",
+      fill: accent,
       before: { width: "56px", height: "32px", radius: "999px" },
       after: "none",
     });
@@ -1147,7 +1149,9 @@ test("standalone tab bar on Android marks the current tab with a pill behind an 
     expect(Math.abs(pill.y - icon.y), name).toBeLessThanOrEqual(0.5);
   }
   expect(await tabLook(nav.getByRole("button", { name: "Documents" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
-  expect(await nav.locator('[data-nav="more"] circle').first().evaluate((el) => getComputedStyle(el).strokeWidth)).toBe("2px");
+  // The label has one weight, so the tabs don't move when the current one changes.
+  const weights = await nav.locator(".nav-item").evaluateAll((items) => items.map((el) => getComputedStyle(el).fontWeight));
+  expect(new Set(weights)).toEqual(new Set(["500"]));
   // The last record screen clears the taller bar.
   await nav.getByRole("button", { name: "Contracts" }).click();
   const [lastBottom, barTop] = await page.evaluate(() => {
@@ -1161,6 +1165,26 @@ test("standalone tab bar on Android marks the current tab with a pill behind an 
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
   const [back, title] = [await page.locator("#back-button").boundingBox(), await page.locator("#view-title").boundingBox()];
   expect(title!.x - (back!.x + back!.width)).toBeLessThanOrEqual(8.5);
+
+  // On a narrow phone the taller bar still fits: no label is cut, the page
+  // clears the bar, and the pill narrows to stay inside More's tab.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await nav.getByRole("button", { name: "More" }).click();
+  const narrow = await page.evaluate(() => {
+    const more = document.querySelector('.nav-item[data-nav="more"]')!;
+    return {
+      cut: [...document.querySelectorAll(".nav-item span")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      bar: document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+      padding: parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+      tab: more.getBoundingClientRect().width,
+      pill: parseFloat(getComputedStyle(more, "::before").width),
+    };
+  });
+  expect(narrow.cut).toEqual([]);
+  expect(narrow.bar).toBeLessThanOrEqual(narrow.padding);
+  expect(narrow.pill).toBeLessThan(56);
+  expect(narrow.pill).toBeLessThanOrEqual(narrow.tab);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
 });
 
 test("standalone nav and chips expose the current entry beyond colour (#616)", async ({ page }) => {
@@ -1705,7 +1729,7 @@ test("standalone screens have at most one filled primary button (#630)", async (
   await openModule("portfolios", /Family Portfolio/, "Wealth");
 });
 
-test("standalone warranty form's inline \"add one\" link has a 44px hit area inside its hint (#616)", async ({ page }) => {
+test("standalone warranty form's inline \"add one\" link has its hit area inside its hint (#616)", { tag: "@android" }, async ({ page }) => {
   await reloadWithTestFlags(page, { "hearth-test-no-properties": "1" });
   await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
   await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
@@ -4156,7 +4180,7 @@ test("standalone dashboard's missing-details row deep-links into a pre-filtered 
 });
 
 // #949
-test("standalone dashboard leads with what is due, with the counts on one line", async ({ page }) => {
+test("standalone dashboard leads with what is due, with the counts on one line", { tag: "@android" }, async ({ page }) => {
   const view = page.locator("#mobile-view");
   // The Due list is the first thing on the screen, inside the first screenful.
   const first = view.locator(":scope > *").first();
@@ -4175,7 +4199,7 @@ test("standalone dashboard leads with what is due, with the counts on one line",
   expect(await tooSmallHitAreas(page)).toEqual([]);
 });
 
-test("standalone lists are rows with dividers, with one row of filter chips (#949)", async ({ page }) => {
+test("standalone lists are rows with dividers, with one row of filter chips (#949)", { tag: "@android" }, async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   await nav.getByRole("button", { name: "Contracts" }).click();
   const view = page.locator("#mobile-view");
@@ -5106,14 +5130,15 @@ test("standalone Recently deleted says Will be deleted soon at zero days left (#
   await expect(row).not.toContainText("Expires today");
 });
 
-test("standalone Recently deleted buttons are 44px targets (#488)", async ({ page }) => {
+test("standalone Recently deleted buttons are 44px targets, 48px on Android (#488, #951)", { tag: "@android" }, async ({ page }) => {
   await withDocumentVersions(page, "middle");
   await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
   const entry = page.getByRole("button", { name: "Recently deleted documents" });
-  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const least = (await page.locator("html").getAttribute("data-platform")) === "android" ? 48 : 44;
+  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   await entry.click();
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
-    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   }
 });
 
@@ -5358,7 +5383,7 @@ test.describe("standalone Snooze (#914)", () => {
     await expect(view(page)).not.toContainText("Next is");
   });
 
-  test("the presets take a record out of Needs attention until their day", async ({ page }) => {
+  test("the presets take a record out of Needs attention until their day", { tag: "@android" }, async ({ page }) => {
     // 08:00 on 10 June in Brisbane is still 9 June in UTC.
     await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan], products: [kettle], vehicles: [ute] });
     await snoozeButton(page, "Phone Plan").click();
@@ -5674,7 +5699,7 @@ test.describe("standalone native controls (#950)", () => {
     await expect(page.locator("#view-title")).toHaveText("Contracts");
   });
 
-  test("a file is chosen with a styled button that names the chosen file", async ({ page }) => {
+  test("a file is chosen with a styled button that names the chosen file", { tag: "@android" }, async ({ page }) => {
     await openBackupSettings(page);
     const field = page.locator("form[data-import-standalone-backup-form] .file-field");
     const input = field.locator('input[type="file"]');
