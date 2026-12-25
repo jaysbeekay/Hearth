@@ -1,0 +1,197 @@
+// #384/#674 — the lists' `?due=` filters, their chip counts, Search's same
+// filters and each list card's badge show what the Due record loader says.
+// The dashboard, Search suggestions, Upcoming, iCal, Reminders, MCP and the
+// Assistant read the loader itself (tests/unit/load-due-records.test.ts);
+// the lists still filter roughly in SQL and ask the Due policy in memory
+// (src/lib/listDue.ts), so this checks that path against the loader.
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
+import { getDueContext } from "@/lib/appSettings";
+import { addDays, type DueContext, type DueState } from "@/lib/duePolicy";
+import { bannerEntries, contractDue, headlineEntry, warrantyDue } from "@/lib/dueRecords";
+import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import {
+  CONTRACT_DUE_SELECT,
+  VEHICLE_DUE_SELECT,
+  WARRANTY_DUE_SELECT,
+  contractDueCounts,
+  contractDueFilter,
+  vehicleDueFilter,
+  warrantyDueCounts,
+  warrantyDueFilter,
+} from "@/lib/listDue";
+
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "test-user" } })) }));
+
+const db = setupTestDb({ resetBetweenTests: false });
+const { GET } = await import("@/app/api/search/route");
+
+let ctx: DueContext;
+let loaded: LoadedDueRecord[];
+
+/** A stored calendar date `days` from the household's today. */
+function day(days: number): Date {
+  return new Date(`${addDays(ctx.today, days)}T00:00:00.000Z`);
+}
+
+type ContractFixture = {
+  title: string;
+  endIn: number;
+  renewalType?: "MANUAL_RENEWAL" | "FIXED_TERM" | "AUTO_RENEW";
+  noticePeriodDays?: number;
+  reminderDaysBefore?: string;
+  status?: "ACTIVE" | "CANCELLED";
+  trashed?: boolean;
+  /** The most pressing state, or null for "not a Due record at all". */
+  state: DueState | null;
+};
+
+const CONTRACTS: ContractFixture[] = [
+  { title: "Manual, past end", endIn: -3, state: "overdue" },
+  { title: "Manual, ends today", endIn: 0, state: "due-soon" },
+  { title: "Manual, inside its own 60-day window", endIn: 50, reminderDaysBefore: "60", state: "due-soon" },
+  { title: "Manual, outside the default window", endIn: 50, state: "later" },
+  { title: "Fixed term, past end", endIn: -3, renewalType: "FIXED_TERM", state: "ended" },
+  { title: "Auto-renew, past end", endIn: -3, renewalType: "AUTO_RENEW", state: "needs-new-end-date" },
+  { title: "Auto-renew, notice soon", endIn: 40, renewalType: "AUTO_RENEW", noticePeriodDays: 30, state: "due-soon" },
+  { title: "Auto-renew, ends soon", endIn: 5, renewalType: "AUTO_RENEW", state: "later" },
+  { title: "Cancelled, ends soon", endIn: 5, status: "CANCELLED", state: null },
+  { title: "In Trash, ends soon", endIn: 5, trashed: true, state: null },
+];
+
+const WARRANTIES: { description: string; endIn: number; state: DueState }[] = [
+  { description: "Lapsed warranty", endIn: -1, state: "lapsed" },
+  { description: "Warranty ending soon", endIn: 10, state: "due-soon" },
+  { description: "Warranty ending later", endIn: 100, state: "later" },
+];
+
+beforeAll(async () => {
+  ctx = await getDueContext();
+  const { id: createdById } = await createTestUser();
+  await setModuleEnabled("VEHICLES", true);
+  for (const c of CONTRACTS) {
+    await db.prisma.contract.create({
+      data: {
+        title: c.title,
+        category: "OTHER",
+        provider: "Provider",
+        createdById,
+        endDate: day(c.endIn),
+        renewalType: c.renewalType ?? "MANUAL_RENEWAL",
+        noticePeriodDays: c.noticePeriodDays ?? null,
+        reminderDaysBefore: c.reminderDaysBefore ?? null,
+        status: c.status ?? "ACTIVE",
+        deletedAt: c.trashed ? new Date() : null,
+      },
+    });
+  }
+  for (const w of WARRANTIES) {
+    await db.prisma.product.create({ data: { description: w.description, createdById, warrantyEndDate: day(w.endIn) } });
+  }
+  await db.prisma.vehicle.create({
+    data: { label: "Car", createdById, regoExpiry: day(-2), insuranceExpiry: day(200), nextServiceDue: day(5) },
+  });
+  await db.prisma.vehicle.create({
+    data: { label: "Sold car", createdById, regoExpiry: day(-2), nextServiceDue: day(5), archivedAt: new Date() },
+  });
+  ({ records: loaded } = await loadDueRecords({ context: ctx }));
+}, 120_000);
+
+const nameOf = (r: LoadedDueRecord) =>
+  r.kind === "contract" ? r.row.title : r.kind === "warranty" ? r.row.description : r.kind === "vehicle" ? r.row.label : r.id;
+
+/** The loaded records of a kind with an entry in `state`, by name. */
+function loadedWith(kind: LoadedDueRecord["kind"], state: DueState): string[] {
+  return loaded
+    .filter((r) => r.kind === kind && r.entries.some((e) => e.state === state))
+    .map(nameOf)
+    .sort();
+}
+
+async function searchTitles(group: string, due: "soon" | "overdue" | "lapsed"): Promise<string[]> {
+  const res = await GET(new NextRequest(`http://localhost/api/search?due=${due}`));
+  const body = (await res.json()) as { groups: Record<string, { title: string }[]> };
+  return (body.groups[group] ?? []).map((r) => r.title).sort();
+}
+
+describe("the loader is the reference", () => {
+  it("gives each fixture the state it should have, and leaves out Cancelled, Trash and Archived", () => {
+    for (const c of CONTRACTS) {
+      const record = loaded.find((r) => r.kind === "contract" && r.row.title === c.title);
+      expect(record ? (headlineEntry(record.entries)?.state ?? null) : null, c.title).toBe(c.state);
+    }
+    for (const w of WARRANTIES) {
+      const record = loaded.find((r) => r.kind === "warranty" && r.row.description === w.description);
+      expect(headlineEntry(record!.entries)?.state, w.description).toBe(w.state);
+    }
+    const vehicles = loaded.filter((r) => r.kind === "vehicle");
+    expect(vehicles.map(nameOf)).toEqual(["Car"]);
+    expect(vehicles[0].entries.map((e) => [e.field, e.state])).toEqual([
+      ["regoExpiry", "overdue"],
+      ["nextServiceDue", "due-soon"],
+      ["insuranceExpiry", "later"],
+    ]);
+    expect(bannerEntries(vehicles[0].entries).map((e) => e.field)).toEqual(["regoExpiry", "nextServiceDue"]);
+  });
+});
+
+describe("Contracts list, its counts and Search agree with the loader", () => {
+  it("selects the same Contracts for ?due=soon and ?due=overdue", async () => {
+    for (const due of ["soon", "overdue"] as const) {
+      const expected = loadedWith("contract", due === "soon" ? "due-soon" : "overdue");
+      const f = contractDueFilter(due, ctx);
+      const rows = await db.prisma.contract.findMany({ where: f.where, select: { title: true, ...CONTRACT_DUE_SELECT } });
+      expect(rows.filter(f.matches).map((r) => r.title).sort(), due).toEqual(expected);
+      expect(await searchTitles("Contracts", due), due).toEqual(expected);
+    }
+    expect(await contractDueCounts(ctx)).toEqual({
+      dueSoon: loadedWith("contract", "due-soon").length,
+      overdue: loadedWith("contract", "overdue").length,
+    });
+  });
+
+  it("shows the loader's headline state on each card", async () => {
+    const rows = await db.prisma.contract.findMany({ where: { deletedAt: null }, select: { title: true, ...CONTRACT_DUE_SELECT } });
+    for (const row of rows) {
+      const record = loaded.find((r) => r.kind === "contract" && r.row.title === row.title);
+      expect(headlineEntry(contractDue(row, ctx))?.state ?? null, row.title).toBe(
+        record ? (headlineEntry(record.entries)?.state ?? null) : null,
+      );
+    }
+  });
+});
+
+describe("Warranties list, its counts and Search agree with the loader", () => {
+  it("selects the same Warranties for ?due=soon and ?due=lapsed, and none for ?due=overdue", async () => {
+    for (const [due, state] of [["soon", "due-soon"], ["lapsed", "lapsed"]] as const) {
+      const expected = loadedWith("warranty", state);
+      const f = warrantyDueFilter(due, ctx);
+      const rows = await db.prisma.product.findMany({ where: f.where, select: { description: true, ...WARRANTY_DUE_SELECT } });
+      expect(rows.filter(f.matches).map((r) => r.description).sort(), due).toEqual(expected);
+      expect(await searchTitles("Warranties", due), due).toEqual(expected);
+    }
+    // A Lapsed Warranty is never overdue; the Lapsed chip is `?due=lapsed`.
+    expect(await searchTitles("Warranties", "overdue")).toEqual([]);
+    expect(await warrantyDueCounts(ctx)).toEqual({
+      dueSoon: loadedWith("warranty", "due-soon").length,
+      lapsed: loadedWith("warranty", "lapsed").length,
+    });
+    for (const row of await db.prisma.product.findMany({ select: { description: true, ...WARRANTY_DUE_SELECT } })) {
+      const record = loaded.find((r) => r.kind === "warranty" && r.row.description === row.description)!;
+      expect(headlineEntry(warrantyDue(row, ctx))?.state, row.description).toBe(headlineEntry(record.entries)?.state);
+    }
+  });
+});
+
+describe("Vehicle filters and Search agree with the loader", () => {
+  it("selects the live Vehicle, not the Archived one, for ?due=soon and ?due=overdue", async () => {
+    for (const due of ["soon", "overdue"] as const) {
+      const expected = loadedWith("vehicle", due === "soon" ? "due-soon" : "overdue");
+      const f = vehicleDueFilter(due, ctx);
+      const rows = await db.prisma.vehicle.findMany({ where: f.where, select: { label: true, ...VEHICLE_DUE_SELECT } });
+      expect(rows.filter(f.matches).map((r) => r.label).sort(), due).toEqual(expected);
+      expect(await searchTitles("Vehicles", due), due).toEqual(expected);
+    }
+  });
+});

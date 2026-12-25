@@ -5,6 +5,50 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // #674 — Due records load through one module (src/lib/loadDueRecords.ts).
+  // The Covers query fragments are how a hand-built Due query starts, so
+  // only the files below may import them.
+  {
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/covers",
+              importNames: ["COVERING_CONTRACTS"],
+              message: "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Covers query (#674).",
+            },
+            {
+              name: "@/lib/dueRecords",
+              importNames: ["LIVE_TENANCY_AGREEMENTS"],
+              message: "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Tenancy query (#674).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      // The loader itself.
+      "src/lib/loadDueRecords.ts",
+      // Detail pages, which show a record's Covers and current Tenancy (#675).
+      "src/app/\\(app\\)/contracts/\\[id\\]/page.tsx",
+      "src/app/\\(app\\)/home/\\[id\\]/page.tsx",
+      "src/app/\\(app\\)/vehicles/\\[id\\]/**",
+      // Not Due queries: the lists' rough `?due=` filters (ADR 0002), the
+      // Vehicles list and export showing Covered dates, and the notice shown
+      // when saving a Contract changes what it Covers.
+      "src/lib/listDue.ts",
+      "src/app/\\(app\\)/vehicles/page.tsx",
+      "src/app/api/export/vehicles/route.ts",
+      "src/lib/coverNotice.ts",
+      // Tests build fixture rows with them.
+      "tests/**",
+    ],
+    rules: { "no-restricted-imports": "off" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
