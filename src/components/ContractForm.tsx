@@ -179,6 +179,9 @@ export function ContractForm({
   }
   function handleFrequencyChange() {
     frequencyChosen.current = true;
+    // #958 — one chosen by hand is no longer the scan's, so it isn't sent
+    // for review as a scanned field.
+    setAutoFilled((fields) => fields.filter((field) => field.fieldName !== "billingFrequency"));
     checkCostMissingFrequency();
   }
   const contactNameRef = useRef<HTMLInputElement>(null);
