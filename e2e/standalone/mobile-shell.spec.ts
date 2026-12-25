@@ -1426,6 +1426,8 @@ test("the contract form says when a cost has no billing frequency (#957)", async
   const cost = view.locator('input[name="cost"]');
   const billing = view.getByLabel("Billing");
   await expect(note).toBeHidden();
+  await cost.fill("0");
+  await expect(note).toBeVisible();
   await cost.fill("49.95");
   await expect(note).toBeVisible();
   await billing.selectOption("MONTHLY");
@@ -1456,8 +1458,17 @@ test("a contract with a cost but no billing frequency offers to add one (#957)",
   ).toBeVisible();
   await view.getByLabel("Billing").selectOption("MONTHLY");
   await view.getByRole("button", { name: "Save" }).click();
+  await expect(view.locator(".hero-card")).toContainText("Uncounted Gym");
+  await expect(view).toContainText("a month");
   await expect(view).not.toContainText(missing);
   await expect(view.getByRole("button", { name: "Add billing frequency" })).toHaveCount(0);
+
+  // With both saved, the edit form opens with no note.
+  await view.getByRole("button", { name: "Edit" }).click();
+  await expect(view.locator('input[name="cost"]')).toHaveValue("49.95");
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeHidden();
 });
 
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
