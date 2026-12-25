@@ -3,7 +3,7 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { markContractStillNeeded } from "@/lib/actions/contracts";
 import { auth } from "@/lib/auth";
 import { markContractStillNeededCommand } from "@/lib/commands/contracts";
-import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
+import { RecordNotFoundError } from "@/lib/commands/shared";
 import { snoozeRecordCommand } from "@/lib/commands/snooze";
 import type { DueContext } from "@/lib/duePolicy";
 import { loadDueRecord, loadDueRecords } from "@/lib/loadDueRecords";
@@ -103,13 +103,55 @@ describe("markContractStillNeededCommand", () => {
     expect(activeSnoozeUntil({ kind: "contract", ...answered }, TODAY)).toBeNull();
   });
 
-  it("refuses a Contract that doesn't exist, is in Trash or is Cancelled, and writes nothing", async () => {
+  it("refuses a Contract that doesn't exist or is in Trash, and writes nothing", async () => {
     const trashed = await gym({ deletedAt: new Date() });
-    const cancelled = await gym({ status: "CANCELLED" });
     await expect(markContractStillNeededCommand("nope", TODAY, actorId)).rejects.toBeInstanceOf(RecordNotFoundError);
     await expect(markContractStillNeededCommand(trashed.id, TODAY, actorId)).rejects.toBeInstanceOf(RecordNotFoundError);
-    await expect(markContractStillNeededCommand(cancelled.id, TODAY, actorId)).rejects.toBeInstanceOf(RecordValidationError);
     expect(await db.prisma.contract.count({ where: { lastCostReviewAt: { not: null } } })).toBe(0);
+  });
+
+  it("refuses a Contract that can't have a Cost review, so it can't end that Contract's Snooze", async () => {
+    const refused = [
+      await gym({ status: "CANCELLED" }),
+      await gym({ renewalType: "MANUAL_RENEWAL", endDate: day("2026-11-20") }),
+      await gym({ cost: null }),
+      await gym({ endDate: day("2027-01-23"), noticePeriodDays: 30 }),
+    ];
+    await snoozeRecordCommand("contract", refused[1].id, "2026-11-05", TODAY, actorId);
+    for (const contract of refused) {
+      await expect(markContractStillNeededCommand(contract.id, TODAY, actorId)).rejects.toThrow("This contract has no cost review.");
+    }
+    expect(await db.prisma.contract.count({ where: { lastCostReviewAt: { not: null } } })).toBe(0);
+    const snoozed = await db.prisma.contract.findUniqueOrThrow({ where: { id: refused[1].id } });
+    expect(activeSnoozeUntil({ kind: "contract", ...snoozed }, TODAY)).toBe("2026-11-05");
+  });
+
+  it("keeps a concurrent edit's updatedAt: it reads again and lands on the edited row", async () => {
+    const contract = await gym();
+    const edited = new Date("2026-10-27T05:00:00.000Z");
+    const find = vi.spyOn(db.prisma.contract, "findUnique");
+    // The first read is followed by someone's edit, before the write.
+    find.mockImplementationOnce(((args: never) => {
+      const read = db.prisma.contract.findUnique(args);
+      return (read as unknown as Promise<unknown>).then(async (row) => {
+        await db.prisma.contract.update({ where: { id: contract.id }, data: { title: "Gym (edited)", updatedAt: edited } });
+        return row;
+      });
+    }) as never);
+    await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    find.mockRestore();
+    const after = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
+    expect(after).toMatchObject({ title: "Gym (edited)", updatedAt: edited, lastCostReviewAt: day(TODAY) });
+  });
+
+  it("gives up after three misses, with nothing written", async () => {
+    const contract = await gym();
+    const stale = { ...contract, updatedAt: new Date("2020-01-01T00:00:00.000Z") };
+    const find = vi.spyOn(db.prisma.contract, "findUnique").mockResolvedValue(stale as never);
+    await expect(markContractStillNeededCommand(contract.id, TODAY, actorId)).rejects.toThrow("just changed by someone else");
+    expect(find).toHaveBeenCalledTimes(3);
+    find.mockRestore();
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).lastCostReviewAt).toBeNull();
   });
 });
 
@@ -118,12 +160,18 @@ describe("markContractStillNeeded (the action)", () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: actorId, role }, expires: "" } as never);
   const reviewed = async (id: string) => (await db.prisma.contract.findUniqueOrThrow({ where: { id } })).lastCostReviewAt;
 
-  it("lets a member answer, on the household's day", async () => {
+  it("lets a member answer, on the household's day: already the new year in Sydney", async () => {
+    await db.prisma.appSetting.update({ where: { key: "household.timezone" }, data: { value: "Australia/Sydney" } });
     const contract = await gym();
     signIn("MEMBER");
-    expect(await markContractStillNeeded(contract.id)).toEqual({ success: "Marked as still needed." });
+    vi.useFakeTimers({ now: new Date("2026-12-31T13:30:00.000Z"), toFake: ["Date"] });
+    try {
+      expect(await markContractStillNeeded(contract.id)).toEqual({ success: "Marked as still needed." });
+    } finally {
+      vi.useRealTimers();
+    }
     expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).lastCostReviewById).toBe(actorId);
-    expect(await reviewed(contract.id)).not.toBeNull();
+    expect(await reviewed(contract.id)).toEqual(day("2027-01-01"));
   });
 
   it("refuses a read-only member and a signed-out caller", async () => {

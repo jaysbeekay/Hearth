@@ -9,6 +9,7 @@ import {
   RecordNotFoundError,
   RecordValidationError,
   deleteFromTrash,
+  writeKeepingUpdatedAt,
   type PurgeOptions,
   type UpdateOptions,
 } from "@/lib/commands/shared";
@@ -18,7 +19,7 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
-import type { CalendarDay } from "@/lib/duePolicy";
+import { costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
@@ -307,28 +308,27 @@ export async function renewContractCommand(
 // #243 — "Still needed" answers a Contract's Cost review (ADR 0005): it
 // records the household day and who answered, and the next Cost review counts
 // from there. Like a Snooze it isn't an edit, so `updatedAt` and
-// `updatedById` stay as they are; the write only lands while the Contract
-// still has the `updatedAt` it was read with, so it can't put an older one
-// back over a concurrent edit, and it tries again instead.
-const STILL_NEEDED_ATTEMPTS = 3;
-
+// `updatedById` stay as they are (writeKeepingUpdatedAt). Only a Contract
+// that can have a Cost review takes the answer, whatever the household's
+// setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
+// notice deadline is refused.
 export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
-  for (let attempt = 0; attempt < STILL_NEEDED_ATTEMPTS; attempt++) {
-    const contract = await findLiveContract(id);
-    if (contract.status === "CANCELLED") {
-      throw new RecordValidationError("A cancelled contract has no cost review. Mark it as active first.");
-    }
-    const { count } = await prisma.contract.updateMany({
-      where: { id, updatedAt: contract.updatedAt, deletedAt: null, status: { not: "CANCELLED" } },
-      data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt: contract.updatedAt },
-    });
-    if (count === 1) {
-      revalidateContract(id);
-      revalidatePath("/calendar");
-      return;
-    }
-  }
-  throw new RecordValidationError("This contract was just changed by someone else. Please try again.");
+  await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (!costReviewApplies({ kind: "contract", ...contract })) {
+        throw new RecordValidationError("This contract has no cost review.");
+      }
+      return contract;
+    },
+    ({ updatedAt }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null },
+        data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");
 }
 
 export async function deleteContractCommand(id: string) {

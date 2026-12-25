@@ -123,18 +123,18 @@ export function DetailStatusBanner({
                       costReviewActions
                     ) : (
                       <>
-                    {secondaryAction}
-                    {!renewLabel ? null : hasDocuments ? (
-                      <Link href={renewHref} className={actionClass}>
-                        <RotateCw size={16} />
-                        {renewLabel}
-                      </Link>
-                    ) : (
-                      <Link href={documentsHref} className={actionClass}>
-                        <Upload size={16} />
-                        Upload document
-                      </Link>
-                    )}
+                        {secondaryAction}
+                        {!renewLabel ? null : hasDocuments ? (
+                          <Link href={renewHref} className={actionClass}>
+                            <RotateCw size={16} />
+                            {renewLabel}
+                          </Link>
+                        ) : (
+                          <Link href={documentsHref} className={actionClass}>
+                            <Upload size={16} />
+                            Upload document
+                          </Link>
+                        )}
                       </>
                     )}
                   </>

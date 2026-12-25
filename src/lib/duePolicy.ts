@@ -406,6 +406,13 @@ type ContractDueRecord = Extract<DueRecord, { kind: "contract" }>;
 /** The longest interval between Cost reviews: ten years. */
 export const MAX_COST_REVIEW_MONTHS = 120;
 
+/** Whether a Contract is one that gets Cost reviews while they are on: not Cancelled, auto-renews, has a cost, and has no notice deadline. */
+export function costReviewApplies(record: ContractDueRecord): boolean {
+  if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return false;
+  if (typeof record.cost !== "number" || !(record.cost > 0)) return false;
+  return noticeDeadline(record) === null;
+}
+
 /**
  * The day a Contract's Cost review falls on (ADR 0005), or null when it has
  * none. It has one when Cost reviews are on and it is not Cancelled,
@@ -420,9 +427,7 @@ export function costReviewDay(record: ContractDueRecord, ctx: Pick<DueContext, "
   const setting = ctx.costReview;
   if (!setting || !Number.isInteger(setting.intervalMonths)) return null;
   if (setting.intervalMonths < 1 || setting.intervalMonths > MAX_COST_REVIEW_MONTHS) return null;
-  if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return null;
-  if (typeof record.cost !== "number" || !(record.cost > 0)) return null;
-  if (noticeDeadline(record)) return null;
+  if (!costReviewApplies(record)) return null;
   const last = toDay(record.lastCostReviewAt) ?? toDay(record.startDate) ?? toDay(record.createdAt);
   const from = [last, toDay(setting.since)].filter((day) => day != null).sort().at(-1);
   return from ? addMonths(from, setting.intervalMonths) : null;
