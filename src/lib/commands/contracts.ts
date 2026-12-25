@@ -18,6 +18,8 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
+import type { CalendarDay } from "@/lib/duePolicy";
+import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
 // through here: server actions (the edit form, Renew, Cancel / Reactivate,
@@ -302,6 +304,33 @@ export async function renewContractCommand(
 // Files and the DB row stay intact so restoreContractCommand can bring it
 // back exactly as it was; permanentlyDeleteContractCommand (reachable only
 // from Trash) does the actual cleanup this used to do unconditionally.
+// #243 — "Still needed" answers a Contract's Cost review (ADR 0005): it
+// records the household day and who answered, and the next Cost review counts
+// from there. Like a Snooze it isn't an edit, so `updatedAt` and
+// `updatedById` stay as they are; the write only lands while the Contract
+// still has the `updatedAt` it was read with, so it can't put an older one
+// back over a concurrent edit, and it tries again instead.
+const STILL_NEEDED_ATTEMPTS = 3;
+
+export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
+  for (let attempt = 0; attempt < STILL_NEEDED_ATTEMPTS; attempt++) {
+    const contract = await findLiveContract(id);
+    if (contract.status === "CANCELLED") {
+      throw new RecordValidationError("A cancelled contract has no cost review. Mark it as active first.");
+    }
+    const { count } = await prisma.contract.updateMany({
+      where: { id, updatedAt: contract.updatedAt, deletedAt: null, status: { not: "CANCELLED" } },
+      data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt: contract.updatedAt },
+    });
+    if (count === 1) {
+      revalidateContract(id);
+      revalidatePath("/calendar");
+      return;
+    }
+  }
+  throw new RecordValidationError("This contract was just changed by someone else. Please try again.");
+}
+
 export async function deleteContractCommand(id: string) {
   await findContract(id);
   await prisma.contract.update({ where: { id }, data: { deletedAt: new Date() } });

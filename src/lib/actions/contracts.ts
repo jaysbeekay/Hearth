@@ -3,6 +3,7 @@
 import { coverSnapshot, gainedCover, lostCover, vehicleCoverSnapshot } from "@/lib/coverNotice";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { getHouseholdToday } from "@/lib/appSettings";
 import {
   contractSchema,
   contractPatchSchema,
@@ -25,6 +26,7 @@ import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { parseDocumentCategory } from "@/lib/documents/categories";
 import {
   createContractCommand,
+  markContractStillNeededCommand,
   updateContractCommand,
   renewContractCommand,
   confirmContractExtractionCommand,
@@ -406,6 +408,20 @@ export async function permanentlyDeleteContract(contractId: string): Promise<Act
     return commandError(error);
   }
   return { success: "Deleted permanently." };
+}
+
+// #243 — answers a Contract's Cost review: it is still needed, so the next
+// one is an interval on. Open to every member who can edit records.
+export async function markContractStillNeeded(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  // A bound server action's arguments can still be tampered with.
+  if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
+  try {
+    await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Marked as still needed." };
 }
 
 export async function setContractStatus(

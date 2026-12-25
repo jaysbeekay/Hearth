@@ -12,6 +12,7 @@ import {
 import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
+import { formatCurrency, monthlyEquivalent } from "@/lib/utils";
 
 export type AttentionKind = "contract" | "warranty" | "vehicle" | "property" | "system";
 
@@ -55,6 +56,12 @@ export interface AttentionItem {
    * the row's (#651).
    */
   cancelContractId?: string;
+  /**
+   * #243 — set on a Cost review row: the Contract a "Still needed" button
+   * answers it for. The row offers that and Mark cancelled, the two ways a
+   * Cost review ends (ADR 0005).
+   */
+  stillNeededContractId?: string;
   /** Short status pill shown instead of/alongside the expiry badge — e.g. "Not configured", "Needs review", "Reminder failed" (#200/#201). */
   badge?: string;
   /**
@@ -73,10 +80,27 @@ export interface AttentionItem {
 
 type SnoozeColumns = "snoozedUntil" | "snoozedFor";
 
-type AttentionContract = Pick<Contract, "id" | "title" | "provider" | SnoozeColumns> &
+type AttentionContract = Pick<Contract, "id" | "title" | "provider" | "billingFrequency" | "currency" | SnoozeColumns> &
   ContractDueRow & { _count: { documents: number } };
 
-export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext): AttentionItem[] {
+/**
+ * #243 — what a Contract costs a year, worked out from its billing frequency:
+ * "$240.00 a year". With no billing frequency, or a one-off, the cost as
+ * entered. Empty with no cost.
+ */
+export function yearlyCostText(
+  contract: Pick<Contract, "cost" | "billingFrequency" | "currency">,
+  region?: string,
+): string {
+  if (contract.cost == null) return "";
+  const monthly = monthlyEquivalent(contract.cost, contract.billingFrequency);
+  return monthly > 0
+    ? `${formatCurrency(monthly * 12, contract.currency, undefined, region)} a year`
+    : formatCurrency(contract.cost, contract.currency, undefined, region);
+}
+
+/** `region`: the viewer's, for the yearly cost on a Cost review row. */
+export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext, region?: string): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const contract of contracts) {
     // #354 — a Snoozed Contract leaves the queue until its Snooze ends.
@@ -101,6 +125,24 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
         continue;
       }
       if (!isDue(entry)) continue;
+      if (entry.field === "costReview") {
+        // #243 — "is this still needed?": what it costs a year, and the two
+        // answers. Nothing to renew, so no link button.
+        items.push({
+          id: `${contract.id}-${entry.field}`,
+          kind: "contract",
+          group: "due",
+          title: contract.title,
+          subtitle: [contract.provider, yearlyCostText(contract, region)].filter(Boolean).join(" · "),
+          entry,
+          href: `/contracts/${contract.id}`,
+          noDocument: contract._count.documents === 0,
+          cancelContractId: contract.id,
+          stillNeededContractId: contract.id,
+          snooze: { kind: "contract", recordId: contract.id },
+        });
+        continue;
+      }
       items.push({
         // #651: one row per Due entry, so the entry is part of its key.
         id: `${contract.id}-${entry.field}`,
@@ -274,9 +316,9 @@ export function attentionRows(records: LoadedDueRecord[]) {
 }
 
 /** Every row a Due entry gives, for the dashboard and Search's suggestions: Due ones, and a passed date that needs a new one. */
-export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext): AttentionItem[] {
+export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext, region?: string): AttentionItem[] {
   return [
-    ...buildContractAttentionItems(rows.contracts, ctx),
+    ...buildContractAttentionItems(rows.contracts, ctx, region),
     ...buildWarrantyAttentionItems(rows.products, ctx),
     ...buildVehicleAttentionItems(rows.vehicles, ctx),
     ...buildTenancyAttentionItems(rows.tenancies, ctx),
