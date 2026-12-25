@@ -108,8 +108,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   "Removed.", and stopping a property's tenancy tracking says "Stopped
   tracking tenancy.".
 - **"Mark as active" isn't red** (#997). The button that confirms marking a
-  cancelled contract active again is the normal primary button. Red stays on
-  the buttons that delete or remove something.
+  cancelled contract active again is the normal primary button. Other
+  confirmations are unchanged.
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
