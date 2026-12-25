@@ -7,7 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-25
+
 ### Added
+
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was
@@ -25,6 +28,40 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   when you take it; without one, it says a purchase date is needed. The length
   is only a calculator and isn't saved. A scanned length still fills it in.
   The phone app's on-device mode has the same field on its warranty form.
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
+- **Delete your own account** (#836). My account has a new "Delete my
+  account" row, for every member including read-only ones. It asks for your
+  password, deletes your sign-in details, passkeys, settings and Assistant
+  chats, and signs you out everywhere. This can't be undone, and it doesn't
+  ask for a two-factor code. The household's records stay. The only admin has
+  to make someone else an admin first, and someone who signs in with GitHub
+  and has no password has to set one first.
 
 ### Changed
 
@@ -75,99 +112,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   action. AI settings has a chip icon instead of
   sparkles. Wealth and Spending show the household's own currency as other
   pages do ("$1,716,279.17"), and other currencies with their code.
-
-### Fixed
-
-- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
-- **Clearer wording when cancelling a contract** (#938). The dashboard button
-  says "Mark cancelled", and the confirmation's way out says "Keep contract"
-  instead of "Cancel" ("Keep cancelled" when marking it active again). The
-  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
-  "Removed.", and stopping a property's tenancy tracking says "Stopped
-  tracking tenancy.".
-- **Search lists warranties under "Warranties"** (#940), as the navigation
-  does, not "Products", and properties under "Properties". The warranties
-  PDF export is titled "Warranties Export".
-- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
-- **Contracts saved from an upload now have a billing frequency and renewal
-  type** (#937). Upload documents and the Inbox review ask for both, and pick
-  the frequency the document states ("Monthly premium"), marked Auto. When a
-  document names more than one, the one beside the amount wins, or none is
-  picked. Left blank, a note says the cost won't be counted. Before,
-  every such contract had no frequency, so its cost was left out of the
-  monthly total and Spending, and it was always Manual renewal. A contract
-  with a cost but no frequency now says so on its page, with a link to add
-  one. On Spending, the line about contracts that renew manually now leads
-  with the Next 12 months total if they are renewed.
-
-- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
-  failed on the suffix, and GitHub would have listed the test release as the
-  latest one. It is now marked as a pre-release. Android version codes have two
-  more digits, so a test release and the final version get different codes.
-
-### Security
-
-- **The most common passwords are refused** (#944). Setting up Hearth, adding a
-  member, changing a password, and a reset or invitation link all refuse about
-  a hundred of the passwords people reach for first (`password123`,
-  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
-  own email address as its password. Passwords already in use are not affected.
-
-- **A temporary password must be changed at first sign-in** (#939). When an
-  admin adds a member and chooses a "Temporary password" for them (households
-  without email set up), that member is now asked to choose their own password
-  the first time they sign in. Until they do, they can't open any other page
-  or sync. This applies to anyone added with a temporary password, admins
-  included. Members who already exist are not asked.
-- **An admin can set a new password for a member who is locked out** (#939).
-  Household settings, Members has "Set new password" for members and
-  read-only users. The member is signed out everywhere and chooses their own
-  password when they next sign in; their passkeys and two-factor stay, and
-  any reset or invitation link they still had stops working. The admin enters
-  their own password to confirm. It is written to the Security log. Another
-  admin's password is still reset with the server's reset-password command.
-
-## [0.23.0] - 2026-12-24
-
-### Added
-
-- **Snooze in the phone app without a server** (#914), as on the web. A
-  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
-  30 days or until a date you choose. Its reminders before that day are
-  dropped, and renewing it or changing its dates ends the snooze. Backups keep
-  snoozes.
-- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
-  Settings to have Hearth ask for your face, fingerprint or phone's passcode
-  when it opens, and again after a minute in the background. While it is on,
-  the app switcher shows a plain cover instead of your records. It is off by
-  default, and turning it on or off needs the same check. It needs a passcode
-  on the phone. While it is on, Siri answers "What's due in Hearth" only with
-  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
-  still name the record.
-- **Every current currency can be picked** (#905). The currency lists had 20;
-  they now have all 154 in use, with the same 20 at the top. This covers
-  records, your own preference, the household currency and the phone app, where
-  Currency was a text box. A record saved in a currency that isn't listed keeps
-  it. Amounts take, show and save as many decimals as their currency has: two
-  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
-  saved. Monthly figures from the Assistant and MCP are rounded the same way,
-  where they always had two.
-- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
-  "What's due in Hearth" now says what's overdue and due in the next 30 days
-  without opening the app, once the phone is unlocked. In connected mode it
-  says to ask "Show what's due in Hearth", which opens the dashboard as
-  before. The app keeps the answers in a small file that iOS encrypts while
-  the phone is locked and that is left out of backups.
-- **Delete your own account** (#836). My account has a new "Delete my
-  account" row, for every member including read-only ones. It asks for your
-  password, deletes your sign-in details, passkeys, settings and Assistant
-  chats, and signs you out everywhere. This can't be undone, and it doesn't
-  ask for a two-factor code. The household's records stay. The only admin has
-  to make someone else an admin first, and someone who signs in with GitHub
-  and has no password has to set one first.
-
-### Changed
-
 - **AI document extraction is asked more often** (#798). If you've set up an AI
   provider, a scan is now also sent to it when a contract, warranty or lease has
   no end date, or a warranty has no description, not only when fewer than two
@@ -263,6 +207,32 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel" ("Keep cancelled" when marking it active again). The
+  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
+  "Removed.", and stopping a property's tenancy tracking says "Stopped
+  tracking tenancy.".
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
+- **Contracts saved from an upload now have a billing frequency and renewal
+  type** (#937). Upload documents and the Inbox review ask for both, and pick
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
+  every such contract had no frequency, so its cost was left out of the
+  monthly total and Spending, and it was always Manual renewal. A contract
+  with a cost but no frequency now says so on its page, with a link to add
+  one. On Spending, the line about contracts that renew manually now leads
+  with the Next 12 months total if they are renewed.
+
+- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
+  failed on the suffix, and GitHub would have listed the test release as the
+  latest one. It is now marked as a pre-release. Android version codes have two
+  more digits, so a test release and the final version get different codes.
 - **Phone app: reminders for a contract's end date once its cancel-by date has
   passed** (#933). In standalone mode, a contract with a notice period only had
   reminders scheduled for the cancel-by date. Those for the end date are now
@@ -538,6 +508,25 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **The most common passwords are refused** (#944). Setting up Hearth, adding a
+  member, changing a password, and a reset or invitation link all refuse about
+  a hundred of the passwords people reach for first (`password123`,
+  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
+  own email address as its password. Passwords already in use are not affected.
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 - **A server's pages can use only the phone features Hearth needs.** In the
   phone app, pages from your server can now use notifications and the network
   status, and nothing else built into the app. The app's own pages work as
