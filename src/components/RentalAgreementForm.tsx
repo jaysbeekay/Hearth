@@ -110,7 +110,7 @@ export function RentalAgreementForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: upload the tenancy agreement and Hearth fills in the details
+            Upload the tenancy agreement to fill in the details
           </p>
           <FileDropZone name="leaseFile" onFileSelected={handleFileChange} />
           {scanning && (

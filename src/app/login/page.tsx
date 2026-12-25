@@ -57,8 +57,7 @@ export default async function LoginPage({
       <PageShell width="auth">
         <div className="flex flex-col items-center gap-2 text-center">
           <BrandLockup />
-          <h1 className="mt-4 text-2xl font-medium">Welcome back</h1>
-          <p className="text-sm text-muted">Sign in to Hearth.</p>
+          <h1 className="mt-4 text-2xl font-medium">Sign in to Hearth</h1>
         </div>
         {passwordChanged && (
           <Banner tone="plain" role="status">

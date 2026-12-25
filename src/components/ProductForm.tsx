@@ -260,7 +260,7 @@ export function ProductForm({
           <Card className="space-y-2">
             <p className="flex items-center gap-2 text-sm font-medium">
               <Upload size={16} />
-              Save time: upload an invoice and Hearth fills in the details
+              Upload an invoice to fill in the details
             </p>
             <FileDropZone name="invoiceFile" onFileSelected={handleFileChange} />
             {scanning && (

@@ -13,8 +13,7 @@ export default function HelpPage() {
       <div>
         <h1 className="text-2xl font-medium">{FOOTER_NAV.help.label}</h1>
         <p className={proseClass("mt-1 text-muted")}>
-          Answers to common questions about using Hearth. For the full user
-          manual, with setup, self-hosting and every feature in more depth,
+          For the full user manual, with setup, self-hosting and every feature in more depth,
           see the{" "}
           <a
             href="https://github.com/jaysbeekay/Hearth#readme"

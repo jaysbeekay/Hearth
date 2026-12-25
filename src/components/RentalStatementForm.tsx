@@ -122,7 +122,7 @@ export function RentalStatementForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: upload a rental statement or invoice and Hearth fills in the details
+            Upload a rental statement or invoice to fill in the details
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (

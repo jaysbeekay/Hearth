@@ -32,9 +32,6 @@ export default async function NewProductPage() {
       <BackLink href="/products" label="Warranties" />
       <div>
         <h1 className="text-2xl font-medium">Add a warranty</h1>
-        <p className="text-sm text-muted">
-          Capture the purchase details so you never miss a warranty deadline.
-        </p>
         <p className="mt-1 text-xs text-muted">
           Warranties cover things you&apos;ve bought. Looking for insurance, a phone plan or
           another recurring cost instead? Try{" "}

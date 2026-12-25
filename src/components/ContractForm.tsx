@@ -278,7 +278,7 @@ export function ContractForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: drop in the contract PDF and Hearth fills the form for you
+            Upload the contract to fill in the form
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (

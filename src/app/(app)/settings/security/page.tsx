@@ -85,10 +85,8 @@ export default async function SecurityLogPage() {
       <BackLink {...settingsBackLink(SETTINGS_ROUTES.security)} />
       <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.security.label}</h1>
       <p className="text-sm text-muted">
-        Security and audit events across the household: failed and throttled sign-ins and MCP
-        requests, password reset requests and email failures, password and role changes, two-factor
-        disablement, account removal, documents shared by link, and who confirmed a record&apos;s
-        auto-filled details. The most recent 100 security events and 100 auto-fill confirmations.
+        The latest 100 security events for the household, and the latest 100 confirmations of
+        auto-filled details.
       </p>
 
       {/* #740 — read from memory, so it shows even when the database that

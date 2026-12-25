@@ -47,6 +47,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   the Help answers no longer tack a clarification on with an em dash.
   Calendar and Upcoming entries, and the reminder card's list of uncovered
   records, read "Hatch · Registration" instead of "Hatch — Registration".
+- **Less brochure copy** (#946, part 3). The sign-in page says "Sign in to
+  Hearth" instead of "Welcome back". Subtitles that restated the page title
+  are gone (Dashboard, Add a contract, Add a warranty, Add a property,
+  Add a vehicle, and the Integrations and Reminders settings pages), the
+  upload cards say "Upload an invoice to fill in the details" instead of
+  "Save time: …", and the Modules, Security log, Passkeys, Upload documents
+  and Assistant intros are shorter. In Needs attention, the Housekeeping list
+  is headed "To update".
 
 - **Contract and warranty cards say their date once** (#944). The badge
   already reads "Expires 1 Mar 2027" or "No end date", so the line under it

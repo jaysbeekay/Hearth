@@ -42,9 +42,6 @@ export default async function ReminderSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.reminders)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.reminders.label}</h1>
-        <p className="mt-1 text-sm text-muted">
-          How the household gets its reminders, and when they go out.
-        </p>
       </div>
 
       <HouseholdReminderHealthCard health={reminderHealth} appUrlConfigured={isAppUrlConfigured()} />
