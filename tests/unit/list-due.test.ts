@@ -92,6 +92,20 @@ beforeAll(async () => {
   await db.prisma.vehicle.create({
     data: { label: "Car", createdById, regoExpiry: day(-2), insuranceExpiry: day(200), nextServiceDue: day(5) },
   });
+  // Its past rego is Covered by an active registration Contract, so it is
+  // never overdue on the list or in Search.
+  const covered = await db.prisma.vehicle.create({ data: { label: "Covered car", createdById, regoExpiry: day(-2) } });
+  await db.prisma.contract.create({
+    data: {
+      title: "Covered car rego",
+      category: "REGISTRATION",
+      provider: "Roads",
+      createdById,
+      vehicleId: covered.id,
+      endDate: day(200),
+      renewalType: "MANUAL_RENEWAL",
+    },
+  });
   await db.prisma.vehicle.create({
     data: { label: "Sold car", createdById, regoExpiry: day(-2), nextServiceDue: day(5), archivedAt: new Date() },
   });
@@ -120,13 +134,17 @@ describe("the loader is the reference", () => {
     for (const c of CONTRACTS) {
       const record = loaded.find((r) => r.kind === "contract" && r.row.title === c.title);
       expect(record ? (headlineEntry(record.entries)?.state ?? null) : null, c.title).toBe(c.state);
+      // The detail page's banner shows only what needs acting on.
+      const bannerExpected = c.state && ["overdue", "due-soon", "needs-new-end-date"].includes(c.state) ? [c.state] : [];
+      expect(bannerEntries(record?.entries ?? []).map((e) => e.state), c.title).toEqual(bannerExpected);
     }
     for (const w of WARRANTIES) {
       const record = loaded.find((r) => r.kind === "warranty" && r.row.description === w.description);
       expect(headlineEntry(record!.entries)?.state, w.description).toBe(w.state);
     }
-    const vehicles = loaded.filter((r) => r.kind === "vehicle");
-    expect(vehicles.map(nameOf)).toEqual(["Car"]);
+    const vehicles = loaded.filter((r) => r.kind === "vehicle").sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    expect(vehicles.map(nameOf)).toEqual(["Car", "Covered car"]);
+    expect(vehicles[1].entries).toEqual([]);
     expect(vehicles[0].entries.map((e) => [e.field, e.state])).toEqual([
       ["regoExpiry", "overdue"],
       ["nextServiceDue", "due-soon"],
@@ -185,13 +203,14 @@ describe("Warranties list, its counts and Search agree with the loader", () => {
 });
 
 describe("Vehicle filters and Search agree with the loader", () => {
-  it("selects the live Vehicle, not the Archived one, for ?due=soon and ?due=overdue", async () => {
+  it("selects the live Vehicle, not the Archived or Covered one, for ?due=soon and ?due=overdue", async () => {
     for (const due of ["soon", "overdue"] as const) {
       const expected = loadedWith("vehicle", due === "soon" ? "due-soon" : "overdue");
       const f = vehicleDueFilter(due, ctx);
       const rows = await db.prisma.vehicle.findMany({ where: f.where, select: { label: true, ...VEHICLE_DUE_SELECT } });
       expect(rows.filter(f.matches).map((r) => r.label).sort(), due).toEqual(expected);
       expect(await searchTitles("Vehicles", due), due).toEqual(expected);
+      expect(expected, due).toEqual(["Car"]);
     }
   });
 });

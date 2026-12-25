@@ -2,45 +2,61 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+const DUE_LOADER_MESSAGE =
+  "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Covers or Tenancy query (#674).";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   // #674 — Due records load through one module (src/lib/loadDueRecords.ts).
-  // The Covers query fragments are how a hand-built Due query starts, so
-  // only the files below may import them.
+  // The Covers and Tenancy query fragments are how a hand-built Due query
+  // starts, so only the files below may import them. (The pure Covers
+  // helpers, like isCovering and withVehicleCovers, stay open: list cards use
+  // them to show Covered dates.)
   {
     rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
-            {
-              name: "@/lib/covers",
-              importNames: ["COVERING_CONTRACTS"],
-              message: "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Covers query (#674).",
-            },
+            { name: "@/lib/covers", importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
             {
               name: "@/lib/dueRecords",
-              importNames: ["LIVE_TENANCY_AGREEMENTS"],
-              message: "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Tenancy query (#674).",
+              importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
+              message: DUE_LOADER_MESSAGE,
             },
+            { name: "@/lib/listDue", importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
+          ],
+          patterns: [
+            { group: ["**/covers"], importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
+            {
+              group: ["**/dueRecords"],
+              importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
+              message: DUE_LOADER_MESSAGE,
+            },
+            { group: ["**/listDue"], importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
           ],
         },
       ],
     },
   },
   {
+    // This turns the whole rule off here, so a later restriction added above
+    // won't apply to these files either.
     files: [
       // The loader itself.
       "src/lib/loadDueRecords.ts",
-      // Detail pages, which show a record's Covers and current Tenancy (#675).
+      // Detail and edit pages, which show a record's Covers and current Tenancy (#675).
       "src/app/\\(app\\)/contracts/\\[id\\]/page.tsx",
       "src/app/\\(app\\)/home/\\[id\\]/page.tsx",
-      "src/app/\\(app\\)/vehicles/\\[id\\]/**",
-      // Not Due queries: the lists' rough `?due=` filters (ADR 0002), the
-      // Vehicles list and export showing Covered dates, and the notice shown
-      // when saving a Contract changes what it Covers.
+      "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
+      // The lists' and Search's rough `?due=` filters (ADR 0002), which ask
+      // the Due policy in memory; tests/unit/list-due.test.ts checks them
+      // against the loader.
       "src/lib/listDue.ts",
+      "src/app/api/search/route.ts",
+      // Not Due queries: the Vehicles list and export showing Covered dates,
+      // and the notice shown when saving a Contract changes what it Covers.
       "src/app/\\(app\\)/vehicles/page.tsx",
       "src/app/api/export/vehicles/route.ts",
       "src/lib/coverNotice.ts",
