@@ -36,6 +36,15 @@ export interface ContractDueRow {
   renewalType: string;
   status: string;
   reminderDaysBefore?: string | null;
+  /**
+   * #243 — what a Cost review reads (ADR 0005). Required, so a query can't
+   * leave them out and show a Contract without the Cost review it has
+   * everywhere else.
+   */
+  cost: number | null;
+  startDate: DateInput;
+  createdAt: DateInput;
+  lastCostReviewAt: DateInput;
 }
 
 export interface WarrantyDueRow {
@@ -85,6 +94,10 @@ export function contractDue(row: ContractDueRow, ctx: DueContext): DueEntry[] {
       renewalType: row.renewalType,
       status: row.status,
       reminderDaysBefore: row.reminderDaysBefore,
+      cost: row.cost,
+      startDate: row.startDate,
+      createdAt: row.createdAt,
+      lastCostReviewAt: row.lastCostReviewAt,
     },
     ctx,
   );
@@ -147,11 +160,13 @@ export function tenancyDue(row: TenancyDueRow, ctx: DueContext): DueEntry[] {
 }
 
 /**
- * The entry a one-badge record shows: a Contract or Warranty has at most
- * one at a time, and the policy sorts the most pressing first.
+ * The entry a one-badge record shows: the soonest one that is Due, else the
+ * soonest. Only a Contract with a Cost review (#243) has a second entry that
+ * can be Due behind a first that isn't, such as an end date that has passed
+ * and only needs its new date.
  */
 export function headlineEntry(entries: DueEntry[]): DueEntry | null {
-  return entries[0] ?? null;
+  return entries.find(isDue) ?? entries[0] ?? null;
 }
 
 /**

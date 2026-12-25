@@ -36,6 +36,11 @@ export const CONTRACT_DUE_SELECT = {
   noticePeriodDays: true,
   renewalType: true,
   reminderDaysBefore: true,
+  // #243 — what a Cost review reads.
+  cost: true,
+  startDate: true,
+  createdAt: true,
+  lastCostReviewAt: true,
 } as const satisfies Prisma.ContractSelect;
 
 export const WARRANTY_DUE_SELECT = {
@@ -84,8 +89,14 @@ export function contractDueFilter(due: DueFilter, ctx: DueContext) {
   const state = selectedState("contract", due);
   // A notice deadline is before its end date, so anything due soon still
   // has an end date of today or later.
-  const where: Prisma.ContractWhereInput = state
-    ? { deletedAt: null, status: { not: "CANCELLED" }, endDate: dateRange(state, dayStart(ctx.today)) }
+  const endDate = state ? dateRange(state, dayStart(ctx.today)) : null;
+  // #243 — a Cost review has no end date behind it, so while Cost reviews
+  // are on, every Contract that could have one is a candidate too.
+  const dated: Prisma.ContractWhereInput = ctx.costReview
+    ? { OR: [{ endDate }, { renewalType: "AUTO_RENEW", cost: { gt: 0 } }] }
+    : { endDate };
+  const where: Prisma.ContractWhereInput = endDate
+    ? { deletedAt: null, status: { not: "CANCELLED" }, ...dated }
     : NO_ROWS;
   const matches = (row: ContractDueRow & Live) =>
     state != null && row.deletedAt == null && hasState(contractDue(row, ctx), state);

@@ -47,13 +47,17 @@ async function reminderForTarget(
   switch (loaded.kind) {
     case "contract": {
       const c = loaded.row;
-      if (!c.endDate) return null;
+      // #243 — a Cost review's Reminder is about the review's own day.
+      const costReview = p.entry.field === "costReview";
+      const endDate = costReview ? dayToDate(p.entry.date) : c.endDate;
+      if (!endDate) return null;
       return {
         kind: "contract",
         id: c.id,
         title: c.title,
         detail: c.provider,
-        endDate: c.endDate,
+        endDate,
+        costReview: costReview ? true : undefined,
         notice:
           p.entry.field === "noticeDeadline"
             ? { cancelBy: dayToDate(p.entry.date), noticePeriodDays: c.noticePeriodDays! }
