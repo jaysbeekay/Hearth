@@ -98,6 +98,13 @@ describe("a Contract's scanned fields", () => {
     await updateContract(id, {}, form({ ...CONTRACT, endDate: "2028-06-01", ...scanned({ endDate: "2028-06-01" }, false) }));
     expect(await rows(id)).toMatchObject([{ fieldName: "endDate", reviewedAt: null, reviewedById: null }]);
   });
+
+  it("left for later with every scanned value typed over write nothing, and the record is still held", async () => {
+    const { id } = await importContract(form({ ...CONTRACT, extractionUsed: "1", confirmExtraction: "0" }));
+    if (!id) throw new Error("not saved");
+    expect(await rows(id)).toEqual([]);
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id } })).extractionPending).toBe(true);
+  });
 });
 
 describe("a Warranty's scanned fields", () => {
