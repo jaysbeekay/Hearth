@@ -3,9 +3,10 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { getCalendarFeedEvents } from "@/lib/calendarEvents";
 import type { DueContext, DueEntry } from "@/lib/duePolicy";
 import { contractDue, headlineEntry } from "@/lib/dueRecords";
-import { CONTRACT_DUE_SELECT } from "@/lib/listDue";
+import { CONTRACT_DUE_SELECT, contractDueCounts, contractDueFilter } from "@/lib/listDue";
 import { loadDueRecords } from "@/lib/loadDueRecords";
 import { plannedReminderRecords } from "@/lib/notifications/reminderRecords";
+import { noReminderReason } from "@/lib/notifications/reminderSchedule";
 import { serializeContract } from "@/lib/domainQueries";
 
 // #243 — a Cost review (ADR 0005) through everything that reads the Due
@@ -69,6 +70,26 @@ describe("a Cost review reaches every Due consumer", () => {
     expect(contractDue(row, ctx)).toMatchObject([review]);
   });
 
+  it("is found by the lists' Due soon and Overdue filters, whose queries narrow by end date", async () => {
+    const soon = await gym({ title: "Soon" });
+    const overdue = await gym({ title: "Overdue", startDate: day("2026-02-01"), endDate: day("2027-01-23") });
+    const titles = async (due: "soon" | "overdue", context: DueContext) => {
+      const f = contractDueFilter(due, context);
+      const rows = await db.prisma.contract.findMany({ where: f.where, select: { title: true, ...CONTRACT_DUE_SELECT } });
+      return rows.filter(f.matches).map((r) => r.title);
+    };
+    expect(await titles("soon", ctx)).toEqual([soon.title]);
+    expect(await titles("overdue", ctx)).toEqual([overdue.title]);
+    expect(await contractDueCounts(ctx)).toEqual({ dueSoon: 1, overdue: 1 });
+    // Off, neither is a candidate, and the query is the one it always was.
+    expect(await contractDueCounts(off)).toEqual({ dueSoon: 0, overdue: 0 });
+    expect(contractDueFilter("soon", off).where).toEqual({
+      deletedAt: null,
+      status: { not: "CANCELLED" },
+      endDate: { gte: day("2026-10-27") },
+    });
+  });
+
   it("gets Reminders on the usual thresholds, worded as a cost review about its own day", async () => {
     const contract = await gym();
     const planned = (await plannedReminderRecords(ctx)).find((r) => r.ownerId === contract.id)!;
@@ -116,6 +137,30 @@ describe("a Cost review reaches every Due consumer", () => {
       where: { id: (await gym({ lastCostReviewAt: day("2026-05-10"), startDate: null })).id },
     });
     expect(serializeContract(contract, ctx)).toMatchObject({ lastCostReviewAt: "2026-05-10", state: "due-soon", due: [review] });
+  });
+});
+
+describe("why a Contract with a Cost review has no Reminders left", () => {
+  const record = {
+    kind: "contract" as const,
+    endDate: "2027-01-23",
+    noticePeriodDays: null,
+    renewalType: "AUTO_RENEW",
+    status: "ACTIVE",
+    cost: 20,
+    startDate: "2026-02-01",
+  };
+
+  it("still says an auto-renewing Contract has no notice period when its Cost review is Overdue", () => {
+    expect(noReminderReason(record, ctx)).toEqual({ kind: "no-notice-period" });
+  });
+
+  it("says the date has passed when an Overdue Cost review is all it has", () => {
+    expect(noReminderReason({ ...record, endDate: null }, ctx)).toEqual({ kind: "date-passed" });
+  });
+
+  it("gives no reason while the Cost review still has Reminders to come", () => {
+    expect(noReminderReason({ ...record, startDate: "2026-05-10" }, ctx)).toBeNull();
   });
 });
 

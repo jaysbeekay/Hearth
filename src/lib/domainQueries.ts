@@ -421,7 +421,8 @@ export async function upcomingRenewals(withinDays: number = DEFAULT_DUE_HORIZON_
   const { context, records } = await loadDueRecords({ kinds: ["contract"] });
   const daysLeft = new Map<string, number>();
   for (const { id, entries } of records) {
-    const entry = entries.find((e) => datedWithin(e, withinDays));
+    // A Cost review (#243) isn't a renewal date: whats_due lists it.
+    const entry = entries.find((e) => e.field !== "costReview" && datedWithin(e, withinDays));
     if (entry) daysLeft.set(id, entry.daysLeft);
   }
   // Read again through the allowlist: the loaded rows are whole Contracts.

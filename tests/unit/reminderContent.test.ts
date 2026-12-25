@@ -294,6 +294,12 @@ describe("Cost review Reminders (#243)", () => {
     expect(buildPushReminder(review)).toMatchObject({ url: "/contracts/c1", tag: "hearth-contract-c1-cost-review" });
   });
 
+  it("marks a test send, and words a review whose day has passed", () => {
+    const email = buildReminderEmail({ ...review, test: true, daysRemaining: -3 });
+    expect(email.subject).toBe('[Test] Reminder: cost review for "Gym <Gold>" 3 days ago');
+    expect(buildNtfyReminder({ ...review, test: true }).headers.Title).toBe("[Test] Gym <Gold>: cost review in 14 days");
+  });
+
   it("sends its own webhook event with the review's day and no end date", () => {
     expect(buildReminderWebhookBody(review)).toEqual({
       event: "contract.cost_review",
