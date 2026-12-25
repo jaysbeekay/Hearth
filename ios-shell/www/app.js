@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS contracts (
   snoozed_until TEXT,
   snoozed_for TEXT,
   last_cost_review_at TEXT,
+  last_cost_review_by TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -537,7 +538,7 @@ let cache = emptyCache();
 
 const BACKUP_TABLES = [
   { key: "profile", table: "local_profile", columns: ["id", "display_name", "default_currency", "created_at", "updated_at", "version"] },
-  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "snoozed_until", "snoozed_for", "last_cost_review_at", "created_at", "updated_at", "deleted_at", "version"] },
+  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "snoozed_until", "snoozed_for", "last_cost_review_at", "last_cost_review_by", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "contractTerms", table: "contract_terms", columns: ["id", "contract_id", "start_date", "end_date", "cost", "currency", "billing_frequency", "document_id", "created_at"] },
   { key: "products", table: "products", columns: ["id", "description", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "warranty_end_date", "price", "currency", "notes", "reminder_days_before", "extraction_pending", "extraction_confirmed_at", "property_id", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "vehicles", table: "vehicles", columns: ["id", "label", "make", "model", "year", "colour", "license_plate", "vin", "rego_expiry", "insurance_expiry", "next_service_due", "reminder_days_before", "notes", "archived_at", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
@@ -923,6 +924,7 @@ async function ensureStandaloneSchema() {
   }
   // #243 - the day a Contract's cost was last reviewed ("Still needed").
   await ensureColumn("contracts", "last_cost_review_at", "TEXT");
+  await ensureColumn("contracts", "last_cost_review_by", "TEXT");
   await run("INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('standalone_schema_version', ?)", [String(STANDALONE_SCHEMA_VERSION)]);
 }
 
@@ -5863,7 +5865,7 @@ function renderDetailRows(type, row) {
       ["Reminds you", thresholds],
       ["Cost", [costPerPeriod(money(row.cost, row.currency), row.billing_frequency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", valueLabel(BILLING_LABELS, row.billing_frequency)],
-      ["Cost review", row.last_cost_review_at ? `Last reviewed ${readableDate(row.last_cost_review_at)}` : null],
+      ["Cost review", row.last_cost_review_at ? `Last reviewed ${readableDate(row.last_cost_review_at)}${row.last_cost_review_by ? ` by ${row.last_cost_review_by}` : ""}` : null],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
       ["Notes", row.notes],
     ],
@@ -8012,16 +8014,22 @@ async function afterCostReviewChange(done, action = null) {
 // today. The toast offers Undo in case of a slip, which puts back the review
 // it had (or none).
 async function markContractStillNeeded(id) {
-  const [row] = await query("SELECT last_cost_review_at, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  const [row] = await query("SELECT last_cost_review_at, last_cost_review_by, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
   if (!row) throw new Error("That contract no longer exists.");
-  const before = { last_cost_review_at: row.last_cost_review_at ?? null, updated_at: row.updated_at, version: row.version };
+  const before = { last_cost_review_at: row.last_cost_review_at ?? null, last_cost_review_by: row.last_cost_review_by ?? null, updated_at: row.updated_at, version: row.version };
   const today = localTermToday();
   // An edit here, unlike on the web: the newer version is what lets a Merge
   // restore keep the answer.
-  await run("UPDATE contracts SET last_cost_review_at = ?, updated_at = ?, version = version + 1 WHERE id = ?", [today, nowIso(), id]);
+  await run("UPDATE contracts SET last_cost_review_at = ?, last_cost_review_by = ?, updated_at = ?, version = version + 1 WHERE id = ?", [today, costReviewer(), nowIso(), id]);
   // Answered again on the same day: there is no earlier answer to go back to.
   const undo = before.last_cost_review_at === today ? null : { run: () => undoContractStillNeeded(id, today, before) };
   await afterCostReviewChange("Marked as still needed", undo);
+}
+
+// Who answered: the name on this phone's profile, once one has been set.
+function costReviewer() {
+  const name = String(cache.profile?.display_name ?? "").trim();
+  return name && name !== "Hearth standalone" ? name : null;
 }
 
 // Puts the Contract back as it was before the answer, version and all, so a
@@ -8030,7 +8038,7 @@ async function markContractStillNeeded(id) {
 async function undoContractStillNeeded(id, answered, before) {
   const [row] = await query("SELECT last_cost_review_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
   if (!row || row.last_cost_review_at !== answered || Number(row.version) !== Number(before.version) + 1) throw new Error("That review can't be undone any more.");
-  await run("UPDATE contracts SET last_cost_review_at = ?, updated_at = ?, version = ? WHERE id = ?", [before.last_cost_review_at, before.updated_at, before.version, id]);
+  await run("UPDATE contracts SET last_cost_review_at = ?, last_cost_review_by = ?, updated_at = ?, version = ? WHERE id = ?", [before.last_cost_review_at, before.last_cost_review_by, before.updated_at, before.version, id]);
   await afterCostReviewChange("Cost review is due again");
 }
 

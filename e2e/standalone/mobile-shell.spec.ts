@@ -514,7 +514,7 @@ test.beforeEach(async ({ page }, testInfo) => {
             row[column] = values[index];
           });
           // #243 - a Cost review answer's Undo checks the version it wrote.
-          if (/last_cost_review_at = \?, updated_at = \?, version = version \+ 1/.test(rowUpdate[2])) row.version = Number(row.version) + 1;
+          if (/last_cost_review_at = \?, last_cost_review_by = \?, updated_at = \?, version = version \+ 1/.test(rowUpdate[2])) row.version = Number(row.version) + 1;
           if (row.deleted_at) rowsByTable[table] = rows.filter((candidate) => candidate !== row);
         }
       }
@@ -5587,7 +5587,7 @@ test.describe("standalone Snooze (#914)", () => {
   test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
     const db = createClient({ url: ":memory:" });
     const schema = await page.evaluate("schema") as string;
-    const before = schema.replace(/^ {2}(snoozed_(until|for)|last_cost_review_at) TEXT,\n/gm, "");
+    const before = schema.replace(/^ {2}(snoozed_(until|for)|last_cost_review_(at|by)) TEXT,\n/gm, "");
     expect(before.length).toBeLessThan(schema.length);
     await db.executeMultiple(before);
     await db.execute("INSERT INTO contracts (id, title, category, provider, end_date, created_at, updated_at) VALUES ('old', 'Old Plan', 'OTHER', 'Telco', '2099-06-20', 'x', 'x')");
@@ -5611,6 +5611,7 @@ test.describe("standalone Snooze (#914)", () => {
       ...["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
       // #243
       "ALTER TABLE contracts ADD COLUMN last_cost_review_at TEXT",
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_by TEXT",
     ]);
     expect(await upgrade()).toEqual([]);
     expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for, last_cost_review_at FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null, last_cost_review_at: null });
@@ -5619,7 +5620,7 @@ test.describe("standalone Snooze (#914)", () => {
 
   // #243 - Cost review (ADR 0005), as on the web. Here because it shares the helpers above.
   test.describe("Cost review (#243)", () => {
-    const stream = { id: "stream", title: "Streaming", category: "OTHER", provider: "Flix", status: "ACTIVE", renewal_type: "AUTO_RENEW", notice_period_days: null, end_date: null, start_date: "2098-01-01", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "14,7,1", extraction_pending: 0, last_cost_review_at: "2098-11-10", created_at: updated_at, updated_at, version: 3 };
+    const stream = { id: "stream", title: "Streaming", category: "OTHER", provider: "Flix", status: "ACTIVE", renewal_type: "AUTO_RENEW", notice_period_days: null, end_date: null, start_date: "2098-01-01", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "14,7,1", extraction_pending: 0, last_cost_review_at: "2098-11-10", last_cost_review_by: "Alex", created_at: updated_at, updated_at, version: 3 };
     const stillNeeded = (page: ShellPage, title = "Streaming") => page.getByRole("button", { name: `Still needed: ${title}`, exact: true });
     const preference = (page: ShellPage, key: string) =>
       page.evaluate((key) => (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get(key) ?? null, key);
@@ -5628,7 +5629,8 @@ test.describe("standalone Snooze (#914)", () => {
       // 08:00 on 10 June in Brisbane is still 9 June in UTC. Never reviewed and
       // years old, Cloud Storage counts from today, the day Cost reviews came on.
       const cloud = { ...stream, id: "cloud", title: "Cloud Storage", start_date: "2090-01-01", last_cost_review_at: null };
-      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, cloud] });
+      const local_profile = [{ id: "local", display_name: "Sam", default_currency: "AUD", version: 1 }];
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, cloud], local_profile });
       await expect(view(page)).toContainText("Cost review overdue by 31 days · $240.00 a year");
       await expect(view(page)).not.toContainText("Cloud Storage");
       expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-10");
@@ -5638,7 +5640,7 @@ test.describe("standalone Snooze (#914)", () => {
       await stillNeeded(page).click();
       await expect(status(page)).toContainText("Marked as still needed.");
       await expect(stillNeeded(page)).toHaveCount(0);
-      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, last_cost_review_at: "2099-06-10", updated_at: "2099-06-09T22:00:00.000Z", version: 4 });
+      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, last_cost_review_at: "2099-06-10", last_cost_review_by: "Sam", updated_at: "2099-06-09T22:00:00.000Z", version: 4 });
 
       await status(page).getByRole("button", { name: "Undo" }).click();
       await expect(status(page)).toHaveText("Cost review is due again.");
@@ -5657,7 +5659,7 @@ test.describe("standalone Snooze (#914)", () => {
       });
       await status(page).getByRole("button", { name: "Undo" }).click();
       await expect(status(page)).toHaveText("That review can't be undone any more.");
-      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10", version: 5 });
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10", last_cost_review_by: null, version: 5 });
 
       await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
       await page.evaluate(() => {
@@ -5675,7 +5677,7 @@ test.describe("standalone Snooze (#914)", () => {
       await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
       await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
       await page.getByRole("button", { name: /Streaming/ }).first().click();
-      await expect(view(page)).toContainText("Last reviewed 10 Nov 2098");
+      await expect(view(page)).toContainText("Last reviewed 10 Nov 2098 by Alex");
       await expect(stillNeeded(page)).toBeVisible();
       page.once("dialog", (dialog) => dialog.accept());
       await page.getByRole("button", { name: "Mark as cancelled" }).click();

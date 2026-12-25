@@ -22,8 +22,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   `costReviewOn` (see README). The MCP and Assistant tools list a review in
   `whats_due` and in a contract's `due` entries, and contracts carry
   `lastCostReviewAt`. The phone app's own (standalone) mode has them too:
-  the same rule, **Still needed** with an Undo on the toast, **Mark as
-  cancelled**, phone reminders, and the interval under Reminders → Cost
+  the same rule, **Still needed** with an Undo on the toast (the contract
+  shows when it was last reviewed, and by whom once the phone's profile has
+  a name), **Mark as cancelled**, phone reminders, and the interval under Reminders → Cost
   reviews, which is kept in backups. There, the first review of a contract
   already on the phone is six months after the app is updated.
 
