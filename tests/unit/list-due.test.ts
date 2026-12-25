@@ -11,6 +11,8 @@ import { getDueContext } from "@/lib/appSettings";
 import { addDays, type DueContext, type DueState } from "@/lib/duePolicy";
 import { bannerEntries, contractDue, headlineEntry, warrantyDue } from "@/lib/dueRecords";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { getCalendarEvents } from "@/lib/calendarEvents";
+import { attentionRows, buildDueEntryItems } from "@/lib/needsAttention";
 import {
   CONTRACT_DUE_SELECT,
   VEHICLE_DUE_SELECT,
@@ -37,7 +39,7 @@ function day(days: number): Date {
 
 type ContractFixture = {
   title: string;
-  endIn: number;
+  endIn: number | null;
   renewalType?: "MANUAL_RENEWAL" | "FIXED_TERM" | "AUTO_RENEW";
   noticePeriodDays?: number;
   reminderDaysBefore?: string;
@@ -58,6 +60,8 @@ const CONTRACTS: ContractFixture[] = [
   { title: "Auto-renew, ends soon", endIn: 5, renewalType: "AUTO_RENEW", state: "later" },
   { title: "Cancelled, ends soon", endIn: 5, status: "CANCELLED", state: null },
   { title: "In Trash, ends soon", endIn: 5, trashed: true, state: null },
+  // Loaded with no entries until Cost review (ADR 0005); no list filter picks it.
+  { title: "Auto-renew, no end date", endIn: null, renewalType: "AUTO_RENEW", state: null },
 ];
 
 const WARRANTIES: { description: string; endIn: number; state: DueState }[] = [
@@ -77,7 +81,7 @@ beforeAll(async () => {
         category: "OTHER",
         provider: "Provider",
         createdById,
-        endDate: day(c.endIn),
+        endDate: c.endIn == null ? null : day(c.endIn),
         renewalType: c.renewalType ?? "MANUAL_RENEWAL",
         noticePeriodDays: c.noticePeriodDays ?? null,
         reminderDaysBefore: c.reminderDaysBefore ?? null,
@@ -151,6 +155,30 @@ describe("the loader is the reference", () => {
       ["insuranceExpiry", "later"],
     ]);
     expect(bannerEntries(vehicles[0].entries).map((e) => e.field)).toEqual(["regoExpiry", "nextServiceDue"]);
+  });
+});
+
+describe("the loader's readers", () => {
+  it("dashboard groups the loader's states: Due entries as Due, a passed auto-renew end date as Housekeeping", () => {
+    const items = buildDueEntryItems(attentionRows(loaded), ctx).filter((i) => i.kind === "contract");
+    const titlesIn = (group: string) => items.filter((i) => i.group === group).map((i) => i.title).sort();
+    const want = (states: DueState[]) =>
+      CONTRACTS.filter((c) => c.state && states.includes(c.state)).map((c) => c.title).sort();
+    expect(titlesIn("due")).toEqual(want(["due-soon", "overdue"]));
+    expect(titlesIn("housekeeping")).toEqual(want(["needs-new-end-date"]));
+  });
+
+  it("Upcoming shows only what's ahead, in the loader's state, and never Cancelled or binned Contracts", async () => {
+    const events = await getCalendarEvents(new Set(["VEHICLES"]), ctx, addDays(ctx.today, 90));
+    const contractEvents = events.filter((e) => e.kind === "contract" && e.entry);
+    for (const event of contractEvents) {
+      expect(event.entry!.state, event.title).toBe(CONTRACTS.find((c) => c.title === event.title)!.state);
+    }
+    expect(contractEvents.map((e) => e.title).sort()).toEqual(
+      CONTRACTS.filter((c) => c.state === "due-soon" || c.state === "later").map((c) => c.title).sort(),
+    );
+    expect(events.every((e) => e.date >= ctx.today)).toBe(true);
+    expect(events.some((e) => e.title === "Cancelled, ends soon" || e.title === "In Trash, ends soon")).toBe(false);
   });
 });
 

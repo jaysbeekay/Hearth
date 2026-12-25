@@ -12,7 +12,9 @@ const eslintConfig = defineConfig([
   // The Covers and Tenancy query fragments are how a hand-built Due query
   // starts, so only the files below may import them. (The pure Covers
   // helpers, like isCovering and withVehicleCovers, stay open: list cards use
-  // them to show Covered dates.)
+  // them to show Covered dates.) This checks import names only: the record
+  // adapters (#675), require() and import() aren't covered, so a clean lint
+  // doesn't prove there is no hand-built Due query.
   {
     rules: {
       "no-restricted-imports": [
