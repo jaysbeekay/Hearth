@@ -116,7 +116,7 @@ export async function createProduct(
   } catch (error) {
     return { ...commandError(error), values: formDataToStringValues(formData, PRODUCT_FORM_FIELDS) };
   }
-  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, formData);
+  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, user.id, formData);
   await logExtractionConfirmedFromForm("PRODUCT", product.id, user.id, formData);
 
   let docFallback: "inbox" | "failed" | null = null;
@@ -171,7 +171,7 @@ export async function updateProduct(
       { ...fullFormUpdate(productSchema, parsed.data, formData), ...extractionFieldsFromForm(formData) },
       user.id,
     );
-    await saveExtractionReviewFieldsFromForm("PRODUCT", productId, formData);
+    await saveExtractionReviewFieldsFromForm("PRODUCT", productId, user.id, formData);
     await logExtractionConfirmedFromForm("PRODUCT", productId, user.id, formData);
   } catch (error) {
     // Keep what was entered, e.g. when a newly linked Property is in Trash (#447).

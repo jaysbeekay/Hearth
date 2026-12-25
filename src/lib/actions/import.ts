@@ -85,7 +85,7 @@ export async function importContract(formData: FormData): Promise<ImportResult> 
     if (error instanceof RecordValidationError) return { error: error.message };
     throw error;
   }
-  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, formData);
+  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, user.id, formData);
   await logExtractionConfirmedFromForm("CONTRACT", contract.id, user.id, formData);
 
   if (file instanceof File && file.size > 0) {
@@ -119,7 +119,7 @@ export async function importProduct(formData: FormData): Promise<ImportResult> {
     if (error instanceof RecordValidationError) return { error: error.message };
     throw error;
   }
-  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, formData);
+  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, user.id, formData);
   await logExtractionConfirmedFromForm("PRODUCT", product.id, user.id, formData);
 
   if (file instanceof File && file.size > 0) {
