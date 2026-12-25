@@ -25,6 +25,7 @@ import {
   type VehicleRuleRow,
 } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
+import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
 // #676 — the rules the standalone app ports by hand, each pinned by a case
 // file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
@@ -111,6 +112,10 @@ const RULES: Record<string, (input: never, ctx: DueContext) => unknown> = {
   "reminder-plan-cases.json": phoneReminders,
   "snooze-end-cases.json": (record: Parameters<typeof activeSnoozeUntil>[0], ctx) => calendarDayOf(activeSnoozeUntil(record, ctx.today)),
   "attention-group-cases.json": attentionGroups,
+  "warranty-length-cases.json": ({ purchaseDate, months }: { purchaseDate: string; months: string }) => {
+    const count = warrantyMonths(months);
+    return count === null ? null : warrantyEndFromLength(purchaseDate, count);
+  },
 };
 
 it("runs every case file", () => {
