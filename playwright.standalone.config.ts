@@ -16,6 +16,10 @@ export default defineConfig({
       name: "standalone-mobile-shell",
       use: {
         ...devices["Pixel 5"],
+        // #948: the shell writes dates and money as the phone's region does; en-AU is Hearth's default region.
+        locale: "en-AU",
+        // Upload and deletion days are the day on the phone's clock, so pin it.
+        timezoneId: "UTC",
       },
     },
   ],

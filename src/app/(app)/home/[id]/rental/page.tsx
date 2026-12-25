@@ -146,6 +146,7 @@ export default async function RentalOverviewPage({
                 action={setPropertyRented.bind(null, property.id, false)}
                 confirmText="Stop tracking a tenancy for this property? Past tenancies and statements will be kept."
                 actionLabel="Stop tracking tenancy"
+                successMessage="Stopped tracking tenancy."
                 className={buttonClass("secondary")}
               >
                 Stop tracking tenancy

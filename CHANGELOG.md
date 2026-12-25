@@ -35,6 +35,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   new lease end" on the web and in the phone app. On the web, currency options
   read "AUD · Australian Dollar" and a detail page's due line reads "Renews
   3 Jan (10 days left)."
+- **Phone app: readable dates, money and status** (#948). Standalone cards and
+  record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
+  "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money
+  follows the phone's region and each amount's currency; dates read "Jun 30,
+  2099" where the region puts the month first. Upload and deletion days are
+  the day on the phone's clock. Stored values don't change.
 
 - **Contract and warranty cards say their date once** (#944). The badge
   already reads "Expires 1 Mar 2027" or "No end date", so the line under it
@@ -82,7 +88,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
 - **Clearer wording when cancelling a contract** (#938). The dashboard button
   says "Mark cancelled", and the confirmation's way out says "Keep contract"
-  instead of "Cancel".
+  instead of "Cancel" ("Keep cancelled" when marking it active again). The
+  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
+  "Removed.", and stopping a property's tenancy tracking says "Stopped
+  tracking tenancy.".
 - **Search lists warranties under "Warranties"** (#940), as the navigation
   does, not "Products", and properties under "Properties". The warranties
   PDF export is titled "Warranties Export".
@@ -97,6 +106,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   with a cost but no frequency now says so on its page, with a link to add
   one. On Spending, the line about contracts that renew manually now leads
   with the Next 12 months total if they are renewed.
+
+- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
+  failed on the suffix, and GitHub would have listed the test release as the
+  latest one. It is now marked as a pre-release. Android version codes have two
+  more digits, so a test release and the final version get different codes.
 
 ### Security
 

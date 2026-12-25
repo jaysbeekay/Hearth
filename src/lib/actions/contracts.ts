@@ -35,6 +35,7 @@ import {
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
 
 export type ActionState = {
   error?: string;
@@ -422,5 +423,6 @@ export async function setContractStatus(
   } catch (error) {
     return commandError(error);
   }
-  return { success: status === "CANCELLED" ? "Contract cancelled." : "Contract reactivated." };
+  // The same words the confirmation's toast uses (#938).
+  return { success: contractStatusConfirm(status !== "CANCELLED").successMessage };
 }
