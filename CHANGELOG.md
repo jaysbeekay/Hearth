@@ -27,6 +27,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **Phone app: readable dates, money and status** (#948). Standalone cards and
+  record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
+  "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money
+  follows the phone's region and each amount's currency; dates read "Jun 30,
+  2099" where the region puts the month first. Upload and deletion days are
+  the day on the phone's clock. Stored values don't change.
+
 - **Contract and warranty cards say their date once** (#944). The badge
   already reads "Expires 1 Mar 2027" or "No end date", so the line under it
   no longer repeats it. Titles now have the card's full width and run to a
@@ -48,6 +55,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   tablets keep the cards, with the same search, filters and chips. A
   recurring cost sorts by what it comes to a month. Swipe to delete stays on
   the cards; on the rows, delete from the record's page.
+
 - **Phone app: plainer standalone screens** (#947). The small capital line
   above every title ("Standalone", "Private local records") is gone, along
   with the "More Hearth" card and its "0.16 baseline tools" label. The
