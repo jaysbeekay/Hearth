@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
+import { switchMode } from "./buttons";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
 
@@ -243,7 +244,7 @@ test.describe("opening the app", () => {
   test("choosing standalone mode again asks again", async ({ page }) => {
     await boot(page, { enabled: true, answers: ["pass", "cancel"] });
     await openContracts(page);
-    await page.locator("#switch-mode-button").click();
+    await switchMode(page);
     expect(await lock(page, (t) => t.active)).toBe(false);
     await page.locator("#choose-standalone").click();
     await expectLocked(page);

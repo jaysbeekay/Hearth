@@ -3,6 +3,7 @@ import { moneyInputValue } from "@/lib/utils";
 import type { ContractReviewCorrections } from "@/lib/commands/contracts";
 import type { ProductReviewCorrections } from "@/lib/commands/products";
 import { RecordValidationError } from "@/lib/commands/shared";
+import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
 import { BILLING_FREQUENCIES, contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import type { ZodType } from "zod";
@@ -53,16 +54,28 @@ function parseSubmittedReviewFields(formData: FormData): SubmittedReviewField[] 
   }
 }
 
+// Records which fields a scan filled in. A save that left the record for
+// later review writes them as waiting. A save that confirmed the scan (see
+// extractionFieldsFromForm) was the review, so it writes them as reviewed,
+// along with any still waiting from an earlier scan: otherwise they would
+// come back, as scanned, the next time the record is held for review (#1001).
 export async function saveExtractionReviewFieldsFromForm(
   ownerType: ExtractionReviewOwnerType,
   ownerId: string,
+  actorId: string,
   formData: FormData,
 ) {
-  const fields = parseSubmittedReviewFields(formData);
-  if (fields.length === 0) return;
+  const { extractionPending, extractionConfirmedAt } = extractionFieldsFromForm(formData);
+  // No scan this submission: the record's review state wasn't touched.
+  if (extractionPending === undefined) return;
+  const confirmed = !extractionPending;
+  const review = confirmed
+    ? { reviewedAt: extractionConfirmedAt ?? new Date(), reviewedById: actorId }
+    : { reviewedAt: null, reviewedById: null };
 
-  await prisma.$transaction(
-    fields.map((field) =>
+  const fields = parseSubmittedReviewFields(formData);
+  await prisma.$transaction([
+    ...fields.map((field) =>
       prisma.extractionReviewField.upsert({
         where: {
           ownerType_ownerId_fieldName: {
@@ -80,17 +93,20 @@ export async function saveExtractionReviewFieldsFromForm(
           value: field.value,
           source: field.source ?? "unknown",
           confidence: field.confidence ?? null,
+          ...review,
         },
         update: {
           value: field.value,
           source: field.source ?? "unknown",
           confidence: field.confidence ?? null,
-          reviewedAt: null,
-          reviewedById: null,
+          ...review,
         },
       }),
     ),
-  );
+    ...(confirmed
+      ? [prisma.extractionReviewField.updateMany({ where: { ownerType, ownerId, reviewedAt: null }, data: review })]
+      : []),
+  ]);
 }
 
 export interface PendingReviewField {
