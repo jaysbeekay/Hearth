@@ -8,7 +8,7 @@ import { tooSmallHitAreas } from "./hitArea";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
@@ -941,7 +941,8 @@ test.beforeEach(async ({ page }) => {
     };
   });
 
-  await page.goto(shellUrl);
+  // #951: the standalone-android project runs its tests as on Android.
+  await page.goto(testInfo.project.name === "standalone-android" ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
   await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
@@ -1057,7 +1058,7 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
 // chosen a size, and after a minimum of 8px, so the page can't undo it. No
 // browser setting does that here, so the test forces the enlarged size.
 for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
-  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
+  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, { tag: "@android" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     const nav = page.locator(".bottom-nav");
     await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: ${12 * scale}px; }` });
@@ -1093,6 +1094,75 @@ for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as con
   });
 }
 
+// How a tab is drawn: its colours, its icon's fill, and what is drawn around it.
+function tabLook(tab: import("@playwright/test").Locator) {
+  return tab.evaluate((el) => {
+    const shape = el.querySelector("svg > :first-child")!;
+    const pseudo = (which: string) => {
+      const style = getComputedStyle(el, which);
+      return style.content === "none" ? "none" : { width: style.width, height: style.height, radius: style.borderTopLeftRadius };
+    };
+    return {
+      colour: getComputedStyle(el).color,
+      iconColour: getComputedStyle(el.querySelector("svg")!).color,
+      fill: getComputedStyle(shape).fill,
+      before: pseudo("::before"),
+      after: pseudo("::after"),
+    };
+  });
+}
+
+test("standalone tab bar on Android marks the current tab with a pill behind an outlined icon (#951)", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+  const nav = page.locator(".bottom-nav");
+  const [accent, foreground] = await page.evaluate(() =>
+    ["--accent", "--foreground"].map((token) => {
+      const probe = document.createElement("div");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    }),
+  );
+  for (const name of ["Dashboard", "Contracts", "More"]) {
+    await nav.getByRole("button", { name }).click();
+    await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", /.+/);
+    expect(await tabLook(nav.getByRole("button", { name })), name).toEqual({
+      colour: foreground,
+      iconColour: accent,
+      fill: "none",
+      before: { width: "56px", height: "32px", radius: "999px" },
+      after: "none",
+    });
+    // The pill sits behind the icon, centred on it.
+    const [pill, icon] = await nav.getByRole("button", { name }).evaluate((el) => {
+      const [tab, svg, before] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(el, "::before")];
+      return [
+        { x: tab.left + tab.width / 2, y: tab.top + parseFloat(before.top) + parseFloat(before.height) / 2 },
+        { x: svg.left + svg.width / 2, y: svg.top + svg.height / 2 },
+      ];
+    });
+    expect(Math.abs(pill.x - icon.x), name).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(pill.y - icon.y), name).toBeLessThanOrEqual(0.5);
+  }
+  expect(await tabLook(nav.getByRole("button", { name: "Documents" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  expect(await nav.locator('[data-nav="more"] circle').first().evaluate((el) => getComputedStyle(el).strokeWidth)).toBe("2px");
+  // The last record screen clears the taller bar.
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const [lastBottom, barTop] = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const rows = document.querySelectorAll("#mobile-view > *");
+    return [rows[rows.length - 1].getBoundingClientRect().bottom, document.querySelector(".bottom-nav")!.getBoundingClientRect().top];
+  });
+  expect(lastBottom).toBeLessThanOrEqual(barTop);
+
+  // The title starts where the Back arrow ends, at the start of the bar.
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  const [back, title] = [await page.locator("#back-button").boundingBox(), await page.locator("#view-title").boundingBox()];
+  expect(title!.x - (back!.x + back!.width)).toBeLessThanOrEqual(8.5);
+});
+
 test("standalone nav and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.
@@ -1103,11 +1173,6 @@ test("standalone nav and chips expose the current entry beyond colour (#616)", a
     probe.remove();
     return colour;
   });
-  const bar = (locator: import("@playwright/test").Locator) =>
-    locator.evaluate((el) => {
-      const after = getComputedStyle(el, "::after");
-      return { content: after.content, height: after.height, background: after.backgroundColor };
-    });
 
   const nav = page.locator(".bottom-nav");
   await expect(nav.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
@@ -1116,10 +1181,17 @@ test("standalone nav and chips expose the current entry beyond colour (#616)", a
   await nav.getByRole("button", { name: "Contracts" }).click();
   await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Dashboard" })).not.toHaveAttribute("aria-current", /.*/);
-  // The current nav entry carries an accent bar, not just the accent colour;
-  // the others have none.
-  expect(await bar(nav.getByRole("button", { name: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(nav.getByRole("button", { name: "Dashboard" }))).content).toBe("none");
+  // #951: the current tab has a filled icon, not just the accent colour, and
+  // no line along its top edge; the others are outlines.
+  expect(await tabLook(nav.getByRole("button", { name: "Contracts" }))).toEqual({ colour: accent, iconColour: accent, fill: accent, before: "none", after: "none" });
+  expect(await tabLook(nav.getByRole("button", { name: "Dashboard" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  expect((await tabLook(nav.getByRole("button", { name: "Dashboard" }))).colour).not.toBe(accent);
+  // More has only dots, which are drawn heavier when it is current.
+  const dots = () => nav.locator('[data-nav="more"] circle').first().evaluate((el) => getComputedStyle(el).strokeWidth);
+  expect(await dots()).toBe("2px");
+  await nav.getByRole("button", { name: "More" }).click();
+  expect(await dots()).toBe("3px");
+  await nav.getByRole("button", { name: "Contracts" }).click();
 
   // #949: the bottom bar is the only navigation here; the list has no row of
   // record-type tabs repeating it.
@@ -1152,7 +1224,8 @@ test("standalone nav and chips expose the current entry beyond colour (#616)", a
   await expect(docChips.and(page.getByRole("button", { name: "All", exact: true }))).toHaveAttribute("aria-pressed", "false");
 });
 
-test("standalone interactive elements have a 44px hit area (#616)", async ({ page }) => {
+// Also run by the standalone-android project, where the least is 48px (#951).
+test("standalone interactive elements have a 44px hit area, 48px on Android (#616, #951)", { tag: "@android" }, async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
   const title = page.locator("#view-title");

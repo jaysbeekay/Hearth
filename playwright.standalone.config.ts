@@ -22,5 +22,13 @@ export default defineConfig({
         timezoneId: "UTC",
       },
     },
+    // #951: the tests tagged @android again, with the shell running as on
+    // Android (mobile-shell.spec.ts reads the project's name), where a hit
+    // area is at least 48px.
+    {
+      name: "standalone-android",
+      grep: /@android/,
+      use: { ...devices["Pixel 5"], locale: "en-AU", timezoneId: "UTC" },
+    },
   ],
 });
