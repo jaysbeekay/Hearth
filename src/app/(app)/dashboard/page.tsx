@@ -106,7 +106,7 @@ export default async function DashboardPage() {
   const { total: monthlySpendTotal, unconvertedCurrencies } = monthlySpend(active, preferredCurrency, rateMap);
   if (unconvertedCurrencies.length > 0) {
     console.warn(
-      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")} — FX rate(s) to ${preferredCurrency} unavailable.`,
+      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")}: no FX rate to ${preferredCurrency}.`,
     );
   }
 
@@ -160,9 +160,6 @@ export default async function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium">Dashboard</h1>
-          <p className="text-sm text-muted">
-            What&apos;s due, what it costs, and what needs attention.
-          </p>
         </div>
         {/* Read-only members can't add or upload, so they get none of these (#400). */}
         {canWrite && (

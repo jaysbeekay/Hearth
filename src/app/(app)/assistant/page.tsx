@@ -36,8 +36,8 @@ export default async function AssistantPage({
         <h1 className="text-xl font-medium">Assistant not configured</h1>
         <p className="max-w-sm text-sm text-muted">
           {isAdmin
-            ? "Bring your own AI provider key to enable an assistant that can answer questions about your household's contracts, warranties, trips, vehicles, properties, inventory, and wealth."
-            : "Ask a household admin to configure an AI provider so the assistant can answer questions about your household's data."}
+            ? "Add an AI provider key to turn on an assistant that answers questions about your household's records."
+            : "Ask a household admin to configure an AI provider so the assistant can answer questions about your household's records."}
         </p>
         {isAdmin && (
           <Link
@@ -64,7 +64,7 @@ export default async function AssistantPage({
       <div>
         <h1 className="text-2xl font-medium">Assistant</h1>
         <p className="text-sm text-muted">
-          Ask about your household data — it can also propose creating or updating a contract or
+          Ask about your household data. It can also propose creating or updating a contract or
           warranty, but nothing is written without your explicit confirmation first.
         </p>
       </div>

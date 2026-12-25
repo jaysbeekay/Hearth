@@ -20,7 +20,7 @@ export default async function NewItemPage() {
   const products = await prisma.product.findMany({ where: { deletedAt: null }, select: { id: true, description: true }, orderBy: { description: "asc" } });
   return <div className="max-w-xl space-y-6">
     <BackLink href="/items" label="Items" />
-    <header><h1 className="text-2xl font-medium">Add item</h1><p className="text-sm text-muted">Add what you own to your household catalog.</p></header>
+    <header><h1 className="text-2xl font-medium">Add item</h1></header>
     <InventoryItemForm defaultCurrency={(await getUserPreferences()).preferredCurrency} action={createCatalogItem} cancelHref="/items" products={products} itemRoute />
     <p className="text-sm text-muted">Need a warranty record first? <Link href="/products/new" className="underline">Add a warranty</Link>.</p>
   </div>;

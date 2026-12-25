@@ -100,5 +100,5 @@ export async function sendTestWebhookAction(endpointId: string): Promise<ActionS
   revalidatePath("/settings/integrations");
   return success
     ? { success: "Test webhook delivered." }
-    : { error: "Test webhook failed — check the recent deliveries log below." };
+    : { error: "Test webhook failed. Check the recent deliveries log below." };
 }

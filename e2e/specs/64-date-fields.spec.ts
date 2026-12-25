@@ -44,7 +44,7 @@ test.describe("on a touch screen", () => {
     // It still says it was filled in, to the eye and to a screen reader,
     // until the person changes it.
     await expect(purchased).toHaveClass(/ring-accent\/50/);
-    await expect(purchased).toHaveAccessibleDescription(/Auto-filled from document/);
+    await expect(purchased).toHaveAccessibleDescription(/Auto-filled from the document/);
     await purchased.fill("2026-07-30");
     await expect(purchased).not.toHaveClass(/ring-accent\/50/);
     await expect(purchased).not.toHaveAccessibleDescription(/Auto-filled/);

@@ -43,7 +43,6 @@ export default async function IntegrationsSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.integrations)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.integrations.label}</h1>
-        <p className="mt-1 text-sm text-muted">Outside services Hearth can look things up in or notify.</p>
       </div>
 
       <SaveChangesGroup>

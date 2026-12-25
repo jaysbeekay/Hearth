@@ -135,7 +135,7 @@ export function SetupForm({
               Document management
             </span>
             <span className="text-xs text-muted">
-              Contracts, warranties, and documents are always included — not optional.
+              Contracts, warranties, and documents are always included.
             </span>
           </span>
         </label>

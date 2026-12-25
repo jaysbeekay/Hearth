@@ -298,7 +298,7 @@ export function renderDueLabel(label: DueLabel, format: DueLabelFormat = PLAIN_D
     case "needsNewEndDate":
       return "Needs new end date";
     case "leaseEnded":
-      return "Lease ended — set the new lease end";
+      return "Lease ended: set the new lease end";
     default: {
       // A passed date (Ended, Lapsed) is never today, so only upcoming ones say "today".
       const on = label.date === label.today ? "today" : format.date(label.date, label.today);

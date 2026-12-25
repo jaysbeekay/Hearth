@@ -157,7 +157,7 @@ export async function setupAdmin(
   }
 
   console.log(
-    `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
+    `[security] first-run setup completed, admin account created for ${parsed.data.email}`,
   );
 
   try {
@@ -346,7 +346,7 @@ export async function createUser(
   if (!isAppUrlConfigured()) {
     return {
       error:
-        "APP_URL isn't set — the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
+        "APP_URL isn't set, so the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
       values: formDataToStringValues(formData, CREATE_USER_FORM_FIELDS),
     };
   }
@@ -395,7 +395,7 @@ export async function createUser(
     };
   }
 
-  return { success: `${parsed.data.name} was invited — an email was sent to set up their account.` };
+  return { success: `${parsed.data.name} was invited. An email was sent so they can set up their account.` };
 }
 
 export async function deleteUser(userId: string): Promise<ActionState> {

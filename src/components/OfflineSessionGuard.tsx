@@ -6,6 +6,7 @@ import {
   broadcastSession,
   claimOfflineData,
   isSigningOut,
+  leaveOnceOnOtherSession,
   clearSignedOutMarker,
   markOfflineSession,
   onSessionBroadcast,
@@ -66,11 +67,12 @@ export function OfflineSessionGuard({
 
   useEffect(() => {
     broadcastSession({ type: "signed-in", userId });
-    return onSessionBroadcast((message) => {
-      if (message.type === "signed-in" && message.userId === userId) return;
-      clearOfflineOwner();
-      window.location.reload();
-    });
+    return onSessionBroadcast(
+      leaveOnceOnOtherSession(userId, () => {
+        clearOfflineOwner();
+        window.location.reload();
+      }),
+    );
   }, [userId]);
 
   return null;

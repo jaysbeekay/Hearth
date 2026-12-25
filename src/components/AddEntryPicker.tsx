@@ -44,7 +44,7 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
   if (enabledModules.includes("INVENTORY")) {
     options.push({
       label: "An item you own",
-      description: "Catalogue what you own — no warranty tracking needed.",
+      description: "Catalogue what you own, without warranty tracking.",
       href: "/inventory/new",
       icon: MODULE_REGISTRY.INVENTORY.icon,
     });

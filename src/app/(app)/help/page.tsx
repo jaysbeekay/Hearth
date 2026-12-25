@@ -13,8 +13,7 @@ export default function HelpPage() {
       <div>
         <h1 className="text-2xl font-medium">{FOOTER_NAV.help.label}</h1>
         <p className={proseClass("mt-1 text-muted")}>
-          Answers to common questions about using Hearth. For the full user
-          manual — setup, self-hosting, and every feature in more depth —
+          For the full user manual, with setup, self-hosting and every feature in more depth,
           see the{" "}
           <a
             href="https://github.com/jaysbeekay/Hearth#readme"
@@ -78,7 +77,7 @@ export default function HelpPage() {
           <h2 className={sectionHeadingClass()}>Share feedback</h2>
           <p className="mt-1 text-sm text-muted">
             Found a bug, or have an idea for an improvement? Report it
-            directly on Hearth&apos;s GitHub repository — pick &quot;Bug
+            directly on Hearth&apos;s GitHub repository. Pick &quot;Bug
             report&quot; or &quot;Feature request&quot; and fill in the
             template. You&apos;ll need a free GitHub account to submit it.
           </p>

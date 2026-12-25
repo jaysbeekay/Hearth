@@ -107,7 +107,7 @@ export function ContractForm({
       entityId: contract?.id,
       baseUpdatedAt: contract?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -271,14 +271,14 @@ export function ContractForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       {!contract && (
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: drop in the contract PDF and Hearth fills the form for you
+            Upload the contract to fill in the form
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (

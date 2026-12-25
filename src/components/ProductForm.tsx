@@ -91,7 +91,7 @@ export function ProductForm({
       entityId: product?.id,
       baseUpdatedAt: product?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -218,10 +218,10 @@ export function ProductForm({
         applyExtractedFields(fields);
         setExtractionUsed(true);
         setAutoFilled(autoFilledFields(descriptionRef.current?.form, "heuristic"));
-        setLookupMessage("Fields populated from the barcode — review before saving.");
+        setLookupMessage("Filled in from the barcode. Review the details before saving.");
       } else if (reason === "rate_limited") {
         setLookupMessage(
-          "Barcode lookup is rate-limited right now — try again shortly, or fill in details manually.",
+          "Barcode lookup is rate-limited right now. Try again shortly, or fill in the details yourself.",
         );
       } else if (reason === "network_error") {
         setLookupMessage("Couldn't reach the barcode lookup service. Fill in remaining details manually.");
@@ -252,7 +252,7 @@ export function ProductForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       {!product && (
@@ -260,7 +260,7 @@ export function ProductForm({
           <Card className="space-y-2">
             <p className="flex items-center gap-2 text-sm font-medium">
               <Upload size={16} />
-              Save time: upload an invoice and Hearth fills in the details
+              Upload an invoice to fill in the details
             </p>
             <FileDropZone name="invoiceFile" onFileSelected={handleFileChange} />
             {scanning && (
@@ -472,7 +472,7 @@ export function ProductForm({
               accept="image/*"
               label="Drag a photo here or click to browse"
               touchLabel="Choose a photo"
-              hint="JPG, PNG, or WEBP — up to 15MB"
+              hint="JPG, PNG or WEBP, up to 15MB"
             />
           </div>
         )}

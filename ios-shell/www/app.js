@@ -1591,7 +1591,7 @@ function dueLabelText(label) {
     case "needsNewEndDate":
       return "Needs new end date";
     case "leaseEnded":
-      return "Lease ended — set the new lease end";
+      return "Lease ended: set the new lease end";
     default: {
       const on = label.date === label.today ? "today" : dueDateText(label.date, label.today);
       return `${DUE_VERBS[label.key]} ${on}`;

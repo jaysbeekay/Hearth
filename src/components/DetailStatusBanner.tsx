@@ -20,7 +20,7 @@ function Message({ entry, newEndDateMessage }: { entry: DueEntry; newEndDateMess
   if (entry.state !== "needs-new-end-date" && entry.daysLeft > 0) {
     return (
       <>
-        <DueLabelText entry={entry} /> — {entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left.
+        <DueLabelText entry={entry} /> ({entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left).
       </>
     );
   }
@@ -141,7 +141,7 @@ export function DetailStatusBanner({
         >
           <p className="flex items-center gap-2 text-sm font-medium">
             <AlertCircle size={16} className="shrink-0" aria-hidden />
-            Needs review — some details were filled in automatically and haven&apos;t been confirmed
+            Needs review. Some details were filled in automatically and haven&apos;t been confirmed
             yet. Reminders are on hold until then.
           </p>
           <WriteOnly>

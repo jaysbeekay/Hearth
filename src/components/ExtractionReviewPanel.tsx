@@ -84,7 +84,7 @@ export function ExtractionReviewPanel({
       <div className={bannerClass("neutral", "space-y-3")}>
         <p className="flex items-center gap-2 text-sm font-medium text-foreground">
           <AlertCircle size={16} className="shrink-0" aria-hidden />
-          Needs review — {fields.length} field{fields.length === 1 ? "" : "s"} were filled in
+          Needs review: {fields.length} field{fields.length === 1 ? "" : "s"} were filled in
           automatically. Reminders are on hold until a household member confirms them.
         </p>
         <dl className="space-y-2">
@@ -118,7 +118,7 @@ export function ExtractionReviewPanel({
     >
       <p className="flex items-center gap-2 text-sm font-medium text-foreground">
         <AlertCircle size={16} className="shrink-0" aria-hidden />
-        Needs review — {fields.length} field{fields.length === 1 ? "" : "s"} were filled in
+        Needs review: {fields.length} field{fields.length === 1 ? "" : "s"} were filled in
         automatically. Reminders are on hold until you confirm them.
       </p>
 
