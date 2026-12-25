@@ -51,7 +51,10 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   // #938 — the way out doesn't say "Cancel" in a dialog about cancelling.
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Keep contract", exact: true })).toBeVisible();
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
-  await page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" }).click();
+  // #997: red is for deleting. A status change gets the plain primary button.
+  const confirmCancel = page.getByRole("alertdialog").getByRole("button", { name: "Mark as cancelled" });
+  await expect(confirmCancel).toHaveClass(/(^|\s)bg-accent(\s|$)/);
+  await confirmCancel.click();
   // Not the generic "Removed.": nothing was deleted.
   await expect(page.getByText("Contract cancelled.")).toBeVisible();
   await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
@@ -69,7 +72,7 @@ test("#370: contract status lives in the overflow menu, not the header", async (
   await expect(reactivate).toHaveCount(0);
 
   reactivate = await markActive();
-  // #997: red is for deleting. Putting a contract back is the plain primary button.
+  // #997 again: so does putting it back.
   const confirmActive = reactivate.getByRole("button", { name: "Mark as active", exact: true });
   await expect(confirmActive).toHaveClass(/(^|\s)bg-accent(\s|$)/);
   await expect(confirmActive).not.toHaveClass(/(^|\s)bg-danger(\s|$)/);
@@ -88,7 +91,10 @@ test("#938: stopping tenancy tracking doesn't toast \"Removed.\"", async ({ page
     });
     await page.goto(`/home/${id}/rental`);
     await page.getByRole("button", { name: "Stop tracking tenancy" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Stop tracking tenancy" }).click();
+    // #997: nothing is deleted, so this isn't the red button either.
+    const confirmStop = page.getByRole("alertdialog").getByRole("button", { name: "Stop tracking tenancy" });
+    await expect(confirmStop).toHaveClass(/(^|\s)bg-accent(\s|$)/);
+    await confirmStop.click();
     await expect(page.getByText("Stopped tracking tenancy.")).toBeVisible();
   } finally {
     await db.execute({ sql: "DELETE FROM properties WHERE id = ?", args: [id] });

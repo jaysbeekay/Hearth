@@ -32,8 +32,8 @@ export function ConfirmForm({
   actionLabel?: string;
   // #938 — the way out, where "Cancel" could be read as the action itself.
   dismissLabel?: string;
-  // #997: "primary" for an action that deletes or removes nothing (marking a
-  // Contract active again), so its confirm button isn't red like a delete's.
+  // #997: "primary" for an action that deletes or removes nothing (a
+  // Contract's status change), so its confirm button isn't red like a delete's.
   confirmVariant?: "danger" | "primary";
   children: React.ReactNode;
   className?: string;

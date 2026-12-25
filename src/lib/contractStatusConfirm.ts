@@ -4,8 +4,8 @@
  * #938: the dismiss button names what staying put means ("Keep contract"),
  * not "Cancel", which reads as the action itself here; and the toast says
  * what changed rather than ConfirmForm's default "Removed.".
- * #997: marking it active again deletes nothing, so that confirm button is
- * the primary one rather than the red one.
+ * #997: neither change deletes anything, so the confirm button is the
+ * primary one rather than the red one.
  */
 export function contractStatusConfirm(cancelled: boolean) {
   return cancelled
@@ -22,5 +22,6 @@ export function contractStatusConfirm(cancelled: boolean) {
         actionLabel: "Mark as cancelled",
         dismissLabel: "Keep contract",
         successMessage: "Contract cancelled.",
+        confirmVariant: "primary" as const,
       };
 }
