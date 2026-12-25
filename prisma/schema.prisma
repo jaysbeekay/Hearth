@@ -227,6 +227,7 @@ model User {
   properties            Property[]
   passkeys              PasskeyCredential[]
   pushSubscriptions     PushSubscription[]
+  revokedSessions       RevokedSession[]
   vehicles              Vehicle[]
   inventoryItems        InventoryItem[]
   portfolios            Portfolio[]
@@ -252,6 +253,20 @@ model User {
   totpRecoveryCodes     String?
 
   @@map("users")
+}
+
+// #1013 — a session that was signed out. Every JWT carries the id of the
+// sign-in it came from (`sid`); once that id is here the token is refused
+// (src/lib/sessionRevocation.ts), while the member's other sessions go on.
+// Rows are kept: a signed-out token that is still being presented keeps
+// getting its cookie renewed by the proxy, so it never ages out by itself.
+model RevokedSession {
+  sid       String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revokedAt DateTime @default(now())
+
+  @@map("revoked_sessions")
 }
 
 enum PasswordResetTokenPurpose {

@@ -199,6 +199,7 @@ describe("deleting your own account (#836)", () => {
       "passkey_credentials.userId",
       "password_reset_tokens.userId",
       "push_subscriptions.userId",
+      "revoked_sessions.userId",
     ]);
   });
 

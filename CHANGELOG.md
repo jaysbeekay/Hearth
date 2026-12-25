@@ -156,6 +156,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Signing out ends that session on the server** (#1013). Sign out removed
+  the session from the browser, but the server went on accepting it until it
+  expired. A session that was signed out is now refused from then on. Your
+  other browsers and devices stay signed in. A session that began before this
+  update is signed out everywhere the first time you choose Sign out.
+
 - **The most common passwords are refused** (#944). Setting up Hearth, adding a
   member, changing a password, and a reset or invitation link all refuse about
   a hundred of the passwords people reach for first (`password123`,
