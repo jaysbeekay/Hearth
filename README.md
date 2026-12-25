@@ -1421,7 +1421,8 @@ and validates the version as `x.y.z` or, for a test release, `x.y.z-rc.N`
 (N from 1 to 98). A test release is marked as a pre-release on GitHub, so it is
 never shown as the latest one, and Docker `latest` doesn't move. Its Android
 version code is lower than the final version's, so Google Play accepts both
-(`scripts/release-version.sh` works the code out).
+(`scripts/release-version.sh` works the code out). Any other `v*` tag stops all
+four tag workflows before they publish anything.
 
 `android-build.yml` signs **only tag runs** (`refs/tags/v*`) and only if the
 signing secrets exist; it then attaches the signed APK/AAB to the release. A

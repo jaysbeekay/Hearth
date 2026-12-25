@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const workflow = (name: string) => readFileSync(`.github/workflows/${name}`, "utf8");
@@ -41,9 +41,13 @@ describe("release version (#931)", () => {
     expect(() => release(version)).toThrow(/Invalid version/);
   });
 
-  it("is what both release workflows use", () => {
-    expect(workflow("release.yml")).toContain('scripts/release-version.sh "$VERSION"');
+  it("is checked by every workflow a v* tag starts", () => {
+    const onTag = readdirSync(".github/workflows").filter((name) => /^ {4}tags: \["v\*"\]$/m.test(workflow(name)));
+    expect(onTag.sort()).toEqual(["android-build.yml", "docker-publish.yml", "ios-testflight.yml", "release.yml"]);
+    for (const name of onTag) expect(workflow(name), name).toMatch(/scripts\/release-version\.sh "/);
+  });
+
+  it("marks an -rc.N release as a pre-release", () => {
     expect(workflow("release.yml")).toContain("prerelease: ${{ steps.tag.outputs.prerelease == 'true' }}");
-    expect(workflow("android-build.yml")).toContain('scripts/release-version.sh "$VERSION"');
   });
 });
