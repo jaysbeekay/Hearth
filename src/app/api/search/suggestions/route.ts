@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
     prisma.product.findMany({ where: productRules.review.where, orderBy: { warrantyEndDate: "asc" } }),
   ]);
   const attention = groupAttentionItems([
-    ...buildDueEntryItems(attentionRows(records), due),
+    ...buildDueEntryItems(attentionRows(records), due, prefs.region),
     ...buildExtractionReviewItems(contractsToReview, productsToReview),
   ]);
 

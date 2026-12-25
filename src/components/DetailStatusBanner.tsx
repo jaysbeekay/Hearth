@@ -53,6 +53,7 @@ export function DetailStatusBanner({
   newEndDateMessage,
   needsReview,
   snooze,
+  costReviewActions,
 }: {
   /** The record's Due entries, as the Due policy returns them. */
   entries: DueEntry[];
@@ -71,6 +72,8 @@ export function DetailStatusBanner({
   newEndDateLabel?: string;
   /** That row's text in place of the policy's label, so it doesn't repeat the button. */
   newEndDateMessage?: string;
+  /** #243 — the two answers to a Cost review row, in place of Renew: Still needed, and Mark as cancelled. */
+  costReviewActions?: React.ReactNode;
   /** Set when extractionPending is true — some critical fields were auto-filled and haven't been confirmed yet. */
   needsReview?: { onConfirm: () => Promise<ActionState> };
   /**
@@ -116,17 +119,23 @@ export function DetailStatusBanner({
                     {snooze && entry === snoozeOn && (
                       <SnoozeButton kind={snooze.kind} recordId={snooze.recordId} title={snooze.title} />
                     )}
-                    {secondaryAction}
-                    {!renewLabel ? null : hasDocuments ? (
-                      <Link href={renewHref} className={actionClass}>
-                        <RotateCw size={16} />
-                        {renewLabel}
-                      </Link>
+                    {entry.field === "costReview" ? (
+                      costReviewActions
                     ) : (
-                      <Link href={documentsHref} className={actionClass}>
-                        <Upload size={16} />
-                        Upload document
-                      </Link>
+                      <>
+                        {secondaryAction}
+                        {!renewLabel ? null : hasDocuments ? (
+                          <Link href={renewHref} className={actionClass}>
+                            <RotateCw size={16} />
+                            {renewLabel}
+                          </Link>
+                        ) : (
+                          <Link href={documentsHref} className={actionClass}>
+                            <Upload size={16} />
+                            Upload document
+                          </Link>
+                        )}
+                      </>
                     )}
                   </>
                 )}

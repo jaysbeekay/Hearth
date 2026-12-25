@@ -248,3 +248,26 @@ export async function deleteFromTrash(
   if (!(await lookup())) throw new RecordNotFoundError(what);
   throw new RecordNotInTrashError(what);
 }
+
+const KEEP_UPDATED_AT_ATTEMPTS = 3;
+
+/**
+ * A write that isn't an edit to the record (a Snooze, #354; a Cost review's
+ * Still needed, #243), so it leaves `updatedAt` alone and with it any open
+ * edit form's stale check. `read` loads the live record, throwing when
+ * there's none. `write` must match on the `updatedAt` it is given and write
+ * the same value back, returning how many rows it changed. It only lands
+ * while the record still has that `updatedAt`, so it can never put an older
+ * one back over a concurrent edit; when it misses, the record is read again
+ * and the write retried.
+ */
+export async function writeKeepingUpdatedAt<Row extends { updatedAt: Date }>(
+  read: () => Promise<Row>,
+  write: (row: Row) => Promise<{ count: number }>,
+): Promise<void> {
+  for (let attempt = 0; attempt < KEEP_UPDATED_AT_ATTEMPTS; attempt++) {
+    const { count } = await write(await read());
+    if (count === 1) return;
+  }
+  throw new RecordValidationError("This record was just changed by someone else. Please try again.");
+}

@@ -9,6 +9,7 @@ import {
   RecordNotFoundError,
   RecordValidationError,
   deleteFromTrash,
+  writeKeepingUpdatedAt,
   type PurgeOptions,
   type UpdateOptions,
 } from "@/lib/commands/shared";
@@ -18,6 +19,8 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
+import { costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
+import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
 // through here: server actions (the edit form, Renew, Cancel / Reactivate,
@@ -302,6 +305,32 @@ export async function renewContractCommand(
 // Files and the DB row stay intact so restoreContractCommand can bring it
 // back exactly as it was; permanentlyDeleteContractCommand (reachable only
 // from Trash) does the actual cleanup this used to do unconditionally.
+// #243 — "Still needed" answers a Contract's Cost review (ADR 0005): it
+// records the household day and who answered, and the next Cost review counts
+// from there. Like a Snooze it isn't an edit, so `updatedAt` and
+// `updatedById` stay as they are (writeKeepingUpdatedAt). Only a Contract
+// that can have a Cost review takes the answer, whatever the household's
+// setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
+// notice deadline is refused.
+export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
+  await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (!costReviewApplies({ kind: "contract", ...contract })) {
+        throw new RecordValidationError("This contract has no cost review.");
+      }
+      return contract;
+    },
+    ({ updatedAt }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null },
+        data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");
+}
+
 export async function deleteContractCommand(id: string) {
   await findContract(id);
   await prisma.contract.update({ where: { id }, data: { deletedAt: new Date() } });

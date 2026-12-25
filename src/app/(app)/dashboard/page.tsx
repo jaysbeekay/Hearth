@@ -124,7 +124,7 @@ export default async function DashboardPage() {
   // (Due) first, then records to tidy (Housekeeping), each with its next
   // action already decided (#170). Cancelled Contracts have no Due entries.
   const attention = groupAttentionItems([
-    ...buildDueEntryItems(dueRows, due),
+    ...buildDueEntryItems(dueRows, due, region),
     ...buildReminderFailureItems(
       currentFailedReminderLogs,
       dueRows.contracts,
