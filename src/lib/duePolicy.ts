@@ -30,8 +30,9 @@
 //   including lowercase spellings, is treated as MANUAL_RENEWAL.
 // - Reminder thresholds and notice periods must be whole days; anything
 //   else is unusable and ignored.
-// - A Contract's `createdAt` and `lastCostReviewAt` are read like any other
-//   date, as their UTC date.
+// - A Contract's `lastCostReviewAt` is a stored calendar date like the
+//   others. Its `createdAt` is a moment: a Cost review reads it as the day it
+//   falls on in the household's zone.
 
 import { isValidTimeZone, isoDay, resolveTimeZone, shortMonthName, zonedDayParts } from "@/lib/dateParts";
 import { parseThresholds } from "@/lib/notifications/thresholds";
@@ -165,7 +166,12 @@ export interface DueContext {
    * and the day Cost reviews were switched on. Left out or null, they are
    * off and no Contract has one.
    */
-  costReview?: { intervalMonths: number; since: DateInput } | null;
+  costReview?: {
+    intervalMonths: number;
+    since: DateInput;
+    /** The household's zone, for the day a Contract was added. UTC when left out. */
+    timeZone?: string;
+  } | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -413,23 +419,35 @@ export function costReviewApplies(record: ContractDueRecord): boolean {
   return noticeDeadline(record) === null;
 }
 
+// The household day a Contract was added. `createdAt` is a moment, not a
+// stored calendar date, so its day depends on the household's zone: one added
+// just after midnight in Johannesburg is still the day before in UTC.
+function addedDay(createdAt: DateInput, timeZone: string | undefined): CalendarDay | null {
+  if (createdAt instanceof Date) return dayOf(createdAt.getTime()) && householdDay(createdAt, timeZone ?? "UTC");
+  return typeof createdAt === "string" && TIMESTAMP_PATTERN.test(createdAt)
+    ? addedDay(new Date(createdAt), timeZone)
+    : toDay(createdAt);
+}
+
 /**
  * The day a Contract's Cost review falls on (ADR 0005), or null when it has
  * none. It has one when Cost reviews are on and it is not Cancelled,
  * auto-renews, has a cost and has no notice deadline, which already asks the
  * same question. The day is the household's interval after its last Cost
- * review or, never reviewed, its start date (else the day it was added).
- * It never counts from before the day Cost reviews were switched on, so
- * switching them on doesn't make every old Contract Overdue. Its end date
- * plays no part, so renewing doesn't move it.
+ * review. Never reviewed, it counts from its start date (else the day it was
+ * added, in the household's zone) or the day Cost reviews were switched on,
+ * whichever is later, so switching them on doesn't make every old Contract
+ * Overdue. Its end date plays no part, so renewing doesn't move it.
  */
 export function costReviewDay(record: ContractDueRecord, ctx: Pick<DueContext, "costReview">): CalendarDay | null {
   const setting = ctx.costReview;
   if (!setting || !Number.isInteger(setting.intervalMonths)) return null;
   if (setting.intervalMonths < 1 || setting.intervalMonths > MAX_COST_REVIEW_MONTHS) return null;
   if (!costReviewApplies(record)) return null;
-  const last = toDay(record.lastCostReviewAt) ?? toDay(record.startDate) ?? toDay(record.createdAt);
-  const from = [last, toDay(setting.since)].filter((day) => day != null).sort().at(-1);
+  const reviewed = toDay(record.lastCostReviewAt);
+  if (reviewed) return addMonths(reviewed, setting.intervalMonths);
+  const started = toDay(record.startDate) ?? addedDay(record.createdAt, setting.timeZone);
+  const from = [started, toDay(setting.since)].filter((day) => day != null).sort().at(-1);
   return from ? addMonths(from, setting.intervalMonths) : null;
 }
 
