@@ -129,7 +129,7 @@ export async function createContract(
   } catch (error) {
     return { ...commandError(error), values: formDataToStringValues(formData, CONTRACT_FORM_FIELDS) };
   }
-  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, formData);
+  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, user.id, formData);
   await logExtractionConfirmedFromForm("CONTRACT", contract.id, user.id, formData);
 
   let docFallback: "inbox" | "failed" | null = null;
@@ -180,7 +180,7 @@ export async function updateContract(
       { ...fullFormUpdate(contractSchema, parsed.data, formData), ...extractionFieldsFromForm(formData) },
       user.id,
     );
-    await saveExtractionReviewFieldsFromForm("CONTRACT", contractId, formData);
+    await saveExtractionReviewFieldsFromForm("CONTRACT", contractId, user.id, formData);
     await logExtractionConfirmedFromForm("CONTRACT", contractId, user.id, formData);
   } catch (error) {
     // Keep what was entered, e.g. when a newly linked Property is in Trash (#447).

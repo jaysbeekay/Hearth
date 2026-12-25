@@ -94,11 +94,15 @@
 
     <div id="standalone-screen" class="mobile-app" hidden>
       <header class="mobile-header">
-        <button id="back-button" class="icon-button is-hidden" aria-label="Back" aria-hidden="true" disabled>‹</button>
+        <!-- #950: iOS shows the chevron and label, Android the arrow (style.css); lucide chevron-left and arrow-left. -->
+        <button id="back-button" class="back-button is-hidden" aria-label="Back" aria-hidden="true" disabled>
+          <svg class="back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          <svg class="back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>
+          <span>Back</span>
+        </button>
         <div>
           <h1 id="view-title">Dashboard</h1>
         </div>
-        <button id="switch-mode-button" class="icon-button" aria-label="Switch mode">⌁</button>
       </header>
 
       <p id="standalone-status" class="status floating-status" role="status" aria-live="polite" hidden></p>
