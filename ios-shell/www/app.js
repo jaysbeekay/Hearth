@@ -641,7 +641,21 @@ const UNDO_STATUS_MS = 10000;
 // destructive choice marked. Android's sheet shows neither the message nor the
 // style, so it gets a dialog there, as does a confirmation that deletes
 // nothing. Outside the native apps it is the browser's own confirm.
-async function confirmAction({ title, message = "", confirmLabel, destructive = false }) {
+// One question at a time: a second tap while one is open is a no, and so is
+// an answer that arrives after the app has locked.
+let confirmOpen = false;
+
+async function confirmAction(question) {
+  if (confirmOpen) return false;
+  confirmOpen = true;
+  try {
+    return (await askToConfirm(question)) && !appLocked;
+  } finally {
+    confirmOpen = false;
+  }
+}
+
+async function askToConfirm({ title, message = "", confirmLabel, destructive = false }) {
   if (destructive && ActionSheet && Capacitor.getPlatform() === "ios") {
     const { index, canceled } = await ActionSheet.showActions({
       title,
@@ -674,10 +688,28 @@ function fileField(label, attributes) {
   return `<label class="file-field">${label}<input name="file" type="file" ${attributes}/><span class="file-picker" aria-hidden="true"><span class="file-picker-button">Choose file</span><span class="file-picker-name" data-file-name>No file chosen</span></span></label>`;
 }
 
+// A scan takes the place of a chosen file (scanIntoForm), so it is the name shown.
+function showChosenFileName(input) {
+  const name = input.closest(".file-field")?.querySelector("[data-file-name]");
+  if (name) name.textContent = (input.files?.[0] ?? scannedFormFiles.get(input.form))?.name ?? "No file chosen";
+}
+
 document.addEventListener("change", (event) => {
-  const name = event.target.closest?.(".file-field")?.querySelector("[data-file-name]");
-  if (name) name.textContent = event.target.files?.[0]?.name ?? "No file chosen";
+  if (event.target.matches?.('.file-field input[type="file"]')) showChosenFileName(event.target);
 });
+
+// #950: the header no longer has Switch mode, and Settings can't be drawn
+// without the phone's data, so a failed open offers the way out itself.
+function showStandaloneOpenFailure(error) {
+  showStatus(standaloneStatus, error.message || "Could not open standalone mode.");
+  mobileView.innerHTML = `
+    <section class="card">
+      <h2>Hearth couldn't open its data on this phone</h2>
+      <p class="muted">Close Hearth and open it again. To use a Hearth server instead, switch mode.</p>
+      <button class="secondary" data-switch-runtime-mode>Switch mode</button>
+    </section>
+  `;
+}
 
 function showStandaloneStatus(message, ok = false, action = null) {
   // It can name a record, so it waits until Hearth is unlocked (#934).
@@ -2235,6 +2267,7 @@ async function scanIntoForm(form) {
   if (input) {
     input.value = "";
     input.required = false;
+    showChosenFileName(input);
   }
   const pages = Number(result.pageCount ?? 0);
   const skipped = Number(result.skippedPages ?? 0);
@@ -8232,7 +8265,7 @@ $("choose-standalone").addEventListener("click", async () => {
   try {
     await openStandalone();
   } catch (error) {
-    showStatus(standaloneStatus, error.message || "Could not open standalone mode.");
+    showStandaloneOpenFailure(error);
   }
 });
 
@@ -8472,7 +8505,7 @@ mobileView.addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.deleteRecord) {
-    await deleteRecord(button.dataset.deleteRecord, button.dataset.id);
+    await deleteRecord(button.dataset.deleteRecord, button.dataset.id).catch((error) => showStandaloneStatus(error.message || "Could not delete it."));
     return;
   }
   if (button.dataset.openDocument) {
@@ -8502,7 +8535,7 @@ mobileView.addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.deleteInboxDocument) {
-    await deleteInboxDocument(button.dataset.deleteInboxDocument);
+    await deleteInboxDocument(button.dataset.deleteInboxDocument).catch((error) => showStandaloneStatus(error.message || "Could not delete it."));
     return;
   }
   if (button.dataset.toggleImportantDocument) {
@@ -8784,7 +8817,7 @@ mobileView.addEventListener("submit", async (event) => {
 (async function init() {
   const mode = await prefGet(MODE_KEY);
   if (mode === "standalone") {
-    await openStandalone().catch((error) => showStatus(standaloneStatus, error.message || "Could not open standalone mode."));
+    await openStandalone().catch(showStandaloneOpenFailure);
   } else if (mode === "connected") {
     await openConnected();
     await autoConnectIfSaved().catch((error) => showStatus(connectedStatus, error.message || "Stored server address is not usable."));

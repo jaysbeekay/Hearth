@@ -664,8 +664,8 @@ button:disabled {
 }
 
 /* #950 — a pressed row dims its background, as a list row does on a phone. */
-.list .record-card:not(:disabled):active,
-.record-card:not(:disabled):active {
+.list button.record-card:not(:disabled):active,
+button.record-card:not(:disabled):active {
   opacity: 1;
   background: color-mix(in srgb, var(--foreground) 8%, var(--surface));
 }
