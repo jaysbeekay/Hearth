@@ -1,0 +1,835 @@
+{
+  "$comment": "Shared Cost review cases (ADR 0005, #243). Run by tests/unit/duePolicy.test.ts against src/lib/duePolicy.ts. Each case: work out today as the calendar day `now` falls on in `timezone`, then dueEntries(record, { today, defaultReminderDays, costReview }) must equal `expected` exactly, in order (soonest first). Fields a case leaves out come from `defaults`; `costReview: null` means Cost reviews are off. The standalone shell has no Cost review yet; these run there once it is ported (e2e/standalone/mobile-shell.spec.ts, NOT_PORTED_YET).",
+  "$inputs": "As due-policy-cases.json. A Contract in Trash never reaches the policy, and one that Needs review has its Reminders held by the Reminder plan, as for every Due entry. `createdAt` is a moment: its day is the one it falls on in `costReview.timeZone` (UTC when left out).",
+  "shell": "dueEntries",
+  "defaults": {
+    "now": "2026-10-24T02:00:00.000Z",
+    "timezone": "UTC",
+    "defaultReminderDays": "30,14,7,1",
+    "costReview": {
+      "intervalMonths": 6,
+      "since": "2026-01-01"
+    }
+  },
+  "cases": [
+    {
+      "name": "never reviewed, started before Cost reviews were switched on: counts from the switch-on day",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-07-01",
+          "daysLeft": -115,
+          "state": "overdue",
+          "label": "Cost review overdue by 115 days"
+        }
+      ]
+    },
+    {
+      "name": "never reviewed, started after the switch-on day: counts from its start date",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "no start date: counts from the day it was added",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T23:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-20",
+          "daysLeft": 57,
+          "state": "later",
+          "label": "Cost review 20 Dec"
+        }
+      ]
+    },
+    {
+      "name": "the day it was added is the household's: just after midnight in Johannesburg, still the day before in UTC",
+      "costReview": {
+        "intervalMonths": 6,
+        "since": "2026-01-01",
+        "timeZone": "Africa/Johannesburg"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T22:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-21",
+          "daysLeft": 58,
+          "state": "later",
+          "label": "Cost review 21 Dec"
+        }
+      ]
+    },
+    {
+      "name": "with no zone given, the day it was added is its UTC date",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T22:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-20",
+          "daysLeft": 57,
+          "state": "later",
+          "label": "Cost review 20 Dec"
+        }
+      ]
+    },
+    {
+      "name": "a start date wins over the day it was added",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2026-08-01T00:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "reviewed: counts from the last Cost review, not its start",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-09-30"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2027-03-30",
+          "daysLeft": 157,
+          "state": "later",
+          "label": "Cost review 30 Mar 2027"
+        }
+      ]
+    },
+    {
+      "name": "reviewed before Cost reviews were switched on again: still counts from the last Cost review",
+      "costReview": {
+        "intervalMonths": 6,
+        "since": "2026-06-01"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2025-12-01"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-06-01",
+          "daysLeft": -145,
+          "state": "overdue",
+          "label": "Cost review overdue by 145 days"
+        }
+      ]
+    },
+    {
+      "name": "a month with no such day: the review falls on its last day",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-08-31"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2027-02-28",
+          "daysLeft": 127,
+          "state": "later",
+          "label": "Cost review 28 Feb 2027"
+        }
+      ]
+    },
+    {
+      "name": "a different interval",
+      "costReview": {
+        "intervalMonths": 12,
+        "since": "2026-01-01"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-11-20",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2027-01-01",
+          "daysLeft": 69,
+          "state": "later",
+          "label": "Cost review 1 Jan 2027"
+        }
+      ]
+    },
+    {
+      "name": "on the day: Due, and says today",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-04-24"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-10-24",
+          "daysLeft": 0,
+          "state": "due-soon",
+          "label": "Cost review today"
+        }
+      ]
+    },
+    {
+      "name": "the day after: Overdue",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-04-23"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-10-23",
+          "daysLeft": -1,
+          "state": "overdue",
+          "label": "Cost review overdue by 1 day"
+        }
+      ]
+    },
+    {
+      "name": "its own Reminder thresholds set the due-soon window",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "60",
+        "cost": 19.99,
+        "startDate": null,
+        "createdAt": "2026-06-20T23:30:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-12-20",
+          "daysLeft": 57,
+          "state": "due-soon",
+          "label": "Cost review 20 Dec"
+        }
+      ]
+    },
+    {
+      "name": "household day: already the review day in Johannesburg while UTC is a day behind",
+      "now": "2026-11-09T22:30:00.000Z",
+      "timezone": "Africa/Johannesburg",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 0,
+          "state": "due-soon",
+          "label": "Cost review today"
+        }
+      ]
+    },
+    {
+      "name": "across a year boundary: the new year in Sydney drops the year from the label",
+      "now": "2026-12-31T13:30:00.000Z",
+      "timezone": "Australia/Sydney",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-09-15"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2027-03-15",
+          "daysLeft": 73,
+          "state": "later",
+          "label": "Cost review 15 Mar"
+        }
+      ]
+    },
+    {
+      "name": "an end date with no notice period: the Cost review sits beside Renews, soonest first",
+      "record": {
+        "kind": "contract",
+        "endDate": "2027-01-23",
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        },
+        {
+          "field": "endDate",
+          "date": "2027-01-23",
+          "daysLeft": 91,
+          "state": "later",
+          "label": "Renews 23 Jan 2027"
+        }
+      ]
+    },
+    {
+      "name": "renewing doesn't move it: a later end date leaves the same Cost review",
+      "record": {
+        "kind": "contract",
+        "endDate": "2028-01-23",
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        },
+        {
+          "field": "endDate",
+          "date": "2028-01-23",
+          "daysLeft": 456,
+          "state": "later",
+          "label": "Renews 23 Jan 2028"
+        }
+      ]
+    },
+    {
+      "name": "an end date that has passed: the new end date is Housekeeping, the Cost review still Due",
+      "record": {
+        "kind": "contract",
+        "endDate": "2026-10-01",
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "endDate",
+          "date": "2026-10-01",
+          "daysLeft": -23,
+          "state": "needs-new-end-date",
+          "label": "Needs new end date"
+        },
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "a leap year: 31 Aug plus six months is 29 Feb",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2027-08-31"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2028-02-29",
+          "daysLeft": 493,
+          "state": "later",
+          "label": "Cost review 29 Feb 2028"
+        }
+      ]
+    },
+    {
+      "name": "a last review stored as a timestamp counts as its UTC date",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": "2026-09-30T00:00:00.000Z"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2027-03-30",
+          "daysLeft": 157,
+          "state": "later",
+          "label": "Cost review 30 Mar 2027"
+        }
+      ]
+    },
+    {
+      "name": "a notice period with no end date has no notice deadline, so it has a Cost review",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": 30,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "the same day as its end date: the end date comes first",
+      "record": {
+        "kind": "contract",
+        "endDate": "2026-11-10",
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "endDate",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "later",
+          "label": "Renews 10 Nov"
+        },
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "Category plays no part",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2026-05-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null,
+        "category": "OTHER"
+      },
+      "expected": [
+        {
+          "field": "costReview",
+          "date": "2026-11-10",
+          "daysLeft": 17,
+          "state": "due-soon",
+          "label": "Cost review 10 Nov"
+        }
+      ]
+    },
+    {
+      "name": "none: it has a notice deadline, which already asks",
+      "record": {
+        "kind": "contract",
+        "endDate": "2027-01-23",
+        "noticePeriodDays": 30,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "noticeDeadline",
+          "date": "2026-12-24",
+          "daysLeft": 61,
+          "state": "later",
+          "label": "Cancel by 24 Dec"
+        }
+      ]
+    },
+    {
+      "name": "none: its notice deadline has passed for this Term, and comes round again",
+      "record": {
+        "kind": "contract",
+        "endDate": "2026-10-29",
+        "noticePeriodDays": 30,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": [
+        {
+          "field": "endDate",
+          "date": "2026-10-29",
+          "daysLeft": 5,
+          "state": "later",
+          "label": "Renews 29 Oct"
+        }
+      ]
+    },
+    {
+      "name": "none: Cancelled",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "CANCELLED",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: manual renewal",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "MANUAL_RENEWAL",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: fixed term",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "FIXED_TERM",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: no cost",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": null,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: a cost of zero",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 0,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: Cost reviews are off",
+      "costReview": null,
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: an interval of no months",
+      "costReview": {
+        "intervalMonths": 0,
+        "since": "2026-01-01"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: an interval that isn't a whole number of months",
+      "costReview": {
+        "intervalMonths": 1.5,
+        "since": "2026-01-01"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: an interval longer than ten years",
+      "costReview": {
+        "intervalMonths": 121,
+        "since": "2026-01-01"
+      },
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": 19.99,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    },
+    {
+      "name": "none: a negative cost",
+      "record": {
+        "kind": "contract",
+        "endDate": null,
+        "noticePeriodDays": null,
+        "renewalType": "AUTO_RENEW",
+        "status": "ACTIVE",
+        "reminderDaysBefore": "30,14,7,1",
+        "cost": -5,
+        "startDate": "2025-03-10",
+        "createdAt": "2025-03-12T08:00:00.000Z",
+        "lastCostReviewAt": null
+      },
+      "expected": []
+    }
+  ]
+}

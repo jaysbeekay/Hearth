@@ -4,7 +4,9 @@
 // the "vs prior term" cost change, shared by the server pages and tests.
 // The standalone shell (ios-shell/www/app.js) keeps a hand-ported copy.
 
-import { addDays, calendarDayOf, daysBetween, type CalendarDay, type DateInput } from "@/lib/duePolicy";
+import { addDays, addMonths, calendarDayOf, daysBetween, type CalendarDay, type DateInput } from "@/lib/duePolicy";
+
+export { addMonths };
 import { BILLING_LABELS, formatCurrency } from "@/lib/utils";
 
 /** A Term's length when the current one has no start date to measure from. */
@@ -13,20 +15,6 @@ const DEFAULT_TERM_MONTHS = 12;
 function parts(day: CalendarDay): [number, number, number] {
   const [y, m, d] = day.split("-").map(Number);
   return [y, m, d];
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** `day` moved by whole months, clamped to the end of a shorter month (31 Jan + 1 month = 28/29 Feb). */
-export function addMonths(day: CalendarDay, months: number): CalendarDay {
-  const [y, m, d] = parts(day);
-  const index = y * 12 + (m - 1) + months;
-  const year = Math.floor(index / 12);
-  const month = (index % 12) + 1;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
 }
 
 /** Whether `value` is a YYYY-MM-DD day that exists (not 30 February). */
