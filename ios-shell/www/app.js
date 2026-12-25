@@ -2202,6 +2202,49 @@ function noticePeriodNote(hasEndDate) {
   return `This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add ${hasEndDate ? "a notice period" : "an end date and a notice period"} to get reminders.`;
 }
 
+// #941: the web's warrantyLength.ts. Fifty years: past this, a typed length
+// is a typo, not a warranty.
+const MAX_WARRANTY_MONTHS = 600;
+
+/** A typed length as whole months, or null when it isn't 1 to MAX_WARRANTY_MONTHS. */
+function warrantyMonths(text) {
+  const typed = String(text ?? "").trim();
+  if (!/^\d+$/.test(typed)) return null;
+  const months = Number(typed);
+  return months >= 1 && months <= MAX_WARRANTY_MONTHS ? months : null;
+}
+
+/** The warranty end date a typed length gives from the purchase date, or null when either is unusable. */
+function warrantyLengthEnd({ purchaseDate, months }) {
+  const count = warrantyMonths(months);
+  const day = validTermDay(purchaseDate);
+  // 30 February parses as a date; adding no months gives it back only if it is a real day.
+  if (count === null || !day || day !== purchaseDate || termAddMonths(day, 0) !== day) return null;
+  return termAddMonths(day, count);
+}
+
+// #941: while a Warranty has no end date, "Warranty length (months)" offers
+// the end date it gives. A calculator only: the field has no name, so the
+// length isn't saved, and the date is filled in only when the offer is taken.
+function updateWarrantyLength(form) {
+  const field = form?.querySelector("[data-warranty-length]");
+  if (!field) return;
+  const hasEndDate = Boolean(fieldValue(form, "warrantyEndDate"));
+  field.hidden = hasEndDate;
+  const typed = hasEndDate ? "" : field.querySelector("[data-warranty-months]").value;
+  const months = warrantyMonths(typed);
+  const day = warrantyLengthEnd({ purchaseDate: fieldValue(form, "purchaseDate"), months: typed });
+  const offer = form.querySelector("[data-use-warranty-end]");
+  offer.hidden = !day;
+  offer.dataset.useWarrantyEnd = day ?? "";
+  offer.textContent = day ? `Use ${readableDate(day)} (${months} ${months === 1 ? "month" : "months"} from purchase)` : "";
+  const note = form.querySelector("[data-warranty-length-note]");
+  note.hidden = typed.trim() === "" || Boolean(day);
+  // Emptied while hidden: a hidden note still describes the field to a screen reader.
+  if (note.hidden) note.textContent = "";
+  else note.textContent = months === null ? `Enter a whole number of months, up to ${MAX_WARRANTY_MONTHS}.` : "Add a purchase date to work out the end date.";
+}
+
 // #789, #806: the notes for what a Contract or Warranty still needs before it
 // can be reminded about, kept up to date as the fields change.
 function updateReminderNotes(form) {
@@ -2255,6 +2298,7 @@ function prefillFromScan(form, text) {
   }
   updateReminderNotes(form);
   updateBillingNote(form);
+  updateWarrantyLength(form);
   const review = form.elements.namedItem("needsReview");
   if (filled > 0 && review) review.checked = true;
   return filled;
@@ -6251,6 +6295,9 @@ function formFields(type, row) {
         <label>Purchase date<input name="purchaseDate" type="date" value="${escapeAttr(dateInputValue(row?.purchase_date))}" /></label>
         <label>Warranty end<input name="warrantyEndDate" type="date" value="${escapeAttr(dateInputValue(row?.warranty_end_date))}" /></label>
         <p class="muted" data-no-end-date ${row?.warranty_end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
+        <label data-warranty-length ${row?.warranty_end_date ? "hidden" : ""}>Warranty length (months)<input data-warranty-months inputmode="numeric" aria-describedby="warranty-length-note" /></label>
+        <button type="button" class="secondary" data-use-warranty-end hidden></button>
+        <p class="muted" id="warranty-length-note" data-warranty-length-note hidden></p>
         <label>Price<input name="price" type="number" min="0" step="${amountStep(row?.currency ?? defaultCurrency(), row?.price)}" data-amount value="${escapeAttr(moneyInputValue(row?.price, row?.currency))}" /></label>
         <label>Reminder thresholds (days before)<input name="reminderDaysBefore" inputmode="numeric" value="${escapeAttr(row?.reminder_days_before ?? "")}" placeholder="${escapeAttr(`${householdDefaultReminderDays()} (default)`)}" /></label>
         <label class="checkbox-row"><input name="needsReview" type="checkbox" ${Number(row?.extraction_pending ?? 0) === 1 ? "checked" : ""} /> Needs review (holds reminders until confirmed)</label>
@@ -8261,6 +8308,14 @@ mobileView.addEventListener("click", async (event) => {
     }
     return;
   }
+  if (button.dataset.useWarrantyEnd) {
+    const form = button.closest("form");
+    form.elements.namedItem("warrantyEndDate").value = button.dataset.useWarrantyEnd;
+    state.formDirty = true;
+    updateReminderNotes(form);
+    updateWarrantyLength(form);
+    return;
+  }
   if (button.dataset.readDocumentText) {
     button.disabled = true;
     await readStoredDocumentText(button.dataset.readDocumentText).catch((error) => showStandaloneStatus(error.message || "Could not read text."));
@@ -8477,6 +8532,8 @@ mobileView.addEventListener("click", async (event) => {
 });
 
 function markFormDirty(event) {
+  // #941: the warranty length is never saved, so typing one changes nothing to lose.
+  if (event.target.dataset?.warrantyMonths !== undefined) return;
   if (event.target.closest?.("form[data-save-type]")) state.formDirty = true;
 }
 mobileView.addEventListener("change", (event) => {
@@ -8494,10 +8551,16 @@ mobileView.addEventListener("change", (event) => {
   }
 });
 
+// #941: the warranty length is a calculator, so Enter in it doesn't save the form.
+mobileView.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.dataset?.warrantyMonths !== undefined) event.preventDefault();
+});
+
 mobileView.addEventListener("input", (event) => {
   markFormDirty(event);
   updateReminderNotes(event.target.closest?.("form"));
   updateBillingNote(event.target.closest?.("form"));
+  updateWarrantyLength(event.target.closest?.("form"));
   // #353 — the Renew form warns when the new end date has already passed.
   if (event.target.dataset?.today !== undefined) {
     const warning = event.target.closest("form")?.querySelector("[data-end-date-passed]");
