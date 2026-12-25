@@ -370,6 +370,23 @@ export function broadcastSession(message: SessionBroadcast): void {
   channel.close();
 }
 
+/**
+ * #927 — the handler a signed-in tab listens with: `leave` runs on the first
+ * broadcast that isn't this user signing in, and never again. A sign-out can
+ * arrive more than once (every sign-in page load that finds nobody signed in
+ * tells the other tabs; in development Strict Mode runs that check twice), and
+ * a second reload would abort the one already on its way.
+ */
+export function leaveOnceOnOtherSession(userId: string, leave: () => void): (message: SessionBroadcast) => void {
+  let left = false;
+  return (message) => {
+    if (left) return;
+    if (message.type === "signed-in" && message.userId === userId) return;
+    left = true;
+    leave();
+  };
+}
+
 /** Calls `onMessage` for every broadcast from another tab; returns an unsubscribe. */
 export function onSessionBroadcast(onMessage: (message: SessionBroadcast) => void): () => void {
   if (typeof BroadcastChannel === "undefined") return () => {};
