@@ -7,7 +7,10 @@ import { openTestDb, passwordAlreadyChosen } from "../db";
 // it, has to choose their own, and then reaches the dashboard.
 
 const NAME = "Locked Out Member";
-const EMAIL = "locked-out@e2e.local";
+// Its own address: 13-rate-limiting.spec.ts uses up the sign-in limit of the
+// ones it names, for 15 minutes, which refused this member's sign-in whenever
+// the suite got here sooner than that (#1020).
+const EMAIL = "forgot-password-939@e2e.local";
 const FORGOTTEN = "E2eForgottenPassw0rd!939";
 const TEMPORARY = "E2eResetPassw0rd!939";
 const OWN = "E2eChosenPassw0rd!939";
@@ -42,6 +45,11 @@ async function userRow(email: string) {
 }
 
 test("a member with their own password is signed in on a device", async ({ browser }) => {
+  // A retry starts the file again, with the member an earlier attempt added.
+  const db = openTestDb();
+  await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [EMAIL] });
+  db.close();
+
   const admin = await (await browser.newContext({ storageState: ADMIN_AUTH_FILE })).newPage();
   await admin.goto("/settings/users");
   await admin.locator("#name").fill(NAME);
