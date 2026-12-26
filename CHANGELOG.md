@@ -64,6 +64,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it and when, and the migration check fails if any of them is missing.
   The step that hands a warranty's reminder history to its Item at the
   switch-over is built and tested, ready for the Items reminders to use.
+  Rerunning the migration's backfill now repairs a staged copy that fell
+  behind (a failed cleanup after a permanent delete, a lost file copy), and
+  a document whose file was already missing no longer stops it: it is
+  listed, and the migration check asks you to confirm how many are lost.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when
@@ -192,6 +196,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ### Fixed
 
 - **Phone app: deleting a record no longer leaves others linked to it** (#1038). In the app's own data mode, a warranty kept pointing at a deleted property and showed "Property: Record"; the same went for an item whose warranty was deleted and a tenancy whose contract was deleted. Deleting a property, vehicle, warranty or contract now clears those links, and a link left over from before is no longer shown.
+- **Search's Overdue filter now finds a vehicle whose cover has run out** (#994). A vehicle with no insurance or registration date of its own is overdue once the fixed-term contract that covered it ends. The dashboard and reminders said so, but Search's Overdue filter left it out. The Contracts and Warranties lists' due chips and Search's due filters now read the same list of what's due as the dashboard, Upcoming and reminders, so they can't disagree.
 - **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
 - **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
 - **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.

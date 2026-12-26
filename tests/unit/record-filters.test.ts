@@ -26,7 +26,7 @@ import {
   type RecordRule,
   warrantyLapsedRedirect,
 } from "@/lib/recordFilters";
-import { contractDueFilter } from "@/lib/listDue";
+import { loadDueSelection } from "@/lib/listDue";
 
 const db = setupTestDb();
 
@@ -144,7 +144,7 @@ describe("Contract rules", () => {
   });
 });
 
-describe("Contract Due filter (the Due policy, #384)", () => {
+describe("Contract Due filter (the Due record loader, #384/#994)", () => {
   it("leaves Cancelled Contracts out", async () => {
     const ctx = { today: "2026-10-25", defaultReminderDays: "30,14,7,1" };
     const inTen = new Date("2026-11-04T00:00:00Z");
@@ -155,12 +155,10 @@ describe("Contract Due filter (the Due policy, #384)", () => {
     await contract("overdue, cancelled", { endDate: tenAgo, status: "CANCELLED" });
     await contract("far", { endDate: END });
 
+    const selection = await loadDueSelection(["contract"], ctx);
     for (const [due, expected] of [["soon", ["soon"]], ["overdue", ["overdue"]]] as const) {
-      const f = contractDueFilter(due, ctx);
-      const rows = await db.prisma.contract.findMany({ where: f.where });
-      expect(rows.filter(f.matches).map((r) => r.title)).toEqual(expected);
       const all = await db.prisma.contract.findMany();
-      expect(all.filter(f.matches).map((r) => r.title)).toEqual(expected);
+      expect(all.filter(selection.matches("contract", due)).map((r) => r.title)).toEqual(expected);
     }
   });
 });

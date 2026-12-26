@@ -2,11 +2,9 @@
 // scan-review state and editor, the verifier notices when they don't, a
 // backfill rerun repairs it, and the switch-over step hands the Product's
 // Reminder log and scan-review rows to its Item.
-import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
+import { runStageScript } from "../helpers/itemStageScripts";
 import { createProductCommand } from "@/lib/commands/products";
 import { createPropertyCommand, deletePropertyCommand, permanentlyDeletePropertyCommand } from "@/lib/commands/home";
 import { snoozeRecordCommand, unsnoozeRecordCommand } from "@/lib/commands/snooze";
@@ -17,23 +15,9 @@ import { recordNotificationOutcome } from "@/lib/notifications/logs";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 const db = setupTestDb();
-const repoRoot = path.resolve(__dirname, "../..");
 const END = new Date("2027-06-30T00:00:00.000Z");
 const PAST = new Date("2024-03-01T08:00:00.000Z");
 const EDITED = new Date("2025-09-15T10:30:00.000Z");
-
-/** Runs a stage script against the test database, as an operator would against a copy. */
-function runScript(name: string, withUploads: boolean) {
-  const databasePath = db.databaseUrl.slice("file:".length);
-  mkdirSync(db.uploadsDir, { recursive: true });
-  const env: NodeJS.ProcessEnv = { ...process.env, ITEM_STAGE_COPY: "yes-this-is-a-scratch-copy" };
-  const result = spawnSync(
-    process.execPath,
-    ["--import", "tsx", `scripts/${name}.ts`, databasePath, ...(withUploads ? [db.uploadsDir] : [])],
-    { cwd: repoRoot, env, encoding: "utf8" },
-  );
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
-}
 
 async function snoozedProduct() {
   const user = await createTestUser();
@@ -119,34 +103,34 @@ describe("staged Item: carried state", () => {
 
   it("the verifier reports a stage that lost them, and a backfill rerun repairs it", async () => {
     const { product } = await snoozedProduct();
-    expect(runScript("verify-item-stage", true)).toMatchObject({ status: 0 });
+    expect(runStageScript(db, "verify-item-stage")).toMatchObject({ status: 0 });
 
     // A stage written before these columns existed, or whose mirror failed.
     const item = await staged(product.id);
     await db.prisma.warranty.update({ where: { itemId: item.id }, data: { snoozedUntil: null, snoozedFor: null, snoozedById: null } });
     await db.prisma.item.update({ where: { id: item.id }, data: { extractionPending: false, createdAt: PAST, updatedAt: EDITED } });
 
-    const stale = runScript("verify-item-stage", true);
+    const stale = runStageScript(db, "verify-item-stage");
     expect(stale.status).toBe(1);
     expect(stale.output).toContain(`Product ${product.id} Warranty field snoozedUntil differs`);
     expect(stale.output).toContain(`Product ${product.id} Item field extractionPending differs`);
     expect(stale.output).toContain(`Product ${product.id} Item field createdAt differs`);
     expect(stale.output).toContain(`Product ${product.id} Item field updatedAt differs`);
 
-    expect(runScript("backfill-items", false)).toMatchObject({ status: 0 });
-    expect(runScript("verify-item-stage", true)).toMatchObject({ status: 0 });
+    expect(runStageScript(db, "backfill-items")).toMatchObject({ status: 0 });
+    expect(runStageScript(db, "verify-item-stage")).toMatchObject({ status: 0 });
     expect((await staged(product.id)).warranty?.snoozedFor).toBe("warranty:2027-06-30");
   }, 120_000);
 
   it("the verifier checks an unlinked Inventory item's editor and creation time", async () => {
     const user = await createTestUser();
     const source = await db.prisma.inventoryItem.create({ data: { label: "Ladder", createdById: user.id, updatedById: user.id } });
-    expect(runScript("backfill-items", false)).toMatchObject({ status: 0 });
-    expect(runScript("verify-item-stage", true)).toMatchObject({ status: 0 });
+    expect(runStageScript(db, "backfill-items")).toMatchObject({ status: 0 });
+    expect(runStageScript(db, "verify-item-stage")).toMatchObject({ status: 0 });
 
     const link = await db.prisma.itemLegacyInventory.findUniqueOrThrow({ where: { inventoryItemId: source.id } });
     await db.prisma.item.update({ where: { id: link.itemId }, data: { updatedById: null } });
-    const stale = runScript("verify-item-stage", true);
+    const stale = runStageScript(db, "verify-item-stage");
     expect(stale.status).toBe(1);
     expect(stale.output).toContain(`InventoryItem ${source.id} Item field updatedById differs`);
   }, 120_000);

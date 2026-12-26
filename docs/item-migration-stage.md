@@ -27,7 +27,19 @@ node --import tsx scripts/backfill-item-documents.ts /absolute/copy.db /absolute
 node --import tsx scripts/verify-item-stage.ts /absolute/copy.db /absolute/uploads-copy
 ```
 
-The backfills are rerunnable and retain all legacy rows and files. Once the
+The backfills are rerunnable and retain all legacy rows and files. A rerun
+also retires staged rows whose legacy record is gone (a purge whose staged
+cleanup failed), follows an Inventory item that was linked or unlinked
+without its mirror, and removes staged file copies no staged Document points
+at. Never run the backfills after the switch-over: they treat the legacy
+tables as the truth.
+
+A legacy Document whose own file is already missing doesn't stop the Document
+backfill: its row is staged, and both the backfill and the verifier list it
+under `missingLegacyFiles`. A wrong or empty uploads path looks exactly the
+same, so the verifier fails until you have checked the list and rerun it with
+`ITEM_STAGE_ACCEPT_MISSING_FILES=<the number listed>`. Restore the files from
+a backup first if you have one. Once the
 copy passes, take a fresh backup and repeat the sequence during a maintenance
 window against the primary database and uploads tree. Run the verifier again
 before enabling `ITEMS_PREVIEW=1`. Keep the primary paths absolute and verify
@@ -113,6 +125,10 @@ which a row count can't see:
 - `purgeProduct`'s staged cleanup is logged, not retried, after the legacy
   delete (`commands/products.ts`);
 - a queued file copy that fails after commit (`stagedFileMoves.ts`).
+
+`tests/unit/item-stage-divergence.test.ts` injects each of these (and an
+Inventory item unlinked or purged without its mirror), and shows the verifier
+failing and a backfill rerun repairing the stage.
 
 `itemCutoverReadiness` loads every row of the eight tables on each preview
 request. That's acceptable behind `ITEMS_PREVIEW=1`, but the cutover must not
