@@ -60,6 +60,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   vehicle's registration or insurance has ended, the card now says that date
   has passed, where it used to say nothing.
 
+- **A property's Lease reminders card follows its lease banner** (#675). Once
+  a fixed-term contract that covered the lease end has ended and the banner
+  asks for the new lease end, the card now says that date has passed, and
+  the note that reminders come from the linked contract is gone, since they
+  no longer do.
+
 - **Phone app: a tab bar drawn as each phone draws its own** (#951). In
   standalone mode, the current tab is shown on iPhone by the accent colour
   and a filled icon, and on Android by a filled icon with a pill behind it.

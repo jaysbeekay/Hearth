@@ -108,7 +108,7 @@ function vehicleRecord(row: DueVehicleRow, ctx: DueContext): LoadedDueRecord {
   return { kind: "vehicle", ownerType: "VEHICLE", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
-function tenancyRecord(row: DueTenancy, ctx: DueContext): LoadedDueRecord {
+function tenancyRecord(row: DueTenancy, ctx: DueContext): Extract<LoadedDueRecord, { kind: "tenancy" }> {
   const record: PlannedRecord = tenancyDueRecord(row.tenancy);
   return { kind: "tenancy", ownerType: "TENANCY", id: row.tenancy.id, row, record, entries: dueEntries(record, ctx) };
 }
@@ -222,4 +222,19 @@ export async function loadDueRecord(
     }
   };
   return { context, record: await found() };
+}
+
+/**
+ * A Property's current Tenancy as a Due record, for the Property's page
+ * (#675). Null when the Property has none with a lease end, is Archived or
+ * in Trash, or the Home module is off.
+ */
+export async function loadPropertyTenancy(
+  propertyId: string,
+  options: Pick<LoadDueRecordsOptions, "context"> = {},
+): Promise<Extract<LoadedDueRecord, { kind: "tenancy" }> | null> {
+  const [context, modules] = await Promise.all([options.context ?? getDueContext(), getEnabledModuleKeys()]);
+  if (!modules.has("HOME")) return null;
+  const [current] = await currentTenancies({ id: propertyId });
+  return current ? tenancyRecord(current, context) : null;
 }

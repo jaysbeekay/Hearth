@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Plus, Link2 } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
 import {
   deleteRentalAgreement,
   restoreRentalAgreement,
@@ -18,11 +16,10 @@ import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { DetailField as Detail } from "@/components/DetailField";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
-import { currentTenancy } from "@/lib/dueRecords";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
 import { cn, formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { tenancyView } from "@/lib/views/tenancyView";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
@@ -88,46 +85,12 @@ export default async function RentalOverviewPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireModuleEnabled("HOME");
-
   const { id } = await params;
   const canWrite = sessionCanWrite(await auth());
-  const [property, rentalContracts, { dateFormat, displayTimeZone, region }] = await Promise.all([
-    prisma.property.findUnique({
-      where: { id },
-      include: {
-        rentalAgreements: { where: { deletedAt: null }, include: { contract: true }, orderBy: { createdAt: "desc" } },
-        rentalStatements: {
-          where: { deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-          orderBy: { periodStart: "desc" },
-        },
-      },
-    }),
-    prisma.contract.findMany({
-      // A Contract links to one Tenancy at most, and one in Trash can't be
-      // linked (linkTenancyContractCommand refuses both). One still held by
-      // a Tenancy in Trash is listed but disabled, so it's clear why it
-      // can't be picked (#427).
-      where: {
-        category: "RENTAL",
-        deletedAt: null,
-        OR: [{ rentalAgreement: null }, { rentalAgreement: { deletedAt: { not: null } } }],
-      },
-      select: { id: true, title: true, provider: true, rentalAgreement: { select: { id: true } } },
-      orderBy: { title: "asc" },
-    }),
-    getUserPreferences(),
-  ]);
-  if (!property || property.deletedAt) notFound();
-
-  const agreements = property.rentalAgreements;
-  const current = currentTenancy(property);
-  const statements = property.rentalStatements;
-  const trashedLinks = await getTrashedVersionLinks(
-    "RENTAL_STATEMENT",
-    statements.map((s) => s.id),
-  );
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, displayTimeZone, region }] = await Promise.all([tenancyView(id), getUserPreferences()]);
+  if (!view) notFound();
+  const { property, agreements, statements, linkableContracts: rentalContracts, trashedLinks } = view;
 
   return (
     <PageShell width="detail">
@@ -207,7 +170,7 @@ export default async function RentalOverviewPage({
                               · {ag.managementFeePercent}% management fee
                             </span>
                           )}
-                          {ag.id === current?.id && (
+                          {ag.id === view.currentTenancyId && (
                             <Pill tone="plain" className="ml-2">
                               Current
                             </Pill>

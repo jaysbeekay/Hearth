@@ -2,9 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Plus, Wrench, PaintRoller, Hammer, Tag, Home, TrendingUp, AlertTriangle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
 import {
   archiveProperty,
   deleteProperty,
@@ -21,7 +19,6 @@ import { DetailField as Detail } from "@/components/DetailField";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
 import { PropertyMap } from "@/components/PropertyMap";
 import { env } from "@/lib/env";
@@ -39,15 +36,12 @@ import {
 } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getHouseholdMemberCount } from "@/lib/household";
-import { getDueContext } from "@/lib/appSettings";
-import { currentTenancy, tenancyDue, tenancyDueRecord, LIVE_TENANCY_AGREEMENTS } from "@/lib/dueRecords";
-import { isCoveringTenancy } from "@/lib/covers";
+import { propertyView } from "@/lib/views/propertyView";
 import { DetailStatusBanner } from "@/components/DetailStatusBanner";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
-import { getReminderHealth } from "@/lib/notifications/health";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
@@ -80,61 +74,31 @@ export default async function PropertyDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireModuleEnabled("HOME");
-
   const { id } = await params;
   const session = await auth();
   const canWrite = sessionCanWrite(session);
-  const [property, { dateFormat, preferredCurrency, region }, linkedContracts, linkedProducts, memberCount, due] =
-    await Promise.all([
-      prisma.property.findUnique({
-        where: { id },
-        include: {
-          createdBy: true,
-          updatedBy: true,
-          items: {
-            where: { deletedAt: null },
-            include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-          },
-          valuations: { where: { deletedAt: null }, orderBy: { valuedAt: "desc" } },
-          rentalAgreements: LIVE_TENANCY_AGREEMENTS,
-        },
-      }),
-      getUserPreferences(),
-      prisma.contract.findMany({ where: { propertyId: id, deletedAt: null }, orderBy: { title: "asc" } }),
-      prisma.product.findMany({ where: { propertyId: id, deletedAt: null }, orderBy: { description: "asc" } }),
-      getHouseholdMemberCount(),
-      getDueContext(),
-    ]);
-  if (!property || property.deletedAt) notFound();
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, preferredCurrency, region }, memberCount] = await Promise.all([
+    propertyView(id, { userId: session?.user.id }),
+    getUserPreferences(),
+    getHouseholdMemberCount(),
+  ]);
+  if (!view) notFound();
+  const {
+    property,
+    tenancyId,
+    leaseCoveredBy,
+    leaseCard,
+    valuations,
+    contracts: linkedContracts,
+    products: linkedProducts,
+    maintenanceRecords: items,
+    trashedLinks,
+    context: due,
+  } = view;
 
-  // #384 — the current Tenancy's lease end, from the Due policy: Due
-  // before it passes, then Housekeeping until the new lease end is set.
-  const tenancy = currentTenancy(property);
-  // #388 — the lease end gets Reminders like any other Due entry; the card
-  // reads the same Reminder schedule the scheduler sends from.
-  // An Archived Property has no current Tenancy (#355), so it shows neither a
-  // lease banner nor a Reminder card.
-  // #457 — a lease end its linked Contract Covers is the Contract's to remind about.
-  const leaseCoveredBy = tenancy && isCoveringTenancy(tenancy.contract, tenancy.leaseEnd) ? tenancy.contract : null;
-  const leaseReminderHealth = tenancy?.leaseEnd && !leaseCoveredBy
-    ? await getReminderHealth({ ownerType: "TENANCY", ownerId: tenancy.id, record: tenancyDueRecord(tenancy), userId: session?.user.id })
-    : null;
-
-  const latestValuation = property.valuations[0] ?? null;
+  const latestValuation = valuations[0] ?? null;
   const valuationStale = !latestValuation || isValuationStale(latestValuation.valuedAt);
-
-  const trashedLinks = await getTrashedVersionLinks(
-    "HOME_ITEM",
-    property.items.map((i) => i.id),
-  );
-
-  const items = [...property.items].sort((a, b) => {
-    if (!a.date && !b.date) return 0;
-    if (!a.date) return 1;
-    if (!b.date) return -1;
-    return b.date.getTime() - a.date.getTime();
-  });
 
   return (
     <PageShell width="detail">
@@ -207,12 +171,12 @@ export default async function PropertyDetailPage({
         </ArchivedNotice>
       )}
 
-      {tenancy && (
+      {tenancyId && (
         <DetailStatusBanner
-          entries={tenancyDue(tenancy, due)}
+          entries={view.leaseEntries}
           hasDocuments
           documentsHref={`/home/${property.id}/rental`}
-          editHref={`/home/${property.id}/rental/agreements/${tenancy.id}/edit`}
+          editHref={`/home/${property.id}/rental/agreements/${tenancyId}/edit`}
           renewLabel="Update tenancy"
           newEndDateLabel="Set the new lease end"
           newEndDateMessage="Lease ended."
@@ -397,9 +361,9 @@ export default async function PropertyDetailPage({
           </Banner>
         )}
 
-        {property.valuations.length > 0 && (
+        {valuations.length > 0 && (
           <Card padding="none" className="divide-y divide-border">
-            {property.valuations.map((v) => (
+            {valuations.map((v) => (
               <div key={v.id} data-focus-row className="flex items-center justify-between gap-4 p-4">
                 <div>
                   <p className="font-medium">{formatCurrency(v.value, v.currency, undefined, region)}</p>
@@ -494,19 +458,19 @@ export default async function PropertyDetailPage({
         </Card>
       )}
 
-      {tenancy && leaseReminderHealth && (
+      {tenancyId && leaseCard && (
         <ReminderHealthCard
           title="Lease reminders"
-          health={leaseReminderHealth}
+          health={leaseCard.health}
           dateFormat={dateFormat}
-          testTarget={{ kind: "tenancy", id: tenancy.id }}
+          testTarget={{ kind: "tenancy", id: tenancyId }}
         />
       )}
 
       <RecordMeta
-        createdByName={property.createdBy.name}
+        createdByName={view.createdByName}
         creatorRemoved={property.creatorRemoved}
-        updatedByName={property.updatedBy?.name}
+        updatedByName={view.updatedByName}
         createdAt={property.createdAt}
         updatedAt={property.updatedAt}
         memberCount={memberCount}
