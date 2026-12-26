@@ -404,8 +404,9 @@ export async function recordExtractedTextCommand(
   // text goes to the Item's Document. The old row is no longer written, and
   // a resync from it would undo what the household changed since.
   if (kind === "PRODUCT" && (await itemsAreCanonical())) {
+    // Only while it still waits for text: a late job doesn't replace text the Document got since.
     await prisma.itemDocument.updateMany({
-      where: { sourceKind: "PRODUCT", sourceDocumentId: id },
+      where: { sourceKind: "PRODUCT", sourceDocumentId: id, extractionStatus: "PENDING" },
       data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
     });
     return;

@@ -16,6 +16,8 @@ import {
 } from "@/lib/commands/documents";
 import { documentCommandError } from "@/lib/documents/commandErrors";
 import { syncLegacyDocument } from "@/lib/items/syncLegacyDocument";
+import { deleteInventoryItem, permanentlyDeleteInventoryItem, restoreInventoryItem } from "@/lib/actions/inventory";
+import { deleteProduct } from "@/lib/actions/products";
 import { updateItemCommand } from "@/lib/commands/items";
 import {
   confirmProductExtractionCommand, createProductCommand, deleteProductCommand, permanentlyDeleteProductCommand, purgeProduct,
@@ -29,6 +31,8 @@ import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { productSchema } from "@/lib/validation/product";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+const session = vi.hoisted(() => ({ user: null as { id: string; role: string } | null }));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.user ? session : null)) }));
 
 const db = setupTestDb();
 const LONG_AGO = new Date("2026-01-01T00:00:00Z");
@@ -49,6 +53,7 @@ let documentId: string;
 let inventoryDocumentId: string;
 beforeEach(async () => {
   actorId = (await createTestUser()).id;
+  session.user = { id: actorId, role: "MEMBER" };
   await setModuleEnabled("INVENTORY", true);
   productId = (await createProductCommand(productSchema.parse({ description: "Oven", warrantyEndDate: "2027-06-01" }), actorId)).id;
   inventoryId = (await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Sofa", category: "FURNITURE" }), actorId)).id;
@@ -99,7 +104,12 @@ describe("once Items are switched on", () => {
   it("the refusal reaches a form as a message, not an unexpected error", async () => {
     await switchOn();
     const error = await deleteDocumentCommand("PRODUCT", documentId).catch((e: unknown) => e);
-    expect(documentCommandError(error)).toEqual({ error: "This record has moved to your items. Open it from there." });
+    const moved = { error: "This record has moved to your items. Open it from there." };
+    expect(documentCommandError(error)).toEqual(moved);
+    expect(await deleteInventoryItem(inventoryId)).toEqual(moved);
+    expect(await restoreInventoryItem(inventoryId)).toEqual(moved);
+    expect(await permanentlyDeleteInventoryItem(inventoryId)).toEqual(moved);
+    expect(await deleteProduct(productId)).toEqual(moved);
   });
 
   it("a text scan queued before the switch-over records its text on the Item's Document only", async () => {
@@ -116,6 +126,10 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.itemDocument.findUniqueOrThrow({ where: staged })).toMatchObject({
       filename: "renamed.pdf", isImportant: true, extractedText: "Receipt text", extractionStatus: "COMPLETED",
     });
+
+    // A late job doesn't replace text the Document already has.
+    await recordExtractedTextCommand("PRODUCT", documentId, async () => null);
+    expect(await db.prisma.itemDocument.findUniqueOrThrow({ where: staged })).toMatchObject({ extractedText: "Receipt text", extractionStatus: "COMPLETED" });
 
     await db.prisma.itemDocument.update({ where: staged, data: { extractionStatus: "PENDING" } });
     await giveUpExtractedTextCommand("PRODUCT", documentId);
