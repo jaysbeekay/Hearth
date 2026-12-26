@@ -21,6 +21,8 @@ import { withVehicleCovers } from "@/lib/covers";
 import { contractDue, currentTenancy, headlineEntry, warrantyDue } from "@/lib/dueRecords";
 import { loadDueRecords, type DueRecordKind, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemWarrantyRows } from "@/lib/items/warrantyRows";
 import { getFxRateMap, refreshFxRates } from "@/lib/fx";
 import type { CONTRACT_CATEGORIES, CONTRACT_STATUSES } from "@/lib/validation/contract";
 
@@ -28,42 +30,43 @@ export function iso(date: Date | null | undefined): string | null {
   return date ? date.toISOString() : null;
 }
 
+// A text search over the fields a Product and an Item share.
+function describedLike(query?: string) {
+  if (!query) return {};
+  return {
+    OR: [
+      { description: { contains: query } },
+      { manufacturer: { contains: query } },
+      { model: { contains: query } },
+      { vendor: { contains: query } },
+    ],
+  };
+}
+
+// The household's Warranties. Once Items are switched on (#380) these are
+// the Items that have a Warranty, in the same shape: the id is then the
+// Item's, the one `whats_due` gives for a Warranty. An Archived Item is no
+// longer the household's, so it is left out.
 export async function queryProducts(query?: string) {
   const ctx = await getDueContext();
-  const products = await prisma.product.findMany({
-    where: {
-      deletedAt: null,
-      ...(query
-        ? {
-            OR: [
-              { description: { contains: query } },
-              { manufacturer: { contains: query } },
-              { model: { contains: query } },
-              { vendor: { contains: query } },
-            ],
-          }
-        : {}),
-    },
-    select: {
-      id: true,
-      description: true,
-      manufacturer: true,
-      model: true,
-      vendor: true,
-      purchaseDate: true,
-      warrantyEndDate: true,
-      price: true,
-      currency: true,
-      notes: true,
-      reminderDaysBefore: true,
-    },
-    orderBy: { warrantyEndDate: "asc" },
-  });
-  return products.map(({ reminderDaysBefore, ...p }) => ({
-    ...p,
+  const products = (await itemsAreCanonical())
+    ? await itemWarrantyRows({ archivedAt: null, ...describedLike(query) })
+    : await prisma.product.findMany({
+        where: { deletedAt: null, ...describedLike(query) },
+        orderBy: { warrantyEndDate: "asc" },
+      });
+  return products.map((p) => ({
+    id: p.id,
+    description: p.description,
+    manufacturer: p.manufacturer,
+    model: p.model,
+    vendor: p.vendor,
     purchaseDate: iso(p.purchaseDate),
     warrantyEndDate: iso(p.warrantyEndDate),
-    ...dueJson(warrantyDue({ warrantyEndDate: p.warrantyEndDate, reminderDaysBefore }, ctx)),
+    price: p.price,
+    currency: p.currency,
+    notes: p.notes,
+    ...dueJson(warrantyDue({ warrantyEndDate: p.warrantyEndDate, reminderDaysBefore: p.reminderDaysBefore }, ctx)),
   }));
 }
 
@@ -178,7 +181,28 @@ export async function queryProperties() {
   }));
 }
 
+// The household's things. Once Items are switched on (#380) these are its
+// Items, with or without a Warranty, under the field names an Inventory item
+// had; an Archived Item is left out.
 export async function queryInventoryItems(query?: string) {
+  if (await itemsAreCanonical()) {
+    const owned = await prisma.item.findMany({
+      where: { deletedAt: null, archivedAt: null, ...describedLike(query) },
+      orderBy: { description: "asc" },
+    });
+    return owned.map((item) => ({
+      id: item.id,
+      label: item.description,
+      category: item.category,
+      brand: item.manufacturer,
+      model: item.model,
+      purchaseDate: iso(item.purchaseDate),
+      purchasePrice: item.price,
+      currency: item.currency,
+      location: item.location,
+      notes: item.notes,
+    }));
+  }
   const items = await prisma.inventoryItem.findMany({
     where: {
       deletedAt: null,
@@ -482,7 +506,7 @@ export async function spendSummary(currency: string) {
 
 export interface DueItem extends DueEntryJson {
   kind: DueRecordKind;
-  /** The record's id: the Contract, the Item's product, the Vehicle, or the Tenancy's Property. */
+  /** The record's id: the Contract, the Warranty's Product (its Item once Items are switched on), the Vehicle, or the Tenancy's Property. */
   id: string;
   title: string;
 }

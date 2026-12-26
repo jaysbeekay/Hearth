@@ -353,7 +353,8 @@ export function buildReminderNudgeItem({ onlyOthers = false }: { onlyOthers?: bo
 // nudge (no Due entry) since "needs review" isn't a decaying, date-driven gap.
 export function buildExtractionReviewItems(
   contracts: Contract[],
-  products: Product[],
+  // `href`: the Warranty's page when it isn't its Product's (its Item's, #380).
+  products: (Product & { href?: string })[],
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const contract of contracts) {
@@ -371,14 +372,15 @@ export function buildExtractionReviewItems(
   }
   for (const product of products) {
     if (!productRules.review.matches(product)) continue;
+    const href = product.href ?? `/products/${product.id}`;
     items.push({
       id: `review-product-${product.id}`,
       kind: "warranty",
       group: "housekeeping",
       title: product.description,
       subtitle: "Some auto-filled details haven't been confirmed yet.",
-      href: `/products/${product.id}`,
-      action: { label: "Confirm details", href: `/products/${product.id}` },
+      href,
+      action: { label: "Confirm details", href },
       badge: "Needs review",
     });
   }

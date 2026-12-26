@@ -15,6 +15,7 @@ import { auth } from "@/lib/auth";
 import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { householdWarrantyRows } from "@/lib/items/warrantyRows";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
 import { getDocumentStats } from "@/lib/documents/stats";
 import {
@@ -64,7 +65,7 @@ export default async function DashboardPage() {
       loadDueRecords(),
       // Every live record, for the counts, Spending and Housekeeping.
       prisma.contract.findMany({ where: { deletedAt: null }, orderBy: { endDate: "asc" } }),
-      prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
+      householdWarrantyRows(),
       enabledModules.has("VEHICLES")
         ? prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where, select: VEHICLE_MISSING_SELECT })
         : [],

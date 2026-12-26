@@ -6,6 +6,8 @@ import { stringify } from "csv-stringify/sync";
 import { formatDate, formatCurrency } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { sanitizeCsvRow } from "@/lib/csvSafety";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemWarrantyRows } from "@/lib/items/warrantyRows";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -14,10 +16,10 @@ export async function GET(request: NextRequest) {
   const format = request.nextUrl.searchParams.get("format") ?? "csv";
 
   const [products, { dateFormat, region }] = await Promise.all([
-    prisma.product.findMany({
-      where: { deletedAt: null },
-      orderBy: { warrantyEndDate: "asc" },
-    }),
+    // #380 — once Items are switched on, the Warranties are the Items that have one.
+    itemsAreCanonical().then((items) =>
+      items ? itemWarrantyRows() : prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
+    ),
     getUserPreferences(),
   ]);
 

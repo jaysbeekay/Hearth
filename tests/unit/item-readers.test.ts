@@ -1,0 +1,139 @@
+// #380 part B: once Items are switched on, the readers written for Products
+// and Inventory items (MCP and the Assistant, export, Housekeeping) read Items.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
+import { setAppSetting } from "@/lib/appSettings";
+import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
+import { createInventoryItemCommand } from "@/lib/commands/inventory";
+import { createProductCommand } from "@/lib/commands/products";
+import { queryInventoryItems, queryProducts, whatsDue } from "@/lib/domainQueries";
+import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+import { householdWarrantyRows, warrantyRowsToReview } from "@/lib/items/warrantyRows";
+import { buildExtractionReviewItems } from "@/lib/needsAttention";
+import { itemSchema } from "@/lib/validation/item";
+import { inventoryItemSchema } from "@/lib/validation/inventory";
+import { productSchema } from "@/lib/validation/product";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+const session = vi.hoisted(() => ({ user: null as { id: string; role: string } | null }));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.user ? session : null)) }));
+
+const db = setupTestDb();
+const { GET: exportWarranties } = await import("@/app/api/export/products/route");
+
+const NOW = new Date("2026-12-20T09:00:00Z");
+const END = "2027-01-03";
+const item = (extra: Record<string, unknown> = {}) => itemSchema.parse({ description: "Fridge", manufacturer: "Coolco", ...extra });
+const covered = (extra: Record<string, unknown> = {}) => item({ hasWarranty: "true", warrantyEndDate: END, ...extra });
+const exportCsv = async () => (await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).text();
+
+let actorId: string;
+beforeEach(async () => {
+  actorId = (await createTestUser()).id;
+  session.user = { id: actorId, role: "MEMBER" };
+  await db.prisma.appSetting.create({ data: { key: "household.timezone", value: "UTC", updatedAt: new Date() } });
+  // Only the clock is faked: the queries read the household's today themselves.
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  return () => vi.useRealTimers();
+});
+
+describe("before the switch-over", () => {
+  it("the queries, export and Housekeeping read Products and Inventory items, not the staged Items", async () => {
+    await setModuleEnabled("INVENTORY", true);
+    const product = await createProductCommand(productSchema.parse({ description: "Oven", manufacturer: "Bakeco", warrantyEndDate: END }), actorId, { extractionPending: true });
+    const thing = await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Sofa", category: "FURNITURE" }), actorId);
+    expect(await db.prisma.item.count()).toBe(2);
+
+    expect(await queryProducts()).toMatchObject([{ id: product.id, description: "Oven", warrantyEndDate: `${END}T00:00:00.000Z` }]);
+    expect(Object.keys((await queryProducts())[0]).slice(0, 10)).toEqual([
+      "id", "description", "manufacturer", "model", "vendor", "purchaseDate", "warrantyEndDate", "price", "currency", "notes",
+    ]);
+    expect(await queryInventoryItems()).toMatchObject([{ id: thing.id, label: "Sofa" }]);
+    expect((await householdWarrantyRows()).map((row) => [row.id, row.href])).toEqual([[product.id, undefined]]);
+    expect(buildExtractionReviewItems([], await warrantyRowsToReview())).toMatchObject([{ href: `/products/${product.id}` }]);
+    expect(await exportCsv()).toContain("Oven,Bakeco");
+  });
+});
+
+describe("once Items are switched on", () => {
+  beforeEach(() => setAppSetting(ITEMS_CANONICAL_SETTING, "1"));
+
+  it("list_products gives the Items that have a Warranty, under the ids whats_due uses", async () => {
+    await db.prisma.product.create({ data: { description: "Legacy", warrantyEndDate: new Date(`${END}T00:00:00.000Z`), createdById: actorId } });
+    const fridge = await createItemCommand(covered({ model: "X1", price: "1299", notes: "Kitchen" }), actorId);
+    await createItemCommand(item({ description: "Sofa" }), actorId);
+    const archived = await createItemCommand(covered({ description: "Sold telly" }), actorId);
+    await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+    const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId);
+    await deleteItemCommand(trashed.id);
+
+    expect(await queryProducts()).toEqual([
+      {
+        id: fridge.id, description: "Fridge", manufacturer: "Coolco", model: "X1", vendor: null, purchaseDate: null,
+        warrantyEndDate: `${END}T00:00:00.000Z`, price: 1299, currency: "AUD", notes: "Kitchen",
+        state: "due-soon",
+        due: [expect.objectContaining({ field: "warrantyEndDate", date: END, daysLeft: 14 })],
+      },
+    ]);
+    expect((await whatsDue(30)).filter((due) => due.kind === "warranty")).toMatchObject([{ id: fridge.id, title: "Fridge" }]);
+    expect(await queryProducts("coolco")).toHaveLength(1);
+    expect(await queryProducts("sofa")).toEqual([]);
+  });
+
+  it("list_inventory_items gives every Item the household still has, under an Inventory item's field names", async () => {
+    await setModuleEnabled("INVENTORY", true);
+    await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE" }), actorId);
+    await db.prisma.item.deleteMany();
+    const fridge = await createItemCommand(covered({ category: "APPLIANCE", location: "Kitchen", price: "1299", purchaseDate: "2025-01-02" }), actorId);
+    const sofa = await createItemCommand(item({ description: "Sofa", manufacturer: "" }), actorId);
+    const archived = await createItemCommand(item({ description: "Sold telly" }), actorId);
+    await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+
+    expect(await queryInventoryItems()).toEqual([
+      {
+        id: fridge.id, label: "Fridge", category: "APPLIANCE", brand: "Coolco", model: null,
+        purchaseDate: "2025-01-02T00:00:00.000Z", purchasePrice: 1299, currency: "AUD", location: "Kitchen", notes: null,
+      },
+      expect.objectContaining({ id: sofa.id, label: "Sofa", brand: null }),
+    ]);
+    expect(await queryInventoryItems("sofa")).toMatchObject([{ id: sofa.id }]);
+  });
+
+  it("the Warranties export lists the Items that have a Warranty, Archived ones included, and still needs a sign-in", async () => {
+    await db.prisma.product.create({ data: { description: "Legacy", createdById: actorId } });
+    await createItemCommand(covered({ serialNumber: "S-9", price: "1299" }), actorId);
+    await createItemCommand(item({ description: "Sofa" }), actorId);
+    const archived = await createItemCommand(covered({ description: "Sold telly", warrantyEndDate: "2027-02-01" }), actorId);
+    await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+
+    const lines = (await exportCsv()).trim().split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("Fridge,Coolco");
+    expect(lines[1]).toContain("1299,AUD,S-9");
+    expect(lines[2]).toContain("Sold telly");
+
+    session.user = null;
+    expect((await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).status).toBe(401);
+  });
+
+  it("the dashboard's Warranties and the scans to review are Items, linked to the Item's page", async () => {
+    const fridge = await createItemCommand(covered(), actorId, { extractionPending: true });
+    const sofa = await createItemCommand(item({ description: "Sofa" }), actorId, { extractionPending: true });
+    await createItemCommand(covered({ description: "Kettle" }), actorId);
+    const archived = await createItemCommand(covered({ description: "Sold telly" }), actorId, { extractionPending: true });
+    await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+
+    const warranties = await householdWarrantyRows();
+    expect(warranties.map((row) => row.description).sort()).toEqual(["Fridge", "Kettle"]);
+    expect(warranties.every((row) => row.href === `/items/${row.id}`)).toBe(true);
+
+    // Any Item can be scanned in, with or without a Warranty.
+    // One row at a time: several are folded into one "quick check" row.
+    const review = (await warrantyRowsToReview()).flatMap((row) => buildExtractionReviewItems([], [row]));
+    expect(review.map((row) => [row.title, row.href, row.action?.href]).sort()).toEqual([
+      ["Fridge", `/items/${fridge.id}`, `/items/${fridge.id}`],
+      ["Sofa", `/items/${sofa.id}`, `/items/${sofa.id}`],
+    ]);
+  });
+});

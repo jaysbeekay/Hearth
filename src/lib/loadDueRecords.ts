@@ -20,8 +20,9 @@
 // Server-only: it reads the database. The pure Due record builders it uses
 // stay in dueRecords.ts, which the list cards import on the client.
 
-import type { Contract, Product, Prisma, Vehicle } from "@/generated/prisma/client";
+import type { Contract, Prisma, Vehicle } from "@/generated/prisma/client";
 import { itemsAreCanonical } from "@/lib/items/canonical";
+import { ITEM_WARRANTY_INCLUDE, itemWarrantyRow, type ItemWithWarranty, type WarrantyRow } from "@/lib/items/warrantyRows";
 import { getDueContext } from "@/lib/appSettings";
 import { COVERING_CONTRACTS, vehicleCovers } from "@/lib/covers";
 import { dueEntries, type DueContext, type DueEntry } from "@/lib/duePolicy";
@@ -44,7 +45,7 @@ type DocumentCount = { _count: { documents: number } };
 
 /** The rows behind each kind of Due record. One fixed shape per kind; callers can't pick their own. */
 export type DueContractRow = Contract & DocumentCount;
-export type DueWarrantyRow = Product & DocumentCount;
+export type DueWarrantyRow = WarrantyRow;
 export type DueVehicleRow = Vehicle & { contracts: Prisma.ContractGetPayload<{ select: typeof COVERING_CONTRACTS.select }>[] };
 export type DueTenancyRow = Prisma.RentalAgreementGetPayload<{ select: typeof TENANCY_AGREEMENT_SELECT }>;
 export interface DueTenancy {
@@ -108,25 +109,14 @@ function warrantyRecord(row: DueWarrantyRow, ctx: DueContext): LoadedDueRecord {
   return { kind: "warranty", ownerType: "PRODUCT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
-const ITEM_WARRANTY_INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Prisma.ItemInclude;
-type ItemWithWarranty = Prisma.ItemGetPayload<{ include: typeof ITEM_WARRANTY_INCLUDE }>;
-
 // An Item with a Warranty, as a Warranty's Due record (#380). The Snooze
 // and thresholds live on the Warranty row; the rest is the Item's. An
 // Archived Item is never Due: what the Due policy and the Reminder schedule
 // read (`record`) then has no end date, so it has no Due entries and gets
 // no Reminders, test Reminders included. Its row keeps the date.
 function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueRecord[] {
-  const { warranty, ...rest } = item;
-  if (!warranty) return [];
-  const row: DueWarrantyRow = {
-    ...rest,
-    warrantyEndDate: warranty.endDate,
-    reminderDaysBefore: warranty.reminderDaysBefore,
-    snoozedUntil: warranty.snoozedUntil,
-    snoozedFor: warranty.snoozedFor,
-    snoozedById: warranty.snoozedById,
-  };
+  const row = itemWarrantyRow(item);
+  if (!row) return [];
   const record: PlannedRecord = { kind: "warranty", ...row, warrantyEndDate: item.archivedAt ? null : row.warrantyEndDate };
   return [{ kind: "warranty", ownerType: "ITEM", id: row.id, row, record, entries: dueEntries(record, ctx) }];
 }

@@ -5,7 +5,8 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { loadDueRecords } from "@/lib/loadDueRecords";
 import { attentionRows, buildDueEntryItems, buildExtractionReviewItems, groupAttentionItems } from "@/lib/needsAttention";
-import { contractRules, productRules } from "@/lib/recordFilters";
+import { contractRules } from "@/lib/recordFilters";
+import { warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { parseRecentParam, type RecentKind } from "@/lib/recentRecords";
 import { attentionSuggestions, orderRecent, RECENT_KIND_LABELS } from "@/lib/searchSuggestions";
 import type { SearchResult } from "@/app/api/search/route";
@@ -76,7 +77,7 @@ export async function GET(request: NextRequest) {
   const [{ context: due, records }, contractsToReview, productsToReview] = await Promise.all([
     loadDueRecords(),
     prisma.contract.findMany({ where: contractRules.review.where, orderBy: { endDate: "asc" } }),
-    prisma.product.findMany({ where: productRules.review.where, orderBy: { warrantyEndDate: "asc" } }),
+    warrantyRowsToReview(),
   ]);
   const attention = groupAttentionItems([
     ...buildDueEntryItems(attentionRows(records), due, prefs.region),
