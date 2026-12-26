@@ -161,6 +161,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong. The same applied when a member an admin had removed pressed Sign out.
 - **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
 - **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
 - **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
