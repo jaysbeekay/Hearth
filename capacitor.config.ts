@@ -21,11 +21,6 @@ const config: CapacitorConfig = {
     // via a localStorage debounce flag (no query params are passed here).
     errorPath: "index.html",
   },
-  // Capacitor can be told, by any page it trusts, to start from other files on
-  // every later launch. Hearth never does that, and a server page mustn't.
-  cordova: {
-    preferences: { DisableDeploy: "true" },
-  },
   plugins: {
     // Android's notification icon and its tint (the web accent), for reminders
     // in both modes. The icon is android/app/src/main/res/drawable/ic_stat_hearth.xml.
@@ -36,6 +31,10 @@ const config: CapacitorConfig = {
     CapacitorSQLite: {
       iosDatabaseLocation: "Library/CapacitorDatabase",
       iosIsEncryption: true,
+      // The database stays out of iCloud and computer backups, as it did
+      // before version 9 of the plugin made that a setting. Its key is in the
+      // Keychain, so a restored copy without that key couldn't be opened.
+      iosExcludeFromBackup: true,
       iosKeychainPrefix: "hearth-standalone",
       androidIsEncryption: true,
       biometricAuth: false,

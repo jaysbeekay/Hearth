@@ -59,10 +59,17 @@ class MainViewController: CAPBridgeViewController {
     // be updated for an already-running bridge. Saving a new server URL
     // therefore needs a fresh MainViewController — instanceDescriptor() above
     // will then pick up the new host — rather than just navigating the
-    // existing WebView.
-    static func reloadForUpdatedServerUrl(in window: UIWindow) {
-        window.rootViewController = MainViewController()
+    // existing WebView. SwiftUI owns the window, so BridgeView builds it.
+    // Must be called on the main thread.
+    static func reloadForUpdatedServerUrl() {
+        BridgeReload.shared.generation += 1
     }
+
+    // #787 review: Capacitor would start, on every later launch, from other
+    // files that a page it trusts once named. Hearth never uses that, and a
+    // server's page mustn't. Capacitor 8 took this from the DisableDeploy
+    // preference; Capacitor 9 only reads that when a Cordova plugin is installed.
+    override func updateAppLocationIfNeeded() {}
 }
 
 // Stands in front of Capacitor's own message handler, which lets every page it

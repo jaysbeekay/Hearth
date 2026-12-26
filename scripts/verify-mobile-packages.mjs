@@ -334,7 +334,7 @@ for (const marker of [
   "bridge?.registerPluginInstance(AppLockPlugin())",
   "override func instanceDescriptor() -> InstanceDescriptor",
   "descriptor.allowedNavigationHostnames += [host]",
-  "static func reloadForUpdatedServerUrl(in window: UIWindow)",
+  "static func reloadForUpdatedServerUrl()",
 ]) {
   assertIncludes(iosMainViewController, marker, "iOS connected-mode view controller");
 }
@@ -354,7 +354,7 @@ for (const marker of [
   "title: \"Import a client certificate?\"",
   "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
-  "MainViewController.reloadForUpdatedServerUrl(in: window)",
+  "MainViewController.reloadForUpdatedServerUrl()",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",
 ]) {

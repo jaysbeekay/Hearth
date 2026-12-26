@@ -65,6 +65,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **The phone app is built on Capacitor 9** (#991), up from 8, with every
+  plugin moved to its matching version. The Android app now needs Android 8.0
+  or later (it was 7.0), which Capacitor 9 requires, and on Android 14 and
+  older it now draws behind the status and navigation bars, as it already
+  did on newer phones. The iPhone app still needs iOS 16. Nothing else is
+  meant to look or work differently. Building the apps now needs Node 24 and
+  Gradle 9.8.2 (the Gradle wrapper fetches it). The Android app still targets Android 16
+  rather than 17: an app that targets 17 has to ask before it can reach a
+  server on the home network, and Hearth doesn't ask yet.
 - **Staged Items keep a warranty's snooze and scan-review state (#380).**
   Groundwork for merging Warranties and Inventory into Items; nothing you
   can see changes yet. The staged copy of each warranty now keeps its
