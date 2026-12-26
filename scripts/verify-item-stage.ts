@@ -4,6 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { strayStagedFiles } from "./itemStageFiles";
 import { carriedInventoryState, carriedProductState, mergeItemSources } from "../src/lib/items/mergeSources";
 
 async function digest(file: string) {
@@ -25,6 +26,10 @@ async function main() {
   }
   const prisma = new PrismaClient({ adapter: new PrismaLibSql({ url: `file:${databasePath}` }) });
   const problems: string[] = [];
+  // Legacy Documents whose own file is gone. Lost before the migration, so
+  // not a difference between stage and source, but a wrong uploads path
+  // looks the same: the operator has to accept the exact number.
+  const missingLegacyFiles: string[] = [];
   try {
     const [products, inventory, items, warranties, links, stagedDocs, productDocs, inventoryDocs] = await Promise.all([
       prisma.product.findMany({ include: { warrantyForItems: true } }), prisma.inventoryItem.findMany(),
@@ -136,13 +141,18 @@ async function main() {
       if (stage.supersedesId !== (predecessor?.id ?? null)) problems.push(`${kind} Document ${doc.id} version link differs`);
       const source = path.join(uploadsPath, kind === "PRODUCT" ? "products" : "inventory-items", path.basename(ownerId), path.basename(doc.storedName));
       const target = path.join(uploadsPath, "items", path.basename(stage.itemId), path.basename(stage.storedName));
+      if ((await stat(source).catch((error: NodeJS.ErrnoException) => error.code)) === "ENOENT") { missingLegacyFiles.push(`${kind}/${doc.id}`); return; }
       try {
         if ((await digest(source)) !== (await digest(target))) problems.push(`${kind} Document ${doc.id} file bytes differ`);
       } catch (error) { problems.push(`${kind} Document ${doc.id} file cannot be read: ${(error as Error).message}`); }
     }
     for (const doc of productDocs) await verifyDocument("PRODUCT", doc);
     for (const doc of inventoryDocs) await verifyDocument("INVENTORY_ITEM", doc);
-    console.log(JSON.stringify({ ready: problems.length === 0, expected: { items: expectedItemCount, warranties: products.length, links: inventory.length, documents: productDocs.length + inventoryDocs.length }, actual: { items: items.length, warranties: warranties.length, links: links.length, documents: stagedDocs.length }, problems }, null, 2));
+    for (const stray of await strayStagedFiles(uploadsPath, stagedDocs)) problems.push(`Staged file ${path.relative(uploadsPath, stray)} has no Document`);
+    if (missingLegacyFiles.length && process.env.ITEM_STAGE_ACCEPT_MISSING_FILES !== String(missingLegacyFiles.length)) {
+      problems.push(`${missingLegacyFiles.length} legacy Document file(s) are missing. Check the uploads path; if they really are lost, rerun with ITEM_STAGE_ACCEPT_MISSING_FILES=${missingLegacyFiles.length}`);
+    }
+    console.log(JSON.stringify({ ready: problems.length === 0, expected: { items: expectedItemCount, warranties: products.length, links: inventory.length, documents: productDocs.length + inventoryDocs.length }, actual: { items: items.length, warranties: warranties.length, links: links.length, documents: stagedDocs.length }, missingLegacyFiles, problems }, null, 2));
     if (problems.length) process.exitCode = 1;
   } finally { await prisma.$disconnect(); }
 }
