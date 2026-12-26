@@ -88,7 +88,7 @@ export function DateInput({
         {value === "" && (
           <span
             aria-hidden
-            className="pointer-events-none absolute left-3 top-0 hidden h-9 items-center text-base text-muted pointer-coarse:flex"
+            className="pointer-events-none absolute left-3 top-0 hidden h-9 items-center text-base text-muted pointer-coarse:flex text-scaled:right-3 text-scaled:h-full text-scaled:overflow-hidden text-scaled:whitespace-nowrap"
           >
             Choose a date
           </span>

@@ -63,10 +63,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   usual size. Spacing, icons and buttons keep their size, and the bottom
   bar's names grow a little and then stop so all five still fit. Android's
   app already enlarged the text itself. Browsers, the desktop and the
-  default setting are unchanged. A few rows that ran off the screen with
-  very large text now wrap (Upcoming, Spending, Documents tabs, Wealth,
-  email ingestion settings). Not yet checked on a real iPhone or Android
-  phone.
+  default setting are unchanged. With bigger text, rows that would run off
+  the screen wrap instead (Upcoming, Spending, Documents tabs, Wealth,
+  settings rows), and fields grow taller. Not yet checked on a real iPhone
+  or Android phone.
 - **The phone app's text follows the phone's text-size setting** (#621). In
   its own (standalone) mode and on its first screens, text now grows and
   shrinks with the text size chosen in iOS Settings, as it already did with

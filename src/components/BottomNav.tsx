@@ -31,9 +31,9 @@ const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 // Android's font size setting can make the labels wider than the screen. The
 // first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
 // side, they always leave More its 44px (60px = 44 + 4 × 4).
+// The label is 12px on a 16px line, as text-xs. In the iPhone app it follows
+// the phone's text size up to 14px and no further, so five names still fit (#815).
 const TAB_CLASS =
-  // 12px on a 16px line, as text-xs. In the iPhone app the label follows the
-  // phone's text size up to 14px and no further, so five names still fit (#815).
   "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-[min(0.75rem,14px)] leading-[calc(4/3)] font-medium";
 const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
 

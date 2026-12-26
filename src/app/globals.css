@@ -153,6 +153,11 @@ body {
   }
 }
 
+/* #815 — styles for when the iPhone app has made the text bigger or smaller
+   than usual (PhoneTextSize sets data-text-scaled on <html>). Browsers and
+   the default text size never match it. */
+@custom-variant text-scaled ([data-text-scaled] &);
+
 /* #815 — how big iOS's body text is at the phone's text-size setting
    (Dynamic Type). PhoneTextSize reads this element's size in the phone app.
    A browser that doesn't know the system font drops that line and keeps

@@ -305,7 +305,7 @@ export function avatarClass(size: "md" | "lg" = "md", className?: string) {
 // ── Form controls ───────────────────────────────────────────────────────
 
 const INPUT_SHAPE =
-  "h-9 pointer-coarse:h-11 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
+  "h-9 pointer-coarse:h-11 text-scaled:h-auto text-scaled:min-h-11 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
 
 /**
  * The one input / select / textarea look: 36px tall (44px on a touch screen,

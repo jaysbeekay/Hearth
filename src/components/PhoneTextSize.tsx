@@ -9,7 +9,8 @@ import { phoneTextScale } from "@/lib/phoneTextSize";
  * setting, which an iOS web view doesn't apply by itself. Text sizes are rem,
  * so the root's size carries it. Spacing is rem too (Tailwind's --spacing), so
  * it is pinned to its usual 4px: the text grows, and paddings, icons and tap
- * areas stay as they are. Android's web view enlarges text itself, and
+ * areas stay as they are. Rows that need to wrap with bigger text do so with
+ * the text-scaled: variant, so nothing changes at the usual size. Android's web view enlarges text itself, and
  * browsers are left alone.
  */
 export function PhoneTextSize() {
@@ -25,12 +26,15 @@ export function PhoneTextSize() {
     const clear = () => {
       root.style.removeProperty("font-size");
       root.style.removeProperty("--spacing");
+      delete root.dataset.textScaled;
     };
     const apply = () => {
       const scale = phoneTextScale(parseFloat(getComputedStyle(probe).fontSize));
       if (scale === 1) return clear();
       root.style.fontSize = `${16 * scale}px`;
       root.style.setProperty("--spacing", "4px");
+      // For the text-scaled: styles in globals.css.
+      root.dataset.textScaled = "";
     };
     apply();
     // The probe changes size when the setting changes, while the app is open or not.

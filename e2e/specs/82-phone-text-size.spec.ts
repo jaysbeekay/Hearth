@@ -41,6 +41,8 @@ function layoutProblems(page: Page) {
       if (el.matches("input, select, textarea")) continue;
       const clamps = style.webkitLineClamp !== "none" || style.textOverflow === "ellipsis";
       if (!clamps && ["hidden", "clip"].includes(style.overflowY) && el.scrollHeight > el.clientHeight + 1) problems.push(`cut off: ${name(el)}`);
+      // A line that is cut short on purpose still has room for a few words.
+      if (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth && el.clientWidth < 80) problems.push(`squeezed to ${el.clientWidth}px: ${name(el)}`);
     }
     return problems;
   });
@@ -73,7 +75,32 @@ test("the text size is left alone in a browser, and at the iPhone's default", as
   await expect(page.locator(".text-size-probe")).toHaveCount(1);
   expect(await page.locator("html").getAttribute("style")).toBeNull();
   expect(await page.locator("main").evaluate((main) => main.getBoundingClientRect().height)).toBe(inBrowser);
+  // The rows that wrap with bigger text don't at the usual size, even on a narrow phone.
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto("/documents");
+  await expect(page.locator("html[data-text-scaled]")).toHaveCount(0);
+  const tabTops = await page.locator('main a[href^="/documents"]').evaluateAll((tabs) =>
+    tabs.filter((tab) => getComputedStyle(tab).borderBottomWidth === "2px").map((tab) => Math.round(tab.getBoundingClientRect().bottom)),
+  );
+  expect(tabTops.length).toBeGreaterThanOrEqual(3);
+  expect(new Set(tabTops).size).toBe(1);
 });
+
+for (const px of [23, 34]) {
+  test(`an empty date field's "Choose a date" stays inside the field with body text at ${px}px`, async ({ page }) => {
+    await stubPhoneApp(page);
+    await page.goto("/inventory/new");
+    await setBodySize(page, px);
+    const fields = await page.locator('main input[type="date"]').evaluateAll((inputs) =>
+      inputs.map((input) => {
+        const [field, hint] = [input.getBoundingClientRect(), input.parentElement!.querySelector("span[aria-hidden]")!.getBoundingClientRect()];
+        return { inside: hint.top >= field.top - 0.5 && hint.bottom <= field.bottom + 0.5 && hint.left >= field.left && hint.right <= field.right + 0.5, tall: field.height >= 44 };
+      }),
+    );
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field).toEqual({ inside: true, tall: true });
+  });
+}
 
 test("text grows and shrinks with the setting while the app is open, and spacing stays", async ({ page }) => {
   await stubPhoneApp(page);
