@@ -86,6 +86,8 @@ describe("the iCal feed", () => {
       "contract-notice-passed-notice | 20261019–20261020 | Magazine (last day to give notice) | Provider | /contracts/notice-passed",
       "contract-phone | 20261110–20261111 | Phone plan (expires) | Provider | /contracts/phone",
       "contract-review | 20261114–20261115 | Scanned plan (expires) | Provider | /contracts/review",
+      // #243 — six months after Cost reviews were switched on (1 Oct), which is after it started.
+      "contract-streaming-cost-review | 20270401–20270402 | Streaming (cost review) | Provider | /contracts/streaming",
       "contract-ute-rego | 20261020–20261021 | Ute registration (ends) | Provider | /contracts/ute-rego",
       "homeitem-unit-gutters | 20261113–20261114 | Gutters (Unit) |  | /home/unit",
       "homeitem-unit-past | 20260801–20260802 | Paint (Unit) |  | /home/unit",

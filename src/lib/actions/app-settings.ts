@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import {
   setAppSetting,
+  getCostReviewSetting,
+  getHouseholdToday,
   getOllamaConfig,
   isSmtpConfigured,
   getSmtpConfig,
@@ -16,7 +18,7 @@ import {
 import { sendTestEmail } from "@/lib/notifications/email";
 import { sendTestNtfy } from "@/lib/notifications/ntfy";
 import type { ActionState } from "@/lib/actions/auth";
-import { isValidTimeZone } from "@/lib/duePolicy";
+import { isValidTimeZone, MAX_COST_REVIEW_MONTHS } from "@/lib/duePolicy";
 import { isCurrencyCode, isOfferedCurrency } from "@/lib/currencyCodes";
 import { aiProviderFetch, isEgressProxyRefusal } from "@/lib/ai/egressProxy";
 import { failureMessage } from "@/lib/net/outbound";
@@ -270,6 +272,40 @@ export async function saveReminderSchedule(
   revalidatePath("/settings/reminders");
   revalidatePath("/settings/household");
   return { success: "Reminder schedule saved." };
+}
+
+// #243 — how often Cost reviews come round, or Off (ADR 0005). Switching
+// them on, or choosing a shorter interval, stores the household's day, so
+// Contracts that have never been reviewed count from then and aren't Overdue
+// at once.
+export async function saveCostReviewSetting(
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireAdmin();
+
+  const raw = formData.get("costReviewMonths");
+  const months = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : null;
+  const off = raw === "off";
+  if (!off && (months == null || months < 1 || months > MAX_COST_REVIEW_MONTHS)) {
+    return { error: `Choose Off, or a whole number of months from 1 to ${MAX_COST_REVIEW_MONTHS}.` };
+  }
+
+  try {
+    const before = await getCostReviewSetting();
+    // A shorter interval counts from today too, or every Contract not yet
+    // reviewed could be Overdue the moment it's saved.
+    const shorter = months != null && before.months != null && months < before.months;
+    if (!off && (before.months == null || before.since == null || shorter)) {
+      await setAppSetting("costReview.since", await getHouseholdToday());
+    }
+    await setAppSetting("costReview.months", off ? "off" : String(months));
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Failed to save the cost review setting." };
+  }
+
+  revalidatePath("/", "layout");
+  return { success: off ? "Cost reviews switched off." : "Cost reviews saved." };
 }
 
 export async function saveBackupSchedule(

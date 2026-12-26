@@ -453,6 +453,45 @@ export function ReminderScheduleForm({
   );
 }
 
+/** The intervals offered for Cost reviews; a saved one outside the list is offered too. */
+const COST_REVIEW_MONTH_CHOICES = [3, 6, 12, 24];
+
+export function CostReviewForm({
+  action,
+  current,
+}: {
+  action: (s: ActionState, f: FormData) => Promise<ActionState>;
+  /** Months between Cost reviews, or null while they are off. */
+  current: number | null;
+}) {
+  const [state, formAction] = useActionState<ActionState, FormData>(withConnectionErrors(action), null);
+  const choices = [...new Set([...COST_REVIEW_MONTH_CHOICES, ...(current == null ? [] : [current])])].sort((a, b) => a - b);
+  return (
+    <form action={formAction} data-save-group className="space-y-4">
+      <Field
+        label="Review recurring costs every"
+        htmlFor="costReviewMonths"
+        hint="Applies to contracts that renew automatically, have a cost and have no notice deadline. Each one comes up in Needs attention, with reminders, until someone marks it still needed or cancels it."
+      >
+        <SelectWrapper>
+          <select id="costReviewMonths" name="costReviewMonths" defaultValue={current == null ? "off" : String(current)} className={selectClass}>
+            <option value="off">Off</option>
+            {choices.map((months) => (
+              <option key={months} value={months}>
+                {months === 1 ? "1 month" : `${months} months`}
+              </option>
+            ))}
+          </select>
+        </SelectWrapper>
+      </Field>
+      <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
+      <div className="flex justify-end empty:hidden">
+        <GroupedSubmit state={state}>Save cost reviews</GroupedSubmit>
+      </div>
+    </form>
+  );
+}
+
 export function BackupScheduleForm({
   action,
   current,

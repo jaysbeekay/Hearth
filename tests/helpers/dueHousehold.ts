@@ -13,6 +13,9 @@ const gone = new Date("2026-10-01T00:00:00.000Z");
 
 export async function seedDueHousehold() {
   await setAppSetting("household.timezone", HOUSEHOLD_ZONE);
+  // #243 — Cost reviews are on, every six months; fixed here so the Streaming
+  // plan's review day doesn't follow the day the tests are run.
+  await setAppSetting("costReview.since", "2026-10-01");
   await setModuleEnabled("VEHICLES", true);
   await setModuleEnabled("HOME", true);
   await setModuleEnabled("TRAVEL", true);
@@ -41,7 +44,7 @@ export async function seedDueHousehold() {
       { ...contract, id: "binned", title: "Binned plan", endDate: day("2026-11-05"), deletedAt: gone },
       { ...auto, id: "gym", title: "Gym", endDate: day("2026-12-20"), noticePeriodDays: 30 },
       { ...auto, id: "notice-passed", title: "Magazine", endDate: day("2026-11-18"), noticePeriodDays: 30 },
-      { ...auto, id: "streaming", title: "Streaming", cost: 15, billingFrequency: "MONTHLY" },
+      { ...auto, id: "streaming", title: "Streaming", cost: 15, billingFrequency: "MONTHLY", startDate: day("2026-08-01") },
       { ...auto, id: "carried-on", title: "Internet", endDate: day("2026-10-15") },
       { ...fixed, id: "ended", title: "Old loan", endDate: day("2026-10-01") },
       { ...auto, id: "car-policy", title: "Car policy", category: "CAR_INSURANCE", vehicleId: "car", endDate: day("2026-11-15") },

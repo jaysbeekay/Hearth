@@ -8,6 +8,22 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **Cost reviews** (#243). A contract that renews automatically, has a cost
+  and has no notice deadline now comes up in Needs attention every six
+  months, with what it costs a year, so a subscription nobody uses gets
+  looked at. **Still needed** sets the next review; **Mark as cancelled**
+  ends them. The contract's page shows who last reviewed it and when. A
+  review is on Upcoming and in the calendar feed, can be snoozed, and sends
+  reminders like any other date. They are on from this release: contracts
+  already in Hearth get their first review six months after you update, so
+  nothing is overdue straight away. An admin can change how often, or switch
+  them off, under Household settings → Reminders → Cost reviews. Webhooks
+  get a new event for them, `contract.cost_review`, with the review's day as
+  `costReviewOn` (see README). The MCP and Assistant tools list a review in
+  `whats_due` and in a contract's `due` entries, and contracts carry
+  `lastCostReviewAt`. The phone app's own (standalone) mode doesn't have
+  Cost reviews yet.
+
 - **Billing frequency in the review panel and Quick check** (#958). A billing
   frequency read by a scan is now listed with the other scanned fields when a
   contract is saved for later review, so a wrong one can be changed there
