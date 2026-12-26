@@ -27,7 +27,7 @@ export default async function PortfoliosPage() {
 
   return (
     <PageShell width="list" data-focus-list>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between text-scaled:flex-wrap text-scaled:gap-2">
         <div>
           <BackLink href="/wealth" label="Wealth" />
           <h1 className="mt-1 text-2xl font-medium">Portfolios</h1>
