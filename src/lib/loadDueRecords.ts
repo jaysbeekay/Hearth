@@ -112,7 +112,9 @@ const ITEM_WARRANTY_INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as cons
 type ItemWithWarranty = Prisma.ItemGetPayload<{ include: typeof ITEM_WARRANTY_INCLUDE }>;
 
 // An Item with a Warranty, as a Warranty's Due record (#380). The Snooze
-// and thresholds live on the Warranty row; the rest is the Item's.
+// and thresholds live on the Warranty row; the rest is the Item's. An
+// Archived Item is never Due, so it has no Due entries (as an Archived
+// Vehicle has none) and gets no Reminders, test Reminders included.
 function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueRecord[] {
   const { warranty, ...rest } = item;
   if (!warranty) return [];
@@ -124,11 +126,13 @@ function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueR
     snoozedFor: warranty.snoozedFor,
     snoozedById: warranty.snoozedById,
   };
-  return [warrantyRecord(row, ctx, "ITEM")];
+  const loaded = warrantyRecord(row, ctx, "ITEM");
+  return [item.archivedAt ? { ...loaded, entries: [] } : loaded];
 }
 
-/** The Reminder log's owner types a loaded Due record can have. */
-export const DUE_OWNER_TYPES = ["CONTRACT", "PRODUCT", "ITEM", "VEHICLE", "TENANCY"] as const satisfies readonly LoadedDueRecord["ownerType"][];
+/** Every owner type a loaded Due record's Reminder log can have. Leaving one out fails to compile. */
+const DUE_OWNER_TYPE_SET: Record<LoadedDueRecord["ownerType"], true> = { CONTRACT: true, PRODUCT: true, ITEM: true, VEHICLE: true, TENANCY: true };
+export const DUE_OWNER_TYPES = Object.keys(DUE_OWNER_TYPE_SET) as LoadedDueRecord["ownerType"][];
 
 function vehicleRecord(row: DueVehicleRow, ctx: DueContext): LoadedDueRecord {
   const record: PlannedRecord = vehicleDueRecord(row);
@@ -154,7 +158,8 @@ async function currentTenancies(where: Prisma.PropertyWhereInput): Promise<DueTe
 
 /**
  * Every Due record in the household: Contracts that aren't Cancelled,
- * Warranties with an end date, Vehicles, and each rented
+ * Warranties with an end date (a Product's, or an Item's once Items are
+ * switched on, #380), Vehicles, and each rented
  * Property's current Tenancy. Nothing in Trash; no Archived Vehicle,
  * Property or (once Items are switched on) Item; no Vehicles while the Vehicles module is off, and no Tenancies
  * while Home is off.
@@ -216,7 +221,8 @@ export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promi
  * when it doesn't exist, is in Trash, or its module is off. Unlike
  * `loadDueRecords` it returns a Cancelled Contract or an Archived Vehicle,
  * which simply has no Due entries. Once Items are switched on, a Warranty's
- * id is its Item's, and an Item with no Warranty comes back null. A Tenancy counts only while it is its
+ * id is its Item's: an Item with no Warranty comes back null, and an Archived
+ * Item has no Due entries. A Tenancy counts only while it is its
  * Property's current one with a lease end; an older lease is history and
  * comes back null.
  */

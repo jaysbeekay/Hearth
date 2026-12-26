@@ -278,7 +278,7 @@ export function buildPushReminder(input: ReminderInput): { title: string; body: 
   return {
     title: headers.Title,
     body,
-    url: `/${recordPath(input.kind)}/${encodeURIComponent(id)}`,
+    url: `/${recordPath(input.kind, input.item)}/${encodeURIComponent(id)}`,
     // One notification per record and date: a newer Reminder replaces an older one.
     tag: `hearth-${input.kind}-${input.id}-${input.vehicleField ?? (input.costReview ? "cost-review" : input.notice ? "notice" : "end")}`,
   };

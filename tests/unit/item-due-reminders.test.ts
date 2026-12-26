@@ -9,7 +9,9 @@ import { warrantyHref } from "@/lib/dueRecords";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { loadDueRecord, loadDueRecords } from "@/lib/loadDueRecords";
 import { buildReminderFailureItems } from "@/lib/needsAttention";
-import { buildReminderWebhookBody } from "@/lib/notifications/reminderContent";
+import { deviceReminderSchedule } from "@/lib/notifications/deviceReminders";
+import { getHouseholdReminderHealth } from "@/lib/notifications/health";
+import { buildNtfyReminder, buildPushReminder, buildReminderEmail, buildReminderWebhookBody } from "@/lib/notifications/reminderContent";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { sendExpiryWebhooks } from "@/lib/notifications/webhook";
@@ -84,6 +86,18 @@ describe("once Items are switched on", () => {
     for (const gone of [trashed.id, bare.id, "nope"]) {
       expect((await loadDueRecord({ kind: "warranty", id: gone }, { context: CTX })).record).toBeNull();
     }
+    // Loaded on its own, an Archived Item is there but never Due.
+    expect((await loadDueRecord({ kind: "warranty", id: archived.id }, { context: CTX })).record).toMatchObject({ id: archived.id, entries: [] });
+    expect((await loadDueRecord({ kind: "warranty", id: kept.id }, { context: CTX })).record?.entries).toHaveLength(1);
+  });
+
+  it("a failed read of the switch fails the load instead of falling back to Products", async () => {
+    const read = vi.spyOn(db.prisma.appSetting, "findUnique").mockRejectedValue(new Error("database is locked"));
+    try {
+      await expect(loadDueRecords({ context: CTX, kinds: ["warranty"] })).rejects.toThrow("database is locked");
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("sends the Item's Reminder once, logs it against the Item, and links to the Item's page", async () => {
@@ -94,7 +108,12 @@ describe("once Items are switched on", () => {
 
     expect(sends()).toHaveLength(1);
     expect(sends()[0]).toMatchObject({ kind: "warranty", id, item: true, title: "Fridge", detail: "Coolco", daysRemaining: 14 });
-    expect(buildReminderWebhookBody({ ...sends()[0], appUrl: "https://hearth.test/" })).toMatchObject({ url: `https://hearth.test/items/${id}` });
+    // Every channel links to the Item's page.
+    const sent = { ...sends()[0], appUrl: "https://hearth.test/" };
+    expect(buildReminderWebhookBody(sent)).toMatchObject({ url: `https://hearth.test/items/${id}` });
+    expect(buildNtfyReminder(sent).headers.Click).toBe(`https://hearth.test/items/${id}`);
+    expect(buildReminderEmail(sent).text).toContain(`https://hearth.test/items/${id}`);
+    expect(buildPushReminder(sent).url).toBe(`/items/${id}`);
     expect(await db.prisma.notificationLog.findMany()).toMatchObject([
       { ownerType: "ITEM", ownerId: id, field: "warrantyEndDate", thresholdDays: 14, status: "SENT", dueDate: new Date(`${END}T00:00:00.000Z`) },
     ]);
@@ -116,6 +135,23 @@ describe("once Items are switched on", () => {
     await updateItemCommand(id, { warrantyEndDate: new Date("2027-01-02T00:00:00.000Z") }, actorId);
     await runExpirationCheck(new Date("2026-12-20T09:00:00Z"));
     expect(sends()).toMatchObject([{ id, daysRemaining: 13 }]);
+  });
+
+  it("the phone's Reminder schedule and Reminder health name the Item", async () => {
+    const { id } = await createItemCommand(item(), actorId);
+    // Only the clock is faked: both read the household's today themselves.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T09:00:00Z") });
+    try {
+      const schedule = await deviceReminderSchedule(actorId);
+      expect(schedule.map((reminder) => reminder.url)).toEqual([`/items/${id}`, `/items/${id}`, `/items/${id}`]);
+      expect(schedule.map((reminder) => reminder.key)).toEqual(
+        [14, 7, 1].map((days) => `ITEM:${id}:warrantyEndDate:${END}:${days}`),
+      );
+      const health = await getHouseholdReminderHealth(actorId);
+      expect(health.uncovered.every((row) => row.href === `/items/${id}`)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a Snoozed Warranty gets no Reminder", async () => {
