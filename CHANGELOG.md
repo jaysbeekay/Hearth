@@ -57,6 +57,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **The phone app's text follows the phone's text-size setting** (#621). In
+  its own (standalone) mode and on its first screens, text now grows and
+  shrinks with the text size chosen in iOS Settings, as it already did with
+  Android's font size. With the setting at its default nothing changes. With
+  bigger text, buttons that sat side by side go onto more rows and the page
+  leaves more room for the tab bar, so nothing is cut off or covered. On
+  iPhone, tab names grow a little and then stop, as they do in iOS's own
+  apps, so all five still fit, and text stops growing at twice its normal
+  size. Not yet checked on a real iPhone or Android phone.
 - **A vehicle's Reminders card follows its Due dates** (#675). The vehicle
   page now gets everything it shows from one place, which also decides the
   Reminders card: a date has a line there exactly when it is due on the page.

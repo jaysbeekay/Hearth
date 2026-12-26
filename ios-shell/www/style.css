@@ -53,6 +53,24 @@ html[data-platform="android"] {
   --tap: 48px;
 }
 
+/* #621 — text follows the phone's text-size setting. Every font size below is
+   a number of --text-unit, which is 1px while that setting is at its default.
+   On iOS the root takes the system's body size (Dynamic Type), which is 17px
+   at the default setting, so there the unit is a 17th of it. The unit stops
+   at 2px (200%): iOS's largest accessibility sizes go past 300%, where these
+   screens no longer fit a phone. Android's WebView multiplies the text by the
+   system font scale itself, whatever the unit. */
+html {
+  --text-unit: min(calc(1rem / 16), 2px);
+}
+
+@supports (font: -apple-system-body) {
+  html {
+    font: -apple-system-body;
+    --text-unit: min(calc(1rem / 17), 2px);
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
@@ -82,6 +100,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-ui);
+  /* Set here, not left to the root, whose own size is 17px on iOS. */
+  font-size: calc(16 * var(--text-unit));
   font-variant-numeric: tabular-nums;
 }
 
@@ -124,19 +144,19 @@ p {
 
 h1 {
   margin-bottom: 0;
-  font-size: 22px;
+  font-size: calc(22 * var(--text-unit));
   font-weight: 500;
 }
 
 h2 {
   margin-bottom: 10px;
-  font-size: 18px;
+  font-size: calc(18 * var(--text-unit));
   font-weight: 600;
 }
 
 h3 {
   margin-bottom: 6px;
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -154,7 +174,7 @@ h3 {
 .hint {
   margin: 8px 0 24px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14 * var(--text-unit));
 }
 
 .choice-grid,
@@ -183,7 +203,7 @@ h3 {
 }
 
 .choice span {
-  font-size: 16px;
+  font-size: calc(16 * var(--text-unit));
 }
 
 .choice small,
@@ -196,7 +216,7 @@ h3 {
 
 label {
   text-align: left;
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -210,7 +230,8 @@ textarea {
   padding: 11px 12px;
   background: var(--background);
   color: var(--foreground);
-  font-size: 16px;
+  /* Never under 16px, or iOS zooms the page in when a field takes focus. */
+  font-size: max(16px, calc(16 * var(--text-unit)));
 }
 
 /* iOS's own date field adds its padding and border to the full width, so it
@@ -235,7 +256,7 @@ button {
   padding: 10px 14px;
   background: var(--accent);
   color: var(--accent-foreground);
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -256,7 +277,7 @@ a.link-button {
   align-items: center;
   min-height: var(--tap);
   padding: 10px 14px;
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   text-decoration: underline;
 }
 
@@ -308,7 +329,7 @@ a.link-button:active,
   flex: none;
   border-radius: 8px;
   padding: 10px 14px;
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
 }
 
 .file-picker-name {
@@ -350,7 +371,7 @@ button:disabled {
 
 .status {
   color: var(--danger);
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
 }
 
 .status.ok {
@@ -372,9 +393,11 @@ button:disabled {
   box-shadow: var(--overlay-shadow);
 }
 
+/* The room under the page for the tab bar. Bigger text makes the bar taller,
+   so app.js measures it (--bar-height) and the room grows with it. */
 .mobile-app {
   min-height: 100vh;
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
 }
 
 .mobile-header {
@@ -390,8 +413,11 @@ button:disabled {
   backdrop-filter: blur(16px);
 }
 
+/* A title too long for the bar at big text goes onto more lines. */
 .mobile-header h1 {
-  font-size: 20px;
+  min-width: 0;
+  font-size: calc(20 * var(--text-unit));
+  overflow-wrap: anywhere;
 }
 
 /* The title keeps the header's height on a screen with no Back. */
@@ -413,7 +439,7 @@ button:disabled {
   min-height: var(--tap);
   margin-left: -8px;
   padding: 0 6px 0 0;
-  font-size: 17px;
+  font-size: calc(17 * var(--text-unit));
 }
 
 .back-button svg {
@@ -485,7 +511,10 @@ button:disabled {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  /* On iOS it grows to 14px and no further, as iOS's own tab bars keep their
+     labels small: five names fit at that size on any phone 360px wide or
+     more. Android enlarges it past that itself, and then cuts names short. */
+  font-size: min(calc(12 * var(--text-unit)), 14px);
 }
 
 .nav-item span {
@@ -551,7 +580,7 @@ button:disabled {
    The label keeps one weight, so the tabs don't shift when the current one
    changes. */
 [data-platform="android"] .mobile-app {
-  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  padding-bottom: max(calc(92px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
 }
 
 [data-platform="android"] .nav-item {
@@ -608,25 +637,44 @@ button:disabled {
   color: var(--muted);
 }
 
+/* With big text the button goes under the heading, not off the screen. */
 .section-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
+/* Two or three equal columns. A cell is never narrower than its longest
+   word, so with big text there are fewer cells to a row and no word is cut
+   (Android enlarges the text itself, so this can't key off a font size). The
+   0.1px keeps a full row from wrapping when the widths round up. */
 .grid-2,
 .grid-3 {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
-.grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.grid-2 > * {
+  flex: none;
+  width: calc((100% - 10px) / 2 - 0.1px);
+  min-width: min-content;
+  max-width: 100%;
 }
 
-.grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.grid-3 > * {
+  flex: none;
+  width: calc((100% - 20px) / 3 - 0.1px);
+  min-width: min-content;
+  max-width: 100%;
+}
+
+/* A button's label is centred, so with less padding it looks the same, and
+   the longest label still fits a third of a 320px phone at the default size. */
+.grid-3 > button {
+  padding-inline: 4px;
 }
 
 .mini-card {
@@ -643,7 +691,7 @@ button:disabled {
 
 .mini-card span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 /* The web app's banner tones: a 30% tone border on its 10% tint. */
@@ -680,7 +728,7 @@ button:disabled {
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
   white-space: nowrap;
 }
 
@@ -773,7 +821,7 @@ button.record-card:not(:disabled):active {
 .card-meta,
 .detail-label,
 .badge {
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .badge-row {
@@ -817,6 +865,11 @@ button.record-card:not(:disabled):active {
   gap: 10px;
 }
 
+/* A field is as wide as the form, however wide its longest option is. */
+.field-grid > * {
+  min-width: 0;
+}
+
 /* The whole label is the checkbox's tap target, so it's at least --tap tall. */
 .checkbox-row {
   display: flex;
@@ -824,7 +877,7 @@ button.record-card:not(:disabled):active {
   gap: 8px;
   min-height: var(--tap);
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
 }
 
 .checkbox-row input {
@@ -837,17 +890,18 @@ button.record-card:not(:disabled):active {
 
 .field-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
   line-height: 1.5;
 }
 
 /* An inline link in a hint: the text stays in the line, and the ::before
    reaches past it so the hit area is --tap tall, as the web app's buttons.
-   The hint pads itself to match (an 18px line + 2 x 13px = 44px on iOS), so
+   The hint pads itself to match (an 18px line + 2 x 13px = 44px on iOS, and
+   less padding as bigger text makes the line taller), so
    the hit area stays inside the hint's own box and never reaches over the
    field above or below; the link doesn't wrap, so it's one box. */
 .field-hint:has(.link-button) {
-  padding-block: calc((var(--tap) - 18px) / 2);
+  padding-block: max(0px, calc((var(--tap) - 18 * var(--text-unit)) / 2));
 }
 
 .field-hint .link-button {
@@ -918,7 +972,7 @@ button.record-card:not(:disabled):active {
   margin-left: 6px;
   padding: 4px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .inline-copy::before {
@@ -936,7 +990,7 @@ button.record-card:not(:disabled):active {
   min-height: var(--tap);
   padding: 12px 0;
   color: var(--accent);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -947,7 +1001,7 @@ button.record-card:not(:disabled):active {
   border-top: 1px solid var(--border);
   padding-top: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .empty {

@@ -5949,3 +5949,174 @@ test.describe("standalone native controls (#950)", () => {
     expect(card.during).toBe(card.before);
   });
 });
+
+// #621: the shell's text follows the phone's text-size setting. iOS gives the
+// page's root its body size (`font: -apple-system-body`), which no browser
+// here understands, so these tests set the root's size as iOS would: 1.35x is
+// its largest standard size (23px against 17px) and 2x is WCAG 1.4.4's 200%.
+// Android enlarges the text itself, which no test can switch on: the runs
+// tagged @android check Android's styling under the same root sizes.
+test.describe("text follows the phone's text-size setting (#621)", () => {
+  const setTextScale = async (page: ShellPage, scale: number) => {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      // Two frames, for the room under the page to follow the taller tab bar.
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, 16 * scale);
+  };
+  const fontSize = (page: ShellPage, selector: string) =>
+    page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+
+  // What is cut off, pushed off the side of the screen or covered by the tab bar.
+  const layoutProblems = (page: ShellPage) =>
+    page.evaluate(() => {
+      const problems: string[] = [];
+      const name = (el: Element) => `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 30)}"`;
+      const width = document.documentElement.clientWidth;
+      if (document.documentElement.scrollWidth > width) problems.push("the page scrolls sideways");
+      const screen = document.querySelector("#standalone-screen")!;
+      for (const el of screen.querySelectorAll<HTMLElement>("*")) {
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(el).visibility === "hidden") continue;
+        // A row of chips or actions scrolls sideways by design.
+        const scroller = el.closest<HTMLElement>(".chips, .actions:not(.actions-wrap)");
+        if (!(scroller && scroller !== el) && (box.left < -0.5 || box.right > width + 0.5)) problems.push(`off screen: ${name(el)}`);
+        // A file's name is cut short with an ellipsis on purpose, and a field scrolls its own value.
+        if (el.matches(".file-picker-name, .sr-only, input, select, textarea") || el === scroller) continue;
+        const style = getComputedStyle(el);
+        if (style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1) problems.push(`cut off: ${name(el)}`);
+        if (style.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1) problems.push(`cut off: ${name(el)}`);
+      }
+      // The header's Back and title sit side by side.
+      const [back, title] = [document.querySelector("#back-button")!.getBoundingClientRect(), document.querySelector("#view-title")!.getBoundingClientRect()];
+      if (back.width && title.left < back.right - 0.5) problems.push("the title runs under Back");
+      // The end of the page clears the tab bar.
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const rows = document.querySelectorAll("#mobile-view > *");
+      const barTop = document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+      if (rows[rows.length - 1].getBoundingClientRect().bottom > barTop) problems.push("the tab bar covers the end of the page");
+      window.scrollTo(0, 0);
+      return problems;
+    });
+
+  for (const [width, scale] of [[393, 1.35], [393, 2], [360, 2]] as const) {
+    test(`text is ${scale}x bigger at ${width}px, and nothing is cut off or covered`, { tag: "@android" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      const nav = page.locator(".bottom-nav");
+      await setTextScale(page, scale);
+      const check = async (screen: string) => {
+        expect(await layoutProblems(page), screen).toEqual([]);
+        expect(await tooSmallHitAreas(page), screen).toEqual([]);
+      };
+
+      await expect(page.locator("#view-title")).toHaveText("Dashboard");
+      expect(await fontSize(page, "#view-title")).toBeCloseTo(20 * scale, 1);
+      expect(await fontSize(page, ".card-meta")).toBeCloseTo(12 * scale, 1);
+      // A tab's label grows to 14px and no further, so the five names fit.
+      expect(await fontSize(page, ".nav-item")).toBe(14);
+      await check("Dashboard");
+
+      await nav.getByRole("button", { name: "Contracts" }).click();
+      expect(await fontSize(page, ".chip")).toBeCloseTo(13 * scale, 1);
+      await check("Contracts");
+      await page.getByRole("button", { name: /Broadband Plan/ }).click();
+      await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+      expect(await fontSize(page, ".detail-label")).toBeCloseTo(12 * scale, 1);
+      await check("Contract");
+      await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.locator("#mobile-view form")).toBeVisible();
+      expect(await fontSize(page, "#mobile-view input")).toBeCloseTo(16 * scale, 1);
+      expect(await fontSize(page, "#mobile-view label")).toBeCloseTo(13 * scale, 1);
+      await check("Edit contract");
+
+      await nav.getByRole("button", { name: "More" }).click();
+      await expect(page.locator("#view-title")).toHaveText("More");
+      await check("More");
+      await page.locator('#mobile-view button[data-nav="calendar"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Upcoming");
+      await check("Upcoming");
+      await page.locator("#back-button").click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Settings");
+      await check("Settings");
+    });
+  }
+
+  test("text stops growing at twice its normal size", async ({ page }) => {
+    await setTextScale(page, 3.12);
+    expect(await fontSize(page, "#view-title")).toBe(40);
+    expect(await fontSize(page, ".card-meta")).toBe(24);
+  });
+
+  test("the first screens grow with the text too", async ({ page }) => {
+    await page.goto(shellUrl);
+    await setTextScale(page, 2);
+    expect(await fontSize(page, "#mode-screen h1")).toBeCloseTo(44, 1);
+    expect(await fontSize(page, "#mode-screen .hint")).toBeCloseTo(28, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await page.getByRole("button", { name: "Connect to my server" }).click();
+    expect(await fontSize(page, "#server-url")).toBeCloseTo(32, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+
+  // Every visible element's text size and box, on the screens a person sees first.
+  const everySize = async (page: ShellPage) => {
+    const sizes: Record<string, string[]> = {};
+    const read = async (screen: string) => {
+      sizes[screen] = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("body *")]
+          .filter((el) => el.getBoundingClientRect().height > 0)
+          .map((el) => {
+            const box = el.getBoundingClientRect();
+            return `${el.tagName} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+          }),
+      );
+    };
+    const nav = page.locator(".bottom-nav");
+    await nav.getByRole("button", { name: "Dashboard" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await read("Dashboard");
+    await nav.getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+    await read("Contract");
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.locator("#view-title")).toHaveText("More");
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await expect(page.locator("#view-title")).toHaveText("Settings");
+    await read("Settings");
+    return sizes;
+  };
+
+  test("with iOS's default text size, every size is the one in the stylesheet", async ({ page }) => {
+    const plain = await everySize(page);
+    expect(plain.Dashboard.length).toBeGreaterThan(30);
+    expect(await fontSize(page, "#view-title")).toBe(20);
+    expect(await fontSize(page, ".nav-item")).toBe(12);
+    expect(await fontSize(page, ".hero-card p, p.muted")).toBe(16);
+    // The root as iOS sets it at its default: 17px, and a unit of a 17th.
+    await page.addStyleTag({ content: "html { font-size: 17px; --text-unit: min(calc(1rem / 17), 2px); }" });
+    expect(await everySize(page)).toEqual(plain);
+  });
+
+  for (const width of [320, 360]) {
+    test(`Quick add stays three equal buttons to a row at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const boxes = await page.locator(".grid-3 > button").evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect()).map((box) => ({ top: box.top, width: box.width })));
+      expect(boxes.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(boxes.map((box) => box.width.toFixed(1))).size).toBe(1);
+      const rows = [...new Set(boxes.map((box) => box.top))];
+      expect(rows.length).toBe(Math.ceil(boxes.length / 3));
+      expect(boxes.filter((box) => box.top === rows[0])).toHaveLength(3);
+    });
+  }
+
+  test("a field's text stays at 16px with small text, so iOS doesn't zoom in on it", async ({ page }) => {
+    await setTextScale(page, 14 / 17);
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+    expect(await fontSize(page, "#mobile-view input")).toBe(16);
+    expect(await fontSize(page, "#mobile-view label")).toBeLessThan(13);
+  });
+});
