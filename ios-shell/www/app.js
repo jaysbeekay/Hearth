@@ -3735,8 +3735,10 @@ function calendarEvents() {
       addEntries("rentalAgreements", row, { open: { type: "properties", id: property.id }, title: recordTitle("properties", property) });
     }
   }
-  for (const row of cache.tripSegments) {
-    add(row.start_date, typeLabel(row.type), recordTitle("tripSegments", row), "tripSegments", row.id, { lastDate: row.end_date || row.start_date });
+  if (moduleEnabled("trips")) {
+    for (const row of cache.tripSegments) {
+      add(row.start_date, typeLabel(row.type), recordTitle("tripSegments", row), "tripSegments", row.id, { lastDate: row.end_date || row.start_date });
+    }
   }
   // Deterministic order: by the day it sorts on, then real start, label, title, id.
   return events.sort((a, b) =>
@@ -6778,7 +6780,7 @@ function contractOptions(selected) {
 }
 
 // Mirrors src/components/ProductForm.tsx's #239 fix: the property picker is
-// only useful once a property exists and the Home module is on — otherwise
+// only useful once a property exists and the Home module is on. Otherwise
 // show a hint instead of silently hiding the field with no explanation.
 function propertyPickerOrHint(propertyId) {
   if (!moduleEnabled("properties")) {
@@ -7695,7 +7697,10 @@ function trashDaysLeft(doc) {
 }
 
 function renderTrash(trashed) {
-  const docs = [...trashed].sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
+  // #1035: a hidden module's Documents aren't listed, as in filteredDocuments.
+  const docs = trashed
+    .filter((doc) => recordTypeEnabled(recordTypeForOwnerType(doc.owner_type)))
+    .sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
   return `
     <section>
       <p class="muted">Deleted documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>
