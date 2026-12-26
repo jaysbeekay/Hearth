@@ -192,7 +192,8 @@ describe("scan review", () => {
   it("a create can hold the Item for review, and the review panel reads the Warranty's end date", async () => {
     const id = await held();
     expect(await load(id)).toMatchObject({ extractionPending: true, extractionConfirmedAt: null });
-    expect(await getPendingExtractionReview("ITEM", id)).toMatchObject([
+    const pending = await getPendingExtractionReview("ITEM", id);
+    expect(pending.sort((a, b) => a.fieldName.localeCompare(b.fieldName))).toMatchObject([
       { fieldName: "description", currentValue: "Fridge" },
       { fieldName: "warrantyEndDate", currentValue: "2027-06-30" },
     ]);
@@ -230,6 +231,28 @@ describe("scan review", () => {
     expect(await securityLog()).toEqual([]);
   });
 
+  it("a review loaded before someone else's edit is refused, and one loaded after it goes through", async () => {
+    const id = await held();
+    const loaded = (await load(id)).updatedAt;
+    await updateItemCommand(id, { notes: "x" }, actorId);
+    await expect(confirmItemExtractionCommand(id, {}, actorId, { baseUpdatedAt: loaded })).rejects.toThrow(StaleEditError);
+    expect(await db.prisma.extractionReviewField.count({ where: { reviewedAt: null } })).toBe(2);
+    await confirmItemExtractionCommand(id, {}, actorId, { baseUpdatedAt: (await load(id)).updatedAt });
+    expect(await load(id)).toMatchObject({ extractionPending: false, notes: "x" });
+  });
+
+  it("on an Item with no Warranty, a scanned end date can be confirmed blank but not set", async () => {
+    const { id } = await createItemCommand(fridge(), actorId, { extractionPending: true });
+    await scanned(id, "warrantyEndDate");
+    await expect(confirmItemExtractionCommand(id, { warrantyEndDate: END }, actorId)).rejects.toThrow("Add a warranty to set its details.");
+    expect(await load(id)).toMatchObject({ extractionPending: true, warranty: null });
+    expect(await db.prisma.extractionReviewField.count({ where: { reviewedAt: null } })).toBe(1);
+    expect(await securityLog()).toEqual([]);
+
+    await confirmItemExtractionCommand(id, { warrantyEndDate: null }, actorId);
+    expect(await load(id)).toMatchObject({ extractionPending: false, warranty: null });
+  });
+
   it("a form save held for review records its fields against the Item", async () => {
     const { id } = await createItemCommand(fridge(), actorId);
     const form = new FormData();
@@ -265,7 +288,9 @@ describe("Snooze", () => {
     expect(await active(id, "2027-01-01")).toBeNull();
 
     await unsnoozeItemWarrantyCommand(id);
-    expect((await load(id)).warranty).toMatchObject({ snoozedUntil: null, snoozedFor: null, snoozedById: null });
+    const cleared = await load(id);
+    expect(cleared.warranty).toMatchObject({ snoozedUntil: null, snoozedFor: null, snoozedById: null });
+    expect(cleared).toMatchObject({ updatedAt: before.updatedAt, updatedById: before.updatedById });
   });
 
   it("a Snooze carried over from a Product keeps running, and moving the end date ends it", async () => {
@@ -281,8 +306,11 @@ describe("Snooze", () => {
     const { id } = await create();
     await expect(snoozeItemWarrantyCommand(id, TODAY, TODAY, actorId)).rejects.toThrow("Choose a day after today.");
     await expect(snoozeItemWarrantyCommand(id, "2028-01-02", TODAY, actorId)).rejects.toThrow("A snooze can run for a year at most");
+    // 366 days is the longest allowed.
+    await snoozeItemWarrantyCommand(id, "2028-01-01", TODAY, actorId);
+    await unsnoozeItemWarrantyCommand(id);
     const bare = await createItemCommand(fridge(), actorId);
-    await expect(snoozeItemWarrantyCommand(bare.id, "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);
+    await expect(snoozeItemWarrantyCommand(bare.id, "2027-01-08", TODAY, actorId)).rejects.toThrow("This item has no warranty to snooze.");
     await expect(snoozeItemWarrantyCommand("nope", "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);
     await deleteItemCommand(id);
     await expect(snoozeItemWarrantyCommand(id, "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);

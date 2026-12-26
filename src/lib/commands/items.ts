@@ -198,7 +198,7 @@ async function writeWarrantySnooze(id: string, data: (key: string) => WarrantySn
   await prisma.$transaction(async (tx) => {
     const item = await findItem(id, tx);
     if (item.deletedAt) throw new RecordNotFoundError("Item");
-    if (!item.warranty) throw new RecordNotFoundError("Warranty");
+    if (!item.warranty) throw new RecordValidationError("This item has no warranty to snooze.");
     const key = snoozeKey({ kind: "warranty", warrantyEndDate: item.warranty.endDate });
     await tx.warranty.update({ where: { itemId: id }, data: data(key) });
   });
