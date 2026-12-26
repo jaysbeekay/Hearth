@@ -21,8 +21,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   get a new event for them, `contract.cost_review`, with the review's day as
   `costReviewOn` (see README). The MCP and Assistant tools list a review in
   `whats_due` and in a contract's `due` entries, and contracts carry
-  `lastCostReviewAt`. The phone app's own (standalone) mode doesn't have
-  Cost reviews yet.
+  `lastCostReviewAt`. The phone app's own (standalone) mode has them too:
+  the same rule, **Still needed** with an Undo on the toast (the contract
+  shows when it was last reviewed, and by whom once the phone's profile has
+  a name), **Mark as cancelled**, phone reminders, and the interval under Reminders → Cost
+  reviews, which is kept in backups. There, the first review of a contract
+  already on the phone is six months after the app is updated.
 
 - **Billing frequency in the review panel and Quick check** (#958). A billing
   frequency read by a scan is now listed with the other scanned fields when a

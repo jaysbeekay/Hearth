@@ -58,6 +58,11 @@ const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
 const DEFAULT_REMINDER_DAYS_KEY = "hearth.mobile.defaultReminderDays";
+// #243 - Cost reviews: "off" or the months between them, and the day they were switched on.
+const COST_REVIEW_MONTHS_KEY = "hearth.mobile.costReviewMonths";
+const COST_REVIEW_SINCE_KEY = "hearth.mobile.costReviewSince";
+const DEFAULT_COST_REVIEW_MONTHS = 6;
+const COST_REVIEW_CHOICES = [3, 6, 12, 24];
 const RETRY_DEBOUNCE_MS = 5000;
 const APP_LOCK_AFTER_MS = 60 * 1000;
 const CLEARTEXT_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
@@ -87,18 +92,20 @@ const LEGACY_BACKUP_NOTICE_KEY = "hearth.mobile.legacyBackupNoticeDismissed";
 const REMINDER_CHANNEL_ID = "hearth-standalone-reminders";
 const REMINDER_HOUR = 9;
 // Bump with every ensureStandaloneSchema change; backups record it too.
-const STANDALONE_SCHEMA_VERSION = 12;
+const STANDALONE_SCHEMA_VERSION = 13;
 const MAX_IMPORTED_TRADES = 5000;
 const LAST_BACKUP_KEY = "hearth.mobile.lastBackupAt";
 const BACKUP_NUDGE_DAYS = 30;
 // Preferences that travel with a backup. Backup bookkeeping does not.
 // The household's default Reminder thresholds (#536) travel with a backup
 // too; an unreadable value falls back to 30,14,7,1 when it's loaded.
-const BACKUP_PREFERENCE_KEYS = [STANDALONE_MODULES_KEY, LOCAL_REMINDERS_KEY, DEFAULT_REMINDER_DAYS_KEY];
+const BACKUP_PREFERENCE_KEYS = [STANDALONE_MODULES_KEY, LOCAL_REMINDERS_KEY, DEFAULT_REMINDER_DAYS_KEY, COST_REVIEW_MONTHS_KEY, COST_REVIEW_SINCE_KEY];
 const BACKUP_PREFERENCE_LABELS = {
   [STANDALONE_MODULES_KEY]: "which modules are turned on",
   [LOCAL_REMINDERS_KEY]: "phone reminders on or off",
   [DEFAULT_REMINDER_DAYS_KEY]: "default reminder thresholds",
+  [COST_REVIEW_MONTHS_KEY]: "how often costs are reviewed",
+  [COST_REVIEW_SINCE_KEY]: "when cost reviews were switched on",
 };
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -182,6 +189,8 @@ CREATE TABLE IF NOT EXISTS contracts (
   vehicle_id TEXT,
   snoozed_until TEXT,
   snoozed_for TEXT,
+  last_cost_review_at TEXT,
+  last_cost_review_by TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -512,6 +521,7 @@ const state = {
   // A restore journal this build can't read, with files still set aside.
   unreadableRestoreJournal: false,
   defaultReminderDays: null,
+  costReview: null,
   // What AppLock.getStatus() last said; null when it couldn't be read.
   appLock: null,
   enabledStandaloneModules: [...DEFAULT_STANDALONE_MODULE_KEYS],
@@ -528,7 +538,7 @@ let cache = emptyCache();
 
 const BACKUP_TABLES = [
   { key: "profile", table: "local_profile", columns: ["id", "display_name", "default_currency", "created_at", "updated_at", "version"] },
-  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
+  { key: "contracts", table: "contracts", columns: ["id", "title", "category", "provider", "contract_number", "start_date", "end_date", "renewal_type", "notice_period_days", "cost", "currency", "billing_frequency", "status", "contact_name", "contact_phone", "contact_email", "notes", "reminder_days_before", "is_tax_deductible", "extraction_pending", "extraction_confirmed_at", "property_id", "vehicle_id", "snoozed_until", "snoozed_for", "last_cost_review_at", "last_cost_review_by", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "contractTerms", table: "contract_terms", columns: ["id", "contract_id", "start_date", "end_date", "cost", "currency", "billing_frequency", "document_id", "created_at"] },
   { key: "products", table: "products", columns: ["id", "description", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "warranty_end_date", "price", "currency", "notes", "reminder_days_before", "extraction_pending", "extraction_confirmed_at", "property_id", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
   { key: "vehicles", table: "vehicles", columns: ["id", "label", "make", "model", "year", "colour", "license_plate", "vin", "rego_expiry", "insurance_expiry", "next_service_due", "reminder_days_before", "notes", "archived_at", "snoozed_until", "snoozed_for", "created_at", "updated_at", "deleted_at", "version"] },
@@ -912,6 +922,9 @@ async function ensureStandaloneSchema() {
     await ensureColumn(table, "snoozed_until", "TEXT");
     await ensureColumn(table, "snoozed_for", "TEXT");
   }
+  // #243 - the day a Contract's cost was last reviewed ("Still needed").
+  await ensureColumn("contracts", "last_cost_review_at", "TEXT");
+  await ensureColumn("contracts", "last_cost_review_by", "TEXT");
   await run("INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('standalone_schema_version', ?)", [String(STANDALONE_SCHEMA_VERSION)]);
 }
 
@@ -1057,6 +1070,7 @@ async function loadData() {
 
 async function loadReminderDeliveryState() {
   state.defaultReminderDays = normaliseDefaultReminderDays(await prefGet(DEFAULT_REMINDER_DAYS_KEY)) ?? DEFAULT_REMINDER_DAYS;
+  state.costReview = await loadCostReviewSetting();
   state.localRemindersEnabled = (await prefGet(LOCAL_REMINDERS_KEY)) === "true";
   if (!LocalNotifications || !state.localRemindersEnabled) {
     state.pendingNotificationCount = null;
@@ -1591,7 +1605,29 @@ function dueHouseholdDay(now, timeZone) {
 
 // What every Due question on this device is asked with.
 function dueContext() {
-  return { today: localTermToday(), defaultReminderDays: householdDefaultReminderDays() };
+  return { today: localTermToday(), defaultReminderDays: householdDefaultReminderDays(), costReview: state.costReview };
+}
+
+// #243 - the Cost review setting, as the web's getCostReviewSetting: every six
+// months unless changed, null when off. The first time it is read, today
+// becomes the day Cost reviews were switched on, so Contracts already on the
+// phone aren't all Overdue at once.
+async function loadCostReviewSetting() {
+  const stored = await prefGet(COST_REVIEW_MONTHS_KEY);
+  if (stored === "off") return null;
+  const months = Number(stored);
+  let since = dueDay(await prefGet(COST_REVIEW_SINCE_KEY));
+  if (!since) {
+    since = localTermToday();
+    // Not worth failing to open over: it is stored again on the next read.
+    await prefSet(COST_REVIEW_SINCE_KEY, since).catch((error) => console.warn("Cost review start not saved:", error?.message));
+  }
+  return {
+    intervalMonths: Number.isInteger(months) && months >= 1 && months <= MAX_COST_REVIEW_MONTHS ? months : DEFAULT_COST_REVIEW_MONTHS,
+    since,
+    // Days here are the phone's own, so the day a Contract was added is too.
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
 }
 
 // The household default Reminder thresholds (#536): the device's setting,
@@ -1668,6 +1704,7 @@ const DUE_VERBS = {
   insuranceDue: "Insurance due",
   serviceDue: "Service due",
   leaseEnds: "Lease ends",
+  costReview: "Cost review",
   ended: "Ended",
   lapsed: "Lapsed",
 };
@@ -1683,6 +1720,8 @@ function dueLabelText(label) {
       return `Insurance expired ${ago(label.days)}`;
     case "serviceOverdue":
       return `Service overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
+    case "costReviewOverdue":
+      return `Cost review overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
     case "needsNewEndDate":
       return "Needs new end date";
     case "leaseEnded":
@@ -1737,7 +1776,63 @@ function dueUpcoming(field, date, daysLeft, window, key, today) {
   return dueEntry(field, date, daysLeft, daysLeft <= window ? "due-soon" : "later", { key, date, today });
 }
 
+// #243 - Cost review (ADR 0005), hand-ported from src/lib/duePolicy.ts.
+// tests/fixtures/cost-review-cases.json pins both copies.
+const MAX_COST_REVIEW_MONTHS = 120;
+
+function dueAddMonths(day, months) {
+  const [y, m, d] = day.split("-").map(Number);
+  const index = y * 12 + (m - 1) + months;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
+}
+
+// The day a Contract was added. `createdAt` is a moment, so its day is the
+// one it falls on in the Cost review setting's zone (UTC when it has none).
+function dueAddedDay(createdAt, timeZone) {
+  if (createdAt instanceof Date) return dueDayOf(createdAt.getTime()) && dueHouseholdDay(createdAt, timeZone ?? "UTC");
+  return typeof createdAt === "string" && DUE_TIMESTAMP_PATTERN.test(createdAt) ? dueAddedDay(new Date(createdAt), timeZone) : dueDay(createdAt);
+}
+
+function dueNoticeDeadline(record) {
+  const end = dueDay(record.endDate);
+  return end && dueNoticeApplies(record) ? dueAddDays(end, -record.noticePeriodDays) : null;
+}
+
+// The day a Contract's Cost review falls on, or null when it has none: Cost
+// reviews are on and it is not Cancelled, auto-renews, has a cost and has no
+// notice deadline. The household's interval after its last Cost review; never
+// reviewed, after its start date (else the day it was added) or the day Cost
+// reviews were switched on, whichever is later.
+function costReviewDay(record, ctx) {
+  const setting = ctx.costReview;
+  if (!setting || !Number.isInteger(setting.intervalMonths)) return null;
+  if (setting.intervalMonths < 1 || setting.intervalMonths > MAX_COST_REVIEW_MONTHS) return null;
+  if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return null;
+  if (typeof record.cost !== "number" || !(record.cost > 0)) return null;
+  if (dueNoticeDeadline(record)) return null;
+  const reviewed = dueDay(record.lastCostReviewAt);
+  if (reviewed) return dueAddMonths(reviewed, setting.intervalMonths);
+  const started = dueDay(record.startDate) ?? dueAddedDay(record.createdAt, setting.timeZone);
+  const from = [started, dueDay(setting.since)].filter((day) => day != null).sort().at(-1);
+  return from ? dueAddMonths(from, setting.intervalMonths) : null;
+}
+
 function dueContractEntries(record, ctx) {
+  const entries = dueContractDateEntries(record, ctx);
+  const review = costReviewDay(record, ctx);
+  if (!review) return entries;
+  const daysLeft = dueDaysBetween(ctx.today, review);
+  // Once its day passes it is Overdue until someone answers it.
+  if (daysLeft < 0) return [...entries, dueEntry("costReview", review, daysLeft, "overdue", { key: "costReviewOverdue", days: -daysLeft })];
+  return [...entries, dueUpcoming("costReview", review, daysLeft, dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays), "costReview", ctx.today)];
+}
+
+// The notice deadline or the end date: only ever one of them.
+function dueContractDateEntries(record, ctx) {
   if (record.status === "CANCELLED") return [];
   const end = dueDay(record.endDate);
   if (!end) return [];
@@ -1863,7 +1958,12 @@ const SNOOZE_PRESETS = [
 // The dates a Snooze is set against: change any of them and the Snooze ends.
 function snoozeKey(record) {
   const day = (value) => dueDay(value) ?? "";
-  if (record.kind === "contract") return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}`;
+  if (record.kind === "contract") {
+    // #243 - a Still needed answer ends the Snooze too. Only added once there
+    // is one, so a Snooze set before then keeps its key.
+    const reviewed = day(record.lastCostReviewAt);
+    return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}${reviewed && `:${reviewed}`}`;
+  }
   if (record.kind === "warranty") return `warranty:${day(record.warrantyEndDate)}`;
   return `vehicle:${day(record.regoExpiry)}:${day(record.insuranceExpiry)}:${day(record.nextServiceDue)}`;
 }
@@ -1903,6 +2003,10 @@ function contractDueRecord(row) {
     status: row.status ?? "ACTIVE",
     reminderDaysBefore: row.reminder_days_before,
     extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    cost: row.cost == null || row.cost === "" ? null : Number(row.cost),
+    startDate: rowDueDate(row.start_date),
+    createdAt: row.created_at ?? null,
+    lastCostReviewAt: rowDueDate(row.last_cost_review_at),
     ...snoozeFields(row),
   };
 }
@@ -2090,6 +2194,8 @@ function attentionRowsFor(type, row) {
       meta: due.map((entry) => entry.label).join(" · "),
       daysLeft: due[0].daysLeft,
       canSnooze: SNOOZE_TYPES.includes(type),
+      // #243 - a Cost review is answered here: what it costs a year, and Still needed.
+      ...(groups.due.includes("costReview") ? { stillNeeded: true, meta: [due.map((entry) => entry.label).join(" · "), yearlyCostText(row)].filter(Boolean).join(" · ") } : {}),
     });
   }
   if (groups.housekeeping.includes("needs-new-end-date")) {
@@ -3277,7 +3383,7 @@ async function refreshDueSummary() {
   if (!dueSummaryReady || standaloneScreen.hidden) return;
   const today = localTermToday();
   const { contracts, products, vehicles, properties, rentalAgreements } = cache;
-  const input = JSON.stringify([today, householdDefaultReminderDays(), state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
+  const input = JSON.stringify([today, householdDefaultReminderDays(), state.costReview, state.enabledStandaloneModules, contracts, products, vehicles, properties, rentalAgreements]);
   if (input === dueSummaryInput) return;
   dueSummaryInput = input;
   const answers = {};
@@ -3568,6 +3674,7 @@ function renderCalendar() {
 const UPCOMING_LABELS = {
   noticeDeadline: "Notice deadline",
   endDate: "Contract ends",
+  costReview: "Cost review",
   warrantyEndDate: "Warranty ends",
   regoExpiry: "Registration expires",
   insuranceExpiry: "Insurance expires",
@@ -3694,6 +3801,14 @@ function renderReminders() {
         <div class="actions"><button type="submit" class="secondary">Save default</button></div>
       </form>
     </section>
+    <section class="card form-card">
+      <h2>Cost reviews</h2>
+      <p class="muted">Asks whether an auto-renewing contract with a cost is still needed. Contracts with a notice period are asked at their notice deadline instead.</p>
+      <form data-save-cost-review class="field-grid">
+        <label>Review recurring costs every<select name="costReviewMonths">${costReviewOptions()}</select></label>
+        <div class="actions"><button type="submit" class="secondary">Save cost reviews</button></div>
+      </form>
+    </section>
     <section class="list">
       ${targets.length === 0 ? empty("No reminder-capable records", "Add contracts, products, vehicles or tenancies with expiry dates to build this view.") : targets.map(renderReminderCard).join("")}
     </section>
@@ -3743,8 +3858,19 @@ function recordReminderTargets(type, row, kind, ctx = dueContext()) {
   const entries = dueEntries(record, ctx);
   if (entries.length === 0) return [reminderTarget(type, row, kind, null, dateField)];
   const remindable = dueReminderEntries(record, ctx);
-  const targets = entries.map((entry) => reminderTarget(type, row, kind, entry, dateField, remindable.some((candidate) => candidate.field === entry.field)));
-  return pauseWhileSnoozed(targets, activeSnoozeUntil(record, ctx));
+  const targets = entries.map((entry) =>
+    // #243 - a Cost review is its own target, about the review's own day.
+    reminderTarget(type, row, entry.field === "costReview" ? "Cost review" : kind, entry, entry.field === "costReview" ? entry.date : dateField, remindable.some((candidate) => candidate.field === entry.field)),
+  );
+  return pauseWhileSnoozed(entries.some((entry) => entry.field === "costReview") ? targets.map(endDateBesideCostReview) : targets, activeSnoozeUntil(record, ctx));
+}
+
+// #243 - beside a Cost review, an auto-renewing Contract's end date isn't
+// missing a notice period: the Cost review is what asks about it.
+function endDateBesideCostReview(target) {
+  if (!target.health.noNoticePeriod) return target;
+  const summary = `${target.entry.label}. No reminders for the end date: it renews automatically, and its cost review asks whether it's still needed.`;
+  return { ...target, health: { ...target.health, noNoticePeriod: false, tone: "neutral", summary } };
 }
 
 // #914 — a Snoozed record's Reminders wait until it's back.
@@ -3933,6 +4059,7 @@ function reminderFieldForKind(kind) {
   if (kind === "Insurance") return "insuranceExpiry";
   if (kind === "Service") return "nextServiceDue";
   if (kind === "Lease") return "leaseEnd";
+  if (kind === "Cost review") return "costReview";
   return "";
 }
 
@@ -4005,6 +4132,8 @@ function reminderNotificationPlans(target) {
             ? `Lease for ${title} ends ${readableDate(date)} (${threshold} days to go).`
             : field === "noticeDeadline"
               ? `Cancel by ${readableDate(date)} or it renews (${threshold} days to go).`
+            : field === "costReview"
+              ? `Up for a cost review on ${readableDate(date)} (${threshold} days to go). It renews automatically, so check that it's still needed.`
               : `${target.kind} is due ${readableDate(date)} (${threshold} days to go).`,
         schedule: { at },
         // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
@@ -5378,7 +5507,21 @@ function renderAttentionCard(item) {
       <p class="card-meta">${escapeHtml(item.attention.meta)}</p>
     </button>
   `;
-  return item.attention.canSnooze ? `<div class="attention-item">${card}${snoozeButton(item.type, item.row)}</div>` : card;
+  if (!item.attention.canSnooze) return card;
+  return `<div class="attention-item">${card}${item.attention.stillNeeded ? stillNeededButton(item.row) : ""}${snoozeButton(item.type, item.row)}</div>`;
+}
+
+// #243 - answers a Contract's Cost review with "yes, keep paying for it".
+function stillNeededButton(row) {
+  return `<button type="button" class="secondary" data-still-needed="${escapeAttr(row.id)}" aria-label="Still needed: ${escapeAttr(recordTitle("contracts", row))}">Still needed</button>`;
+}
+
+// What a Contract costs a year, as the web's yearlyCostText: "$240.00 a year",
+// or the cost as entered with no billing frequency or a one-off.
+function yearlyCostText(row) {
+  if (row.cost == null || row.cost === "") return "";
+  const monthly = monthlyEquivalent(Number(row.cost), row.billing_frequency);
+  return monthly > 0 ? `${money(monthly * 12, row.currency)} a year` : money(row.cost, row.currency);
 }
 
 function snoozeButton(type, row) {
@@ -5601,6 +5744,7 @@ function renderDetail() {
       <div class="actions">
         <button class="secondary" data-form-type="${escapeAttr(type)}" data-id="${escapeAttr(id)}">Edit</button>
         ${type === "contracts" && canRenewContract(row) ? `<button class="secondary" data-form-type="contractRenewal" data-id="${escapeAttr(id)}">Renew</button>` : ""}
+        ${attentionRowsFor(type, row).some((attention) => attention.stillNeeded) ? `${stillNeededButton(row)}<button class="secondary" data-cancel-contract="${escapeAttr(id)}">Mark as cancelled</button>` : ""}
         ${attentionRowsFor(type, row).some((attention) => attention.canSnooze) ? snoozeButton(type, row) : ""}
         ${canArchive(type) ? `<button class="secondary" data-archive-record="${escapeAttr(type)}" data-archived="${isArchived(row) ? "0" : "1"}" data-id="${escapeAttr(id)}">${isArchived(row) ? "Restore" : "Archive"}</button>` : ""}
         <button class="secondary danger" data-delete-record="${escapeAttr(type)}" data-id="${escapeAttr(id)}">Delete</button>
@@ -5721,6 +5865,7 @@ function renderDetailRows(type, row) {
       ["Reminds you", thresholds],
       ["Cost", [costPerPeriod(money(row.cost, row.currency), row.billing_frequency), contractCostChangeText(row)].filter(Boolean).join(" · ") || null],
       ["Billing", valueLabel(BILLING_LABELS, row.billing_frequency)],
+      ["Cost review", row.last_cost_review_at ? `Last reviewed ${readableDate(row.last_cost_review_at)}${row.last_cost_review_by ? ` by ${row.last_cost_review_by}` : ""}` : null],
       ["Contact", [row.contact_name, row.contact_email, row.contact_phone].filter(Boolean).join(" · ")],
       ["Notes", row.notes],
     ],
@@ -7828,6 +7973,85 @@ async function toggleStandaloneModule(moduleKey) {
   await render();
 }
 
+function costReviewOptions() {
+  const current = state.costReview?.intervalMonths ?? null;
+  const months = [...new Set([...COST_REVIEW_CHOICES, ...(current ? [current] : [])])].sort((a, b) => a - b);
+  const option = (value, label) => `<option value="${value}"${String(current ?? "off") === String(value) ? " selected" : ""}>${label}</option>`;
+  return [option("off", "Off"), ...months.map((count) => option(count, `${count} months`))].join("");
+}
+
+// #243 - saves the Cost review setting, as the web's saveCostReviewSetting:
+// switching them on, or choosing a shorter interval, counts never-reviewed
+// Contracts from today.
+async function saveCostReviewSetting(form) {
+  const choice = String(fieldValue(form, "costReviewMonths") ?? "");
+  const months = Number(choice);
+  if (choice !== "off" && !(Number.isInteger(months) && months >= 1 && months <= MAX_COST_REVIEW_MONTHS)) {
+    throw new Error("Choose Off, or a whole number of months from 1 to 120.");
+  }
+  const before = state.costReview;
+  await prefSet(COST_REVIEW_MONTHS_KEY, choice);
+  if (choice !== "off" && (!before || months < before.intervalMonths)) await prefSet(COST_REVIEW_SINCE_KEY, localTermToday());
+  state.costReview = await loadCostReviewSetting();
+  await afterCostReviewChange(choice === "off" ? "Cost reviews switched off" : "Cost reviews saved");
+}
+
+// Reschedules device reminders after a Cost review write, then says `done`.
+async function afterCostReviewChange(done, action = null) {
+  let rescheduled = true;
+  if (state.localRemindersEnabled) {
+    await syncLocalReminders(false).catch((error) => {
+      rescheduled = false;
+      console.warn("Reminders not rescheduled:", error?.message);
+    });
+  }
+  showStandaloneStatus(rescheduled ? `${done}.` : `${done}, but reminders could not be rescheduled.`, rescheduled, action);
+  if (rescheduled) hapticSuccess();
+  await render();
+}
+
+// #243 - "Still needed": the Contract's next Cost review is the interval from
+// today. The toast offers Undo in case of a slip, which puts back the review
+// it had (or none).
+async function markContractStillNeeded(id) {
+  const [row] = await query("SELECT last_cost_review_at, last_cost_review_by, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  if (!row) throw new Error("That contract no longer exists.");
+  const before = { last_cost_review_at: row.last_cost_review_at ?? null, last_cost_review_by: row.last_cost_review_by ?? null, updated_at: row.updated_at, version: row.version };
+  const today = localTermToday();
+  // An edit here, unlike on the web: the newer version is what lets a Merge
+  // restore keep the answer.
+  await run("UPDATE contracts SET last_cost_review_at = ?, last_cost_review_by = ?, updated_at = ?, version = version + 1 WHERE id = ?", [today, costReviewer(), nowIso(), id]);
+  // Answered again on the same day: there is no earlier answer to go back to.
+  const undo = before.last_cost_review_at === today ? null : { run: () => undoContractStillNeeded(id, today, before) };
+  await afterCostReviewChange("Marked as still needed", undo);
+}
+
+// Who answered: the name on this phone's profile, once one has been set.
+function costReviewer() {
+  const name = String(cache.profile?.display_name ?? "").trim();
+  return name && name !== "Hearth standalone" ? name : null;
+}
+
+// Puts the Contract back as it was before the answer, version and all, so a
+// slip and its Undo don't count as two edits. Refused once anything else has
+// changed it.
+async function undoContractStillNeeded(id, answered, before) {
+  const [row] = await query("SELECT last_cost_review_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  if (!row || row.last_cost_review_at !== answered || Number(row.version) !== Number(before.version) + 1) throw new Error("That review can't be undone any more.");
+  await run("UPDATE contracts SET last_cost_review_at = ?, last_cost_review_by = ?, updated_at = ?, version = ? WHERE id = ?", [before.last_cost_review_at, before.last_cost_review_by, before.updated_at, before.version, id]);
+  await afterCostReviewChange("Cost review is due again");
+}
+
+// The other answer to a Cost review: the Contract is no longer needed.
+async function cancelContract(id) {
+  const row = getRecord("contracts", id);
+  if (!row) return;
+  const confirmed = await confirmAction({ title: `Mark "${recordTitle("contracts", row)}" as cancelled?`, message: "It stops reminding you and no longer counts toward spending.", confirmLabel: "Mark as cancelled" });
+  if (!confirmed) return;
+  await run("UPDATE contracts SET status = ?, updated_at = ?, version = version + 1 WHERE id = ?", ["CANCELLED", nowIso(), id]);
+  await afterCostReviewChange("Marked as cancelled");
+}
+
 // #536 — saves the household default Reminder thresholds and, with device
 // reminders on, reschedules them. Blank resets it to 30,14,7,1.
 async function saveDefaultReminderDays(form) {
@@ -8613,6 +8837,14 @@ mobileView.addEventListener("click", async (event) => {
     await confirmDetails(button.dataset.confirmDetails, button.dataset.id);
     return;
   }
+  if (button.dataset.stillNeeded) {
+    await markContractStillNeeded(button.dataset.stillNeeded).catch((error) => showStandaloneStatus(error.message || "Could not save."));
+    return;
+  }
+  if (button.dataset.cancelContract) {
+    await cancelContract(button.dataset.cancelContract).catch((error) => showStandaloneStatus(error.message || "Could not save."));
+    return;
+  }
   if (button.dataset.snoozeRecord) {
     openSnoozeForm(button.dataset.snoozeRecord, button.dataset.id);
     return;
@@ -8767,6 +8999,10 @@ mobileView.addEventListener("submit", async (event) => {
     }
     if (form.dataset.saveDefaultReminderDays !== undefined) {
       await saveDefaultReminderDays(form);
+      return;
+    }
+    if (form.dataset.saveCostReview !== undefined) {
+      await saveCostReviewSetting(form);
       return;
     }
     if (form.dataset.importInboxForm !== undefined) {

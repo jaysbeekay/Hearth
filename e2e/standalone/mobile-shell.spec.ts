@@ -503,7 +503,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
       const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?/.test(rowUpdate[2]))) {
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -513,6 +513,8 @@ test.beforeEach(async ({ page }, testInfo) => {
           columns.forEach((column, index) => {
             row[column] = values[index];
           });
+          // #243 - a Cost review answer's Undo checks the version it wrote.
+          if (/last_cost_review_at = \?, last_cost_review_by = \?, updated_at = \?, version = version \+ 1/.test(rowUpdate[2])) row.version = Number(row.version) + 1;
           if (row.deleted_at) rowsByTable[table] = rows.filter((candidate) => candidate !== row);
         }
       }
@@ -3348,7 +3350,8 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
     rows.contracts.push(
       { ...contract, id: "contract-2", title: "Gym Membership", renewal_type: "MANUAL_RENEWAL" },
       { ...contract, id: "contract-3", title: "Fixed Hire", renewal_type: "FIXED_TERM" },
-      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW" },
+      // No cost, so it has no Cost review to list either (#243).
+      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW", cost: null },
     );
     rows.products.push({ id: "product-2", description: "Old Kettle", warranty_end_date: "2099-09-01", currency: "AUD", reminder_days_before: "30,14,7,1", updated_at });
     rows.vehicles.push({ id: "vehicle-2", label: "Old Ute", rego_expiry: "2099-09-01", reminder_days_before: "30,14,7,1", updated_at });
@@ -3402,9 +3405,12 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   await expect(card("Due Insurance")).toHaveClass(/warning-card/);
   await expect(card("Cancelled Phone")).toHaveCount(0);
   for (const neutral of ["Renewing Music", "Short Window Plan", "Unreviewed Scan"]) {
-    await expect(card(neutral)).toContainText("In 10d");
-    await expect(card(neutral)).not.toHaveClass(/warning-card|danger-card/);
+    const ends = card(neutral).filter({ hasText: "Contract ends" });
+    await expect(ends).toContainText("In 10d");
+    await expect(ends).not.toHaveClass(/warning-card|danger-card/);
   }
+  // #243 - it auto-renews and has a cost, so its Cost review is listed too, six months on.
+  await expect(card("Renewing Music").filter({ hasText: "Cost review" })).toContainText("In 181d");
 
   // A segment starting in 3 days is a neutral date, not Due soon.
   const soon = card("Flight to Bali");
@@ -3641,11 +3647,11 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 // #386, #676 — the shell's hand-ported rules run the same case files as the
 // web's (tests/unit), so a rule changed on one side only fails one of the two
 // suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
-// function, called with (input, { today, defaultReminderDays }).
+// function, called with (input, { today, defaultReminderDays, costReview }).
 type RuleCases = {
   shell: string;
-  defaults: { now: string; timezone: string; defaultReminderDays: string };
-  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
+  defaults: { now: string; timezone: string; defaultReminderDays: string; costReview?: unknown };
+  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
@@ -3656,14 +3662,8 @@ const RUN_ELSEWHERE = [
   "currency-scan-cases.json",
   "billing-frequency-scan-cases.json",
 ];
-// #243 — the shell has no Cost review yet. Its port takes this file off the
-// list, and the test below fails if a Cost review reaches the shell first.
-const NOT_PORTED_YET = ["cost-review-cases.json"];
-test("the shell has no Cost review until its shared cases run here (#243)", async () => {
-  expect(readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8")).not.toMatch(/cost.?review/i);
-});
 for (const file of readdirSync(fixturesDir).filter(
-  (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name) && !NOT_PORTED_YET.includes(name),
+  (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name),
 )) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
@@ -3671,9 +3671,9 @@ for (const file of readdirSync(fixturesDir).filter(
     const results = await page.evaluate((input) => {
       const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
       return input.cases.map((c) => {
-        const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
+        const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
         const today = shell.dueHouseholdDay(new Date(now), timezone);
-        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays }) };
+        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays, costReview }) };
       });
     }, fixture);
     expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
@@ -5587,7 +5587,7 @@ test.describe("standalone Snooze (#914)", () => {
   test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
     const db = createClient({ url: ":memory:" });
     const schema = await page.evaluate("schema") as string;
-    const before = schema.replace(/^ {2}snoozed_(until|for) TEXT,\n/gm, "");
+    const before = schema.replace(/^ {2}(snoozed_(until|for)|last_cost_review_(at|by)) TEXT,\n/gm, "");
     expect(before.length).toBeLessThan(schema.length);
     await db.executeMultiple(before);
     await db.execute("INSERT INTO contracts (id, title, category, provider, end_date, created_at, updated_at) VALUES ('old', 'Old Plan', 'OTHER', 'Telco', '2099-06-20', 'x', 'x')");
@@ -5607,12 +5607,172 @@ test.describe("standalone Snooze (#914)", () => {
       })()`);
       return statements.filter((sql) => sql.startsWith("ALTER TABLE"));
     };
-    expect(await upgrade()).toEqual(
-      ["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
-    );
+    expect(await upgrade()).toEqual([
+      ...["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
+      // #243
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_at TEXT",
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_by TEXT",
+    ]);
     expect(await upgrade()).toEqual([]);
-    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null });
+    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for, last_cost_review_at FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null, last_cost_review_at: null });
     db.close();
+  });
+
+  // #243 - Cost review (ADR 0005), as on the web. Here because it shares the helpers above.
+  test.describe("Cost review (#243)", () => {
+    const stream = { id: "stream", title: "Streaming", category: "OTHER", provider: "Flix", status: "ACTIVE", renewal_type: "AUTO_RENEW", notice_period_days: null, end_date: null, start_date: "2098-01-01", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "14,7,1", extraction_pending: 0, last_cost_review_at: "2098-11-10", last_cost_review_by: "Alex", created_at: updated_at, updated_at, version: 3 };
+    const stillNeeded = (page: ShellPage, title = "Streaming") => page.getByRole("button", { name: `Still needed: ${title}`, exact: true });
+    const preference = (page: ShellPage, key: string) =>
+      page.evaluate((key) => (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get(key) ?? null, key);
+
+    test("Still needed answers it from the phone's own day, and Undo puts it back", { tag: "@android" }, async ({ page }) => {
+      // 08:00 on 10 June in Brisbane is still 9 June in UTC. Never reviewed and
+      // years old, Cloud Storage counts from today, the day Cost reviews came on.
+      const cloud = { ...stream, id: "cloud", title: "Cloud Storage", start_date: "2090-01-01", last_cost_review_at: null };
+      const local_profile = [{ id: "local", display_name: "Sam", default_currency: "AUD", version: 1 }];
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, cloud], local_profile });
+      await expect(view(page)).toContainText("Cost review overdue by 31 days · $240.00 a year");
+      await expect(view(page)).not.toContainText("Cloud Storage");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-10");
+      expect(await tooSmallHitAreas(page)).toEqual([]);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, last_cost_review_at: "2099-06-10", last_cost_review_by: "Sam", updated_at: "2099-06-09T22:00:00.000Z", version: 4 });
+
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("Cost review is due again.");
+      await expect(stillNeeded(page)).toBeVisible();
+      // Exactly as it was, so a slip and its Undo are not two edits.
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("Undo is refused once the Contract has changed, and a failed write says so", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await page.evaluate(() => {
+        const row = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable.contracts[0];
+        row.version = Number(row.version) + 1;
+      });
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("That review can't be undone any more.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10", last_cost_review_by: null, version: 5 });
+
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.evaluate(() => {
+        (window as unknown as { run: unknown }).run = async () => {
+          throw new Error("disk full");
+        };
+      });
+      await stillNeeded(page).click();
+      await expect(status(page)).toHaveText("disk full");
+      await expect(stillNeeded(page)).toBeVisible();
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("the Contract offers both answers, and Mark as cancelled ends its Cost reviews", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+      await page.getByRole("button", { name: /Streaming/ }).first().click();
+      await expect(view(page)).toContainText("Last reviewed 10 Nov 2098 by Alex");
+      await expect(stillNeeded(page)).toBeVisible();
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "Mark as cancelled" }).click();
+      await expect(status(page)).toHaveText("Marked as cancelled.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ status: "CANCELLED", last_cost_review_at: "2098-11-10" });
+    });
+
+    test("the setting switches Cost reviews off and on, and a shorter interval starts from today", async ({ page }) => {
+      const fresh = { ...stream, id: "fresh", title: "Music", start_date: "2099-01-01", last_cost_review_at: null };
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, fresh] });
+      await goTo(page, "reminders");
+      const every = page.getByLabel("Review recurring costs every");
+      await expect(every).toHaveValue("6");
+      await every.selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await expect(view(page)).not.toContainText("Cost review overdue");
+
+      // On again, three days later: never-reviewed Music counts from that day.
+      await page.clock.setFixedTime(new Date("2099-06-13T08:00:00+10:00"));
+      await page.getByLabel("Review recurring costs every").selectOption("3");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews saved.");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-13");
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("3");
+      // Reviewed in November, Streaming is Overdue at three months; Music is asked in September.
+      await expect(view(page)).toContainText("Due 10 Feb 2099. This date has passed.");
+      await expect(view(page)).toContainText("Due 13 Sep 2099");
+    });
+
+    test("it reminds on the phone, and Still needed moves the reminders on", async ({ page }) => {
+      await open(page, "2099-06-06T08:00:00+10:00", { contracts: [{ ...stream, last_cost_review_at: "2098-12-20" }] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+      const bodies = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string }[] } }).__hearthStandaloneTest.scheduledNotifications.map((n) => n.body));
+      expect(bodies).toContain("Up for a cost review on 20 Jun 2099 (14 days to go). It renews automatically, so check that it's still needed.");
+
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-11-22", "2099-11-29", "2099-12-05"]);
+    });
+
+    test("an answer whose reminders can't be rescheduled says so, and is still saved", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).not.toBeNull();
+      await page.evaluate(() => {
+        (window as unknown as { syncLocalReminders: unknown }).syncLocalReminders = async () => {
+          throw new Error("no permission");
+        };
+      });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed, but reminders could not be rescheduled.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10" });
+    });
+
+    test("a stored setting that can't be read falls back to six months from today", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      const read = (months: string, since: string) =>
+        page.evaluate(async ([months, since]) => {
+          const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+          preferences.set("hearth.mobile.costReviewMonths", months);
+          preferences.set("hearth.mobile.costReviewSince", since);
+          return (window as unknown as { loadCostReviewSetting: () => Promise<{ intervalMonths: number; since: string } | null> }).loadCostReviewSetting();
+        }, [months, since]);
+      for (const months of ["abc", "0", "121", "1.5"]) expect(await read(months, "2099-01-01")).toMatchObject({ intervalMonths: 6, since: "2099-01-01" });
+      expect(await read("12", "2099-02-31")).toMatchObject({ intervalMonths: 12, since: "2099-06-10" });
+      expect(await read("off", "2099-01-01")).toBeNull();
+    });
+
+    test("a backup brings the last Cost review and the setting back", async ({ page }) => {
+      await open(page, "2099-06-10T09:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByLabel("Review recurring costs every").selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await openBackupSettings(page);
+      const { text } = await exportBackup(page);
+      await page.evaluate(() => {
+        const harness = (window as unknown as { __hearthStandaloneTest: SnoozeHarness & { preferences: Map<string, string> } }).__hearthStandaloneTest;
+        harness.rowsByTable.contracts = [];
+        harness.preferences.delete("hearth.mobile.costReviewMonths");
+      });
+      await restoreFile(page, text, { password: "correct horse battery" });
+      await expect.poll(() => stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2098-11-10" });
+      // Still off, not back on at the default.
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("off");
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await expect(stillNeeded(page)).toHaveCount(0);
+    });
   });
 });
 
