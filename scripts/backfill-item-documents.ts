@@ -20,6 +20,7 @@ async function main() {
   let copied = 0;
   let versionLinks = 0;
   let removedStale = 0;
+  const missingFiles: string[] = [];
   const seen = new Set<string>();
 
   async function copyDocument(sourceKind: "PRODUCT" | "INVENTORY_ITEM", ownerId: string, itemId: string, doc: {
@@ -35,7 +36,12 @@ async function main() {
     const storedName = `${sourceKind.toLowerCase()}-${doc.id}-${path.basename(doc.storedName)}`;
     const target = path.join(targetDir, storedName);
     await mkdir(targetDir, { recursive: true });
-    try {
+    // A legacy Document whose file is already gone still gets its staged
+    // row, as it has a legacy row: one lost file mustn't stop the rest. It
+    // is reported here and by the verifier.
+    if (!(await stat(source).catch(() => null))) {
+      missingFiles.push(`${sourceKind}/${doc.id}`);
+    } else try {
       await copyFile(source, target, constants.COPYFILE_EXCL);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -95,7 +101,7 @@ async function main() {
       const predecessor = bySource.get(`INVENTORY_ITEM:${doc.supersedesId}`);
       if (id && predecessor) { await prisma.itemDocument.update({ where: { id }, data: { supersedesId: predecessor } }); versionLinks++; }
     }
-    console.log(JSON.stringify({ copiedDocuments: copied, restoredVersionLinks: versionLinks, removedStaleDocuments: removedStale, note: "Legacy rows and files remain until the Item cutover." }, null, 2));
+    console.log(JSON.stringify({ copiedDocuments: copied, restoredVersionLinks: versionLinks, removedStaleDocuments: removedStale, missingLegacyFiles: missingFiles, note: "Legacy rows and files remain until the Item cutover." }, null, 2));
   } finally {
     await prisma.$disconnect();
   }

@@ -64,6 +64,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it and when, and the migration check fails if any of them is missing.
   The step that hands a warranty's reminder history to its Item at the
   switch-over is built and tested, ready for the Items reminders to use.
+  Rerunning the migration's backfill now repairs a staged copy that fell
+  behind (a failed cleanup after a permanent delete, a lost file copy), and
+  a document whose file was already missing no longer stops it: it is
+  listed instead.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when

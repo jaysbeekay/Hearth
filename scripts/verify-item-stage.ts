@@ -25,6 +25,9 @@ async function main() {
   }
   const prisma = new PrismaClient({ adapter: new PrismaLibSql({ url: `file:${databasePath}` }) });
   const problems: string[] = [];
+  // Legacy Documents whose own file is gone: lost before the migration, so
+  // reported for the operator but not a difference between stage and source.
+  const missingLegacyFiles: string[] = [];
   try {
     const [products, inventory, items, warranties, links, stagedDocs, productDocs, inventoryDocs] = await Promise.all([
       prisma.product.findMany({ include: { warrantyForItems: true } }), prisma.inventoryItem.findMany(),
@@ -136,13 +139,14 @@ async function main() {
       if (stage.supersedesId !== (predecessor?.id ?? null)) problems.push(`${kind} Document ${doc.id} version link differs`);
       const source = path.join(uploadsPath, kind === "PRODUCT" ? "products" : "inventory-items", path.basename(ownerId), path.basename(doc.storedName));
       const target = path.join(uploadsPath, "items", path.basename(stage.itemId), path.basename(stage.storedName));
+      if (!(await stat(source).catch(() => null))) { missingLegacyFiles.push(`${kind}/${doc.id}`); return; }
       try {
         if ((await digest(source)) !== (await digest(target))) problems.push(`${kind} Document ${doc.id} file bytes differ`);
       } catch (error) { problems.push(`${kind} Document ${doc.id} file cannot be read: ${(error as Error).message}`); }
     }
     for (const doc of productDocs) await verifyDocument("PRODUCT", doc);
     for (const doc of inventoryDocs) await verifyDocument("INVENTORY_ITEM", doc);
-    console.log(JSON.stringify({ ready: problems.length === 0, expected: { items: expectedItemCount, warranties: products.length, links: inventory.length, documents: productDocs.length + inventoryDocs.length }, actual: { items: items.length, warranties: warranties.length, links: links.length, documents: stagedDocs.length }, problems }, null, 2));
+    console.log(JSON.stringify({ ready: problems.length === 0, expected: { items: expectedItemCount, warranties: products.length, links: inventory.length, documents: productDocs.length + inventoryDocs.length }, actual: { items: items.length, warranties: warranties.length, links: links.length, documents: stagedDocs.length }, missingLegacyFiles, problems }, null, 2));
     if (problems.length) process.exitCode = 1;
   } finally { await prisma.$disconnect(); }
 }
