@@ -30,7 +30,10 @@ export function PhoneTextSize() {
     };
     const apply = () => {
       const scale = phoneTextScale(parseFloat(getComputedStyle(probe).fontSize));
-      if (scale === 1) return clear();
+      if (scale === 1) {
+        clear();
+        return;
+      }
       root.style.fontSize = `${16 * scale}px`;
       root.style.setProperty("--spacing", "4px");
       // For the text-scaled: styles in globals.css.
