@@ -390,6 +390,10 @@ model Contract {
   lastCostReviewAt   DateTime?
   lastCostReviewById String?
   lastCostReviewBy   User?     @relation("ContractCostReviewedBy", fields: [lastCostReviewById], references: [id], onDelete: SetNull)
+  // What the two above were before the latest Still needed answer, for its
+  // Undo. The id is only ever copied back, after checking the user still exists.
+  costReviewBeforeAt   DateTime?
+  costReviewBeforeById String?
 
   propertyId String?
   property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)

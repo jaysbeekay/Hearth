@@ -33,6 +33,7 @@ import {
   deleteContractCommand,
   restoreContractCommand,
   permanentlyDeleteContractCommand,
+  undoContractStillNeededCommand,
 } from "@/lib/commands/contracts";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
@@ -412,16 +413,29 @@ export async function permanentlyDeleteContract(contractId: string): Promise<Act
 
 // #243 — answers a Contract's Cost review: it is still needed, so the next
 // one is an interval on. Open to every member who can edit records.
-export async function markContractStillNeeded(contractId: string): Promise<ActionState> {
+export async function markContractStillNeeded(contractId: string): Promise<ActionState & { canUndo?: boolean }> {
   const user = await requireUser();
   // A bound server action's arguments can still be tampered with.
   if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
   try {
-    await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    const canUndo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    return { success: "Marked as still needed.", canUndo };
   } catch (error) {
     return commandError(error);
   }
-  return { success: "Marked as still needed." };
+}
+
+/** The toast's Undo for Still needed: the member's own answer of today, taken back. */
+export async function undoContractStillNeeded(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  // A bound server action's arguments can still be tampered with.
+  if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
+  try {
+    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Cost review is due again." };
 }
 
 export async function setContractStatus(

@@ -19,7 +19,7 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
-import { costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
+import { calendarDayOf, costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
@@ -312,8 +312,8 @@ export async function renewContractCommand(
 // that can have a Cost review takes the answer, whatever the household's
 // setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
 // notice deadline is refused.
-export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
-  await writeKeepingUpdatedAt(
+export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string): Promise<boolean> {
+  const before = await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
       if (!costReviewApplies({ kind: "contract", ...contract })) {
@@ -321,10 +321,66 @@ export async function markContractStillNeededCommand(id: string, today: Calendar
       }
       return contract;
     },
-    ({ updatedAt }) =>
+    // Still needed doesn't move updatedAt, so the last review is part of the
+    // condition too: someone else's answer in between is read again.
+    ({ updatedAt, lastCostReviewAt, lastCostReviewById }) =>
       prisma.contract.updateMany({
-        where: { id, updatedAt, deletedAt: null },
-        data: { lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId, updatedAt },
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt, lastCostReviewById },
+        data: {
+          lastCostReviewAt: dayToDate(today),
+          lastCostReviewById: actorId,
+          // Answered again the same day by the same member: the review to go
+          // back to is still the one from before their first answer.
+          ...(answeredToday({ lastCostReviewAt, lastCostReviewById }, today, actorId)
+            ? {}
+            : { costReviewBeforeAt: lastCostReviewAt, costReviewBeforeById: lastCostReviewById }),
+          updatedAt,
+        },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");
+  return !answeredToday(before, today, actorId);
+}
+
+/** Whether a Contract's last Cost review is `actorId`'s own answer of today. */
+function answeredToday(
+  contract: Pick<Contract, "lastCostReviewAt" | "lastCostReviewById">,
+  today: CalendarDay,
+  actorId: string,
+): boolean {
+  return calendarDayOf(contract.lastCostReviewAt) === today && contract.lastCostReviewById === actorId;
+}
+
+/**
+ * Takes back a Still needed answer (#243): puts the Contract's last Cost
+ * review back to what it was before, as kept on the Contract when the answer
+ * was written, never from anything the browser sends. Only the member who
+ * answered can, and only on the day they did, so it can't touch an older
+ * review or someone else's answer. A reviewer who has since been removed is
+ * left out.
+ */
+export async function undoContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
+  await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (!answeredToday(contract, today, actorId)) {
+        throw new RecordValidationError("That review can't be undone any more.");
+      }
+      const byId = contract.costReviewBeforeById;
+      const reviewer = byId ? await prisma.user.findUnique({ where: { id: byId }, select: { id: true } }) : null;
+      return { ...contract, reviewerId: reviewer?.id ?? null };
+    },
+    ({ updatedAt, costReviewBeforeAt, reviewerId }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
+        data: {
+          lastCostReviewAt: costReviewBeforeAt,
+          lastCostReviewById: costReviewBeforeAt ? reviewerId : null,
+          costReviewBeforeAt: null,
+          costReviewBeforeById: null,
+          updatedAt,
+        },
       }),
   );
   revalidateContract(id);
