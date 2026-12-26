@@ -8,7 +8,10 @@ import { createProductCommand } from "@/lib/commands/products";
 import { warrantyHref } from "@/lib/dueRecords";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { loadDueRecord, loadDueRecords } from "@/lib/loadDueRecords";
-import { buildReminderFailureItems } from "@/lib/needsAttention";
+import { snoozeRecord, unsnoozeRecord } from "@/lib/actions/snooze";
+import { getCalendarFeedEvents } from "@/lib/calendarEvents";
+import { attentionRows, buildReminderFailureItems, buildWarrantyAttentionItems } from "@/lib/needsAttention";
+import { nextReminderPreview } from "@/lib/notifications/reminderSchedule";
 import { deviceReminderSchedule } from "@/lib/notifications/deviceReminders";
 import { getHouseholdReminderHealth } from "@/lib/notifications/health";
 import { buildNtfyReminder, buildPushReminder, buildReminderEmail, buildReminderWebhookBody } from "@/lib/notifications/reminderContent";
@@ -19,6 +22,8 @@ import { itemSchema } from "@/lib/validation/item";
 import { productSchema } from "@/lib/validation/product";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+const session = vi.hoisted(() => ({ user: { id: "", role: "MEMBER" } }));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => session) }));
 // One configured channel (a webhook) whose sends we can count.
 vi.mock("@/lib/notifications/webhook", () => ({
   getEnabledWebhookEndpoints: vi.fn(async () => [{ id: "hook", url: "https://example.test/hook", secret: null, secretEncrypted: false }]),
@@ -38,6 +43,7 @@ beforeEach(async () => {
   vi.mocked(sendExpiryWebhooks).mockReset();
   vi.mocked(sendExpiryWebhooks).mockResolvedValue(undefined);
   actorId = (await createTestUser()).id;
+  session.user = { id: actorId, role: "MEMBER" };
   // Pin the household day so the dates below don't depend on the machine.
   await db.prisma.appSetting.create({ data: { key: "household.timezone", value: "UTC", updatedAt: new Date() } });
 });
@@ -87,7 +93,10 @@ describe("once Items are switched on", () => {
       expect((await loadDueRecord({ kind: "warranty", id: gone }, { context: CTX })).record).toBeNull();
     }
     // Loaded on its own, an Archived Item is there but never Due.
-    expect((await loadDueRecord({ kind: "warranty", id: archived.id }, { context: CTX })).record).toMatchObject({ id: archived.id, entries: [] });
+    const { record: shelved } = await loadDueRecord({ kind: "warranty", id: archived.id }, { context: CTX });
+    expect(shelved).toMatchObject({ id: archived.id, entries: [], record: { warrantyEndDate: null }, row: { warrantyEndDate: new Date(`${END}T00:00:00.000Z`) } });
+    // So a test Reminder for it finds nothing to preview.
+    expect(nextReminderPreview(shelved!.record, CTX, [], { channels: ["WEBHOOK"] })).toBeNull();
     expect((await loadDueRecord({ kind: "warranty", id: kept.id }, { context: CTX })).record?.entries).toHaveLength(1);
   });
 
@@ -149,6 +158,40 @@ describe("once Items are switched on", () => {
       );
       const health = await getHouseholdReminderHealth(actorId);
       expect(health.uncovered.every((row) => row.href === `/items/${id}`)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Needs attention and the calendar link a Due Warranty to its Item's page", async () => {
+    const { id } = await createItemCommand(item(), actorId);
+    const rows = attentionRows(await warranties());
+    expect(buildWarrantyAttentionItems(rows.products, CTX)).toMatchObject([
+      { kind: "warranty", title: "Fridge", href: `/items/${id}`, snooze: { kind: "warranty", recordId: id } },
+    ]);
+    const events = await getCalendarFeedEvents(new Set(), CTX);
+    expect(events.filter((event) => event.kind === "warranty")).toMatchObject([{ href: `/items/${id}`, date: END }]);
+  });
+
+  it("Snoozing a Warranty from Needs attention Snoozes the Item's Warranty, and READONLY can't", async () => {
+    const { id } = await createItemCommand(item(), actorId);
+    const form = (fields: Record<string, string>) => {
+      const data = new FormData();
+      for (const [key, value] of Object.entries({ kind: "warranty", id, ...fields })) data.set(key, value);
+      return data;
+    };
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T09:00:00Z") });
+    try {
+      expect(await snoozeRecord({}, form({ days: "7" }))).toMatchObject({ success: expect.stringContaining("Snoozed until") });
+      expect(await db.prisma.warranty.findUniqueOrThrow({ where: { itemId: id } })).toMatchObject({
+        snoozedUntil: new Date("2027-01-07T00:00:00.000Z"), snoozedFor: `warranty:${END}`, snoozedById: actorId,
+      });
+      expect(await unsnoozeRecord({}, form({}))).toEqual({ success: "Snooze ended." });
+      expect((await db.prisma.warranty.findUniqueOrThrow({ where: { itemId: id } })).snoozedUntil).toBeNull();
+
+      expect(await snoozeRecord({}, form({ id: "nope", days: "7" }))).toEqual({ error: "That record no longer exists." });
+      session.user.role = "READONLY";
+      await expect(snoozeRecord({}, form({ days: "7" }))).rejects.toThrow("read-only");
     } finally {
       vi.useRealTimers();
     }

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { addDays, calendarDayOf, noticeDeadline, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { dayStart } from "@/lib/listDue";
+import { warrantyHref } from "@/lib/dueRecords";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { activeSnoozeUntil } from "@/lib/snooze";
 
@@ -128,7 +129,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
         date: entry.date,
         title: description,
         subtitle: manufacturer ?? undefined,
-        href: `/products/${id}`,
+        href: warrantyHref(loaded),
         kind: "warranty",
         entry,
         feed: { summary: `${description} warranty ends`, description: manufacturer ?? undefined },

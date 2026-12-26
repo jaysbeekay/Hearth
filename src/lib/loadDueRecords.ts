@@ -103,9 +103,9 @@ function contractRecord(row: DueContractRow, ctx: DueContext): LoadedDueRecord {
   return { kind: "contract", ownerType: "CONTRACT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
-function warrantyRecord(row: DueWarrantyRow, ctx: DueContext, ownerType: "PRODUCT" | "ITEM" = "PRODUCT"): LoadedDueRecord {
+function warrantyRecord(row: DueWarrantyRow, ctx: DueContext): LoadedDueRecord {
   const record: PlannedRecord = { kind: "warranty", ...row };
-  return { kind: "warranty", ownerType, id: row.id, row, record, entries: dueEntries(record, ctx) };
+  return { kind: "warranty", ownerType: "PRODUCT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
 const ITEM_WARRANTY_INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Prisma.ItemInclude;
@@ -113,8 +113,9 @@ type ItemWithWarranty = Prisma.ItemGetPayload<{ include: typeof ITEM_WARRANTY_IN
 
 // An Item with a Warranty, as a Warranty's Due record (#380). The Snooze
 // and thresholds live on the Warranty row; the rest is the Item's. An
-// Archived Item is never Due, so it has no Due entries (as an Archived
-// Vehicle has none) and gets no Reminders, test Reminders included.
+// Archived Item is never Due: what the Due policy and the Reminder schedule
+// read (`record`) then has no end date, so it has no Due entries and gets
+// no Reminders, test Reminders included. Its row keeps the date.
 function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueRecord[] {
   const { warranty, ...rest } = item;
   if (!warranty) return [];
@@ -126,8 +127,8 @@ function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueR
     snoozedFor: warranty.snoozedFor,
     snoozedById: warranty.snoozedById,
   };
-  const loaded = warrantyRecord(row, ctx, "ITEM");
-  return [item.archivedAt ? { ...loaded, entries: [] } : loaded];
+  const record: PlannedRecord = { kind: "warranty", ...row, warrantyEndDate: item.archivedAt ? null : row.warrantyEndDate };
+  return [{ kind: "warranty", ownerType: "ITEM", id: row.id, row, record, entries: dueEntries(record, ctx) }];
 }
 
 /** Every owner type a loaded Due record's Reminder log can have. Leaving one out fails to compile. */

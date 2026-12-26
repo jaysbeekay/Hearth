@@ -179,6 +179,8 @@ type AttentionProduct = Pick<
   "id" | "description" | "manufacturer" | "warrantyEndDate" | "reminderDaysBefore" | SnoozeColumns
 > & {
   _count: { documents: number };
+  /** The Warranty's page when it isn't its Product's: its Item's, once Items are switched on (#380). */
+  href?: string;
 };
 
 export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: DueContext): AttentionItem[] {
@@ -188,6 +190,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
     // Only a Warranty ending soon is Due; a Lapsed one leaves the queue.
     const entry = warrantyDue(product, ctx).find(isDue);
     if (!entry) continue;
+    const href = product.href ?? `/products/${product.id}`;
     // A warranty running out is something to know, not something to do,
     // so the row has no action button (#357).
     items.push({
@@ -197,7 +200,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
       title: product.description,
       subtitle: product.manufacturer ?? undefined,
       entry,
-      href: `/products/${product.id}`,
+      href,
       noDocument: product._count.documents === 0,
       snooze: { kind: "warranty", recordId: product.id },
     });
@@ -310,7 +313,7 @@ function attentionTenancy({ propertyId, propertyLabel, tenancy }: DueTenancy): A
 export function attentionRows(records: LoadedDueRecord[]) {
   return {
     contracts: records.flatMap((r) => (r.kind === "contract" ? [r.row] : [])),
-    products: records.flatMap((r) => (r.kind === "warranty" ? [r.row] : [])),
+    products: records.flatMap((r) => (r.kind === "warranty" ? [{ ...r.row, href: warrantyHref(r) }] : [])),
     vehicles: records.flatMap((r) => (r.kind === "vehicle" ? [r.row] : [])),
     tenancies: records.flatMap((r) => (r.kind === "tenancy" ? [attentionTenancy(r.row)] : [])),
   };
