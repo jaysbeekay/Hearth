@@ -1,6 +1,6 @@
 "use server";
 
-import { coverSnapshot, gainedCover, lostCover, vehicleCoverSnapshot } from "@/lib/coverNotice";
+import { coverSnapshot, gainedCover, lostCover, vehicleCoverSnapshot } from "@/lib/views/contractView";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getHouseholdToday } from "@/lib/appSettings";

@@ -66,7 +66,10 @@ const VEHICLE_CARD_ORDER: readonly VehicleDueField[] = ["regoExpiry", "insurance
  * keeps its card, and the card's health says why nothing is going out.
  *
  * A Vehicle has a card per date, in a fixed order. Every other record has
- * one card for the whole record, named after its most pressing Due entry.
+ * one card for the whole record, named after its own most pressing date. A
+ * Cost review (ADR 0005) is not a date of the record's, so a Contract whose
+ * only Due entry is one has no card. The card's health still reports
+ * whichever entry reminds, which for a Contract with both is the Cost review.
  */
 export function reminderCards(
   loaded: Extract<LoadedDueRecord, { kind: "vehicle" }>,
@@ -85,7 +88,12 @@ export async function reminderCards(
 ): Promise<ReminderCard[]> {
   const present = new Set(loaded.entries.map((entry) => entry.field));
   const vehicleFields = loaded.kind === "vehicle" ? VEHICLE_CARD_ORDER.filter((field) => present.has(field)) : null;
-  const fields = vehicleFields ?? loaded.entries.slice(0, 1).map((entry) => entry.field);
+  const fields =
+    vehicleFields ??
+    loaded.entries
+      .filter((entry) => entry.field !== "costReview")
+      .slice(0, 1)
+      .map((entry) => entry.field);
   if (fields.length === 0) return [];
   const healths = await getReminderHealths({
     ownerType: loaded.ownerType,
