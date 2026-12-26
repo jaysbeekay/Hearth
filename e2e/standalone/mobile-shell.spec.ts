@@ -3506,6 +3506,37 @@ test("standalone shows no row for a link whose record is gone (#1038)", async ({
   await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
 });
 
+test("standalone deleting a trade works out its holding again (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("trades");
+  await page.locator("#search-results").getByRole("button", { name: /BUY VAS/ }).first().click();
+  await page.locator("#mobile-view button[data-delete-record]").click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const runs = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns,
+  );
+  expect(runs.some((run) => run.statement.startsWith("UPDATE trades SET deleted_at") && run.values.at(-1) === "trade-1")).toBe(true);
+  expect(runs.some((run) => run.statement.startsWith("UPDATE holdings SET units") && run.values.at(-1) === "holding-1")).toBe(true);
+});
+
+test("standalone deleting a portfolio deletes its holdings and trades with it (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-record-type="portfolios"]').click();
+  await page.locator("#mobile-view .list button[data-open-record]").first().click();
+  await page.locator('#mobile-view button[data-delete-record="portfolios"]').click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns
+      .filter((run) => / SET deleted_at = \?, updated_at/.test(run.statement))
+      .map((run) => run.statement.split(" ")[1]),
+  );
+  // Each once: the Trade goes with its Holding, not a second time with the Portfolio.
+  expect(deleted.sort()).toEqual(["holdings", "portfolios", "trades"]);
+});
+
 test("standalone inventory item links to a warranty, and the warranty lists it back", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();

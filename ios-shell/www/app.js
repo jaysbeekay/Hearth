@@ -7675,15 +7675,16 @@ async function softDeleteRecord(type, id) {
   if (type === "portfolios") {
     const items = cache.holdings.filter((item) => item.portfolio_id === id);
     for (const item of items) await softDeleteRecord("holdings", item.id);
-    const trades = cache.trades.filter((item) => item.portfolio_id === id);
+    // Trades the Holdings above didn't already take with them.
+    const trades = cache.trades.filter((item) => item.portfolio_id === id && !items.some((holding) => holding.id === item.holding_id));
     for (const trade of trades) await softDeleteRecord("trades", trade.id);
   }
   if (type === "holdings") {
     const trades = cache.trades.filter((item) => item.holding_id === id);
     for (const trade of trades) await softDeleteRecord("trades", trade.id);
   }
-  if (type === "trades" && row.holding_id) {
-    await recomputeHoldingFromTrades(row.holding_id);
+  if (type === "trades") {
+    await recomputeHoldingFromTrades(getRecord("trades", id)?.holding_id);
   }
 }
 
