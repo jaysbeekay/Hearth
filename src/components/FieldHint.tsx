@@ -69,7 +69,7 @@ export function FieldHint({ id, controlId, children }: { id: string; controlId: 
   }, [id, controlId]);
 
   return (
-    <p ref={hintRef} id={id} className="text-xs text-muted">
+    <p ref={hintRef} id={id} className="wrap-anywhere text-xs text-muted">
       {children}
     </p>
   );

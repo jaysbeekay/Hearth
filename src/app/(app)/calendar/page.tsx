@@ -144,7 +144,7 @@ export default async function CalendarPage({
                   href={event.href}
                   className={cardClass(
                     { interactive: true },
-                    event.snoozedUntil ? "flex items-start gap-3 opacity-70" : "flex items-start gap-3",
+                    event.snoozedUntil ? "flex flex-wrap items-start gap-3 opacity-70" : "flex flex-wrap items-start gap-3",
                   )}
                 >
                   <div className="mt-0.5 w-10 shrink-0 text-center">
@@ -162,7 +162,7 @@ export default async function CalendarPage({
                       <p className="text-xs text-muted">until {formatDate(event.endDate, dateFormat)}</p>
                     )}
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1.5 [&>span]:whitespace-normal">
                     <span className="text-xs text-muted">
                       {calendarKindLabel(event.kind)}
                     </span>

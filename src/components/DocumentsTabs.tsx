@@ -29,7 +29,7 @@ export function DocumentsTabs({
   importsCount?: number;
 }) {
   return (
-    <div className="flex gap-6 border-b border-border">
+    <div className="flex flex-wrap gap-x-6 border-b border-border">
       <Link href={DOCUMENTS_TABS.inbox.href} className={tabClass(active === "inbox")}>
         {DOCUMENTS_TABS.inbox.label} {inboxCount > 0 && `(${inboxCount})`}
       </Link>
