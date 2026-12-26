@@ -50,7 +50,6 @@ const eslintConfig = defineConfig([
       "src/lib/loadDueRecords.ts",
       // Detail and edit pages, which show a record's Covers and current Tenancy (#675).
       "src/app/\\(app\\)/contracts/\\[id\\]/page.tsx",
-      "src/app/\\(app\\)/home/\\[id\\]/page.tsx",
       "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
       // The lists' and Search's rough `?due=` filters (ADR 0002), which ask
       // the Due policy in memory; tests/unit/list-due.test.ts checks them
