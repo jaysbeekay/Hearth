@@ -116,10 +116,11 @@ describe("once Items are switched on", () => {
     expect(await queryInventoryItems("sofa")).toMatchObject([{ id: sofa.id }]);
   });
 
-  it("the Warranties export lists the Items that have a Warranty, Archived ones included, and still needs a sign-in", async () => {
+  it("the Warranties export lists the household's Items that have a Warranty, soonest end first, and still needs a sign-in", async () => {
     await db.prisma.product.create({ data: { description: "Legacy", createdById: actorId } });
     // Made latest end date first, so the order below is the query's, not the order they were made in.
-    const archived = await createItemCommand(covered({ description: "Sold telly", warrantyEndDate: "2027-02-01" }), actorId);
+    await createItemCommand(covered({ description: "Washer", warrantyEndDate: "2027-02-01" }), actorId);
+    const archived = await createItemCommand(covered({ description: "Sold telly" }), actorId);
     await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
     await createItemCommand(covered({ serialNumber: "S-9", price: "1299" }), actorId);
     await createItemCommand(item({ description: "Sofa" }), actorId);
@@ -130,7 +131,7 @@ describe("once Items are switched on", () => {
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("Fridge,Coolco");
     expect(lines[1]).toContain("1299,AUD,S-9");
-    expect(lines[2]).toContain("Sold telly");
+    expect(lines[2]).toContain("Washer");
 
     session.user = null;
     expect((await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).status).toBe(401);
@@ -165,11 +166,16 @@ describe("once Items are switched on", () => {
     const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId);
     await deleteItemCommand(trashed.id);
 
-    const recent = `warranty:${fridge.id},inventory:${sofa.id},warranty:${legacy.id},warranty:${trashed.id}`;
+    // Remembered before the switch-over, under the Product's own id.
+    const oven = await createProductCommand(productSchema.parse({ description: "Oven" }), actorId);
+    const ovenItem = await db.prisma.item.findUniqueOrThrow({ where: { legacyProductId: oven.id } });
+
+    const recent = `warranty:${fridge.id},inventory:${sofa.id},warranty:${legacy.id},warranty:${trashed.id},warranty:${oven.id}`;
     const response = await searchSuggestions(new NextRequest(`http://hearth.test/api/search/suggestions?recent=${recent}`));
     expect((await response.json()).recent.map((r: { title: string; href: string }) => [r.title, r.href])).toEqual([
       ["Fridge", `/items/${fridge.id}`],
       ["Sofa", `/items/${sofa.id}`],
+      ["Oven", `/items/${ovenItem.id}`],
     ]);
   });
 

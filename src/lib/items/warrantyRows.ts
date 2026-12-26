@@ -84,3 +84,24 @@ export async function warrantyRowsToReview(): Promise<LinkedWarrantyRow[]> {
   }
   return prisma.product.findMany({ where: productRules.review.where, orderBy: { warrantyEndDate: "asc" } });
 }
+
+/**
+ * The live Items behind ids a browser remembered, keyed by the remembered
+ * id: an Item's own id, or the id of the Product or Inventory item it was
+ * made from, which is what was remembered before Items were switched on.
+ */
+export async function itemsByRememberedId(ids: string[]): Promise<Map<string, { id: string; description: string }>> {
+  const items = await prisma.item.findMany({
+    where: {
+      deletedAt: null,
+      OR: [{ id: { in: ids } }, { legacyProductId: { in: ids } }, { legacyInventories: { some: { inventoryItemId: { in: ids } } } }],
+    },
+    select: { id: true, description: true, legacyProductId: true, legacyInventories: { select: { inventoryItemId: true } } },
+  });
+  const byId = new Map<string, { id: string; description: string }>();
+  for (const item of items) {
+    const known = [item.id, item.legacyProductId, ...item.legacyInventories.map((link) => link.inventoryItemId)];
+    for (const id of ids) if (known.includes(id)) byId.set(id, { id: item.id, description: item.description });
+  }
+  return byId;
+}

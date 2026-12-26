@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const [products, { dateFormat, region }] = await Promise.all([
     // #380 — once Items are switched on, the Warranties are the Items that have one.
     itemsAreCanonical().then((items) =>
-      items ? itemWarrantyRows() : prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
+      items ? itemWarrantyRows({ archivedAt: null }) : prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
     ),
     getUserPreferences(),
   ]);
