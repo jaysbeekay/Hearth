@@ -496,6 +496,12 @@ const mobileView = $("mobile-view");
 const viewTitle = $("view-title");
 const backButton = $("back-button");
 
+// #621: bigger text makes the tab bar taller. style.css leaves that much room
+// under the page, so the bar never covers the last row.
+new ResizeObserver(([bar]) => {
+  standaloneScreen.style.setProperty("--bar-height", `${bar.target.offsetHeight}px`);
+}).observe(standaloneScreen.querySelector(".bottom-nav"));
+
 const state = {
   route: "dashboard",
   recordType: "contracts",
