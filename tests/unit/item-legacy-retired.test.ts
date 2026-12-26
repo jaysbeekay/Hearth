@@ -1,6 +1,8 @@
 // #380 part B: once Items are switched on, the old Product and Inventory
 // item write paths refuse, and the jobs that would retire or rebuild Items
 // from the old tables stand down. With the switch off they work as before.
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { runStageScript } from "../helpers/itemStageScripts";
@@ -8,7 +10,12 @@ import { setAppSetting } from "@/lib/appSettings";
 import {
   createInventoryItemCommand, deleteInventoryItemCommand, purgeInventoryItem, restoreInventoryItemCommand, updateInventoryItemCommand,
 } from "@/lib/commands/inventory";
-import { deleteDocumentCommand, purgeDocument } from "@/lib/commands/documents";
+import {
+  deleteDocumentCommand, discardFiledDocument, giveUpExtractedTextCommand, purgeDocument, recordExtractedTextCommand,
+  restoreDocumentCommand, setDocumentImportantCommand,
+} from "@/lib/commands/documents";
+import { documentCommandError } from "@/lib/documents/commandErrors";
+import { syncLegacyDocument } from "@/lib/items/syncLegacyDocument";
 import { updateItemCommand } from "@/lib/commands/items";
 import {
   confirmProductExtractionCommand, createProductCommand, deleteProductCommand, permanentlyDeleteProductCommand, purgeProduct,
@@ -30,6 +37,8 @@ const snapshot = async () => ({
   products: await db.prisma.product.findMany({ orderBy: { id: "asc" } }),
   inventory: await db.prisma.inventoryItem.findMany({ orderBy: { id: "asc" } }),
   documents: await db.prisma.productDocument.findMany({ orderBy: { id: "asc" } }),
+  inventoryDocuments: await db.prisma.inventoryItemDocument.findMany({ orderBy: { id: "asc" } }),
+  itemDocuments: await db.prisma.itemDocument.findMany({ orderBy: { id: "asc" } }),
   items: await db.prisma.item.findMany({ orderBy: { id: "asc" }, include: { warranty: true, legacyInventories: true } }),
 });
 
@@ -37,6 +46,7 @@ let actorId: string;
 let productId: string;
 let inventoryId: string;
 let documentId: string;
+let inventoryDocumentId: string;
 beforeEach(async () => {
   actorId = (await createTestUser()).id;
   await setModuleEnabled("INVENTORY", true);
@@ -45,6 +55,11 @@ beforeEach(async () => {
   documentId = (
     await db.prisma.productDocument.create({
       data: { productId, filename: "receipt.pdf", storedName: "stored.pdf", mimeType: "application/pdf", size: 10 },
+    })
+  ).id;
+  inventoryDocumentId = (
+    await db.prisma.inventoryItemDocument.create({
+      data: { inventoryItemId: inventoryId, filename: "photo.jpg", storedName: "photo.jpg", mimeType: "image/jpeg", size: 10 },
     })
   ).id;
 });
@@ -69,10 +84,43 @@ describe("once Items are switched on", () => {
       () => snoozeRecordCommand("warranty", productId, "2027-01-10", "2027-01-01", actorId),
       () => unsnoozeRecordCommand("warranty", productId),
       () => deleteDocumentCommand("PRODUCT", documentId),
+      () => restoreDocumentCommand("PRODUCT", documentId),
+      () => setDocumentImportantCommand("PRODUCT", documentId, true),
       () => purgeDocument("PRODUCT", documentId),
+      () => discardFiledDocument("PRODUCT", documentId),
+      () => deleteDocumentCommand("INVENTORY_ITEM", inventoryDocumentId),
+      () => purgeDocument("INVENTORY_ITEM", inventoryDocumentId),
+      () => discardFiledDocument("INVENTORY_ITEM", inventoryDocumentId),
     ];
     for (const write of refused) await expect(write()).rejects.toBeInstanceOf(LegacyRecordsRetiredError);
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("the refusal reaches a form as a message, not an unexpected error", async () => {
+    await switchOn();
+    const error = await deleteDocumentCommand("PRODUCT", documentId).catch((e: unknown) => e);
+    expect(documentCommandError(error)).toEqual({ error: "This record has moved to your items. Open it from there." });
+  });
+
+  it("a text scan queued before the switch-over records its text on the Item's Document only", async () => {
+    const folder = path.join(db.uploadsDir, "products", productId);
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "stored.pdf"), "pdf");
+    await syncLegacyDocument("PRODUCT", documentId);
+    await switchOn();
+    const staged = { sourceKind_sourceDocumentId: { sourceKind: "PRODUCT", sourceDocumentId: documentId } };
+    await db.prisma.itemDocument.update({ where: staged, data: { filename: "renamed.pdf", isImportant: true } });
+    const legacyBefore = await db.prisma.productDocument.findUniqueOrThrow({ where: { id: documentId } });
+
+    await recordExtractedTextCommand("PRODUCT", documentId, async () => "Receipt text");
+    expect(await db.prisma.itemDocument.findUniqueOrThrow({ where: staged })).toMatchObject({
+      filename: "renamed.pdf", isImportant: true, extractedText: "Receipt text", extractionStatus: "COMPLETED",
+    });
+
+    await db.prisma.itemDocument.update({ where: staged, data: { extractionStatus: "PENDING" } });
+    await giveUpExtractedTextCommand("PRODUCT", documentId);
+    expect(await db.prisma.itemDocument.findUniqueOrThrow({ where: staged })).toMatchObject({ filename: "renamed.pdf", extractionStatus: "FAILED" });
+    expect(await db.prisma.productDocument.findUniqueOrThrow({ where: { id: documentId } })).toEqual(legacyBefore);
   });
 
   it("Trash clean-up leaves old rows in Trash alone, so the Item made from one keeps its edits", async () => {
@@ -120,6 +168,8 @@ describe("before the switch-over", () => {
     await deleteProductCommand(productId);
     await db.prisma.product.update({ where: { id: productId }, data: { deletedAt: LONG_AGO } });
     await db.prisma.productDocument.delete({ where: { id: documentId } });
+    await deleteDocumentCommand("INVENTORY_ITEM", inventoryDocumentId);
+    expect((await db.prisma.inventoryItemDocument.findUniqueOrThrow({ where: { id: inventoryDocumentId } })).deletedAt).not.toBeNull();
 
     await purgeExpiredTrash();
     expect(await db.prisma.product.count()).toBe(0);

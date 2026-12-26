@@ -17,7 +17,7 @@ import { getDocumentVersionChain } from "@/lib/documents/documentQueries";
 import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
-import { assertLegacyRecordsLive } from "@/lib/items/canonical";
+import { assertLegacyRecordsLive, itemsAreCanonical } from "@/lib/items/canonical";
 import { syncLegacyDocument, removeStagedLegacyDocument } from "@/lib/items/syncLegacyDocument";
 
 async function mirrorStagedDocument(kind: OwnedDocumentKind, id: string) {
@@ -400,6 +400,16 @@ export async function recordExtractedTextCommand(
   const doc = await findDocument(kind, id);
   if (!doc) return;
   const text = await extract(doc);
+  // #380 — a job queued before Items were switched on and run after: the
+  // text goes to the Item's Document. The old row is no longer written, and
+  // a resync from it would undo what the household changed since.
+  if (kind === "PRODUCT" && (await itemsAreCanonical())) {
+    await prisma.itemDocument.updateMany({
+      where: { sourceKind: "PRODUCT", sourceDocumentId: id },
+      data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
+    });
+    return;
+  }
   const { count } = await KINDS[kind].delegate(prisma).updateMany({
     where: { id },
     data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
@@ -419,6 +429,10 @@ export async function recordExtractedTextCommand(
 export async function giveUpExtractedTextCommand(kind: "CONTRACT" | "PRODUCT", id: string): Promise<void> {
   const pending = { extractionStatus: "PENDING" };
   const failed = { extractionStatus: "FAILED" };
+  if (kind === "PRODUCT" && (await itemsAreCanonical())) {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+    return;
+  }
   const { count } = await KINDS[kind].delegate(prisma).updateMany({ where: { id, ...pending }, data: failed });
   // Only the status changes, so the staged Item copy is updated directly: a
   // full resync copies the file first, and the file may be what's missing
@@ -684,6 +698,7 @@ export async function purgeDocument(kind: OwnedDocumentKind, id: string, options
  * have restored: that's purgeDocument.
  */
 export async function discardFiledDocument(kind: OwnedDocumentKind, id: string) {
+  await assertKindLive(kind);
   const doc = await requireDocument(kind, id);
   await KINDS[kind].delegate(prisma).delete({ where: { id } });
   return removeDocumentFile(kind, id, doc);
