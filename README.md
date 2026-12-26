@@ -92,6 +92,8 @@ security notes.
 - A Documents inbox holds uploads that couldn't be immediately filed — unclassified, needs
   review, extraction failed, or a possible duplicate of something already saved — with
   options to attach a duplicate as a new version, keep it separate, or discard it
+- An inbox document can also be added to a Service record, Maintenance record, Rental
+  statement, Trip segment or Trade that already exists
 - Forward or email documents to a configured IMAP mailbox — Hearth polls it, guesses the
   document type, and drops it in the inbox pre-classified for review
 - Global search across every module supports the same filters, plus finding documents

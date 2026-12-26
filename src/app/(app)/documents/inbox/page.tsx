@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getDocumentStats } from "@/lib/documents/stats";
 import { findDocumentsByHashBatch, type DocumentKind } from "@/lib/documents/documentQueries";
+import { DOCUMENT_KIND_MODULE } from "@/lib/documents/kinds";
+import { SEARCH_TEXT_KINDS } from "@/lib/documents/documentText";
 import { InboxReviewClient, type DuplicateMatch } from "@/components/InboxReviewClient";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
@@ -94,6 +96,12 @@ export default async function InboxPage({
     );
   }
 
+  // #581 — the kinds whose module is switched on (or that have none).
+  const enabledKinds = new Set(
+    Object.entries(DOCUMENT_KIND_MODULE)
+      .filter(([, moduleKey]) => !moduleKey || enabledModules.has(moduleKey))
+      .map(([kind]) => kind),
+  );
   const importsCount = await pendingImportCount();
   const { preferredCurrency } = await getUserPreferences();
 
@@ -132,6 +140,7 @@ export default async function InboxPage({
           duplicateOf: duplicatesByDoc.get(d.id) ?? [],
         }))}
         inventoryEnabled={enabledModules.has("INVENTORY")}
+        fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => enabledKinds.has(kind))}
         properties={withArchivedLabel(properties)}
         vehicles={withArchivedLabel(vehicles)}
         homeEnabled={enabledModules.has("HOME")}

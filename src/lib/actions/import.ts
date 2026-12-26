@@ -10,10 +10,11 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { formToContractInput, formToProductInput } from "@/lib/formMappers";
 import { readInboxDocument } from "@/lib/storage";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
-import { isModuleEnabled } from "@/lib/modules/enablement";
+import { assertModuleEnabled, isModuleEnabled } from "@/lib/modules/enablement";
 import { describeUploadRejection } from "@/lib/uploadValidation";
 import { addDocumentCommand, discardFiledDocument, supersedeDocumentCommand } from "@/lib/commands/documents";
-import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import { DOCUMENT_KIND_MODULE, type OwnedDocumentKind } from "@/lib/documents/kinds";
+import { loadInboxFileTargets, type InboxFileTargetGroup } from "@/lib/documents/inboxFileTargets";
 import { isSearchTextKind, type SearchTextKind } from "@/lib/documents/documentText";
 import {
   addInboxDocumentCommand,
@@ -349,4 +350,23 @@ export async function fileInboxDocumentOntoRecord(
   if (left) return left;
 
   return { success: "Filed.", id: filed.id };
+}
+
+/**
+ * The existing records of one kind an Inbox Document can be filed onto, for
+ * the Inbox's picker (#581). Refused for a disabled module, as filing is.
+ */
+export async function listInboxFileTargets(
+  kind: SearchTextKind,
+): Promise<{ groups?: InboxFileTargetGroup[]; error?: string }> {
+  await requireUser();
+  if (!isSearchTextKind(kind)) return { error: "Record not found." };
+  const moduleKey = DOCUMENT_KIND_MODULE[kind];
+  try {
+    if (moduleKey) await assertModuleEnabled(moduleKey);
+  } catch (error) {
+    return documentCommandError(error);
+  }
+  const { dateFormat } = await getUserPreferences();
+  return { groups: await loadInboxFileTargets(kind, dateFormat) };
 }
