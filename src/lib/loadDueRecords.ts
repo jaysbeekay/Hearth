@@ -22,7 +22,7 @@
 
 import type { Contract, Product, Prisma, Vehicle } from "@/generated/prisma/client";
 import { getDueContext } from "@/lib/appSettings";
-import { COVERING_CONTRACTS } from "@/lib/covers";
+import { COVERING_CONTRACTS, vehicleCovers } from "@/lib/covers";
 import { dueEntries, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import {
   currentTenancy,
@@ -237,4 +237,20 @@ export async function loadPropertyTenancy(
   if (!modules.has("HOME")) return null;
   const [current] = await currentTenancies({ id: propertyId });
   return current ? tenancyRecord(current, context) : null;
+}
+
+/**
+ * A Vehicle's own dates and the dates its Contracts Cover, for what a
+ * Contract's page says about its Vehicle (#675). Unlike a Due record it comes
+ * back whatever the Vehicle's state: in Trash (`deletedAt` says so), Archived,
+ * or with the Vehicles module off. Null when there is no such Vehicle.
+ */
+export async function loadVehicleCovers(vehicleId: string) {
+  const row = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: { id: true, label: true, deletedAt: true, regoExpiry: true, insuranceExpiry: true, contracts: COVERING_CONTRACTS },
+  });
+  if (!row) return null;
+  const { contracts, ...vehicle } = row;
+  return { vehicle, covers: vehicleCovers(contracts) };
 }
