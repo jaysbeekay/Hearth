@@ -47,6 +47,22 @@ export function formToProductInput(formData: FormData) {
   };
 }
 
+// A checkbox sends its value when ticked and nothing otherwise; the offline
+// queue replays the same strings. A real boolean, so "false" can't read as true.
+const ticked = (value: unknown) => value === "on" || value === "true" || value === "1";
+
+/** An Item form (#380): a Warranty's fields, plus category, location and the Warranty switches. */
+export function formToItemInput(formData: FormData) {
+  return {
+    ...formToProductInput(formData),
+    category: formData.get("category"),
+    location: formData.get("location"),
+    hasWarranty: ticked(formData.get("hasWarranty")),
+    warrantyRegistered: ticked(formData.get("warrantyRegistered")),
+    warrantyExtended: ticked(formData.get("warrantyExtended")),
+  };
+}
+
 export function formToVehicleInput(formData: FormData) {
   return {
     label: formData.get("label"),

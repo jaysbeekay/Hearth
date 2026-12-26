@@ -1,6 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import {
+  confirmItemExtractionCommand, createItemCommand, deleteItemCommand, permanentlyDeleteItemCommand, restoreItemCommand,
+  updateItemCommand,
+} from "@/lib/commands/items";
+import { PurgeFilesPendingError, RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
+import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
+import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
+import { productReviewCorrectionsFromForm, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
+import { formDataToStringValues } from "@/lib/form-state";
+import { formToItemInput } from "@/lib/formMappers";
+import { ItemsNotCanonicalError } from "@/lib/items/canonical";
+import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
+import { issueState } from "@/lib/validation/issues";
+import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
 import type { ActionState } from "@/lib/actions/auth";
 import { addDocumentAction } from "@/lib/actions/documents";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
@@ -25,4 +40,127 @@ export async function addItemDocumentAction(itemId: string, state: ActionState, 
   const result = await addDocumentAction(source.kind, source.ownerId, state, formData);
   if (result?.success) revalidatePath(`/items/${itemId}`);
   return result;
+}
+
+// ── Item records (#380) ─────────────────────────────────────────────────────
+// The write actions behind the Item pages. Every one goes through the Item
+// commands, which refuse until Items are switched on (items.canonical), so
+// none of these can change anything before the switch-over. Items are always
+// on: no module gates them (ADR 0001).
+
+const ITEM_FORM_FIELDS = [
+  "description", "manufacturer", "model", "vendor", "serialNumber", "barcode", "purchaseDate", "warrantyEndDate", "price",
+  "currency", "notes", "reminderDaysBefore", "propertyId", "category", "location", "hasWarranty", "warrantyRegistered",
+  "warrantyExtended",
+];
+
+async function requireItemUser() {
+  const session = await auth();
+  if (!session?.user) throw new Error("Not signed in");
+  if (session.user.role === "READONLY") throw new Error("Your account has read-only access.");
+  return session.user;
+}
+
+// A command's expected refusals as the ActionState a form shows; anything else is rethrown.
+function itemCommandError(error: unknown): { error: string } {
+  if (error instanceof RecordNotFoundError) return { error: "Item not found." };
+  if (error instanceof StaleEditError || error instanceof RecordValidationError || error instanceof ItemsNotCanonicalError) {
+    return { error: error.message };
+  }
+  throw error;
+}
+
+function parseItemForm(formData: FormData) {
+  const parsed = itemSchema.safeParse(formToItemInput(formData));
+  if (parsed.success) return { data: parsed.data };
+  return { invalid: { ...issueState(parsed.error), values: formDataToStringValues(formData, ITEM_FORM_FIELDS) } };
+}
+
+export async function createItem(_prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireItemUser();
+  const form = parseItemForm(formData);
+  if (!form.data) return form.invalid;
+
+  let item;
+  try {
+    item = await createItemCommand(form.data, user.id, extractionFieldsFromForm(formData));
+  } catch (error) {
+    return { ...itemCommandError(error), values: formDataToStringValues(formData, ITEM_FORM_FIELDS) };
+  }
+  await saveExtractionReviewFieldsFromForm("ITEM", item.id, user.id, formData);
+  await logExtractionConfirmedFromForm("ITEM", item.id, user.id, formData);
+  redirect(`/items/${item.id}`);
+}
+
+export async function updateItem(itemId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireItemUser();
+  const form = parseItemForm(formData);
+  if (!form.data) return form.invalid;
+
+  try {
+    await updateItemCommand(
+      itemId,
+      { ...fullFormUpdate(itemBaseSchema, form.data, formData), ...extractionFieldsFromForm(formData) },
+      user.id,
+    );
+    await saveExtractionReviewFieldsFromForm("ITEM", itemId, user.id, formData);
+    await logExtractionConfirmedFromForm("ITEM", itemId, user.id, formData);
+  } catch (error) {
+    return { ...itemCommandError(error), values: formDataToStringValues(formData, ITEM_FORM_FIELDS) };
+  }
+  redirect(`/items/${itemId}`);
+}
+
+/** "Confirm details" on the Item page: every scanned field is accepted as it stands. */
+export async function confirmItemExtraction(itemId: string): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await confirmItemExtractionCommand(itemId, {}, user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Details confirmed." };
+}
+
+/** Field-level review: the corrections the reviewer typed, then confirmed. */
+export async function reviewItemExtraction(itemId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await confirmItemExtractionCommand(itemId, productReviewCorrectionsFromForm(formData), user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Details confirmed." };
+}
+
+export async function deleteItem(itemId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await deleteItemCommand(itemId);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  redirect("/items");
+}
+
+export async function restoreItem(itemId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await restoreItemCommand(itemId);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Restored." };
+}
+
+export async function permanentlyDeleteItem(itemId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await permanentlyDeleteItemCommand(itemId);
+  } catch (error) {
+    // The Item is gone; only its files are left for the scheduled clean-up.
+    if (error instanceof PurgeFilesPendingError) return { success: "Deleted permanently. Its files will be cleaned up shortly." };
+    return itemCommandError(error);
+  }
+  return { success: "Deleted permanently." };
 }

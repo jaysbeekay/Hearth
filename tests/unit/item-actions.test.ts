@@ -1,0 +1,148 @@
+// #380 part C: the server actions behind the Item pages. They write through
+// the Item commands, so nothing is written before Items are switched on.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setupTestDb, createTestUser } from "../helpers/testDb";
+import {
+  confirmItemExtraction, createItem, deleteItem, permanentlyDeleteItem, restoreItem, reviewItemExtraction, updateItem,
+} from "@/lib/actions/items";
+import { setAppSetting } from "@/lib/appSettings";
+import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+// Like the real redirect, it ends the action by throwing.
+const redirected = vi.hoisted(() => ({ to: vi.fn((path: string) => { throw new Error(`REDIRECT ${path}`); }) }));
+vi.mock("next/navigation", () => ({ redirect: redirected.to, notFound: vi.fn() }));
+const session = vi.hoisted(() => ({ user: null as { id: string; role: string } | null }));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.user ? session : null)) }));
+
+const db = setupTestDb();
+
+function form(fields: Record<string, string>) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  return data;
+}
+const FRIDGE = {
+  description: "Fridge", manufacturer: "Coolco", model: "X1", vendor: "", serialNumber: "S-9", barcode: "", purchaseDate: "2026-01-02",
+  warrantyEndDate: "2028-01-02", price: "1299", currency: "AUD", notes: "", reminderDaysBefore: "", category: "APPLIANCE",
+  location: "Kitchen", hasWarranty: "on",
+};
+const theItem = () => db.prisma.item.findFirstOrThrow({ include: { warranty: true } });
+async function made(fields: Record<string, string> = FRIDGE) {
+  await expect(createItem(null, form(fields))).rejects.toThrow("REDIRECT /items/");
+  return theItem();
+}
+
+let actorId: string;
+beforeEach(async () => {
+  actorId = (await createTestUser()).id;
+  session.user = { id: actorId, role: "MEMBER" };
+  redirected.to.mockClear();
+});
+
+describe("once Items are switched on", () => {
+  beforeEach(() => setAppSetting(ITEMS_CANONICAL_SETTING, "1"));
+
+  it("the form creates an Item with its Warranty and opens its page", async () => {
+    const item = await made();
+    expect(redirected.to).toHaveBeenCalledWith(`/items/${item.id}`);
+    expect(item).toMatchObject({
+      description: "Fridge", manufacturer: "Coolco", serialNumber: "S-9", price: 1299, category: "APPLIANCE", location: "Kitchen",
+      createdById: actorId, vendor: null,
+    });
+    expect(item.warranty?.endDate?.toISOString()).toBe("2028-01-02T00:00:00.000Z");
+  });
+
+  it("an unticked Warranty box makes an Item without one, and the text 'false' is not a tick", async () => {
+    expect((await made({ ...FRIDGE, warrantyEndDate: "", hasWarranty: "false" })).warranty).toBeNull();
+  });
+
+  it("an invalid form is returned with what was typed and writes nothing", async () => {
+    const state = await createItem(null, form({ ...FRIDGE, description: "", warrantyEndDate: "2025-01-01" }));
+    expect(state?.error).toBeTruthy();
+    expect(state?.values).toMatchObject({ manufacturer: "Coolco", warrantyEndDate: "2025-01-01" });
+    expect(await db.prisma.item.count()).toBe(0);
+
+    const order = await createItem(null, form({ ...FRIDGE, warrantyEndDate: "2025-01-01" }));
+    expect(order).toMatchObject({ error: "Warranty end date can't be before the purchase date.", field: "warrantyEndDate" });
+  });
+
+  it("an edit form clears a blanked field, and unticking the box removes the Warranty", async () => {
+    const item = await made();
+    await expect(updateItem(item.id, null, form({ ...FRIDGE, model: "", location: "Garage" }))).rejects.toThrow(`REDIRECT /items/${item.id}`);
+    expect(await theItem()).toMatchObject({ model: null, location: "Garage", updatedById: actorId });
+
+    const unticked = form({ ...FRIDGE, warrantyEndDate: "" });
+    unticked.delete("hasWarranty");
+    await expect(updateItem(item.id, null, unticked)).rejects.toThrow("REDIRECT");
+    expect((await theItem()).warranty).toBeNull();
+  });
+
+  it("an edit to an Item in Trash, or one that doesn't exist, is refused with what was typed", async () => {
+    const item = await made();
+    await expect(deleteItem(item.id)).rejects.toThrow("REDIRECT /items");
+    expect(await updateItem(item.id, null, form({ ...FRIDGE, description: "Changed" }))).toMatchObject({
+      error: "Item not found.", values: { description: "Changed" },
+    });
+    expect(await updateItem("nope", null, form(FRIDGE))).toMatchObject({ error: "Item not found." });
+    expect((await theItem()).description).toBe("Fridge");
+  });
+
+  it("Trash: delete, restore and delete for good, each refused when it doesn't apply", async () => {
+    const item = await made();
+    expect(await permanentlyDeleteItem(item.id)).toEqual({ error: "That item has been restored, so it wasn't deleted." });
+    await expect(deleteItem(item.id)).rejects.toThrow("REDIRECT /items");
+    expect((await theItem()).deletedAt).not.toBeNull();
+    expect(await restoreItem(item.id)).toEqual({ success: "Restored." });
+    expect((await theItem()).deletedAt).toBeNull();
+    await expect(deleteItem(item.id)).rejects.toThrow("REDIRECT /items");
+    expect(await permanentlyDeleteItem(item.id)).toEqual({ success: "Deleted permanently." });
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await restoreItem(item.id)).toEqual({ error: "Item not found." });
+    expect(await deleteItem("nope")).toEqual({ error: "Item not found." });
+  });
+
+  it("a scanned Item waits for review until its details are confirmed or corrected", async () => {
+    const item = await made({ ...FRIDGE, extractionUsed: "1", confirmExtraction: "0" });
+    expect(item.extractionPending).toBe(true);
+    expect(await confirmItemExtraction(item.id)).toEqual({ success: "Details confirmed." });
+    expect(await theItem()).toMatchObject({ extractionPending: false, description: "Fridge" });
+    expect(await reviewItemExtraction("nope", null, form({}))).toEqual({ error: "Item not found." });
+  });
+
+  it("a read-only member and a signed-out visitor can't write", async () => {
+    const item = await made();
+    for (const user of [{ id: actorId, role: "READONLY" }, null]) {
+      session.user = user;
+      const refused = [
+        () => createItem(null, form(FRIDGE)),
+        () => updateItem(item.id, null, form({ ...FRIDGE, description: "Changed" })),
+        () => confirmItemExtraction(item.id),
+        () => reviewItemExtraction(item.id, null, form({})),
+        () => deleteItem(item.id),
+        () => restoreItem(item.id),
+        () => permanentlyDeleteItem(item.id),
+      ];
+      for (const write of refused) await expect(write()).rejects.toThrow(user ? "read-only" : "Not signed in");
+    }
+    expect(await db.prisma.item.count()).toBe(1);
+    expect(await theItem()).toMatchObject({ description: "Fridge", deletedAt: null });
+  });
+});
+
+describe("before the switch-over", () => {
+  it("every action is refused and nothing is written", async () => {
+    const notYet = { error: "Items aren't switched on yet." };
+    expect(await createItem(null, form(FRIDGE))).toMatchObject(notYet);
+    expect(await db.prisma.item.count()).toBe(0);
+
+    const staged = await db.prisma.item.create({ data: { description: "Staged", createdById: actorId, deletedAt: new Date() } });
+    expect(await updateItem(staged.id, null, form(FRIDGE))).toMatchObject(notYet);
+    expect(await confirmItemExtraction(staged.id)).toEqual(notYet);
+    expect(await deleteItem(staged.id)).toEqual(notYet);
+    expect(await restoreItem(staged.id)).toEqual(notYet);
+    expect(await permanentlyDeleteItem(staged.id)).toEqual(notYet);
+    expect(await db.prisma.item.findUniqueOrThrow({ where: { id: staged.id } })).toMatchObject({ description: "Staged" });
+    expect(redirected.to).not.toHaveBeenCalled();
+  });
+});
