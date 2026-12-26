@@ -27,7 +27,6 @@ const eslintConfig = defineConfig([
               importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
               message: DUE_LOADER_MESSAGE,
             },
-            { name: "@/lib/listDue", importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
           ],
           patterns: [
             { group: ["**/covers"], importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
@@ -36,7 +35,6 @@ const eslintConfig = defineConfig([
               importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
               message: DUE_LOADER_MESSAGE,
             },
-            { group: ["**/listDue"], importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
           ],
         },
       ],
@@ -50,11 +48,6 @@ const eslintConfig = defineConfig([
       "src/lib/loadDueRecords.ts",
       // The Vehicle edit page, which shows the dates its Contracts Cover.
       "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
-      // The lists' and Search's rough `?due=` filters (ADR 0002), which ask
-      // the Due policy in memory; tests/unit/list-due.test.ts checks them
-      // against the loader.
-      "src/lib/listDue.ts",
-      "src/app/api/search/route.ts",
       // Not Due queries: the Vehicles list and export showing Covered dates.
       "src/app/\\(app\\)/vehicles/page.tsx",
       "src/app/api/export/vehicles/route.ts",
