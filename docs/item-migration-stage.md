@@ -27,7 +27,19 @@ node --import tsx scripts/backfill-item-documents.ts /absolute/copy.db /absolute
 node --import tsx scripts/verify-item-stage.ts /absolute/copy.db /absolute/uploads-copy
 ```
 
-The backfills are rerunnable and retain all legacy rows and files. Once the
+The backfills are rerunnable and retain all legacy rows and files. A rerun
+also retires staged rows whose legacy record is gone (a purge whose staged
+cleanup failed), follows an Inventory item that was linked or unlinked
+without its mirror, and removes staged file copies no staged Document points
+at. Never run the backfills after the switch-over: they treat the legacy
+tables as the truth.
+
+A legacy Document whose own file is already missing doesn't stop the Document
+backfill: its row is staged, and both the backfill and the verifier list it
+under `missingLegacyFiles`. A wrong or empty uploads path looks exactly the
+same, so the verifier fails until you have checked the list and rerun it with
+`ITEM_STAGE_ACCEPT_MISSING_FILES=<the number listed>`. Restore the files from
+a backup first if you have one. Once the
 copy passes, take a fresh backup and repeat the sequence during a maintenance
 window against the primary database and uploads tree. Run the verifier again
 before enabling `ITEMS_PREVIEW=1`. Keep the primary paths absolute and verify
@@ -43,8 +55,8 @@ tables and files are never modified by the backfills, so the staged tables can
 also simply be left unused.
 
 The verifier
-exits nonzero when links, Warranty ownership, Document metadata/version links,
-or copied file bytes differ. It is read-only. Review the `mergeConflictFields`
+exits nonzero when links, Warranty ownership, the carried state below,
+Document metadata/version links, or copied file bytes differ. It is read-only. Review the `mergeConflictFields`
 of staged Items before a public cutover. Re-run the verifier on a new, recent
 copy after correcting any source or staging issues.
 
@@ -52,6 +64,32 @@ The runtime `itemCutoverReadiness` gate also checks relational ownership before
 serving the hidden preview. It does not compare uploaded file bytes; the copy
 verifier must pass before enabling the preview. This stage does not authorize a
 public route or navigation cutover.
+
+## What a staged Item carries besides its fields
+
+A Product holds more than its fields, and the stage keeps all of it:
+
+- **Snooze** (`snoozedUntil`, `snoozedFor`, `snoozedById`) is on the staged
+  Warranty. Snooze and Unsnooze mirror it; the mirror is best-effort and
+  logged, and a backfill rerun repairs it.
+- **Scan-review state** (`extractionPending`, `extractionConfirmedAt`), who
+  last edited the record and when (`updatedById`, `updatedAt`) and when it
+  was added (`createdAt`) are on the staged Item. A merged Item takes them
+  from its Product.
+
+The verifier compares each of these, so a stage that lost a Snooze fails. A
+stage filled before these columns existed is stale until each record is next
+edited: rerun `backfill-items.ts` after upgrading, before the verifier.
+
+The **Reminder log** and the **scan-review field rows** stay with the Product
+until the switch-over, because the legacy scheduler and review screens still
+read them and a copy would be counted twice. The switch-over must call
+`moveWarrantyHistoryToItems` (`src/lib/items/warrantyHistory.ts`) in its
+transaction: it hands each Product's rows to the Item staged from it, so a
+Reminder that was already sent isn't sent again, provided the Item scheduler
+reads the log by `ITEM`, the Item's id and the same `warrantyEndDate` field.
+Nothing calls it before then. It runs once, with the legacy writers stopped;
+a second run after new Product rows fails on the unique key and rolls back.
 
 ## Cutover gate: Document mirrors
 
@@ -87,6 +125,10 @@ which a row count can't see:
 - `purgeProduct`'s staged cleanup is logged, not retried, after the legacy
   delete (`commands/products.ts`);
 - a queued file copy that fails after commit (`stagedFileMoves.ts`).
+
+`tests/unit/item-stage-divergence.test.ts` injects each of these (and an
+Inventory item unlinked or purged without its mirror), and shows the verifier
+failing and a backfill rerun repairing the stage.
 
 `itemCutoverReadiness` loads every row of the eight tables on each preview
 request. That's acceptable behind `ITEMS_PREVIEW=1`, but the cutover must not

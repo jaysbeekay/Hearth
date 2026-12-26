@@ -1466,6 +1466,13 @@ function getRecord(type, id) {
   return (cache[type] ?? []).find((row) => row.id === id) ?? null;
 }
 
+// The title of a linked record, or null when there is no link or its record
+// is gone (#1038), so the detail shows no row.
+function linkedTitle(type, id) {
+  const row = id ? getRecord(type, id) : null;
+  return row ? recordTitle(type, row) : null;
+}
+
 function docsFor(ownerType, ownerId) {
   return cache.documents.filter((doc) => doc.owner_type === ownerType && doc.owner_id === ownerId);
 }
@@ -3735,8 +3742,10 @@ function calendarEvents() {
       addEntries("rentalAgreements", row, { open: { type: "properties", id: property.id }, title: recordTitle("properties", property) });
     }
   }
-  for (const row of cache.tripSegments) {
-    add(row.start_date, typeLabel(row.type), recordTitle("tripSegments", row), "tripSegments", row.id, { lastDate: row.end_date || row.start_date });
+  if (moduleEnabled("trips")) {
+    for (const row of cache.tripSegments) {
+      add(row.start_date, typeLabel(row.type), recordTitle("tripSegments", row), "tripSegments", row.id, { lastDate: row.end_date || row.start_date });
+    }
   }
   // Deterministic order: by the day it sorts on, then real start, label, title, id.
   return events.sort((a, b) =>
@@ -5886,7 +5895,8 @@ function renderDetailRows(type, row) {
       ["Warranty", readableDate(row.warranty_end_date)],
       ["Reminds you", thresholds],
       ["Price", money(row.price, row.currency)],
-      ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
+      // #1035: a hidden Home module's Property isn't named; the link is kept.
+      ["Property", moduleEnabled("properties") ? linkedTitle("properties", row.property_id) : null],
       ["Notes", row.notes],
     ],
     vehicles: [
@@ -5932,7 +5942,7 @@ function renderDetailRows(type, row) {
       ["Lease start", readableDate(row.lease_start)],
       ["Lease end", readableDate(row.lease_end)],
       ["Bond", money(row.bond_amount, row.currency)],
-      ["Linked contract", row.contract_id ? recordTitle("contracts", getRecord("contracts", row.contract_id)) : null],
+      ["Linked contract", linkedTitle("contracts", row.contract_id)],
       ["Notes", row.notes],
     ],
     rentalStatements: [
@@ -5953,7 +5963,7 @@ function renderDetailRows(type, row) {
       ["Purchase date", readableDate(row.purchase_date)],
       ["Purchase price", money(row.purchase_price, row.currency)],
       ["Location", row.location],
-      ["Warranty", row.warranty_product_id ? recordTitle("products", getRecord("products", row.warranty_product_id)) : null],
+      ["Warranty", linkedTitle("products", row.warranty_product_id)],
       ["Warranty registered", row.warranty_registered ? "Yes" : null],
       ["Extended warranty", row.warranty_extended ? "Yes" : null],
       ["Notes", row.notes],
@@ -6777,21 +6787,29 @@ function contractOptions(selected) {
 }
 
 // Mirrors src/components/ProductForm.tsx's #239 fix: the property picker is
-// only useful once a property exists and the Home module is on — otherwise
+// only useful once a property exists and the Home module is on. Otherwise
 // show a hint instead of silently hiding the field with no explanation.
 function propertyPickerOrHint(propertyId) {
+  if (!moduleEnabled("properties")) {
+    // #1035: while Home is hidden no Property is named. A linked Warranty
+    // keeps its link through a name-free option, as the web form does (#413),
+    // so saving doesn't drop it.
+    if (getRecord("properties", propertyId)) {
+      return `
+        <label>Property<select name="propertyId"><option value="">Not linked</option><option value="${escapeAttr(propertyId)}" selected>Current property</option></select></label>
+      `;
+    }
+    return `
+      <div class="field-hint">Enable the Home module in <button type="button" class="link-button" data-nav="settings">Settings</button> to link warranties to a home.</div>
+    `;
+  }
   if (activeRows(cache.properties).length > 0 || cache.properties.some((property) => property.id === propertyId)) {
     return `
       <label>Property<select name="propertyId">${propertyOptions(propertyId)}</select></label>
     `;
   }
-  if (moduleEnabled("properties")) {
-    return `
-      <div class="field-hint">No properties yet, so <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
-    `;
-  }
   return `
-    <div class="field-hint">Enable the Home module in <button type="button" class="link-button" data-nav="settings">Settings</button> to link warranties to a home.</div>
+    <div class="field-hint">No properties yet, so <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
   `;
 }
 
@@ -7603,6 +7621,16 @@ async function setRecordArchived(type, id, archived) {
   await render();
 }
 
+// #1038: the links that point at a record, cleared when it is deleted. The
+// web clears the same ones (onDelete: SetNull); the shell can't bring a
+// deleted record back, so its delete is the point to do it.
+const LINKS_TO_RECORD = {
+  properties: [["products", "property_id"], ["contracts", "property_id"]],
+  vehicles: [["contracts", "vehicle_id"]],
+  products: [["inventory_items", "warranty_product_id"]],
+  contracts: [["rental_agreements", "contract_id"]],
+};
+
 async function softDeleteRecord(type, id) {
   const ownerType = ownerTypeForRecordType(type);
   const docs = docsFor(ownerType, id);
@@ -7625,6 +7653,9 @@ async function softDeleteRecord(type, id) {
   }[type];
   if (!table) throw new Error("Unsupported record type.");
   await run(`UPDATE ${table} SET deleted_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [nowIso(), nowIso(), id]);
+  for (const [linkTable, column] of LINKS_TO_RECORD[type] ?? []) {
+    await run(`UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, [id]);
+  }
   if (type === "vehicles") {
     const items = cache.vehicleItems.filter((item) => item.vehicle_id === id);
     for (const item of items) await softDeleteRecord("vehicleItems", item.id);
@@ -7644,15 +7675,16 @@ async function softDeleteRecord(type, id) {
   if (type === "portfolios") {
     const items = cache.holdings.filter((item) => item.portfolio_id === id);
     for (const item of items) await softDeleteRecord("holdings", item.id);
-    const trades = cache.trades.filter((item) => item.portfolio_id === id);
+    // Trades the Holdings above didn't already take with them.
+    const trades = cache.trades.filter((item) => item.portfolio_id === id && !items.some((holding) => holding.id === item.holding_id));
     for (const trade of trades) await softDeleteRecord("trades", trade.id);
   }
   if (type === "holdings") {
     const trades = cache.trades.filter((item) => item.holding_id === id);
     for (const trade of trades) await softDeleteRecord("trades", trade.id);
   }
-  if (type === "trades" && row.holding_id) {
-    await recomputeHoldingFromTrades(row.holding_id);
+  if (type === "trades") {
+    await recomputeHoldingFromTrades(getRecord("trades", id)?.holding_id);
   }
 }
 
@@ -7686,7 +7718,10 @@ function trashDaysLeft(doc) {
 }
 
 function renderTrash(trashed) {
-  const docs = [...trashed].sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
+  // #1035: a hidden module's Documents aren't listed, as in filteredDocuments.
+  const docs = trashed
+    .filter((doc) => recordTypeEnabled(recordTypeForOwnerType(doc.owner_type)))
+    .sort((a, b) => String(b.deleted_at).localeCompare(String(a.deleted_at)));
   return `
     <section>
       <p class="muted">Deleted documents are kept for ${TRASH_RETENTION_DAYS} days, then deleted for good. One whose record was also deleted can't be restored here, only deleted.</p>

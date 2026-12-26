@@ -65,6 +65,9 @@ enum NotificationOwnerType {
   VEHICLE
   // #388 — a Tenancy (RentalAgreement), for its lease end.
   TENANCY
+  // #380 — an Item, for its Warranty's end. Nothing writes it until the
+  // switch-over moves each Product's rows across (warrantyHistory.ts).
+  ITEM
 }
 
 enum NotificationStatus {
@@ -241,6 +244,8 @@ model User {
   snoozedContracts      Contract[]           @relation("ContractSnoozedBy")
   costReviewedContracts Contract[]           @relation("ContractCostReviewedBy")
   snoozedProducts       Product[]            @relation("ProductSnoozedBy")
+  updatedItems          Item[]               @relation("ItemUpdatedBy")
+  snoozedWarranties     Warranty[]           @relation("WarrantySnoozedBy")
   snoozedVehicles       Vehicle[]            @relation("VehicleSnoozedBy")
   inboxDocuments        InboxDocument[]
   chatThreads           ChatThread[]
@@ -448,7 +453,8 @@ model ContractTerm {
 // document_search_fts integrity check fails CI. Copy each table's latest
 // definition, not necessarily the #314 one: the trip segment, rental
 // statement, home item, vehicle item and trade `_au` triggers were replaced
-// in 20261107120000_document_text_all_kinds (#398) to carry extractedText.
+// in 20261107120000_document_text_all_kinds (#398) to carry extractedText,
+// and their `_ai` triggers in 20261226120000_document_text_on_insert (#581).
 model Document {
   id               String         @id @default(cuid())
   contractId       String
@@ -669,8 +675,16 @@ model Item {
   updatedAt       DateTime @updatedAt
   legacyProductId String?  @unique
   mergeConflictFields String?
+  // #380 — carried over from the legacy record so the switch-over loses
+  // nothing: who last edited it, and the Product's scan-review state (see
+  // the equivalent Contract fields, #200).
+  updatedById           String?
+  updatedBy             User?     @relation("ItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  extractionPending     Boolean   @default(false)
+  extractionConfirmedAt DateTime?
 
   warranty         Warranty?
+  extractionReviewFields ExtractionReviewField[]
   legacyInventories ItemLegacyInventory[]
   documents        ItemDocument[]
 
@@ -686,6 +700,12 @@ model Warranty {
   registered         Boolean  @default(false)
   extended           Boolean  @default(false)
   legacyProductId    String?  @unique
+  // #354/#380 — the Product's Snooze, carried over. Same meaning as on
+  // Product: it runs only while the end date is still the one in snoozedFor.
+  snoozedUntil       DateTime?
+  snoozedFor         String?
+  snoozedById        String?
+  snoozedBy          User?    @relation("WarrantySnoozedBy", fields: [snoozedById], references: [id], onDelete: SetNull)
 
   @@map("warranties")
 }
@@ -767,6 +787,9 @@ model ExtractionReviewField {
   contract     Contract?                 @relation(fields: [contractId], references: [id], onDelete: Cascade)
   productId    String?
   product      Product?                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // #380 — set when the switch-over moves a Product's rows to its Item.
+  itemId       String?
+  item         Item?                     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   fieldName    String
   value        String?
   source       String
@@ -779,6 +802,7 @@ model ExtractionReviewField {
   @@unique([ownerType, ownerId, fieldName])
   @@index([contractId])
   @@index([productId])
+  @@index([itemId])
   @@index([ownerType, ownerId])
   @@map("extraction_review_fields")
 }
@@ -786,6 +810,7 @@ model ExtractionReviewField {
 enum ExtractionReviewOwnerType {
   CONTRACT
   PRODUCT
+  ITEM
 }
 
 model AppSetting {

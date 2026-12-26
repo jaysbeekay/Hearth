@@ -3,7 +3,7 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { getCalendarFeedEvents } from "@/lib/calendarEvents";
 import type { DueContext, DueEntry } from "@/lib/duePolicy";
 import { contractDue, headlineEntry } from "@/lib/dueRecords";
-import { CONTRACT_DUE_SELECT, contractDueCounts, contractDueFilter } from "@/lib/listDue";
+import { loadDueSelection } from "@/lib/listDue";
 import { loadDueRecords } from "@/lib/loadDueRecords";
 import { plannedReminderRecords } from "@/lib/notifications/reminderRecords";
 import { noReminderReason } from "@/lib/notifications/reminderSchedule";
@@ -64,30 +64,23 @@ describe("a Cost review reaches every Due consumer", () => {
     expect((await loadDueRecords({ context: off })).records.find((r) => r.id === contract.id)?.entries).toEqual([]);
   });
 
-  it("is on the lists' and Search's rows too, which select their own fields", async () => {
+  it("is on the lists' cards too, which ask the Due policy about their own rows", async () => {
     const contract = await gym();
-    const row = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id }, select: CONTRACT_DUE_SELECT });
+    const row = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
     expect(contractDue(row, ctx)).toMatchObject([review]);
   });
 
-  it("is found by the lists' Due soon and Overdue filters, whose queries narrow by end date", async () => {
+  it("is found by the lists' Due soon and Overdue filters, with no end date behind it (#994)", async () => {
     const soon = await gym({ title: "Soon" });
     const overdue = await gym({ title: "Overdue", startDate: day("2026-02-01"), endDate: day("2027-01-23") });
-    const titles = async (due: "soon" | "overdue", context: DueContext) => {
-      const f = contractDueFilter(due, context);
-      const rows = await db.prisma.contract.findMany({ where: f.where, select: { title: true, ...CONTRACT_DUE_SELECT } });
-      return rows.filter(f.matches).map((r) => r.title);
-    };
-    expect(await titles("soon", ctx)).toEqual([soon.title]);
-    expect(await titles("overdue", ctx)).toEqual([overdue.title]);
-    expect(await contractDueCounts(ctx)).toEqual({ dueSoon: 1, overdue: 1 });
-    // Off, neither is a candidate, and the query is the one it always was.
-    expect(await contractDueCounts(off)).toEqual({ dueSoon: 0, overdue: 0 });
-    expect(contractDueFilter("soon", off).where).toEqual({
-      deletedAt: null,
-      status: { not: "CANCELLED" },
-      endDate: { gte: day("2026-10-27") },
-    });
+    expect(soon.endDate).toBeNull();
+    const on = await loadDueSelection(["contract"], ctx);
+    expect(on.ids("contract", "soon")).toEqual([soon.id]);
+    expect(on.ids("contract", "overdue")).toEqual([overdue.id]);
+    // Off, neither is selected.
+    const none = await loadDueSelection(["contract"], off);
+    expect(none.ids("contract", "soon")).toEqual([]);
+    expect(none.ids("contract", "overdue")).toEqual([]);
   });
 
   it("gets Reminders on the usual thresholds, worded as a cost review about its own day", async () => {

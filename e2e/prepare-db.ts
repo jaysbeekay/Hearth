@@ -123,6 +123,22 @@ async function assertDocumentSearchFtsIntact() {
           "(or 20260828000000_add_document_search_fts for documents, inbox_documents and product_documents).",
       );
     }
+
+    // #581 — and on insert, for the kinds an Inbox Document is filed onto
+    // with its text already read. inventory_item_documents has no text.
+    const staleInserts = Object.entries(TEXT_TABLES)
+      .filter(([table, kind]) => {
+        const sql = triggerSql.get(`fts_${table}_ai`) ?? "";
+        return !/VALUES \('\w+', [^)]*NEW\."extractedText"\)/.test(sql) || !sql.includes(`'${kind}'`);
+      })
+      .map(([table]) => `fts_${table}_ai`);
+    if (staleInserts.length > 0) {
+      throw new Error(
+        `document_search_fts insert trigger(s) don't carry extractedText (see #581): ${staleInserts.join(", ")}. ` +
+          "Re-create them from prisma/migrations/20261226120000_document_text_on_insert " +
+          "(or 20260828000000_add_document_search_fts for documents, inbox_documents and product_documents).",
+      );
+    }
   } finally {
     client.close();
   }

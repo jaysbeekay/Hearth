@@ -28,6 +28,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reviews, which is kept in backups. There, the first review of a contract
   already on the phone is six months after the app is updated.
 
+- **Add an Inbox document to an existing record** (#581). The Inbox's type
+  list now also offers Service record, Maintenance record, Rental statement,
+  Trip segment and Trade, for the modules that are switched on. Pick the
+  vehicle, property, trip or holding, then the record, and the document is
+  added to it. Text the Inbox already read goes with the file, so Search
+  finds it by its contents straight away. The record has to exist already:
+  the Inbox doesn't create one.
+
 - **Billing frequency in the review panel and Quick check** (#958). A billing
   frequency read by a scan is now listed with the other scanned fields when a
   contract is saved for later review, so a wrong one can be changed there
@@ -63,10 +71,20 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   older it now draws behind the status and navigation bars, as it already
   did on newer phones. The iPhone app still needs iOS 16. Nothing else is
   meant to look or work differently. Building the apps now needs Node 24 and
-  Gradle 9.8.2 (the Gradle wrapper fetches it), and Capacitor 9 asks for
-  Xcode 27. The Android app still targets Android 16
+  Gradle 9.8.2 (the Gradle wrapper fetches it). The Android app still targets Android 16
   rather than 17: an app that targets 17 has to ask before it can reach a
   server on the home network, and Hearth doesn't ask yet.
+- **Staged Items keep a warranty's snooze and scan-review state (#380).**
+  Groundwork for merging Warranties and Inventory into Items; nothing you
+  can see changes yet. The staged copy of each warranty now keeps its
+  snooze, whether a scan is still waiting for review, and who last edited
+  it and when, and the migration check fails if any of them is missing.
+  The step that hands a warranty's reminder history to its Item at the
+  switch-over is built and tested, ready for the Items reminders to use.
+  Rerunning the migration's backfill now repairs a staged copy that fell
+  behind (a failed cleanup after a permanent delete, a lost file copy), and
+  a document whose file was already missing no longer stops it: it is
+  listed, and the migration check asks you to confirm how many are lost.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when
@@ -194,6 +212,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app: deleting a trade works again** (#1041). In the app's own data mode, deleting a trade showed "row is not defined" and left its holding with the old units and cost. Deleting a holding or portfolio that had trades stopped part-way and left some of them behind. All three now delete fully, and the holding is worked out again.
+- **Phone app: deleting a record no longer leaves others linked to it** (#1038). In the app's own data mode, a warranty kept pointing at a deleted property and showed "Property: Record"; the same went for an item whose warranty was deleted and a tenancy whose contract was deleted. Deleting a property, vehicle, warranty or contract now clears those links, and a link left over from before is no longer shown.
+- **Search's Overdue filter now finds a vehicle whose cover has run out** (#994). A vehicle with no insurance or registration date of its own is overdue once the fixed-term contract that covered it ends. The dashboard and reminders said so, but Search's Overdue filter left it out. The Contracts and Warranties lists' due chips and Search's due filters now read the same list of what's due as the dashboard, Upcoming and reminders, so they can't disagree.
+- **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
+- **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
+- **A switched-off module's records no longer show on the Contracts list or a warranty's page** (#1030). While Vehicles is off, the Contracts list no longer says which vehicle a contract covers. While Home or Inventory is off, a warranty's page no longer shows its linked property or the items that use it. The links are kept, and show again when the module is switched back on.
 - **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.
 - **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
 - **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
