@@ -14,6 +14,7 @@ import { isModuleEnabled } from "@/lib/modules/enablement";
 import { describeUploadRejection } from "@/lib/uploadValidation";
 import { addDocumentCommand, discardFiledDocument, supersedeDocumentCommand } from "@/lib/commands/documents";
 import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import { isSearchTextKind, type SearchTextKind } from "@/lib/documents/documentText";
 import {
   addInboxDocumentCommand,
   deleteInboxDocumentCommand,
@@ -309,28 +310,23 @@ async function leaveInboxOrTakeBack(inboxId: string, filedKind: OwnedDocumentKin
   }
 }
 
-// The records an Inbox Document can be filed onto as they are (#581): a
-// Service record, Maintenance record, Trip segment, Rental statement or
-// Trade that already exists. Nothing is created here.
-const FILE_ONTO_KINDS = ["VEHICLE_ITEM", "HOME_ITEM", "TRIP_SEGMENT", "RENTAL_STATEMENT", "TRADE"] as const;
-
 /**
- * Files an Inbox Document onto an existing record of one of those kinds.
- * Text the Inbox already read goes with it, so it's searchable at once and
+ * Files an Inbox Document onto a Service record, Maintenance record, Trip
+ * segment, Rental statement or Trade that already exists (#581): the kinds
+ * whose text is kept for Search. Nothing is created here. Text the Inbox already read goes with it, so it's searchable at once and
  * isn't extracted again; without text it's queued as an upload is. The
  * Document command refuses a disabled module and a record that's missing or
  * in Trash.
  */
 export async function fileInboxDocumentOntoRecord(
   inboxId: string,
-  targetKind: (typeof FILE_ONTO_KINDS)[number],
+  targetKind: SearchTextKind,
   targetOwnerId: string,
 ): Promise<ImportResult> {
   await requireUser();
-  // Bound arguments come back from the client, so both are checked.
-  if (!FILE_ONTO_KINDS.includes(targetKind) || typeof targetOwnerId !== "string") {
-    return { error: "Record not found." };
-  }
+  // Bound arguments come back from the client, so each is checked.
+  if (typeof inboxId !== "string") return { error: "Document not found." };
+  if (!isSearchTextKind(targetKind) || typeof targetOwnerId !== "string") return { error: "Record not found." };
 
   const doc = await prisma.inboxDocument.findUnique({ where: { id: inboxId } });
   if (!doc) return { error: "Document not found." };

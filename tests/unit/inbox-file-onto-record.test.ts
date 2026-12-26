@@ -263,10 +263,25 @@ describe("filing onto a record: who and what is refused", () => {
 
   it("says so for an Inbox Document that doesn't exist", async () => {
     const owner = await OWNERS.VEHICLE_ITEM.make();
+    expect(await fileInboxDocumentOntoRecord({ not: "text" } as never, "VEHICLE_ITEM", owner.ownerId)).toEqual({
+      error: "Document not found.",
+    });
     expect(await fileInboxDocumentOntoRecord("no-such-id", "VEHICLE_ITEM", owner.ownerId)).toEqual({
       error: "Document not found.",
     });
     expect(await filedAnywhere()).toBe(0);
+  });
+
+  it("refuses a file whose bytes don't match its type, and keeps it in the Inbox", async () => {
+    const owner = await OWNERS.VEHICLE_ITEM.make();
+    const doc = await inboxed();
+    await db.prisma.inboxDocument.update({ where: { id: doc.id }, data: { mimeType: "image/png" } });
+
+    const result = await fileInboxDocumentOntoRecord(doc.id, "VEHICLE_ITEM", owner.ownerId);
+
+    expect(result.error).toMatch(/labelled image\/png/);
+    expect(await filedAnywhere()).toBe(0);
+    expect(inboxFiles()).toEqual([doc.storedName]);
   });
 });
 
