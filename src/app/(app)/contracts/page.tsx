@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { isModuleEnabled } from "@/lib/modules/enablement";
 import { restorableFromTrash } from "@/lib/trash";
 import { auth } from "@/lib/auth";
 import { getUserPreferences } from "@/lib/userPreferences";
@@ -101,7 +102,7 @@ export default async function ContractsPage({
   const query = { q, category, status };
   const { where, matches } = contractListQuery(query, filters, due);
 
-  const [allContracts, counts, { dateFormat, region }, session, trashCount] = await Promise.all([
+  const [found, counts, { dateFormat, region }, session, trashCount, vehiclesEnabled] = await Promise.all([
     prisma.contract.findMany({
       where,
       include: {
@@ -115,7 +116,10 @@ export default async function ContractsPage({
     auth(),
     // #514 review — an empty list says how many are in Trash.
     prisma.contract.count({ where: restorableFromTrash() }),
+    isModuleEnabled("VEHICLES"),
   ]);
+  // #1030 — "Covers <vehicle>" names a Vehicle, so not while Vehicles is off.
+  const allContracts = vehiclesEnabled ? found : found.map((contract) => ({ ...contract, vehicle: null }));
   const contracts = matches ? allContracts.filter(matches) : allContracts;
 
   return (

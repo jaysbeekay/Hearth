@@ -3,6 +3,7 @@ import path from "path";
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE, UPLOADS_DIR } from "../env";
 import { openFormSections } from "../formSections";
+import { withModuleOff } from "../modules";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -257,6 +258,24 @@ test.describe.serial("Vehicles module", () => {
       await page.goto(`/vehicles/${vehicleId}/edit`);
       await expect(page.locator("input#insuranceExpiry")).toHaveCount(0);
       await expect(page.getByRole("link", { name: `From ${policyTitle}` })).toBeVisible();
+    });
+
+    // #1030 — the Contracts list names the Vehicle a Contract Covers, but not while Vehicles is off.
+    test("the Contracts list says which Vehicle it Covers only while Vehicles is on", async ({ page }) => {
+      // By id, not title: a CI retry re-creates the policy under the same title.
+      const row = () =>
+        page.locator("#main").locator("li, tr", { has: page.locator(`a[href="/contracts/${policyId}"]`) }).first();
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
+
+      await withModuleOff(page, "Vehicles", async () => {
+        await page.goto("/contracts");
+        await expect(row()).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+      });
+
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
     });
 
     test("saving the Vehicle keeps its manual date for when the Contract is cancelled", async ({ page }) => {

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE } from "../env";
+import { withModuleOff } from "../modules";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -64,6 +65,18 @@ test.describe.serial("Inventory warranty linking", () => {
     await expect(page.getByText("Linked to")).toBeVisible();
     await expect(page.getByText(itemName)).toBeVisible();
     await expect(page.getByText("Item with this warranty", { exact: true })).toBeVisible();
+  });
+
+  // #1030 — an Inventory item is not shown on the Warranty while Inventory is off.
+  test("the warranty shows no inventory item while Inventory is off", async ({ page }) => {
+    await withModuleOff(page, "Inventory", async () => {
+      await page.goto(`/products/${productId}`);
+      await expect(page.getByRole("heading", { name: warrantyName })).toBeVisible();
+      await expect(page.getByText(itemName)).toHaveCount(0);
+      await expect(page.getByText("Linked to")).toHaveCount(0);
+    });
+    await page.goto(`/products/${productId}`);
+    await expect(page.getByText(itemName)).toBeVisible();
   });
 
   test("deleting the warranty clears the inventory item's link instead of orphaning it", async ({
