@@ -5,6 +5,7 @@ import { assertModuleEnabled } from "@/lib/modules/enablement";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 import { addDays, daysBetween, type CalendarDay } from "@/lib/duePolicy";
 import { MAX_SNOOZE_DAYS, snoozeKey, type SnoozeKind } from "@/lib/snooze";
+import { syncLegacyProduct } from "@/lib/items/syncLegacyItem";
 
 // #354 — Snooze and Unsnooze, for a Contract, Warranty or Vehicle. A Snooze
 // isn't an edit to the record: it leaves `updatedAt` (and so any open edit
@@ -86,6 +87,18 @@ async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => 
   }
 }
 
+// #380 — the staged Warranty carries its Product's Snooze. Best-effort, like
+// the other staged mirrors: the Snooze itself is already saved, and the
+// backfill repairs a mirror that failed (docs/item-migration-stage.md).
+async function mirrorSnooze(kind: SnoozeKind, id: string) {
+  if (kind !== "warranty") return;
+  try {
+    await prisma.$transaction((tx) => syncLegacyProduct(tx, id));
+  } catch (error) {
+    console.error("[items] couldn't mirror the Snooze of Warranty %s", id, error);
+  }
+}
+
 /** Snoozes the record until `until`, the day it comes back (tomorrow at the earliest). */
 export async function snoozeRecordCommand(
   kind: SnoozeKind,
@@ -100,10 +113,12 @@ export async function snoozeRecordCommand(
     throw new RecordValidationError(`A snooze can run for a year at most (until ${addDays(today, MAX_SNOOZE_DAYS)}).`);
   }
   await writeSnooze(kind, id, (key) => ({ snoozedUntil: dayToDate(until), snoozedFor: key, snoozedById: actorId }));
+  await mirrorSnooze(kind, id);
   revalidate(kind, id);
 }
 
 export async function unsnoozeRecordCommand(kind: SnoozeKind, id: string) {
   await writeSnooze(kind, id, () => ({ snoozedUntil: null, snoozedFor: null, snoozedById: null }));
+  await mirrorSnooze(kind, id);
   revalidate(kind, id);
 }

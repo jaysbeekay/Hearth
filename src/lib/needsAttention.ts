@@ -398,7 +398,8 @@ export function buildExtractionReviewItems(
 }
 
 export interface FailedReminderLog {
-  ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY";
+  // "ITEM" rows only exist after the Item switch-over (#380) and get no row here yet.
+  ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY" | "ITEM";
   ownerId: string;
   error: string | null;
 }

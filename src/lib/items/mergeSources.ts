@@ -40,6 +40,41 @@ function equal(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * What a staged Item and its Warranty carry over from their Product besides
+ * the merged fields: when it was added and who last edited it, its
+ * scan-review state, and its Snooze. One place, so the mirror, the backfill
+ * and the verifier can't disagree about what is carried (#380).
+ */
+export function carriedProductState(product: {
+  createdAt: Date;
+  updatedById: string | null;
+  extractionPending: boolean;
+  extractionConfirmedAt: Date | null;
+  snoozedUntil: Date | null;
+  snoozedFor: string | null;
+  snoozedById: string | null;
+}) {
+  return {
+    item: {
+      createdAt: product.createdAt,
+      updatedById: product.updatedById,
+      extractionPending: product.extractionPending,
+      extractionConfirmedAt: product.extractionConfirmedAt,
+    },
+    warranty: {
+      snoozedUntil: product.snoozedUntil,
+      snoozedFor: product.snoozedFor,
+      snoozedById: product.snoozedById,
+    },
+  };
+}
+
+/** The same for an Item staged from an InventoryItem that has no Product. */
+export function carriedInventoryState(source: { createdAt: Date; updatedById: string | null }) {
+  return { createdAt: source.createdAt, updatedById: source.updatedById };
+}
+
+/**
  * Earlier InventoryItem values win when several point at one Product. Every
  * different nonblank value is flagged so migration review can inspect it.
  * The caller moves documents from all returned source ids, including Trash.

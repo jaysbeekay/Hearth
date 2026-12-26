@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { mergeItemSources } from "../src/lib/items/mergeSources";
+import { carriedInventoryState, carriedProductState, mergeItemSources } from "../src/lib/items/mergeSources";
 import { assertDisposableTargets } from "./itemStageGuard";
 
 async function main() {
@@ -43,8 +43,10 @@ try {
     );
     conflicts += result.conflicts.length;
     const preferred = [...inventory].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))[0];
+    const carried = carriedProductState(product);
     await prisma.$transaction(async (tx) => {
       const data = {
+        ...carried.item,
         description: result.fields.description ?? product.description,
         manufacturer: result.fields.manufacturer,
         model: result.fields.model,
@@ -65,8 +67,8 @@ try {
       const item = await tx.item.upsert({ where: { legacyProductId: product.id }, create: { id: randomUUID(), legacyProductId: product.id, ...data }, update: data });
       await tx.warranty.upsert({
         where: { itemId: item.id },
-        create: { id: randomUUID(), itemId: item.id, legacyProductId: product.id, endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore, registered: inventory.some((source) => source.warrantyRegistered), extended: inventory.some((source) => source.warrantyExtended) },
-        update: { endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore, registered: inventory.some((source) => source.warrantyRegistered), extended: inventory.some((source) => source.warrantyExtended) },
+        create: { id: randomUUID(), itemId: item.id, legacyProductId: product.id, endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore, registered: inventory.some((source) => source.warrantyRegistered), extended: inventory.some((source) => source.warrantyExtended), ...carried.warranty },
+        update: { endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore, registered: inventory.some((source) => source.warrantyRegistered), extended: inventory.some((source) => source.warrantyExtended), ...carried.warranty },
       });
       for (const source of inventory) {
         await tx.itemLegacyInventory.upsert({ where: { inventoryItemId: source.id }, create: { inventoryItemId: source.id, itemId: item.id }, update: { itemId: item.id } });
@@ -79,7 +81,7 @@ try {
   for (const source of unlinked) {
     await prisma.$transaction(async (tx) => {
       const existing = await tx.itemLegacyInventory.findUnique({ where: { inventoryItemId: source.id } });
-      const data = { description: source.label, manufacturer: source.brand, model: source.model, serialNumber: source.serialNumber, purchaseDate: source.purchaseDate, price: source.purchasePrice, currency: source.currency, category: source.category, location: source.location, notes: source.notes, createdById: source.createdById, creatorRemoved: source.creatorRemoved, deletedAt: source.deletedAt };
+      const data = { ...carriedInventoryState(source), description: source.label, manufacturer: source.brand, model: source.model, serialNumber: source.serialNumber, purchaseDate: source.purchaseDate, price: source.purchasePrice, currency: source.currency, category: source.category, location: source.location, notes: source.notes, createdById: source.createdById, creatorRemoved: source.creatorRemoved, deletedAt: source.deletedAt };
       const item = existing
         ? await tx.item.update({ where: { id: existing.itemId }, data })
         : await tx.item.create({ data: { id: randomUUID(), ...data } });
