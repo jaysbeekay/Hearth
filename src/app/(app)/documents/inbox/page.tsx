@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getDocumentStats } from "@/lib/documents/stats";
 import { findDocumentsByHashBatch, type DocumentKind } from "@/lib/documents/documentQueries";
+import { DOCUMENT_KIND_MODULE } from "@/lib/documents/kinds";
+import { SEARCH_TEXT_KINDS } from "@/lib/documents/documentText";
 import { InboxReviewClient, type DuplicateMatch } from "@/components/InboxReviewClient";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
@@ -132,6 +134,10 @@ export default async function InboxPage({
           duplicateOf: duplicatesByDoc.get(d.id) ?? [],
         }))}
         inventoryEnabled={enabledModules.has("INVENTORY")}
+        fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => {
+          const moduleKey = DOCUMENT_KIND_MODULE[kind];
+          return !moduleKey || enabledModules.has(moduleKey);
+        })}
         properties={withArchivedLabel(properties)}
         vehicles={withArchivedLabel(vehicles)}
         homeEnabled={enabledModules.has("HOME")}

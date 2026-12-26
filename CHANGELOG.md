@@ -28,6 +28,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   reviews, which is kept in backups. There, the first review of a contract
   already on the phone is six months after the app is updated.
 
+- **Add an Inbox document to an existing record** (#581). The Inbox's type
+  list now also offers Service record, Maintenance record, Rental statement,
+  Trip segment and Trade, for the modules that are switched on. Pick the
+  vehicle, property, trip or holding, then the record, and the document is
+  added to it. Text the Inbox already read goes with the file, so Search
+  finds it by its contents straight away. The record has to exist already:
+  the Inbox doesn't create one.
+
 - **Billing frequency in the review panel and Quick check** (#958). A billing
   frequency read by a scan is now listed with the other scanned fields when a
   contract is saved for later review, so a wrong one can be changed there

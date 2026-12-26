@@ -17,7 +17,7 @@ vi.mock("@/lib/documents/textExtraction", async (importOriginal) => ({
 }));
 
 import { auth } from "@/lib/auth";
-import { fileInboxDocumentOntoRecord } from "@/lib/actions/import";
+import { fileInboxDocumentOntoRecord, listInboxFileTargets } from "@/lib/actions/import";
 import { addInboxDocumentCommand } from "@/lib/commands/inboxDocuments";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
 import { GET as search } from "@/app/api/search/route";
@@ -322,5 +322,71 @@ describe("filing onto a record: leaving the Inbox", () => {
     expect(await filed("VEHICLE_ITEM")).toEqual([]);
     expect(ownerFiles(owner.ownerId)).toEqual([]);
     expect(inboxFiles()).toEqual([doc.storedName]);
+  });
+});
+
+describe("the records the picker offers", () => {
+  it("groups live records under their parent, newest first, and labels an archived parent", async () => {
+    const corolla = await db.prisma.vehicle.create({ data: { label: "Corolla", createdById: userId } });
+    const ute = await db.prisma.vehicle.create({ data: { label: "Ute", createdById: userId, archivedAt: now } });
+    const gone = await db.prisma.vehicle.create({ data: { label: "Sold", createdById: userId, deletedAt: now } });
+    const item = (vehicleId: string, title: string, date: string | null, deletedAt: Date | null = null) =>
+      db.prisma.vehicleItem.create({
+        data: { vehicleId, type: "SERVICE", title, date: date ? new Date(date) : null, deletedAt },
+      });
+    const older = await item(corolla.id, "Logbook service", "2025-03-12");
+    const newer = await item(corolla.id, "Tyres", "2026-01-31");
+    await item(corolla.id, "In Trash", "2026-02-01", now);
+    const undated = await item(ute.id, "Roadworthy", null);
+    await item(gone.id, "Under a Vehicle in Trash", "2026-02-01");
+
+    expect(await listInboxFileTargets("VEHICLE_ITEM")).toEqual({
+      groups: [
+        {
+          label: "Corolla",
+          records: [
+            { id: newer.id, label: "Tyres · 31 Jan 2026" },
+            { id: older.id, label: "Logbook service · 12 Mar 2025" },
+          ],
+        },
+        { label: "Ute (archived)", records: [{ id: undated.id, label: "Roadworthy" }] },
+      ],
+    });
+  });
+
+  it.each(KINDS)("offers a %s that filing then accepts", async (kind) => {
+    const owner = await OWNERS[kind].make();
+    const { groups } = await listInboxFileTargets(kind);
+    expect(groups?.flatMap((g) => g.records.map((r) => r.id))).toEqual([owner.ownerId]);
+
+    const doc = await inboxed();
+    expect(await fileInboxDocumentOntoRecord(doc.id, kind, owner.ownerId)).toMatchObject({ success: "Filed." });
+  });
+
+  it.each(KINDS)("leaves out a %s in Trash or under a parent in Trash", async (kind) => {
+    const underTrash = await OWNERS[kind].make();
+    await underTrash.trashParent?.();
+    await (await OWNERS[kind].make()).trashOwner();
+    const { groups } = await listInboxFileTargets(kind);
+    expect(groups?.flatMap((g) => g.records.map((r) => r.id))).toEqual(underTrash.trashParent ? [] : [underTrash.ownerId]);
+  });
+
+  it("names a Trade by its type, day and units, under its Holding and Portfolio", async () => {
+    await OWNERS.TRADE.make();
+    expect(await listInboxFileTargets("TRADE")).toMatchObject({
+      groups: [{ label: "VAS · Shares", records: [{ label: "Buy · 2 Jan 2026 · 10 units" }] }],
+    });
+  });
+
+  it("is refused for a disabled module, an unknown kind, and a signed-out or read-only caller", async () => {
+    await OWNERS.VEHICLE_ITEM.make();
+    expect(await listInboxFileTargets("CONTRACT" as never)).toEqual({ error: "Record not found." });
+    await setModuleEnabled("VEHICLES", false);
+    expect((await listInboxFileTargets("VEHICLE_ITEM")).error).toMatch(/disabled/i);
+    await setModuleEnabled("VEHICLES", true);
+    signIn("READONLY");
+    await expect(listInboxFileTargets("VEHICLE_ITEM")).rejects.toThrow("read-only");
+    signIn(null);
+    await expect(listInboxFileTargets("VEHICLE_ITEM")).rejects.toThrow("Not signed in");
   });
 });
