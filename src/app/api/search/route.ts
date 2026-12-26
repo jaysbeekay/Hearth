@@ -10,7 +10,6 @@ import type { DocumentKind } from "@/lib/documents/documentQueries";
 import { searchDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
 import {
-  bothMatch,
   contractFilterWheres,
   contractMissingParts,
   CONTRACT_MISSING_SELECT,
@@ -28,14 +27,7 @@ import {
   VEHICLE_MISSING_SELECT,
   vehicleRules,
 } from "@/lib/recordFilters";
-import {
-  CONTRACT_DUE_SELECT,
-  VEHICLE_DUE_SELECT,
-  WARRANTY_DUE_SELECT,
-  contractDueFilter,
-  vehicleDueFilter,
-  warrantyDueFilter,
-} from "@/lib/listDue";
+import { loadDueSelection } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 
 export interface SearchResult {
@@ -123,20 +115,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ groups: {} }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  // #384 — Due is the Due policy's, exactly as on the lists: each query
-  // narrows roughly and the filter's `matches` decides in memory (ADR 0002),
-  // so Search has no end-date range of its own.
-  const dueContext = filters.due ? await getDueContext() : null;
-  const contractDue = filters.due && dueContext ? contractDueFilter(filters.due, dueContext) : null;
-  const warrantyDue = filters.due && dueContext ? warrantyDueFilter(filters.due, dueContext) : null;
-  const vehicleDue = filters.due && dueContext ? vehicleDueFilter(filters.due, dueContext) : null;
+  // #384/#994 — Due is the Due record loader's, exactly as on the lists
+  // (ADR 0002): each query takes the ids the loader marks in the state asked
+  // for, so Search has no end-date range of its own.
+  const { due } = filters;
+  const dueSelection = due ? await loadDueSelection(["contract", "warranty", "vehicle"], await getDueContext()) : null;
 
-  // Missing key details is rough in the database too (ADR 0007). A query with
-  // anything left to check in memory can't be limited until after that check.
+  // Missing key details is rough in the database (ADR 0007). A query with
+  // that left to check in memory can't be limited until after the check.
   const { missingDetails } = filters;
-  const contractMatches = bothMatch(contractDue?.matches, missingDetails && contractRules.missingDetails.matches);
-  const warrantyMatches = bothMatch(warrantyDue?.matches, missingDetails && productRules.missingDetails.matches);
-  const vehicleMatches = bothMatch(vehicleDue?.matches, missingDetails && vehicleRules.missingDetails.matches);
+  const contractMatches = missingDetails ? contractRules.missingDetails.matches : null;
+  const warrantyMatches = missingDetails ? productRules.missingDetails.matches : null;
+  const vehicleMatches = missingDetails ? vehicleRules.missingDetails.matches : null;
   const inventoryMatches = missingDetails ? inventoryRules.missingDetails.matches : null;
 
   const enabledModules = await getEnabledModuleKeys();
@@ -191,7 +181,7 @@ export async function GET(request: NextRequest) {
                   },
                 ]
               : []),
-            ...(contractDue ? [contractDue.where] : []),
+            ...(due && dueSelection ? [dueSelection.where("contract", due)] : []),
             ...contractFilterWheres(filters),
           ],
         },
@@ -201,7 +191,6 @@ export async function GET(request: NextRequest) {
           provider: true,
           contractNumber: true,
           ...CONTRACT_MISSING_SELECT,
-          ...CONTRACT_DUE_SELECT,
         },
         // Most-recent-first: relevant always, but load-bearing for
         // isContractAlias/missing* results, which can return far more rows
@@ -248,7 +237,7 @@ export async function GET(request: NextRequest) {
                   },
                 ]
               : []),
-            ...(warrantyDue ? [warrantyDue.where] : []),
+            ...(due && dueSelection ? [dueSelection.where("warranty", due)] : []),
             ...productFilterWheres(filters),
           ],
         },
@@ -258,7 +247,6 @@ export async function GET(request: NextRequest) {
           manufacturer: true,
           vendor: true,
           ...PRODUCT_MISSING_SELECT,
-          ...WARRANTY_DUE_SELECT,
         },
         // See the equivalent comment on the contract query above.
         orderBy: { createdAt: "desc" },
@@ -356,14 +344,14 @@ export async function GET(request: NextRequest) {
                 : []),
               // A Vehicle has a Due entry per date (rego, insurance, next
               // service); any one of them in the state asked for matches.
-              ...(vehicleDue ? [vehicleDue.where] : []),
+              ...(due && dueSelection ? [dueSelection.where("vehicle", due)] : []),
               // No review/noDocument/important equivalent: vehicles have no
               // extraction-review flag, so those filters skip vehicles
               // entirely (vehicleFilterOnly above).
               ...vehicleFilterWheres(filters),
             ],
           },
-          select: { id: true, label: true, make: true, model: true, ...VEHICLE_MISSING_SELECT, ...VEHICLE_DUE_SELECT },
+          select: { id: true, label: true, make: true, model: true, ...VEHICLE_MISSING_SELECT },
           // See the equivalent comment on the contract query above.
           orderBy: { createdAt: "desc" },
           ...(vehicleMatches ? {} : { take: LIMIT }),

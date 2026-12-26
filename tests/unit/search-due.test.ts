@@ -1,10 +1,10 @@
 // #395 — Search's "Expiring soon" / overdue filters use the same Contract
-// Due filter as the Contracts list (src/lib/listDue.ts, on the Due policy), so a notice
+// Due filter as the Contracts list (src/lib/listDue.ts, on the Due record loader), so a notice
 // deadline counts, and Cancelled Contracts stay out.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
-import { contractDueFilter } from "@/lib/listDue";
+import { loadDueSelection } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "test-user" } })) }));
@@ -45,9 +45,9 @@ describe("Search Due filters match the Contracts list", () => {
   });
 
   async function listTitles(due: "soon" | "overdue") {
-    const f = contractDueFilter(due, await getDueContext());
-    const rows = await db.prisma.contract.findMany({ where: f.where });
-    return rows.filter(f.matches).map((r) => r.title).sort();
+    const selection = await loadDueSelection(["contract"], await getDueContext());
+    const rows = await db.prisma.contract.findMany({ where: selection.where("contract", due) });
+    return rows.map((r) => r.title).sort();
   }
 
   it("?due=soon counts to the notice deadline", async () => {

@@ -27,7 +27,6 @@ const eslintConfig = defineConfig([
               importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
               message: DUE_LOADER_MESSAGE,
             },
-            { name: "@/lib/listDue", importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
           ],
           patterns: [
             { group: ["**/covers"], importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
@@ -36,7 +35,6 @@ const eslintConfig = defineConfig([
               importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
               message: DUE_LOADER_MESSAGE,
             },
-            { group: ["**/listDue"], importNames: ["VEHICLE_DUE_SELECT"], message: DUE_LOADER_MESSAGE },
           ],
         },
       ],
@@ -51,11 +49,6 @@ const eslintConfig = defineConfig([
       // Detail and edit pages, which show a record's Covers and current Tenancy (#675).
       "src/app/\\(app\\)/contracts/\\[id\\]/page.tsx",
       "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
-      // The lists' and Search's rough `?due=` filters (ADR 0002), which ask
-      // the Due policy in memory; tests/unit/list-due.test.ts checks them
-      // against the loader.
-      "src/lib/listDue.ts",
-      "src/app/api/search/route.ts",
       // Not Due queries: the Vehicles list and export showing Covered dates,
       // and the notice shown when saving a Contract changes what it Covers.
       "src/app/\\(app\\)/vehicles/page.tsx",
