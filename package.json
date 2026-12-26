@@ -123,7 +123,7 @@
     }
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.7.1",
+    "@capacitor/cli": "^9.2.0",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
