@@ -209,7 +209,7 @@ export async function contractView(id: string, options: ContractViewOptions = {}
     costChange: termCostChange(contract, contract.terms.at(0)),
     /** Scanned fields still waiting for a member's review. */
     pendingReview,
-    /** The Reminder card, or null when the Contract has no end date to remind about. */
+    /** The Reminder card, or null when the Contract has no Due entry. */
     reminderCard: cards.at(0) ?? null,
     /** The Vehicle date this Contract Covers, if it does. */
     coversField: covers?.field ?? null,

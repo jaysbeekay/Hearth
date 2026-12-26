@@ -57,6 +57,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **A contract with only a cost review has a Reminders card** (#675). A
+  contract with no end date used to have no Reminders card, even while its
+  cost review was sending reminders. Its page now shows the card, with when
+  the next reminder goes out and the test button, like any other date.
 - **The phone app's text follows the phone's text-size setting** (#621). In
   its own (standalone) mode and on its first screens, text now grows and
   shrinks with the text size chosen in iOS Settings, as it already did with

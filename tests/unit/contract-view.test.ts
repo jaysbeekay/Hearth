@@ -94,11 +94,16 @@ describe("contractView", () => {
     expect([v?.entries, v?.reminderCard, v?.noticeDeadline, v?.snooze]).toEqual([[], null, null, null]);
   });
 
-  it("shows no card for a Contract whose only Due entry is a Cost review", async () => {
+  it("shows a card for a Contract whose only Due entry is a Cost review, and none while Cost reviews are off", async () => {
     const c = await contract({ endDate: null, renewalType: "AUTO_RENEW", cost: 20, startDate: day("2026-01-01") });
+    // Its Cost review falls on New Year's Day, tomorrow.
     const v = await view(c.id, { context: { ...context, costReview: { intervalMonths: 12, since: day("2025-01-01") } } });
-    expect(v?.entries.map((e) => e.field)).toEqual(["costReview"]);
-    expect(v?.reminderCard).toBeNull();
+    expect(v?.entries.map((e) => [e.field, e.date])).toEqual([["costReview", "2027-01-01"]]);
+    expect(v?.reminderCard?.field).toBe("costReview");
+    expect(v?.reminderCard?.health).toMatchObject({ enabled: true, noReminder: null });
+
+    const off = await view(c.id);
+    expect([off?.entries, off?.reminderCard]).toEqual([[], null]);
   });
 
   it("names the card after the end date when a Cost review is the more pressing entry", async () => {
