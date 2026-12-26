@@ -57,6 +57,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **The phone app is built on Capacitor 9** (#991), up from 8, with every
+  plugin moved to its matching version. Nothing should look or work
+  differently, with one exception: the Android app now needs Android 8.0 or
+  later (it was 7.0), which Capacitor 9 requires. The iPhone app still needs
+  iOS 16. Building the apps now needs Node 24, Xcode 27 and Gradle 9.8.2
+  (the Gradle wrapper fetches it). The Android app still targets Android 16
+  rather than 17: an app that targets 17 has to ask before it can reach a
+  server on the home network, and Hearth doesn't ask yet.
 - **Hearth's pages follow the iPhone's text size inside the app** (#815).
   When the iPhone app is connected to your server, the pages' text now grows
   and shrinks with the text size chosen in iOS Settings, up to twice its

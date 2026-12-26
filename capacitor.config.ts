@@ -21,11 +21,6 @@ const config: CapacitorConfig = {
     // via a localStorage debounce flag (no query params are passed here).
     errorPath: "index.html",
   },
-  // Capacitor can be told, by any page it trusts, to start from other files on
-  // every later launch. Hearth never does that, and a server page mustn't.
-  cordova: {
-    preferences: { DisableDeploy: "true" },
-  },
   plugins: {
     // Android's notification icon and its tint (the web accent), for reminders
     // in both modes. The icon is android/app/src/main/res/drawable/ic_stat_hearth.xml.

@@ -52,7 +52,7 @@ public class IntentsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearDueSummary", returnType: CAPPluginReturnPromise)
     ]
 
-    /// The live bridge's instance. MainViewController.reloadForUpdatedServerUrl(in:)
+    /// The live bridge's instance. MainViewController.reloadForUpdatedServerUrl()
     /// replaces the bridge, and the new instance takes over in load().
     static weak var current: IntentsPlugin?
 
