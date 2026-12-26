@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fileInboxDocumentOntoRecord, listInboxFileTargets } from "@/lib/actions/import";
 import { showToast } from "@/components/Toast";
-import { INBOX_FILE_TARGET_LABELS } from "@/lib/documents/inboxFileKinds";
+import { inboxFileTargetLabels } from "@/lib/documents/inboxFileKinds";
 import type { InboxFileTargetGroup } from "@/lib/documents/inboxFileTargets";
 import type { SearchTextKind } from "@/lib/documents/documentText";
 import { buttonClass, inputClass } from "@/lib/ui";
@@ -35,7 +35,7 @@ export function InboxFileOntoPicker({
   const [error, setError] = useState<string>();
   // Counts the loads asked for: Try again, and after a filing was refused.
   const [loads, setLoads] = useState(0);
-  const labels = INBOX_FILE_TARGET_LABELS[kind];
+  const labels = inboxFileTargetLabels(kind);
 
   useEffect(() => {
     let current = true;
@@ -150,7 +150,9 @@ export function InboxFileOntoPicker({
             id={`${inboxId}-onto-record`}
             value={recordId}
             disabled={filing || !group}
-            onChange={(e) => setRecordId(e.target.value)}
+            onChange={(e) => {
+              setRecordId(e.target.value);
+            }}
             className={inputClass}
           >
             <option value="">Choose…</option>

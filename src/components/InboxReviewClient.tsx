@@ -27,7 +27,7 @@ import { Banner } from "@/components/ui/Banner";
 import { CurrencyOptions } from "@/components/CurrencySelect";
 import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { InboxFileOntoPicker } from "@/components/InboxFileOntoPicker";
-import { INBOX_FILE_TARGET_LABELS, isInboxFileKind } from "@/lib/documents/inboxFileKinds";
+import { inboxFileTargetLabels, isInboxFileKind } from "@/lib/documents/inboxFileKinds";
 import type { SearchTextKind } from "@/lib/documents/documentText";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
@@ -757,7 +757,7 @@ export function InboxReviewClient({
                     <optgroup label="Add to an existing">
                       {fileOntoKinds.map((kind) => (
                         <option key={kind} value={kind}>
-                          {INBOX_FILE_TARGET_LABELS[kind].record}
+                          {inboxFileTargetLabels(kind).record}
                         </option>
                       ))}
                     </optgroup>
@@ -833,8 +833,12 @@ export function InboxReviewClient({
                 inboxId={doc.id}
                 filename={doc.filename}
                 kind={row.fileOnto}
-                onFiling={(filing) => updateRow(doc.id, { status: filing ? "saving" : "ready" })}
-                onFiled={() => setVisibleIds((prev) => prev.filter((id) => id !== doc.id))}
+                onFiling={(filing) => {
+                  updateRow(doc.id, { status: filing ? "saving" : "ready" });
+                }}
+                onFiled={() => {
+                  setVisibleIds((prev) => prev.filter((id) => id !== doc.id));
+                }}
               />
             )}
 

@@ -96,6 +96,12 @@ export default async function InboxPage({
     );
   }
 
+  // #581 — the kinds whose module is switched on (or that have none).
+  const enabledKinds = new Set(
+    Object.entries(DOCUMENT_KIND_MODULE)
+      .filter(([, moduleKey]) => !moduleKey || enabledModules.has(moduleKey))
+      .map(([kind]) => kind),
+  );
   const importsCount = await pendingImportCount();
   const { preferredCurrency } = await getUserPreferences();
 
@@ -134,10 +140,7 @@ export default async function InboxPage({
           duplicateOf: duplicatesByDoc.get(d.id) ?? [],
         }))}
         inventoryEnabled={enabledModules.has("INVENTORY")}
-        fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => {
-          const moduleKey = DOCUMENT_KIND_MODULE[kind];
-          return !moduleKey || enabledModules.has(moduleKey);
-        })}
+        fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => enabledKinds.has(kind))}
         properties={withArchivedLabel(properties)}
         vehicles={withArchivedLabel(vehicles)}
         homeEnabled={enabledModules.has("HOME")}
