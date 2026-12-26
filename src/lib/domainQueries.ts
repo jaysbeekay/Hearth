@@ -193,7 +193,8 @@ export async function queryInventoryItems(query?: string) {
     return owned.map((item) => ({
       id: item.id,
       label: item.description,
-      category: item.category,
+      // An Inventory item always had a category.
+      category: item.category ?? "OTHER",
       brand: item.manufacturer,
       model: item.model,
       purchaseDate: iso(item.purchaseDate),

@@ -49,7 +49,12 @@ describe("before the switch-over", () => {
     expect(Object.keys((await queryProducts())[0]).slice(0, 10)).toEqual([
       "id", "description", "manufacturer", "model", "vendor", "purchaseDate", "warrantyEndDate", "price", "currency", "notes",
     ]);
-    expect(await queryInventoryItems()).toMatchObject([{ id: thing.id, label: "Sofa" }]);
+    expect(await queryInventoryItems()).toEqual([
+      {
+        id: thing.id, label: "Sofa", category: "FURNITURE", brand: null, model: null, purchaseDate: null,
+        purchasePrice: null, currency: "AUD", location: null, notes: null,
+      },
+    ]);
     expect((await householdWarrantyRows()).map((row) => [row.id, row.href])).toEqual([[product.id, undefined]]);
     expect(buildExtractionReviewItems([], await warrantyRowsToReview())).toMatchObject([{ href: `/products/${product.id}` }]);
     expect(await exportCsv()).toContain("Oven,Bakeco");
@@ -90,22 +95,29 @@ describe("once Items are switched on", () => {
     const archived = await createItemCommand(item({ description: "Sold telly" }), actorId);
     await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
 
+    const trashed = await createItemCommand(item({ description: "Binned kettle" }), actorId);
+    await deleteItemCommand(trashed.id);
+
     expect(await queryInventoryItems()).toEqual([
       {
         id: fridge.id, label: "Fridge", category: "APPLIANCE", brand: "Coolco", model: null,
         purchaseDate: "2025-01-02T00:00:00.000Z", purchasePrice: 1299, currency: "AUD", location: "Kitchen", notes: null,
       },
-      expect.objectContaining({ id: sofa.id, label: "Sofa", brand: null }),
+      expect.objectContaining({ id: sofa.id, label: "Sofa", brand: null, category: "OTHER" }),
     ]);
+    expect(await queryInventoryItems("coolco")).toMatchObject([{ id: fridge.id }]);
     expect(await queryInventoryItems("sofa")).toMatchObject([{ id: sofa.id }]);
   });
 
   it("the Warranties export lists the Items that have a Warranty, Archived ones included, and still needs a sign-in", async () => {
     await db.prisma.product.create({ data: { description: "Legacy", createdById: actorId } });
-    await createItemCommand(covered({ serialNumber: "S-9", price: "1299" }), actorId);
-    await createItemCommand(item({ description: "Sofa" }), actorId);
+    // Made latest end date first, so the order below is the query's, not the order they were made in.
     const archived = await createItemCommand(covered({ description: "Sold telly", warrantyEndDate: "2027-02-01" }), actorId);
     await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+    await createItemCommand(covered({ serialNumber: "S-9", price: "1299" }), actorId);
+    await createItemCommand(item({ description: "Sofa" }), actorId);
+    const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId);
+    await deleteItemCommand(trashed.id);
 
     const lines = (await exportCsv()).trim().split("\n");
     expect(lines).toHaveLength(3);
@@ -123,6 +135,8 @@ describe("once Items are switched on", () => {
     await createItemCommand(covered({ description: "Kettle" }), actorId);
     const archived = await createItemCommand(covered({ description: "Sold telly" }), actorId, { extractionPending: true });
     await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+    const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId, { extractionPending: true });
+    await deleteItemCommand(trashed.id);
 
     const warranties = await householdWarrantyRows();
     expect(warranties.map((row) => row.description).sort()).toEqual(["Fridge", "Kettle"]);

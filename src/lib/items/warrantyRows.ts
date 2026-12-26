@@ -10,7 +10,8 @@ import { productRules } from "@/lib/recordFilters";
 // Item's.
 
 /** How many Documents not in Trash the record has, for Needs attention's "no document" badge. */
-const DOCUMENT_COUNT = { select: { documents: { where: { deletedAt: null } } } } as const;
+/** A record's Documents that aren't in Trash, counted. */
+export const DOCUMENT_COUNT = { select: { documents: { where: { deletedAt: null } } } } as const;
 
 export const ITEM_WARRANTY_INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Prisma.ItemInclude;
 export type ItemWithWarranty = Prisma.ItemGetPayload<{ include: typeof ITEM_WARRANTY_INCLUDE }>;

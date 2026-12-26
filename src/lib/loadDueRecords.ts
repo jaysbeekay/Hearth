@@ -22,7 +22,7 @@
 
 import type { Contract, Prisma, Vehicle } from "@/generated/prisma/client";
 import { itemsAreCanonical } from "@/lib/items/canonical";
-import { ITEM_WARRANTY_INCLUDE, itemWarrantyRow, type ItemWithWarranty, type WarrantyRow } from "@/lib/items/warrantyRows";
+import { DOCUMENT_COUNT, ITEM_WARRANTY_INCLUDE, itemWarrantyRow, type ItemWithWarranty, type WarrantyRow } from "@/lib/items/warrantyRows";
 import { getDueContext } from "@/lib/appSettings";
 import { COVERING_CONTRACTS, vehicleCovers } from "@/lib/covers";
 import { dueEntries, type DueContext, type DueEntry } from "@/lib/duePolicy";
@@ -40,7 +40,6 @@ import { prisma } from "@/lib/prisma";
 export type DueRecordKind = "contract" | "warranty" | "vehicle" | "tenancy";
 
 /** How many Documents not in Trash the record has, for Needs attention's "no document" badge. */
-const DOCUMENT_COUNT = { select: { documents: { where: { deletedAt: null } } } } as const;
 type DocumentCount = { _count: { documents: number } };
 
 /** The rows behind each kind of Due record. One fixed shape per kind; callers can't pick their own. */

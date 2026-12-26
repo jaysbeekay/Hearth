@@ -15,7 +15,7 @@ import { auth } from "@/lib/auth";
 import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
-import { householdWarrantyRows } from "@/lib/items/warrantyRows";
+import { householdWarrantyRows, warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
 import { getDocumentStats } from "@/lib/documents/stats";
 import {
@@ -58,7 +58,7 @@ export default async function DashboardPage() {
   // Someone who turned their own off isn't asked to turn them on.
   const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
-  const [{ context: due, records: dueRecords }, contracts, products, vehiclesMissingDetails, trips, memberCount, documentStats] =
+  const [{ context: due, records: dueRecords }, contracts, products, productsToReview, vehiclesMissingDetails, trips, memberCount, documentStats] =
     await Promise.all([
       // The household's today and every Due record, from the one module that
       // loads them (#674): each Due row below comes from the Due policy (ADR 0002).
@@ -66,6 +66,8 @@ export default async function DashboardPage() {
       // Every live record, for the counts, Spending and Housekeeping.
       prisma.contract.findMany({ where: { deletedAt: null }, orderBy: { endDate: "asc" } }),
       householdWarrantyRows(),
+      // Scans to confirm: once Items are switched on, an Item with no Warranty too.
+      warrantyRowsToReview(),
       enabledModules.has("VEHICLES")
         ? prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where, select: VEHICLE_MISSING_SELECT })
         : [],
@@ -134,7 +136,7 @@ export default async function DashboardPage() {
       dueRows.vehicles,
       dueRows.tenancies,
     ),
-    ...buildExtractionReviewItems(contracts, products),
+    ...buildExtractionReviewItems(contracts, productsToReview),
     ...buildInboxItem(documentStats.inboxCount),
     ...buildMissingDetailsItems(missingDetails, {
       contracts: contracts.flatMap(contractMissingParts),
