@@ -3329,6 +3329,64 @@ test("standalone warranty form links a warranty to a property", async ({ page })
   ).toBe(true);
 });
 
+test("standalone warranty names its property only while the Home module is shown, and keeps the link (#1035)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.properties[0].label = "Beach House";
+    rows.products[0].property_id = "property-1";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const openLaptop = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+    await page.getByRole("button", { name: /Laptop/ }).click();
+    await expect(view.getByRole("button", { name: "Edit" })).toBeVisible();
+  };
+  const setHome = async (action: "Hide module" | "Show module") => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: action }).click();
+    await expect(page.locator("#standalone-status")).toContainText(action === "Hide module" ? "hidden" : "shown");
+  };
+  const picker = page.locator('select[name="propertyId"]');
+
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+
+  await setHome("Hide module");
+  await openLaptop();
+  await expect(view).not.toContainText("Beach House");
+  await view.getByRole("button", { name: "Edit" }).click();
+  // The form keeps the link without naming the Property, as the web's does (#413).
+  await expect(picker.locator("option")).toHaveText(["Not linked", "Current property"]);
+  await expect(picker).toHaveValue("property-1");
+  await expect(view).not.toContainText("Beach House");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const updates = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) =>
+      run.statement.includes("UPDATE products SET description"),
+    ),
+  );
+  expect(updates).toHaveLength(1);
+  expect(updates[0].values).toContain("property-1");
+
+  await setHome("Show module");
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+});
+
+test("standalone warranty with no property shows no picker while the Home module is hidden (#1035)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).toContainText("Enable the Home module");
+});
+
 test("standalone inventory item links to a warranty, and the warranty lists it back", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();

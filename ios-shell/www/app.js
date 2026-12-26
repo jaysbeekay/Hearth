@@ -5886,7 +5886,8 @@ function renderDetailRows(type, row) {
       ["Warranty", readableDate(row.warranty_end_date)],
       ["Reminds you", thresholds],
       ["Price", money(row.price, row.currency)],
-      ["Property", row.property_id ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
+      // #1035: a hidden Home module's Property isn't named; the link is kept.
+      ["Property", row.property_id && moduleEnabled("properties") ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
       ["Notes", row.notes],
     ],
     vehicles: [
@@ -6780,18 +6781,26 @@ function contractOptions(selected) {
 // only useful once a property exists and the Home module is on — otherwise
 // show a hint instead of silently hiding the field with no explanation.
 function propertyPickerOrHint(propertyId) {
+  if (!moduleEnabled("properties")) {
+    // #1035: while Home is hidden no Property is named. A linked Warranty
+    // keeps its link through a name-free option, as the web form does (#413),
+    // so saving doesn't drop it.
+    if (propertyId) {
+      return `
+        <label>Property<select name="propertyId"><option value="">Not linked</option><option value="${escapeAttr(propertyId)}" selected>Current property</option></select></label>
+      `;
+    }
+    return `
+      <div class="field-hint">Enable the Home module in <button type="button" class="link-button" data-nav="settings">Settings</button> to link warranties to a home.</div>
+    `;
+  }
   if (activeRows(cache.properties).length > 0 || cache.properties.some((property) => property.id === propertyId)) {
     return `
       <label>Property<select name="propertyId">${propertyOptions(propertyId)}</select></label>
     `;
   }
-  if (moduleEnabled("properties")) {
-    return `
-      <div class="field-hint">No properties yet, so <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
-    `;
-  }
   return `
-    <div class="field-hint">Enable the Home module in <button type="button" class="link-button" data-nav="settings">Settings</button> to link warranties to a home.</div>
+    <div class="field-hint">No properties yet, so <button type="button" class="link-button" data-form-type="properties">add one</button> to link this warranty to a home.</div>
   `;
 }
 
