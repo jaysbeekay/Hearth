@@ -18,11 +18,14 @@ export function InboxFileOntoPicker({
   inboxId,
   filename,
   kind,
+  onFiling,
   onFiled,
 }: {
   inboxId: string;
   filename: string;
   kind: SearchTextKind;
+  /** Filing started or stopped, so the row can hold its type list still meanwhile. */
+  onFiling: (filing: boolean) => void;
   onFiled: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -30,23 +33,24 @@ export function InboxFileOntoPicker({
   const [recordId, setRecordId] = useState("");
   const [filing, setFiling] = useState(false);
   const [error, setError] = useState<string>();
+  // Counts the loads asked for: Try again, and after a filing was refused.
+  const [loads, setLoads] = useState(0);
   const labels = INBOX_FILE_TARGET_LABELS[kind];
 
   useEffect(() => {
     let current = true;
     listInboxFileTargets(kind)
-      .catch(() => ({ error: "Couldn't load the records. Try again." }))
+      .catch(() => ({ error: "Couldn't load the records." }))
       .then((result) => {
         if (!current) return;
         setLoaded({ kind, ...result });
         setParent("");
         setRecordId("");
-        setError(undefined);
       });
     return () => {
       current = false;
     };
-  }, [kind]);
+  }, [kind, loads]);
 
   // The last kind's records aren't this kind's: loading again until they arrive.
   if (!loaded || loaded.kind !== kind) {
@@ -56,7 +60,25 @@ export function InboxFileOntoPicker({
       </p>
     );
   }
-  if (loaded.error) return <p className="text-xs text-danger">{loaded.error}</p>;
+  if (loaded.error) {
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-xs text-danger">
+          {loaded.error}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoaded(null);
+            setLoads((n) => n + 1);
+          }}
+          className={buttonClass("secondary")}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   const groups = loaded.groups ?? [];
   if (groups.length === 0) {
@@ -73,14 +95,18 @@ export function InboxFileOntoPicker({
 
   async function file() {
     setFiling(true);
+    onFiling(true);
     setError(undefined);
     const result = await fileInboxDocumentOntoRecord(inboxId, kind, recordId).catch(() => ({
       error: "Couldn't file it. Try again.",
     }));
-    setFiling(false);
     if (result.error) {
+      setFiling(false);
+      onFiling(false);
       setError(result.error);
       showToast(`${filename}: ${result.error}`, "error");
+      // The record may have gone to Trash meanwhile: offer what's there now.
+      setLoads((n) => n + 1);
       return;
     }
     showToast(`Filed ${filename}`);
@@ -136,7 +162,11 @@ export function InboxFileOntoPicker({
           </select>
         </div>
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
       <button
         type="button"
         onClick={() => void file()}

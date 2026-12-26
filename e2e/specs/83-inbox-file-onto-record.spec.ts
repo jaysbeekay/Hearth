@@ -46,7 +46,26 @@ test("an Inbox document is added to an existing service record and is searchable
   const row = page.locator("div.rounded-lg.border.border-border.bg-surface", { hasText: filename });
   await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
 
-  await row.getByLabel(/File .* as/).selectOption({ label: "Service record" });
+  // What's typed on the new-record form survives a look at the picker, and
+  // going back doesn't scan again.
+  const typeSelect = row.getByLabel(/File .* as/);
+  if ((await typeSelect.inputValue()) !== "CONTRACT") {
+    await typeSelect.selectOption("CONTRACT");
+    await expect(row.getByText("Scanning…")).toHaveCount(0, { timeout: 30_000 });
+  }
+  const provider = row.locator('input[id$="-provider"]');
+  await provider.fill("Typed by hand");
+  let scans = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/extract")) scans += 1;
+  });
+  await typeSelect.selectOption({ label: "Service record" });
+  await expect(provider).toHaveCount(0);
+  await typeSelect.selectOption("CONTRACT");
+  await expect(provider).toHaveValue("Typed by hand");
+  expect(scans).toBe(0);
+
+  await typeSelect.selectOption({ label: "Service record" });
   // The new-record form gives way to the picker.
   await expect(row.getByRole("button", { name: "Save" })).toHaveCount(0);
   const add = row.getByRole("button", { name: "Add to service record" });

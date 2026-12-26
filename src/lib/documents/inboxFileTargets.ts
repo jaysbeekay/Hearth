@@ -90,7 +90,7 @@ async function loadRows(kind: SearchTextKind, day: (d: Date | null) => string | 
         id: t.id,
         parentId: t.holdingId,
         parentLabel: `${t.holding.ticker} · ${t.holding.portfolio.name}`,
-        parts: [TRADE_TYPE_LABELS[t.type] ?? "Trade", day(t.date), `${t.units} units`],
+        parts: [TRADE_TYPE_LABELS[t.type] ?? "Trade", day(t.date), `${t.units} ${t.units === 1 ? "unit" : "units"}`],
       }));
     }
   }

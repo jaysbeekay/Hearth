@@ -739,6 +739,12 @@ export function InboxReviewClient({
                       return;
                     }
                     const type = e.target.value as EntityType;
+                    // Back to the type the form already holds: its values
+                    // stay, and nothing is scanned again.
+                    if (row.fileOnto && type === row.type) {
+                      updateRow(doc.id, { fileOnto: undefined });
+                      return;
+                    }
                     updateRow(doc.id, { type, fileOnto: undefined });
                     scan(doc.id, type, doc.filename);
                   }}
@@ -747,7 +753,7 @@ export function InboxReviewClient({
                   <option value="CONTRACT">Contract</option>
                   <option value="PRODUCT">Warranty</option>
                   {inventoryEnabled && <option value="INVENTORY">Item</option>}
-                  {fileOntoKinds.length > 0 && (
+                  {fileOntoKinds.length > 0 && !isDuplicatePending && (
                     <optgroup label="Add to an existing">
                       {fileOntoKinds.map((kind) => (
                         <option key={kind} value={kind}>
@@ -827,6 +833,7 @@ export function InboxReviewClient({
                 inboxId={doc.id}
                 filename={doc.filename}
                 kind={row.fileOnto}
+                onFiling={(filing) => updateRow(doc.id, { status: filing ? "saving" : "ready" })}
                 onFiled={() => setVisibleIds((prev) => prev.filter((id) => id !== doc.id))}
               />
             )}
