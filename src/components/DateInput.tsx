@@ -82,7 +82,7 @@ export function DateInput({
           ref={inputRef}
           type={"date"}
           aria-describedby={addDescribedBy(props["aria-describedby"], hintId)}
-          className={cn(className, "pointer-coarse:group-data-empty:text-transparent")}
+          className={cn(className, "pointer-coarse:group-data-empty:text-transparent text-scaled:block")}
         />
         {/* #795 — iOS and Android draw an empty date field blank. */}
         {value === "" && (

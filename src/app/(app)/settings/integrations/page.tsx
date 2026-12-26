@@ -93,7 +93,7 @@ export default async function IntegrationsSettingsPage() {
           ) : (
             <ul className="divide-y divide-border">
               {endpoints.map((endpoint) => (
-                <li key={endpoint.id} data-focus-row className="flex items-start justify-between gap-3 py-3">
+                <li key={endpoint.id} data-focus-row className="flex items-start justify-between gap-3 py-3 text-scaled:flex-wrap">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {endpoint.name}{" "}
