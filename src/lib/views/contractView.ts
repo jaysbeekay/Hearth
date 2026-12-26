@@ -6,6 +6,7 @@
 // (`coverSnapshot` and the functions after it); the view reads it back and
 // returns the notice, so the page never sees the parameters' format.
 
+import { createHmac, timingSafeEqual } from "crypto";
 import { renewalRefusal } from "@/lib/commands/contracts";
 import { termCostChange } from "@/lib/contractTerms";
 import { coveredDateMessage, coveredFieldOf, isCovering, resumedDateMessage, type VehicleCover } from "@/lib/covers";
@@ -14,6 +15,7 @@ import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { noticeDeadline, type DueContext } from "@/lib/duePolicy";
 import { headlineEntry } from "@/lib/dueRecords";
 import { loadDueRecord, loadVehicleCovers } from "@/lib/loadDueRecords";
+import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { formatDate } from "@/lib/utils";
@@ -42,6 +44,32 @@ function parseTarget(value: string | string[] | undefined): CoverTarget | null {
   return { vehicleId, field };
 }
 
+/**
+ * #1028 — the proof that a save of this Contract stopped it Covering this
+ * Vehicle date. The `?resumed=` value may name a Vehicle the Contract is no
+ * longer linked to, so the page can't check it against the Contract; without
+ * this, any Vehicle's id typed into the address showed that Vehicle's label
+ * and date. Signed with the sign-in secret, under its own `resumed:` label.
+ * Null when the server has no such secret: no notice then.
+ */
+function resumedProof(contractId: string, target: CoverTarget): string | null {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(`resumed:${contractId}:${target.vehicleId}:${target.field}`).digest("hex");
+}
+
+/** Reads a `?resumed=` value, `<vehicleId>:<field>:<proof>`, and checks its proof was made for this Contract. */
+function parseResumed(contractId: string, value: string | string[] | undefined): CoverTarget | null {
+  const target = parseTarget(value);
+  const expected = target && resumedProof(contractId, target);
+  if (!target || !expected || typeof value !== "string") return null;
+  const parts = value.split(":");
+  if (parts.length !== 3) return null;
+  const given = Buffer.from(parts[2]);
+  const wanted = Buffer.from(expected);
+  return given.length === wanted.length && timingSafeEqual(given, wanted) ? target : null;
+}
+
 /** The dates a Vehicle's Contracts Cover right now. */
 async function coveredFields(vehicleId: string): Promise<Set<CoverableField>> {
   const loaded = await loadVehicleCovers(vehicleId);
@@ -51,7 +79,7 @@ async function coveredFields(vehicleId: string): Promise<Set<CoverableField>> {
 /** Before an edit: which Vehicle the Contract is linked to and what its Contracts Cover. */
 export async function coverSnapshot(contractId: string) {
   const contract = await prisma.contract.findUnique({ where: { id: contractId }, select: { vehicleId: true } });
-  return vehicleCoverSnapshot(contract?.vehicleId);
+  return { contractId, ...(await vehicleCoverSnapshot(contract?.vehicleId)) };
 }
 
 /** Before a save that may link a Vehicle: what that Vehicle's Contracts Cover now. */
@@ -77,11 +105,13 @@ export async function gainedCover(before: CoverSnapshot, contractId: string): Pr
 }
 
 /** After an edit: the first date the Vehicle stopped having a cover for, as a `?resumed=` value. */
-export async function lostCover(before: CoverSnapshot): Promise<string | null> {
+export async function lostCover(before: Awaited<ReturnType<typeof coverSnapshot>>): Promise<string | null> {
   if (!before.vehicleId || before.fields.size === 0) return null;
   const now = await coveredFields(before.vehicleId);
   for (const field of before.fields) {
-    if (!now.has(field)) return `${before.vehicleId}:${field}`;
+    if (now.has(field)) continue;
+    const proof = resumedProof(before.contractId, { vehicleId: before.vehicleId, field });
+    return proof && `${before.vehicleId}:${field}:${proof}`;
   }
   return null;
 }
@@ -136,7 +166,10 @@ export interface ContractViewOptions {
 
 /** The Contract's detail view, or null when it doesn't exist or is in Trash. */
 export async function contractView(id: string, options: ContractViewOptions = {}) {
-  const { context, record: loaded } = await loadDueRecord({ kind: "contract", id }, { context: options.context });
+  const [{ context, record: loaded }, modules] = await Promise.all([
+    loadDueRecord({ kind: "contract", id }, { context: options.context }),
+    getEnabledModuleKeys(),
+  ]);
   if (loaded?.kind !== "contract") return null;
 
   const detail = await prisma.contract.findFirst({
@@ -160,7 +193,16 @@ export async function contractView(id: string, options: ContractViewOptions = {}
   // Deleted between the two reads.
   if (!detail) return null;
   const { createdBy, updatedBy, snoozedBy, rentalAgreement, ...relations } = detail;
-  const contract = { ...loaded.row, ...relations };
+  // #1028 — a module that is off shows none of its records here: no linked
+  // Vehicle or Property, no Tenancy, and no notice about a Vehicle's dates.
+  const vehiclesOn = modules.has("VEHICLES");
+  const homeOn = modules.has("HOME");
+  const contract = {
+    ...loaded.row,
+    ...relations,
+    vehicle: vehiclesOn ? relations.vehicle : null,
+    property: homeOn ? relations.property : null,
+  };
 
   const cancelled = contract.status === "CANCELLED";
   // #456 - what this Contract does for its Vehicle: whether it Covers a date,
@@ -170,7 +212,7 @@ export async function contractView(id: string, options: ContractViewOptions = {}
   const resumedTarget =
     cancelled && contract.vehicleId && coverField
       ? { vehicleId: contract.vehicleId, field: coverField }
-      : parseTarget(options.resumed);
+      : parseResumed(id, options.resumed);
 
   const lookups = new Map<string, Promise<VehicleCovers>>();
   const coversOf: CoversOf = (vehicleId) => {
@@ -180,11 +222,11 @@ export async function contractView(id: string, options: ContractViewOptions = {}
   };
   const [pendingReview, vehicleCovers, covered, resumed, cards, trashedLinks] = await Promise.all([
     contract.extractionPending ? getPendingExtractionReview("CONTRACT", id) : [],
-    contract.vehicleId ? coversOf(contract.vehicleId) : null,
+    contract.vehicle ? coversOf(contract.vehicle.id) : null,
     // #487 review - a Contract that has just started Covering a date the
     // Vehicle had its own value for says which date it replaced.
-    coveredNotice(id, parseTarget(options.covered), coversOf),
-    resumedNotice(resumedTarget, context, coversOf),
+    coveredNotice(id, vehiclesOn ? parseTarget(options.covered) : null, coversOf),
+    resumedNotice(vehiclesOn ? resumedTarget : null, context, coversOf),
     reminderCards(loaded, context, options.userId),
     getTrashedVersionLinks("CONTRACT", [id]),
   ]);
@@ -216,7 +258,7 @@ export async function contractView(id: string, options: ContractViewOptions = {}
     /** It could Cover its Vehicle's date, but a Contract ending later does. */
     outrankedCover: !covers && contract.vehicle != null && isCovering(contract),
     /** The Tenancy this rental Contract belongs to, unless it is in Trash. */
-    tenancy: contract.category === "RENTAL" && rentalAgreement && !rentalAgreement.deletedAt ? rentalAgreement : null,
+    tenancy: homeOn && contract.category === "RENTAL" && rentalAgreement && !rentalAgreement.deletedAt ? rentalAgreement : null,
     /** After a save: the Vehicle date this Contract took over. */
     coveredNotice: covered,
     /** The Vehicle date that applies again now this Contract no longer Covers it. */

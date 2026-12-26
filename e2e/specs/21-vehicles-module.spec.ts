@@ -264,6 +264,23 @@ test.describe.serial("Vehicles module", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
 
+      // #1028 — a save that stops the Contract Covering the date says so,
+      // and the note needs the proof that save put on the address.
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "OTHER");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}\\?.*resumed=`));
+      await expect(page.getByText("will apply again")).toBeVisible();
+      const signed = new URL(page.url());
+      const [resumedVehicle, resumedField] = (signed.searchParams.get("resumed") ?? "").split(":");
+      await page.goto(`/contracts/${policyId}?resumed=${resumedVehicle}:${resumedField}`);
+      await expect(page.getByRole("heading", { name: policyTitle })).toBeVisible();
+      await expect(page.getByText("will apply again")).toHaveCount(0);
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "CAR_INSURANCE");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}(\\?.*)?$`));
+
       await page.goto(`/contracts/${policyId}/edit`);
       await page.selectOption("#status", "CANCELLED");
       await page.locator("main button[type=submit]").click();

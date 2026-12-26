@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import * as appSettings from "@/lib/appSettings";
 import type { DueContext } from "@/lib/duePolicy";
@@ -28,7 +28,21 @@ beforeEach(async () => {
   vi.clearAllMocks();
   createdById = (await createTestUser({ name: "Alex" })).id;
   await setModuleEnabled("VEHICLES", true);
+  await setModuleEnabled("HOME", true);
+  // The save signs its `?resumed=` value with the server's secret (#1028).
+  vi.stubEnv("AUTH_SECRET", "unit-test-secret");
 });
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** A `?resumed=` value as a save of this Contract would sign it, for a Vehicle date nothing Covers. */
+async function signedResumed(contractId: string, vehicleId: string, field: "regoExpiry" | "insuranceExpiry") {
+  const value = await lostCover({ contractId, vehicleId, fields: new Set([field]) });
+  if (!value) throw new Error("nothing to sign: the date is still Covered");
+  return value;
+}
 
 function vehicle(data: Record<string, unknown> = {}) {
   return db.prisma.vehicle.create({
@@ -182,9 +196,13 @@ describe("contractView", () => {
   it("loads the Due context once for the whole page", async () => {
     const car = await vehicle({ insuranceExpiry: day("2027-02-01") });
     const c = await contract({ category: "CAR_INSURANCE", vehicleId: car.id });
-    const target = `${car.id}:insuranceExpiry`;
-    const loaded = await contractView(c.id, { userId: createdById, covered: target, resumed: target });
-    expect(loaded).not.toBeNull();
+    const old = await vehicle({ label: "Old car", regoExpiry: day("2027-02-01") });
+    const loaded = await contractView(c.id, {
+      userId: createdById,
+      covered: `${car.id}:insuranceExpiry`,
+      resumed: await signedResumed(c.id, old.id, "regoExpiry"),
+    });
+    expect(loaded?.resumedNotice?.label).toBe("Old car");
     expect(appSettings.getDueContext).toHaveBeenCalledTimes(1);
   });
 });
@@ -228,7 +246,7 @@ describe("the Covers notice", () => {
     expect([...before.fields]).toEqual(["insuranceExpiry"]);
     await db.prisma.contract.update({ where: { id: c.id }, data: { category: "OTHER" } });
     const resumed = await lostCover(before);
-    expect(resumed).toBe(`${car.id}:insuranceExpiry`);
+    expect(resumed).toMatch(new RegExp(`^${car.id}:insuranceExpiry:[0-9a-f]{64}$`));
 
     const v = await view(c.id, { resumed: resumed ?? undefined });
     expect(v?.resumedNotice).toEqual({
@@ -244,12 +262,19 @@ describe("the Covers notice", () => {
   it("reports no lost cover while another Contract still Covers the date, or when nothing was Covered", async () => {
     const car = await vehicle();
     const first = await contract({ category: "CAR_INSURANCE", vehicleId: car.id, endDate: day("2027-03-01") });
+    // Signed while nothing else Covered the date: an old address, opened again later.
+    const stale = await db.prisma.contract
+      .update({ where: { id: first.id }, data: { category: "OTHER" } })
+      .then(() => signedResumed(first.id, car.id, "insuranceExpiry"));
+    expect((await view(first.id, { resumed: stale }))?.resumedNotice).not.toBeNull();
+    await db.prisma.contract.update({ where: { id: first.id }, data: { category: "CAR_INSURANCE" } });
+
     await contract({ category: "CAR_INSURANCE", vehicleId: car.id, endDate: day("2027-09-01") });
     const before = await coverSnapshot(first.id);
-    await db.prisma.contract.update({ where: { id: first.id }, data: { status: "CANCELLED" } });
+    await db.prisma.contract.update({ where: { id: first.id }, data: { category: "OTHER" } });
     expect(await lostCover(before)).toBeNull();
-    // Still Covered, so a stale `?resumed=` shows nothing either.
-    expect((await view(first.id, { resumed: `${car.id}:insuranceExpiry` }))?.resumedNotice).toBeNull();
+    // Still Covered, so the stale `?resumed=` shows nothing either.
+    expect((await view(first.id, { resumed: stale }))?.resumedNotice).toBeNull();
 
     const unlinked = await contract();
     expect(await lostCover(await coverSnapshot(unlinked.id))).toBeNull();
@@ -269,16 +294,88 @@ describe("the Covers notice", () => {
     const car = await vehicle({ regoExpiry: day("2027-01-01") });
     const other = await vehicle({ label: "Other", regoExpiry: day("2027-05-01") });
     const c = await contract({ category: "REGISTRATION", vehicleId: car.id, status: "CANCELLED" });
-    expect((await view(c.id, { resumed: `${other.id}:regoExpiry` }))?.resumedNotice?.vehicleId).toBe(car.id);
+    const resumed = await signedResumed(c.id, other.id, "regoExpiry");
+    expect((await view(c.id, { resumed }))?.resumedNotice?.vehicleId).toBe(car.id);
     await db.prisma.vehicle.update({ where: { id: car.id }, data: { deletedAt: new Date() } });
     expect((await view(c.id))?.resumedNotice).toBeNull();
   });
 
-  it("still describes the Vehicle while the Vehicles module is off", async () => {
-    const car = await vehicle({ insuranceExpiry: day("2027-02-01") });
+  // #1028 — the address is not proof that a save stopped this Contract Covering that Vehicle.
+  it("says nothing for a Vehicle typed into the address, or a value signed for another Contract", async () => {
+    const stranger = await vehicle({ label: "Stranger", insuranceExpiry: day("2027-01-01") });
+    const c = await contract();
+    expect((await view(c.id, { resumed: `${stranger.id}:insuranceExpiry` }))?.resumedNotice).toBeNull();
+    expect((await view(c.id, { resumed: `${stranger.id}:insuranceExpiry:${"0".repeat(64)}` }))?.resumedNotice).toBeNull();
+    expect((await view(c.id, { resumed: `${stranger.id}:insuranceExpiry:` }))?.resumedNotice).toBeNull();
+    // A proof for one Vehicle is no use for another, and nothing may follow it.
+    const mine = await signedResumed(c.id, stranger.id, "insuranceExpiry");
+    const second = await vehicle({ label: "Second", insuranceExpiry: day("2027-01-01") });
+    expect((await view(c.id, { resumed: mine }))?.resumedNotice?.label).toBe("Stranger");
+    expect((await view(c.id, { resumed: mine.replace(stranger.id, second.id) }))?.resumedNotice).toBeNull();
+    expect((await view(c.id, { resumed: `${mine}:extra` }))?.resumedNotice).toBeNull();
+
+    // A real value, made when another Contract stopped Covering that Vehicle, is no use here.
+    const other = await contract({ category: "CAR_INSURANCE", vehicleId: stranger.id, endDate: day("2027-03-01") });
+    const before = await coverSnapshot(other.id);
+    await db.prisma.contract.update({ where: { id: other.id }, data: { vehicleId: null } });
+    const resumed = (await lostCover(before)) ?? undefined;
+    expect((await view(other.id, { resumed }))?.resumedNotice?.label).toBe("Stranger");
+    expect((await view(c.id, { resumed }))?.resumedNotice).toBeNull();
+    // Nor is its proof any use for the Vehicle's other date.
+    const swapped = resumed?.replace("insuranceExpiry", "regoExpiry");
+    expect((await view(other.id, { resumed: swapped }))?.resumedNotice).toBeNull();
+  });
+
+  it("gives a save nothing to put on the address, and shows no notice, while the server has no secret", async () => {
+    const car = await vehicle({ insuranceExpiry: day("2027-01-01") });
     const c = await contract({ category: "CAR_INSURANCE", vehicleId: car.id, endDate: day("2027-03-01") });
+    const before = await coverSnapshot(c.id);
+    await db.prisma.contract.update({ where: { id: c.id }, data: { vehicleId: null } });
+    const signed = (await lostCover(before)) ?? undefined;
+    vi.stubEnv("AUTH_SECRET", "");
+    expect(await lostCover(before)).toBeNull();
+    expect((await view(c.id, { resumed: signed }))?.resumedNotice).toBeNull();
+    // A server whose sign-in secret is under its older name signs with that.
+    vi.stubEnv("NEXTAUTH_SECRET", "unit-test-secret");
+    expect(await lostCover(before)).toBe(signed);
+  });
+});
+
+describe("a module that is off", () => {
+  it("shows nothing of a Vehicle while Vehicles is off: no link, no Covers line and no notice", async () => {
+    const car = await vehicle({ insuranceExpiry: day("2027-02-01") });
+    const before = await vehicleCoverSnapshot(car.id);
+    const c = await contract({ category: "CAR_INSURANCE", vehicleId: car.id, endDate: day("2027-03-01") });
+    const covered = (await gainedCover(before, c.id)) ?? undefined;
+    const cancelled = await contract({ category: "REGISTRATION", vehicleId: car.id, status: "CANCELLED" });
+    expect((await view(c.id, { covered }))?.coveredNotice).not.toBeNull();
+    expect((await view(cancelled.id))?.resumedNotice).not.toBeNull();
+
     await setModuleEnabled("VEHICLES", false);
-    expect((await view(c.id))?.coversField).toBe("insuranceExpiry");
+    const v = await view(c.id, { covered });
+    expect([v?.contract.vehicle, v?.coversField, v?.outrankedCover, v?.coveredNotice]).toEqual([null, null, false, null]);
+    expect((await view(cancelled.id))?.resumedNotice).toBeNull();
+
+    // A signed value for a Vehicle the Contract was unlinked from shows nothing either.
+    await setModuleEnabled("VEHICLES", true);
+    const snapshot = await coverSnapshot(c.id);
+    await db.prisma.contract.update({ where: { id: c.id }, data: { vehicleId: null } });
+    const resumed = (await lostCover(snapshot)) ?? undefined;
+    expect((await view(c.id, { resumed }))?.resumedNotice).not.toBeNull();
+    await setModuleEnabled("VEHICLES", false);
+    expect((await view(c.id, { resumed }))?.resumedNotice).toBeNull();
+  });
+
+  it("shows no linked Property or Tenancy while Home is off", async () => {
+    const property = await db.prisma.property.create({ data: { label: "Flat", createdById } });
+    const c = await contract({ category: "RENTAL", propertyId: property.id });
+    await db.prisma.rentalAgreement.create({ data: { propertyId: property.id, contractId: c.id, tenantName: "Sam", weeklyRent: 500 } });
+    const on = await view(c.id);
+    expect([on?.contract.property?.label, on?.tenancy?.tenantName]).toEqual(["Flat", "Sam"]);
+
+    await setModuleEnabled("HOME", false);
+    const off = await view(c.id);
+    expect([off?.contract.property, off?.tenancy]).toEqual([null, null]);
   });
 });
 
