@@ -30,7 +30,7 @@ export function ProductCard({
       href={`/products/${product.id}`}
       className={cardClass({ interactive: true }, "block min-w-0")}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3 text-scaled:flex-wrap">
         <p className="min-w-0 truncate text-sm text-muted">
           {product.manufacturer ?? product.vendor ?? "Warranty"}
         </p>

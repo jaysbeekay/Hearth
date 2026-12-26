@@ -43,7 +43,7 @@ describe("Field", () => {
   it("gives the hint an id derived from the control's id", () => {
     const html = renderToStaticMarkup(field({ label: "Cost", htmlFor: "cost", hint: "Per month" }));
     expect(fieldHintId("cost")).toBe("cost-hint");
-    expect(html).toContain('<p id="cost-hint" class="text-xs text-muted">Per month</p>');
+    expect(html).toContain('<p id="cost-hint" class="wrap-anywhere text-xs text-muted">Per month</p>');
   });
 
   it("renders no hint, and so no hint id, when there is no hint", () => {

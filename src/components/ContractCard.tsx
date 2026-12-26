@@ -55,7 +55,7 @@ export function ContractCard({
       <p className="truncate text-sm text-muted">{contract.provider}</p>
 
       {(endLine || contract.cost != null) && (
-        <div className="mt-3 flex items-center justify-between gap-3 text-sm text-muted">
+        <div className="mt-3 flex items-center justify-between gap-3 text-sm text-muted text-scaled:flex-wrap">
           {endLine && <span className="min-w-0 truncate">{endLine}</span>}
           {contract.cost != null && (
             <span className="ml-auto shrink-0 whitespace-nowrap">

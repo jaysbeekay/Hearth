@@ -82,13 +82,13 @@ export function DateInput({
           ref={inputRef}
           type={"date"}
           aria-describedby={addDescribedBy(props["aria-describedby"], hintId)}
-          className={cn(className, "pointer-coarse:group-data-empty:text-transparent")}
+          className={cn(className, "pointer-coarse:group-data-empty:text-transparent text-scaled:block")}
         />
         {/* #795 — iOS and Android draw an empty date field blank. */}
         {value === "" && (
           <span
             aria-hidden
-            className="pointer-events-none absolute left-3 top-0 hidden h-9 items-center text-base text-muted pointer-coarse:flex"
+            className="pointer-events-none absolute left-3 top-0 hidden h-9 items-center text-base text-muted pointer-coarse:flex text-scaled:right-3 text-scaled:h-full text-scaled:overflow-hidden text-scaled:whitespace-nowrap"
           >
             Choose a date
           </span>

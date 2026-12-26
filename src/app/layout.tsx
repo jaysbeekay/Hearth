@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 // (no Google Fonts request), so it works offline and under the CSP.
 import "@fontsource-variable/fraunces";
 import "./globals.css";
+import { PhoneTextSize } from "@/components/PhoneTextSize";
 import { bannerClass } from "@/lib/ui";
 
 export const metadata: Metadata = {
@@ -47,6 +48,7 @@ export default function RootLayout({
             Hearth needs JavaScript. Turn it on to save changes; buttons stay disabled until you do.
           </p>
         </noscript>
+        <PhoneTextSize />
         {children}
       </body>
     </html>

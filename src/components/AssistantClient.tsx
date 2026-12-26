@@ -45,7 +45,7 @@ export function AssistantClient({
   const [threadsOpen, setThreadsOpen] = useState(false);
 
   return (
-    <Card padding="none" className="flex h-[calc(100vh-14rem)] overflow-hidden md:h-[calc(100vh-11rem)]">
+    <Card padding="none" className="flex h-[calc(100vh-var(--spacing)*56)] overflow-hidden md:h-[calc(100vh-var(--spacing)*44)]">
       <aside className="hidden w-64 shrink-0 border-r border-border md:block">
         <ChatThreadList threads={threads} activeThreadId={threadId} />
       </aside>
