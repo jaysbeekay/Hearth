@@ -10,13 +10,18 @@ import {
   deleteItemCommand,
   permanentlyDeleteItemCommand,
   purgeItem,
+  confirmItemExtractionCommand,
   restoreItemCommand,
+  snoozeItemWarrantyCommand,
+  unsnoozeItemWarrantyCommand,
   updateItemCommand,
 } from "@/lib/commands/items";
 import { PurgeFilesPendingError, RecordNotFoundError, RecordNotInTrashError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
 import { setAppSetting } from "@/lib/appSettings";
 import { recordNotificationOutcome } from "@/lib/notifications/logs";
+import { getPendingExtractionReview, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
+import { activeSnoozeUntil } from "@/lib/snooze";
 import * as storage from "@/lib/storage";
 import { itemPatchSchema, itemSchema } from "@/lib/validation/item";
 import { parseNamedPatch } from "@/lib/validation/namedPatch";
@@ -47,6 +52,9 @@ describe("before the switch-over", () => {
     await expect(restoreItemCommand(staged.id)).rejects.toThrow(ItemsNotCanonicalError);
     await expect(permanentlyDeleteItemCommand(staged.id)).rejects.toThrow(ItemsNotCanonicalError);
     await expect(purgeItem(staged.id)).rejects.toThrow(ItemsNotCanonicalError);
+    await expect(snoozeItemWarrantyCommand(staged.id, "2027-01-08", "2027-01-01", actorId)).rejects.toThrow(ItemsNotCanonicalError);
+    await expect(unsnoozeItemWarrantyCommand(staged.id)).rejects.toThrow(ItemsNotCanonicalError);
+    await expect(confirmItemExtractionCommand(staged.id, {}, actorId)).rejects.toThrow(ItemsNotCanonicalError);
 
     expect(await db.prisma.item.findMany()).toMatchObject([{ id: staged.id, description: "Staged", notes: null }]);
   });
@@ -84,7 +92,7 @@ describe("createItemCommand", () => {
   });
 
   it("rolls the Item back when the caller's own write fails", async () => {
-    await expect(createItemCommand(fridge({ hasWarranty: "true" }), actorId, async () => { throw new Error("no"); })).rejects.toThrow("no");
+    await expect(createItemCommand(fridge({ hasWarranty: "true" }), actorId, undefined, async () => { throw new Error("no"); })).rejects.toThrow("no");
     expect(await db.prisma.item.count()).toBe(0);
     expect(await db.prisma.warranty.count()).toBe(0);
   });
@@ -167,6 +175,119 @@ describe("updateItemCommand", () => {
     await deleteItemCommand(id);
     await expect(updateItemCommand(id, { notes: "x" }, actorId)).rejects.toThrow(RecordNotFoundError);
     expect(await load(id)).toMatchObject({ notes: null, propertyId: null });
+  });
+});
+
+describe("scan review", () => {
+  const scanned = (itemId: string, fieldName: string) =>
+    db.prisma.extractionReviewField.create({ data: { ownerType: "ITEM", ownerId: itemId, itemId, fieldName, source: "ai" } });
+  const held = async (input: Record<string, unknown> = {}) => {
+    const { id } = await createItemCommand(fridge({ hasWarranty: "true", warrantyEndDate: "2027-06-30", ...input }), actorId, { extractionPending: true });
+    await scanned(id, "description");
+    await scanned(id, "warrantyEndDate");
+    return id;
+  };
+  const securityLog = () => db.prisma.securityEventLog.findMany({ where: { type: "AUTOFILL_CONFIRMED" } });
+
+  it("a create can hold the Item for review, and the review panel reads the Warranty's end date", async () => {
+    const id = await held();
+    expect(await load(id)).toMatchObject({ extractionPending: true, extractionConfirmedAt: null });
+    expect(await getPendingExtractionReview("ITEM", id)).toMatchObject([
+      { fieldName: "description", currentValue: "Fridge" },
+      { fieldName: "warrantyEndDate", currentValue: "2027-06-30" },
+    ]);
+  });
+
+  it("confirming applies the corrections, marks the pending fields reviewed and logs who confirmed", async () => {
+    const id = await held();
+    const reviewer = await createTestUser();
+    await confirmItemExtractionCommand(
+      id,
+      (pending) => (pending.has("warrantyEndDate") ? { warrantyEndDate: new Date("2027-07-31T00:00:00.000Z"), description: "Fridge freezer" } : {}),
+      reviewer.id,
+    );
+    const item = await load(id);
+    expect(item).toMatchObject({ description: "Fridge freezer", extractionPending: false, updatedById: reviewer.id, warranty: { endDate: new Date("2027-07-31T00:00:00.000Z") } });
+    expect(item.extractionConfirmedAt).not.toBeNull();
+    expect(await db.prisma.extractionReviewField.findMany({ where: { reviewedAt: null } })).toEqual([]);
+    expect(await db.prisma.extractionReviewField.count({ where: { reviewedById: reviewer.id } })).toBe(2);
+    expect(await securityLog()).toMatchObject([{ userId: reviewer.id, detail: 'Item "Fridge freezer" · auto-filled: Description, Warranty end date' }]);
+
+    // Confirming again has nothing pending, so nothing more is logged.
+    await confirmItemExtractionCommand(id, {}, reviewer.id);
+    expect(await securityLog()).toHaveLength(1);
+  });
+
+  it("a refused review changes nothing: a stale one, a bad date order, and a missing or trashed Item", async () => {
+    const id = await held({ purchaseDate: "2025-01-01" });
+    await expect(confirmItemExtractionCommand(id, {}, actorId, { baseUpdatedAt: new Date("2020-01-01") })).rejects.toThrow(StaleEditError);
+    await expect(confirmItemExtractionCommand(id, { warrantyEndDate: new Date("2024-01-01") }, actorId)).rejects.toThrow("Warranty end date can't be before the purchase date.");
+    await expect(confirmItemExtractionCommand("nope", {}, actorId)).rejects.toThrow(RecordNotFoundError);
+    await deleteItemCommand(id);
+    await expect(confirmItemExtractionCommand(id, {}, actorId)).rejects.toThrow(RecordNotFoundError);
+    expect(await load(id)).toMatchObject({ extractionPending: true, warranty: { endDate: END } });
+    expect(await db.prisma.extractionReviewField.count({ where: { reviewedAt: null } })).toBe(2);
+    expect(await securityLog()).toEqual([]);
+  });
+
+  it("a form save held for review records its fields against the Item", async () => {
+    const { id } = await createItemCommand(fridge(), actorId);
+    const form = new FormData();
+    form.set("extractionReviewFields", JSON.stringify([{ fieldName: "price", value: "10", source: "rules" }]));
+    form.set("extractionUsed", "1");
+    form.set("confirmExtraction", "0");
+    await saveExtractionReviewFieldsFromForm("ITEM", id, actorId, form);
+    const rows = await db.prisma.extractionReviewField.findMany();
+    expect(rows).toMatchObject([{ ownerType: "ITEM", ownerId: id, itemId: id, productId: null, contractId: null, fieldName: "price" }]);
+  });
+});
+
+describe("Snooze", () => {
+  const TODAY = "2026-12-31";
+  const create = () => createItemCommand(fridge({ hasWarranty: "true", warrantyEndDate: "2027-06-30" }), actorId);
+  const active = async (id: string, today: string) => {
+    const { warranty } = await load(id);
+    return activeSnoozeUntil({ kind: "warranty", warrantyEndDate: warranty?.endDate, ...warranty }, today);
+  };
+
+  it("snoozes the Warranty across the year end without touching the Item's edit stamp, and unsnoozes it", async () => {
+    const { id } = await create();
+    const snoozer = await createTestUser();
+    const before = await load(id);
+    await snoozeItemWarrantyCommand(id, "2027-01-01", TODAY, snoozer.id);
+    const after = await load(id);
+    expect(after.warranty).toMatchObject({
+      snoozedUntil: new Date("2027-01-01T00:00:00.000Z"), snoozedFor: "warranty:2027-06-30", snoozedById: snoozer.id,
+    });
+    expect(after).toMatchObject({ updatedAt: before.updatedAt, updatedById: before.updatedById });
+    // It runs to the end of the day before, and the Item is back on the day itself.
+    expect(await active(id, TODAY)).toBe("2027-01-01");
+    expect(await active(id, "2027-01-01")).toBeNull();
+
+    await unsnoozeItemWarrantyCommand(id);
+    expect((await load(id)).warranty).toMatchObject({ snoozedUntil: null, snoozedFor: null, snoozedById: null });
+  });
+
+  it("a Snooze carried over from a Product keeps running, and moving the end date ends it", async () => {
+    const { id } = await create();
+    // As moved at the switch-over: the Product's key, unchanged.
+    await db.prisma.warranty.update({ where: { itemId: id }, data: { snoozedUntil: new Date("2027-02-01T00:00:00.000Z"), snoozedFor: "warranty:2027-06-30" } });
+    expect(await active(id, TODAY)).toBe("2027-02-01");
+    await updateItemCommand(id, { warrantyEndDate: new Date("2028-06-30T00:00:00.000Z") }, actorId);
+    expect(await active(id, TODAY)).toBeNull();
+  });
+
+  it("refuses a day that isn't after today, more than a year, an Item with no Warranty, one in Trash and a missing one", async () => {
+    const { id } = await create();
+    await expect(snoozeItemWarrantyCommand(id, TODAY, TODAY, actorId)).rejects.toThrow("Choose a day after today.");
+    await expect(snoozeItemWarrantyCommand(id, "2028-01-02", TODAY, actorId)).rejects.toThrow("A snooze can run for a year at most");
+    const bare = await createItemCommand(fridge(), actorId);
+    await expect(snoozeItemWarrantyCommand(bare.id, "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);
+    await expect(snoozeItemWarrantyCommand("nope", "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);
+    await deleteItemCommand(id);
+    await expect(snoozeItemWarrantyCommand(id, "2027-01-08", TODAY, actorId)).rejects.toThrow(RecordNotFoundError);
+    await expect(unsnoozeItemWarrantyCommand(id)).rejects.toThrow(RecordNotFoundError);
+    expect((await load(id)).warranty?.snoozedUntil).toBeNull();
   });
 });
 
