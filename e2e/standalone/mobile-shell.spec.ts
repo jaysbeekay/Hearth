@@ -5954,6 +5954,8 @@ test.describe("standalone native controls (#950)", () => {
 // page's root its body size (`font: -apple-system-body`), which no browser
 // here understands, so these tests set the root's size as iOS would: 1.35x is
 // its largest standard size (23px against 17px) and 2x is WCAG 1.4.4's 200%.
+// Android enlarges the text itself, which no test can switch on: the runs
+// tagged @android check Android's styling under the same root sizes.
 test.describe("text follows the phone's text-size setting (#621)", () => {
   const setTextScale = async (page: ShellPage, scale: number) => {
     await page.evaluate((size) => {
@@ -5979,8 +5981,8 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
         // A row of chips or actions scrolls sideways by design.
         const scroller = el.closest<HTMLElement>(".chips, .actions:not(.actions-wrap)");
         if (!(scroller && scroller !== el) && (box.left < -0.5 || box.right > width + 0.5)) problems.push(`off screen: ${name(el)}`);
-        // A file's name is cut short with an ellipsis on purpose.
-        if (el.matches(".file-picker-name, .sr-only") || el === scroller) continue;
+        // A file's name is cut short with an ellipsis on purpose, and a field scrolls its own value.
+        if (el.matches(".file-picker-name, .sr-only, input, select, textarea") || el === scroller) continue;
         const style = getComputedStyle(el);
         if (style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1) problems.push(`cut off: ${name(el)}`);
         if (style.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1) problems.push(`cut off: ${name(el)}`);
@@ -5997,8 +5999,9 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
       return problems;
     });
 
-  for (const scale of [1.35, 2]) {
-    test(`text is ${scale}x bigger, and nothing is cut off or covered`, { tag: "@android" }, async ({ page }) => {
+  for (const [width, scale] of [[393, 1.35], [393, 2], [360, 2]] as const) {
+    test(`text is ${scale}x bigger at ${width}px, and nothing is cut off or covered`, { tag: "@android" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
       const nav = page.locator(".bottom-nav");
       await setTextScale(page, scale);
       const check = async (screen: string) => {
@@ -6027,11 +6030,23 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
       await check("Edit contract");
 
       await nav.getByRole("button", { name: "More" }).click();
+      await expect(page.locator("#view-title")).toHaveText("More");
       await check("More");
+      await page.locator('#mobile-view button[data-nav="calendar"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Upcoming");
+      await check("Upcoming");
+      await page.locator("#back-button").click();
       await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Settings");
       await check("Settings");
     });
   }
+
+  test("text stops growing at twice its normal size", async ({ page }) => {
+    await setTextScale(page, 3.12);
+    expect(await fontSize(page, "#view-title")).toBe(40);
+    expect(await fontSize(page, ".card-meta")).toBe(24);
+  });
 
   test("the first screens grow with the text too", async ({ page }) => {
     await page.goto(shellUrl);
@@ -6044,14 +6059,57 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
 
-  test("with the text at its default size, nothing changes size", async ({ page }) => {
-    const sizes = await page.evaluate(() =>
-      Object.fromEntries(
-        ["#view-title", ".nav-item", ".card-meta", "h2", "h3"].map((selector) => [selector, getComputedStyle(document.querySelector(selector)!).fontSize]),
-      ),
-    );
-    expect(sizes).toEqual({ "#view-title": "20px", ".nav-item": "12px", ".card-meta": "12px", h2: "18px", h3: "15px" });
+  // Every visible element's text size and box, on the screens a person sees first.
+  const everySize = async (page: ShellPage) => {
+    const sizes: Record<string, string[]> = {};
+    const read = async (screen: string) => {
+      sizes[screen] = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("body *")]
+          .filter((el) => el.getBoundingClientRect().height > 0)
+          .map((el) => {
+            const box = el.getBoundingClientRect();
+            return `${el.tagName} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+          }),
+      );
+    };
+    const nav = page.locator(".bottom-nav");
+    await nav.getByRole("button", { name: "Dashboard" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await read("Dashboard");
+    await nav.getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+    await read("Contract");
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.locator("#view-title")).toHaveText("More");
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await expect(page.locator("#view-title")).toHaveText("Settings");
+    await read("Settings");
+    return sizes;
+  };
+
+  test("with iOS's default text size, every size is the one in the stylesheet", async ({ page }) => {
+    const plain = await everySize(page);
+    expect(plain.Dashboard.length).toBeGreaterThan(30);
+    expect(await fontSize(page, "#view-title")).toBe(20);
+    expect(await fontSize(page, ".nav-item")).toBe(12);
+    expect(await fontSize(page, ".hero-card p, p.muted")).toBe(16);
+    // The root as iOS sets it at its default: 17px, and a unit of a 17th.
+    await page.addStyleTag({ content: "html { font-size: 17px; --text-unit: min(calc(1rem / 17), 2px); }" });
+    expect(await everySize(page)).toEqual(plain);
   });
+
+  for (const width of [320, 360]) {
+    test(`Quick add stays three equal buttons to a row at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const boxes = await page.locator(".grid-3 > button").evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect()).map((box) => ({ top: box.top, width: box.width })));
+      expect(boxes.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(boxes.map((box) => box.width.toFixed(1))).size).toBe(1);
+      const rows = [...new Set(boxes.map((box) => box.top))];
+      expect(rows.length).toBe(Math.ceil(boxes.length / 3));
+      expect(boxes.filter((box) => box.top === rows[0])).toHaveLength(3);
+    });
+  }
 
   test("a field's text stays at 16px with small text, so iOS doesn't zoom in on it", async ({ page }) => {
     await setTextScale(page, 14 / 17);

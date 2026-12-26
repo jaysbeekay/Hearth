@@ -56,16 +56,18 @@ html[data-platform="android"] {
 /* #621 — text follows the phone's text-size setting. Every font size below is
    a number of --text-unit, which is 1px while that setting is at its default.
    On iOS the root takes the system's body size (Dynamic Type), which is 17px
-   at the default setting, so there the unit is a 17th of it. Android's WebView
-   multiplies the text by the system font scale itself, whatever the unit. */
+   at the default setting, so there the unit is a 17th of it. The unit stops
+   at 2px (200%): iOS's largest accessibility sizes go past 300%, where these
+   screens no longer fit a phone. Android's WebView multiplies the text by the
+   system font scale itself, whatever the unit. */
 html {
-  --text-unit: calc(1rem / 16);
+  --text-unit: min(calc(1rem / 16), 2px);
 }
 
 @supports (font: -apple-system-body) {
   html {
     font: -apple-system-body;
-    --text-unit: calc(1rem / 17);
+    --text-unit: min(calc(1rem / 17), 2px);
   }
 }
 
@@ -98,6 +100,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-ui);
+  /* Set here, not left to the root, whose own size is 17px on iOS. */
+  font-size: calc(16 * var(--text-unit));
   font-variant-numeric: tabular-nums;
 }
 
@@ -393,7 +397,7 @@ button:disabled {
    so app.js measures it (--bar-height) and the room grows with it. */
 .mobile-app {
   min-height: 100vh;
-  padding-bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 10px));
+  padding-bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
 }
 
 .mobile-header {
@@ -409,8 +413,11 @@ button:disabled {
   backdrop-filter: blur(16px);
 }
 
+/* A title too long for the bar at big text goes onto more lines. */
 .mobile-header h1 {
+  min-width: 0;
   font-size: calc(20 * var(--text-unit));
+  overflow-wrap: anywhere;
 }
 
 /* The title keeps the header's height on a screen with no Back. */
@@ -504,8 +511,9 @@ button:disabled {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  /* Grows to 14px and no further, as iOS's own tab bars keep their labels
-     small: five names fit at that size on any phone 360px wide or more. */
+  /* On iOS it grows to 14px and no further, as iOS's own tab bars keep their
+     labels small: five names fit at that size on any phone 360px wide or
+     more. Android enlarges it past that itself, and then cuts names short. */
   font-size: min(calc(12 * var(--text-unit)), 14px);
 }
 
@@ -572,7 +580,7 @@ button:disabled {
    The label keeps one weight, so the tabs don't shift when the current one
    changes. */
 [data-platform="android"] .mobile-app {
-  padding-bottom: max(calc(92px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 10px));
+  padding-bottom: max(calc(92px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
 }
 
 [data-platform="android"] .nav-item {
@@ -661,6 +669,12 @@ button:disabled {
   width: calc((100% - 20px) / 3 - 0.1px);
   min-width: min-content;
   max-width: 100%;
+}
+
+/* A button's label is centred, so with less padding it looks the same, and
+   the longest label still fits a third of a 320px phone at the default size. */
+.grid-3 > button {
+  padding-inline: 4px;
 }
 
 .mini-card {
@@ -849,6 +863,11 @@ button.record-card:not(:disabled):active {
 .field-grid {
   display: grid;
   gap: 10px;
+}
+
+/* A field is as wide as the form, however wide its longest option is. */
+.field-grid > * {
+  min-width: 0;
 }
 
 /* The whole label is the checkbox's tap target, so it's at least --tap tall. */

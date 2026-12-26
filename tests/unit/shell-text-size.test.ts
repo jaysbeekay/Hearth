@@ -18,8 +18,12 @@ describe("phone shell text size (#621)", () => {
   });
 
   it("ties --text-unit to the root's size, a 17th of it where iOS gives the root its body size", () => {
-    expect(css).toMatch(/html \{\s*--text-unit: calc\(1rem \/ 16\);\s*\}/);
-    expect(css).toMatch(/@supports \(font: -apple-system-body\) \{\s*html \{\s*font: -apple-system-body;\s*--text-unit: calc\(1rem \/ 17\);\s*\}\s*\}/);
+    expect(css).toMatch(/html \{\s*--text-unit: min\(calc\(1rem \/ 16\), 2px\);\s*\}/);
+    expect(css).toMatch(/@supports \(font: -apple-system-body\) \{\s*html \{\s*font: -apple-system-body;\s*--text-unit: min\(calc\(1rem \/ 17\), 2px\);\s*\}\s*\}/);
+  });
+
+  it("gives body its own size, so nothing inherits the root's 17px on iOS", () => {
+    expect(css).toMatch(/\nbody \{[^}]*font-size: calc\(16 \* var\(--text-unit\)\);/);
   });
 
   it("sets no font size outside the stylesheet", () => {
