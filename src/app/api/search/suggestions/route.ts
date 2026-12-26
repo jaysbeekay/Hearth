@@ -6,6 +6,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { loadDueRecords } from "@/lib/loadDueRecords";
 import { attentionRows, buildDueEntryItems, buildExtractionReviewItems, groupAttentionItems } from "@/lib/needsAttention";
 import { contractRules } from "@/lib/recordFilters";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { parseRecentParam, type RecentKind } from "@/lib/recentRecords";
 import { attentionSuggestions, orderRecent, RECENT_KIND_LABELS } from "@/lib/searchSuggestions";
@@ -23,16 +24,22 @@ export async function GET(request: NextRequest) {
   const recent = parseRecentParam(request.nextUrl.searchParams.get("recent"));
   const enabled = await getEnabledModuleKeys();
   const idsOf = (kind: RecentKind) => recent.filter((r) => r.kind === kind).map((r) => r.id);
-  const found = (kind: RecentKind, rows: { id: string; title: string }[]) =>
+  // Once Items are switched on (#380) a Warranty and an Inventory item are both an Item.
+  const items = await itemsAreCanonical();
+  const found = (kind: RecentKind, rows: { id: string; title: string }[], item = false) =>
     rows.map(
       (row): SearchResult => ({
         id: row.id,
         title: row.title,
         subtitle: RECENT_KIND_LABELS.get(kind),
-        href: hrefFor(kind, row.id),
+        href: item ? `/items/${row.id}` : hrefFor(kind, row.id),
         group: kind,
       }),
     );
+  const recentItems = (kind: RecentKind) =>
+    prisma.item
+      .findMany({ where: { id: { in: idsOf(kind) }, deletedAt: null }, select: { id: true, description: true } })
+      .then((rows) => found(kind, rows.map((r) => ({ id: r.id, title: r.description })), true));
   const none = Promise.resolve([] as SearchResult[]);
 
   const [prefs, recentGroups] = await Promise.all([
@@ -43,7 +50,9 @@ export async function GET(request: NextRequest) {
             .findMany({ where: { id: { in: idsOf("contract") }, deletedAt: null }, select: { id: true, title: true } })
             .then((rows) => found("contract", rows))
         : none,
-      idsOf("warranty").length
+      items && idsOf("warranty").length
+        ? recentItems("warranty")
+        : idsOf("warranty").length
         ? prisma.product
             .findMany({ where: { id: { in: idsOf("warranty") }, deletedAt: null }, select: { id: true, description: true } })
             .then((rows) => found("warranty", rows.map((r) => ({ id: r.id, title: r.description }))))
@@ -63,7 +72,9 @@ export async function GET(request: NextRequest) {
             .findMany({ where: { id: { in: idsOf("trip") }, deletedAt: null }, select: { id: true, title: true } })
             .then((rows) => found("trip", rows))
         : none,
-      enabled.has("INVENTORY") && idsOf("inventory").length
+      items && idsOf("inventory").length
+        ? recentItems("inventory")
+        : enabled.has("INVENTORY") && idsOf("inventory").length
         ? prisma.inventoryItem
             .findMany({ where: { id: { in: idsOf("inventory") }, deletedAt: null }, select: { id: true, label: true } })
             .then((rows) => found("inventory", rows.map((r) => ({ id: r.id, title: r.label }))))

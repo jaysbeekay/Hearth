@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { prisma } from "@/lib/prisma";
 import { getPriceMap } from "@/lib/prices";
 import { priceCacheKey } from "@/lib/priceSource";
@@ -291,7 +292,24 @@ export function holdingUnitsAndCost(trades: CostBasisTrade[], method: CostMethod
   };
 }
 
-export async function getNetWorth(enabledModules: Set<ModuleKey>): Promise<NetWorthData> {
+// What the household owns, at purchase price. Once Items are switched on
+// (#380) that is every Item it still has, whether or not it has a Warranty
+// (owner's decision, 2026-12-26): an Archived Item isn't the household's.
+async function ownedItemPrices(inventory: boolean): Promise<{ purchasePrice: number | null; currency: string }[]> {
+  if (!inventory) return [];
+  if (await itemsAreCanonical()) {
+    const items = await prisma.item.findMany({
+      where: { deletedAt: null, archivedAt: null },
+      select: { price: true, currency: true },
+    });
+    return items.map((item) => ({ purchasePrice: item.price, currency: item.currency }));
+  }
+  return prisma.inventoryItem.findMany({ where: { deletedAt: null }, select: { purchasePrice: true, currency: true } });
+}
+
+export async function getNetWorth(modules: Set<ModuleKey>): Promise<NetWorthData> {
+  // Items are always on once they are switched on (ADR 0001): the Inventory module no longer gates them.
+  const enabledModules = (await itemsAreCanonical()) ? new Set<ModuleKey>([...modules, "INVENTORY"]) : modules;
   const [portfolios, properties, inventoryItems] = await Promise.all([
     prisma.portfolio.findMany({
       include: {
@@ -307,12 +325,7 @@ export async function getNetWorth(enabledModules: Set<ModuleKey>): Promise<NetWo
           include: { valuations: { where: { deletedAt: null }, orderBy: { valuedAt: "desc" }, take: 1 } },
         })
       : [],
-    enabledModules.has("INVENTORY")
-      ? prisma.inventoryItem.findMany({
-          where: { deletedAt: null },
-          select: { purchasePrice: true, currency: true },
-        })
-      : [],
+    ownedItemPrices(enabledModules.has("INVENTORY")),
   ]);
 
   const priceMap = await getPriceMap(portfolios.flatMap((p) => p.holdings));

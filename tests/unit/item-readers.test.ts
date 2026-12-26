@@ -11,6 +11,8 @@ import { queryInventoryItems, queryProducts, whatsDue } from "@/lib/domainQuerie
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { householdWarrantyRows, warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { buildExtractionReviewItems } from "@/lib/needsAttention";
+import { getNetWorth } from "@/lib/wealth";
+import { GET as searchSuggestions } from "@/app/api/search/suggestions/route";
 import { itemSchema } from "@/lib/validation/item";
 import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { productSchema } from "@/lib/validation/product";
@@ -58,6 +60,11 @@ describe("before the switch-over", () => {
     expect((await householdWarrantyRows()).map((row) => [row.id, row.href])).toEqual([[product.id, undefined]]);
     expect(buildExtractionReviewItems([], await warrantyRowsToReview())).toMatchObject([{ href: `/products/${product.id}` }]);
     expect(await exportCsv()).toContain("Oven,Bakeco");
+    // Net worth counts Inventory items only, and only while that module is on.
+    await db.prisma.inventoryItem.update({ where: { id: thing.id }, data: { purchasePrice: 400 } });
+    await db.prisma.product.update({ where: { id: product.id }, data: { price: 999 } });
+    expect((await getNetWorth(new Set(["INVENTORY"]))).inventoryValue).toBe(400);
+    expect((await getNetWorth(new Set())).components.map((c) => c.key)).toEqual(["INVESTMENTS"]);
   });
 });
 
@@ -149,5 +156,39 @@ describe("once Items are switched on", () => {
       ["Fridge", `/items/${fridge.id}`, `/items/${fridge.id}`],
       ["Sofa", `/items/${sofa.id}`, `/items/${sofa.id}`],
     ]);
+  });
+
+  it("recently viewed Warranties and Inventory items are found among Items and open the Item's page", async () => {
+    const legacy = await db.prisma.product.create({ data: { description: "Legacy", createdById: actorId } });
+    const fridge = await createItemCommand(covered(), actorId);
+    const sofa = await createItemCommand(item({ description: "Sofa" }), actorId);
+    const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId);
+    await deleteItemCommand(trashed.id);
+
+    const recent = `warranty:${fridge.id},inventory:${sofa.id},warranty:${legacy.id},warranty:${trashed.id}`;
+    const response = await searchSuggestions(new NextRequest(`http://hearth.test/api/search/suggestions?recent=${recent}`));
+    expect((await response.json()).recent.map((r: { title: string; href: string }) => [r.title, r.href])).toEqual([
+      ["Fridge", `/items/${fridge.id}`],
+      ["Sofa", `/items/${sofa.id}`],
+    ]);
+  });
+
+  it("net worth counts every Item the household still has, with or without a Warranty or the Inventory module", async () => {
+    await setModuleEnabled("INVENTORY", true);
+    await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE", purchasePrice: "50" }), actorId);
+    await db.prisma.item.deleteMany();
+    await setModuleEnabled("INVENTORY", false);
+    await createItemCommand(covered({ price: "1299" }), actorId);
+    await createItemCommand(item({ description: "Sofa", price: "701" }), actorId);
+    await createItemCommand(item({ description: "No price" }), actorId);
+    const archived = await createItemCommand(item({ description: "Sold telly", price: "900" }), actorId);
+    await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
+    const trashed = await createItemCommand(item({ description: "Binned kettle", price: "40" }), actorId);
+    await deleteItemCommand(trashed.id);
+
+    const worth = await getNetWorth(new Set());
+    expect(worth.inventoryValue).toBe(2000);
+    expect(worth.totalNetWorth).toBe(2000);
+    expect(worth.components.map((c) => c.key)).toEqual(["INVESTMENTS", "ITEMS"]);
   });
 });
