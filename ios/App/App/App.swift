@@ -4,12 +4,10 @@ import Capacitor
 @main
 struct CapacitorApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @ObservedObject private var bridgeReload = BridgeReload.shared
 
     var body: some Scene {
         WindowGroup {
-            CapacitorView()
-                .id(bridgeReload.generation)
+            BridgeView()
                 .ignoresSafeArea()
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)

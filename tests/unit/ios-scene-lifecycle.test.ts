@@ -45,11 +45,12 @@ describe("iOS scene life cycle", () => {
     }
   });
 
-  it("reloads after a server change by having the SwiftUI app build a new bridge", () => {
+  it("reloads after a server change by having SwiftUI build a new bridge", () => {
     for (const file of ["MainViewController.swift", "ServerConfigPlugin.swift"]) {
       expect(withoutComments(read(file)), file).not.toMatch(/UIApplication\.shared\.delegate|\bAppDelegate\b|rootViewController/);
     }
     expect(withoutComments(read("MainViewController.swift"))).toContain("BridgeReload.shared.generation += 1");
-    expect(withoutComments(read("App.swift"))).toMatch(/CapacitorView\(\)\s*\.id\(bridgeReload\.generation\)/);
+    expect(withoutComments(read("CapacitorView.swift"))).toMatch(/CapacitorView\(\)\.id\(bridgeReload\.generation\)/);
+    expect(withoutComments(read("App.swift"))).toMatch(/WindowGroup \{\s+BridgeView\(\)/);
   });
 });

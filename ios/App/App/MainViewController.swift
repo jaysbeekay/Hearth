@@ -59,7 +59,7 @@ class MainViewController: CAPBridgeViewController {
     // be updated for an already-running bridge. Saving a new server URL
     // therefore needs a fresh MainViewController — instanceDescriptor() above
     // will then pick up the new host — rather than just navigating the
-    // existing WebView. SwiftUI owns the window, so App.swift builds it.
+    // existing WebView. SwiftUI owns the window, so BridgeView builds it.
     // Must be called on the main thread.
     static func reloadForUpdatedServerUrl() {
         BridgeReload.shared.generation += 1

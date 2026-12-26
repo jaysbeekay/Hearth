@@ -75,14 +75,15 @@ describe("native plugin registration", () => {
   // is installed, so the app does it: iOS skips the step that reads the saved
   // path, and Android forgets the path before the bridge is made.
   it("never starts from a page other than the one in the app", () => {
-    expect(read(path.join(iosDir, "MainViewController.swift"))).toContain("override func updateAppLocationIfNeeded() {}");
+    const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
+    expect(withoutComments(read(path.join(iosDir, "MainViewController.swift")))).toContain("override func updateAppLocationIfNeeded() {}");
     const iosController = read(path.join(root, "node_modules/@capacitor/ios/Sources/Capacitor/CAPBridgeViewController.swift"));
     expect(iosController).toContain("open func updateAppLocationIfNeeded() {");
     // The only reader of the saved path, and the only call to it.
     expect(iosController.match(/KeyValueStore\.standard\["serverBasePath"/g)).toHaveLength(1);
     expect(iosController.match(/updateAppLocationIfNeeded\(\)/g)).toHaveLength(2);
 
-    expect(read(path.join(androidDir, "MainActivity.java"))).toMatch(
+    expect(withoutComments(read(path.join(androidDir, "MainActivity.java")))).toMatch(
       /getSharedPreferences\(WebView\.WEBVIEW_PREFS_NAME, MODE_PRIVATE\)\.edit\(\)\.remove\(WebView\.CAP_SERVER_PATH\)\.apply\(\);\s+super\.onCreate\(savedInstanceState\);/,
     );
     const androidBridge = read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java"));

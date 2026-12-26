@@ -11,9 +11,17 @@ public struct CapacitorView: UIViewControllerRepresentable {
     public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
 }
 
-// A new generation makes App.swift throw away CapacitorView and build a new
+// A new generation makes BridgeView throw away CapacitorView and build a new
 // one, and with it a new MainViewController and bridge.
 final class BridgeReload: ObservableObject {
     static let shared = BridgeReload()
     @Published var generation = 0
+}
+
+struct BridgeView: View {
+    @ObservedObject private var bridgeReload = BridgeReload.shared
+
+    var body: some View {
+        CapacitorView().id(bridgeReload.generation)
+    }
 }
