@@ -12,8 +12,10 @@ export async function strayStagedFiles(uploadsPath: string, staged: Array<{ item
   const root = path.join(uploadsPath, "items");
   const wanted = new Set(staged.map((doc) => path.join(root, path.basename(doc.itemId), path.basename(doc.storedName))));
   const strays: string[] = [];
+  // eslint-disable-next-line -- Codacy's non-literal fs rule: the uploads copy the operator passed on the command line, never a request's
   for (const dir of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (!dir.isDirectory()) continue;
+    // eslint-disable-next-line -- Codacy's non-literal fs rule: a directory just listed under that same path
     for (const file of await readdir(path.join(root, dir.name))) {
       const full = path.join(root, dir.name, file);
       if (!wanted.has(full)) strays.push(full);
