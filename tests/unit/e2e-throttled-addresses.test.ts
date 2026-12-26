@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 // it names, and the limit lasts 15 minutes. A later spec that added a member
 // under one of them had that member's sign-in refused, but only on runs quick
 // enough to reach it inside the window, so it looked like a flaky test.
+// Only addresses written out in the spec files are seen here.
 
 const SPECS_DIR = path.resolve(__dirname, "../../e2e/specs");
 const THROTTLE_SPEC = "13-rate-limiting.spec.ts";

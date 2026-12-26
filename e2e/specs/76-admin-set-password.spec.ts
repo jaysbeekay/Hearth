@@ -47,8 +47,11 @@ async function userRow(email: string) {
 test("a member with their own password is signed in on a device", async ({ browser }) => {
   // A retry starts the file again, with the member an earlier attempt added.
   const db = openTestDb();
-  await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [EMAIL] });
-  db.close();
+  try {
+    await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [EMAIL] });
+  } finally {
+    db.close();
+  }
 
   const admin = await (await browser.newContext({ storageState: ADMIN_AUTH_FILE })).newPage();
   await admin.goto("/settings/users");
