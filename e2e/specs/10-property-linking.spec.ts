@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE } from "../env";
 import { openFormSections } from "../formSections";
+import { withModuleOff } from "../modules";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -61,6 +62,33 @@ test.describe.serial("contracts and warranties can link to a property", () => {
     await page.waitForURL(/\/contracts\/new\?/);
     await expect(page.locator("#category")).toHaveValue("HOME_INSURANCE");
     await expect(page.getByLabel("Linked to")).toHaveValue(`property:${propertyId}`);
+  });
+
+  // #1030 — a Warranty names its Property, but not while Properties is off.
+  test("a warranty shows its linked property only while Properties is on", async ({ page }) => {
+    await page.goto("/products/new");
+    await page.locator("#description").fill("Property-Linked Warranty");
+    await openFormSections(page);
+    await page.getByLabel("Linked to").selectOption({ label: "Linking Test Property" });
+    await page.locator("main button[type=submit]").click();
+    await page.waitForURL(/\/products\/(?!new$)[^/]+$/);
+    const warrantyUrl = page.url();
+    const link = page.locator("#main").getByRole("link", { name: /Linking Test Property/ });
+    await expect(link).toBeVisible();
+
+    await withModuleOff(page, "Properties", async () => {
+      await page.goto(warrantyUrl);
+      await expect(page.getByRole("heading", { name: "Property-Linked Warranty" })).toBeVisible();
+      await expect(page.locator("#main")).not.toContainText("Linking Test Property");
+
+      // Nor does its edit form, with or without Vehicles on to show the field.
+      await page.goto(`${warrantyUrl}/edit`);
+      await expect(page.locator("#description")).toHaveValue("Property-Linked Warranty");
+      await expect(page.locator("#main")).not.toContainText("Linking Test Property");
+    });
+
+    await page.goto(warrantyUrl);
+    await expect(link).toBeVisible();
   });
 
   test("a contract not linked to any property doesn't appear on the property's detail page", async ({

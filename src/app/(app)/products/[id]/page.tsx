@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Home, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { addDocumentAction } from "@/lib/actions/documents";
 import { documentFileHref } from "@/lib/documents/kinds";
 import {
@@ -56,7 +57,7 @@ export default async function ProductDetailPage({
   const session = await auth();
   const canWrite = sessionCanWrite(session);
   const { docFallback } = await searchParams;
-  const [product, { dateFormat, region }, memberCount, due] = await Promise.all([
+  const [found, { dateFormat, region }, memberCount, due, modules] = await Promise.all([
     prisma.product.findUnique({
       where: { id },
       include: {
@@ -71,8 +72,15 @@ export default async function ProductDetailPage({
     getUserPreferences(),
     getHouseholdMemberCount(),
     getDueContext(),
+    getEnabledModuleKeys(),
   ]);
-  if (!product || product.deletedAt) notFound();
+  if (!found || found.deletedAt) notFound();
+  // #1030 — a module that is off shows none of its records here.
+  const product = {
+    ...found,
+    property: modules.has("HOME") ? found.property : null,
+    warrantyForItems: modules.has("INVENTORY") ? found.warrantyForItems : [],
+  };
   const trashedLinks = await getTrashedVersionLinks("PRODUCT", [product.id]);
 
   const hasDetails = [
