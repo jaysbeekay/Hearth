@@ -43,8 +43,8 @@ tables and files are never modified by the backfills, so the staged tables can
 also simply be left unused.
 
 The verifier
-exits nonzero when links, Warranty ownership, Document metadata/version links,
-or copied file bytes differ. It is read-only. Review the `mergeConflictFields`
+exits nonzero when links, Warranty ownership, the carried state below,
+Document metadata/version links, or copied file bytes differ. It is read-only. Review the `mergeConflictFields`
 of staged Items before a public cutover. Re-run the verifier on a new, recent
 copy after correcting any source or staging issues.
 
@@ -52,6 +52,32 @@ The runtime `itemCutoverReadiness` gate also checks relational ownership before
 serving the hidden preview. It does not compare uploaded file bytes; the copy
 verifier must pass before enabling the preview. This stage does not authorize a
 public route or navigation cutover.
+
+## What a staged Item carries besides its fields
+
+A Product holds more than its fields, and the stage keeps all of it:
+
+- **Snooze** (`snoozedUntil`, `snoozedFor`, `snoozedById`) is on the staged
+  Warranty. Snooze and Unsnooze mirror it; the mirror is best-effort and
+  logged, and a backfill rerun repairs it.
+- **Scan-review state** (`extractionPending`, `extractionConfirmedAt`), who
+  last edited the record and when (`updatedById`, `updatedAt`) and when it
+  was added (`createdAt`) are on the staged Item. A merged Item takes them
+  from its Product.
+
+The verifier compares each of these, so a stage that lost a Snooze fails. A
+stage filled before these columns existed is stale until each record is next
+edited: rerun `backfill-items.ts` after upgrading, before the verifier.
+
+The **Reminder log** and the **scan-review field rows** stay with the Product
+until the switch-over, because the legacy scheduler and review screens still
+read them and a copy would be counted twice. The switch-over must call
+`moveWarrantyHistoryToItems` (`src/lib/items/warrantyHistory.ts`) in its
+transaction: it hands each Product's rows to the Item staged from it, so a
+Reminder that was already sent isn't sent again, provided the Item scheduler
+reads the log by `ITEM`, the Item's id and the same `warrantyEndDate` field.
+Nothing calls it before then. It runs once, with the legacy writers stopped;
+a second run after new Product rows fails on the unique key and rolls back.
 
 ## Cutover gate: Document mirrors
 

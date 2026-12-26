@@ -57,6 +57,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **Staged Items keep a warranty's snooze and scan-review state (#380).**
+  Groundwork for merging Warranties and Inventory into Items; nothing you
+  can see changes yet. The staged copy of each warranty now keeps its
+  snooze, whether a scan is still waiting for review, and who last edited
+  it and when, and the migration check fails if any of them is missing.
+  The step that hands a warranty's reminder history to its Item at the
+  switch-over is built and tested, ready for the Items reminders to use.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when

@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { mergeItemSources } from "../src/lib/items/mergeSources";
+import { carriedInventoryState, carriedProductState, mergeItemSources } from "../src/lib/items/mergeSources";
 
 async function digest(file: string) {
   return createHash("sha256").update(await readFile(file)).digest("hex");
@@ -73,6 +73,7 @@ async function main() {
         category: preferred?.category, location: preferred?.location,
         propertyId: product.propertyId, createdById: product.createdById, creatorRemoved: product.creatorRemoved,
         deletedAt: merged.deletedAt,
+        ...carriedProductState(product).item,
       };
       for (const [name, expected] of Object.entries(fields)) {
         if (!same(item[name as keyof typeof item], expected)) problems.push(`Product ${product.id} Item field ${name} differs`);
@@ -87,6 +88,10 @@ async function main() {
           warranty.extended !== linked.some((source) => source.warrantyExtended)) {
         problems.push(`Product ${product.id} has a missing or stale Warranty`);
       }
+      // #380: a Snooze the stage lost would let Reminders through after the switch-over.
+      for (const [name, expected] of Object.entries(carriedProductState(product).warranty)) {
+        if (warranty && !same(warranty[name as keyof typeof warranty], expected)) problems.push(`Product ${product.id} Warranty field ${name} differs`);
+      }
     }
     for (const source of inventory) {
       const item = itemsById.get(linksByInventory.get(source.id) ?? "");
@@ -97,7 +102,7 @@ async function main() {
           serialNumber: source.serialNumber, purchaseDate: source.purchaseDate,
           price: source.purchasePrice, currency: source.currency, category: source.category,
           location: source.location, notes: source.notes, createdById: source.createdById, creatorRemoved: source.creatorRemoved,
-          deletedAt: source.deletedAt,
+          deletedAt: source.deletedAt, ...carriedInventoryState(source),
         };
         for (const [name, expected] of Object.entries(fields)) {
           if (!same(item[name as keyof typeof item], expected)) problems.push(`InventoryItem ${source.id} Item field ${name} differs`);
