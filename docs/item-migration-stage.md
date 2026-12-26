@@ -29,13 +29,17 @@ node --import tsx scripts/verify-item-stage.ts /absolute/copy.db /absolute/uploa
 
 The backfills are rerunnable and retain all legacy rows and files. A rerun
 also retires staged rows whose legacy record is gone (a purge whose staged
-cleanup failed) and gives an Inventory item that was unlinked without its
-mirror an Item of its own.
+cleanup failed), follows an Inventory item that was linked or unlinked
+without its mirror, and removes staged file copies no staged Document points
+at. Never run the backfills after the switch-over: they treat the legacy
+tables as the truth.
 
 A legacy Document whose own file is already missing doesn't stop the Document
 backfill: its row is staged, and both the backfill and the verifier list it
-under `missingLegacyFiles`. The verifier still passes, because the stage
-matches its source; restore the file from a backup if you have one. Once the
+under `missingLegacyFiles`. A wrong or empty uploads path looks exactly the
+same, so the verifier fails until you have checked the list and rerun it with
+`ITEM_STAGE_ACCEPT_MISSING_FILES=<the number listed>`. Restore the files from
+a backup first if you have one. Once the
 copy passes, take a fresh backup and repeat the sequence during a maintenance
 window against the primary database and uploads tree. Run the verifier again
 before enabling `ITEMS_PREVIEW=1`. Keep the primary paths absolute and verify

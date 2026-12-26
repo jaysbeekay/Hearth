@@ -67,7 +67,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Rerunning the migration's backfill now repairs a staged copy that fell
   behind (a failed cleanup after a permanent delete, a lost file copy), and
   a document whose file was already missing no longer stops it: it is
-  listed instead.
+  listed, and the migration check asks you to confirm how many are lost.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when

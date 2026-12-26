@@ -6,6 +6,7 @@ import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
 import { assertDisposableTargets } from "./itemStageGuard";
+import { strayStagedFiles } from "./itemStageFiles";
 
 async function main() {
   const [databasePath, uploadsPath] = process.argv.slice(2);
@@ -39,7 +40,11 @@ async function main() {
     // A legacy Document whose file is already gone still gets its staged
     // row, as it has a legacy row: one lost file mustn't stop the rest. It
     // is reported here and by the verifier.
-    if (!(await stat(source).catch(() => null))) {
+    const missing = await stat(source).then(() => false, (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return true;
+      throw error;
+    });
+    if (missing) {
       missingFiles.push(`${sourceKind}/${doc.id}`);
     } else try {
       await copyFile(source, target, constants.COPYFILE_EXCL);
@@ -101,7 +106,11 @@ async function main() {
       const predecessor = bySource.get(`INVENTORY_ITEM:${doc.supersedesId}`);
       if (id && predecessor) { await prisma.itemDocument.update({ where: { id }, data: { supersedesId: predecessor } }); versionLinks++; }
     }
-    console.log(JSON.stringify({ copiedDocuments: copied, restoredVersionLinks: versionLinks, removedStaleDocuments: removedStale, missingLegacyFiles: missingFiles, note: "Legacy rows and files remain until the Item cutover." }, null, 2));
+    // Copies no staged row points at any more: a retired Item's, or a
+    // Document's old copy after it moved to another Item.
+    const strays = await strayStagedFiles(uploadsPath, await prisma.itemDocument.findMany({ select: { itemId: true, storedName: true } }));
+    for (const stray of strays) await rm(stray, { force: true });
+    console.log(JSON.stringify({ removedStrayFiles: strays.length, copiedDocuments: copied, restoredVersionLinks: versionLinks, removedStaleDocuments: removedStale, missingLegacyFiles: missingFiles, note: "Legacy rows and files remain until the Item cutover." }, null, 2));
   } finally {
     await prisma.$disconnect();
   }

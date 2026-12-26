@@ -9,13 +9,13 @@ const repoRoot = path.resolve(__dirname, "../..");
 
 export type StageScript = "backfill-items" | "backfill-item-documents" | "verify-item-stage";
 
-export function runStageScript(db: TestDb, name: StageScript) {
+export function runStageScript(db: TestDb, name: StageScript, extraEnv: Record<string, string> = {}) {
   const databasePath = db.databaseUrl.slice("file:".length);
   mkdirSync(db.uploadsDir, { recursive: true });
   const result = spawnSync(
     process.execPath,
     ["--import", "tsx", `scripts/${name}.ts`, databasePath, ...(name === "backfill-items" ? [] : [db.uploadsDir])],
-    { cwd: repoRoot, env: { ...process.env, ITEM_STAGE_COPY: "yes-this-is-a-scratch-copy" }, encoding: "utf8" },
+    { cwd: repoRoot, env: { ...process.env, ITEM_STAGE_COPY: "yes-this-is-a-scratch-copy", ...extraEnv }, encoding: "utf8" },
   );
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  return { status: result.status, stdout: result.stdout, output: `${result.stdout}${result.stderr}` };
 }

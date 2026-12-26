@@ -28,14 +28,18 @@ try {
   // first, so a rerun repairs the stage; surviving InventoryItems get a
   // fresh Item of their own below. Only rows that came from a legacy record
   // are ever removed here.
+  // Staged rows are read before their legacy records, so a record added in
+  // between can't look like one that is gone.
+  const productItems = await prisma.item.findMany({ where: { legacyProductId: { not: null } }, select: { id: true, legacyProductId: true } });
   const productIds = new Set((await prisma.product.findMany({ select: { id: true } })).map((row) => row.id));
-  for (const item of await prisma.item.findMany({ where: { legacyProductId: { not: null } }, select: { id: true, legacyProductId: true } })) {
+  for (const item of productItems) {
     if (productIds.has(item.legacyProductId!)) continue;
     await prisma.item.delete({ where: { id: item.id } });
     retired++;
   }
+  const links = await prisma.itemLegacyInventory.findMany({ include: { item: { select: { legacyProductId: true } } } });
   const inventoryIds = new Set((await prisma.inventoryItem.findMany({ select: { id: true } })).map((row) => row.id));
-  for (const link of await prisma.itemLegacyInventory.findMany({ include: { item: { select: { legacyProductId: true } } } })) {
+  for (const link of links) {
     if (inventoryIds.has(link.inventoryItemId)) continue;
     await prisma.$transaction(async (tx) => {
       await tx.itemLegacyInventory.delete({ where: { inventoryItemId: link.inventoryItemId } });
@@ -97,7 +101,14 @@ try {
         update: { endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore, registered: inventory.some((source) => source.warrantyRegistered), extended: inventory.some((source) => source.warrantyExtended), ...carried.warranty },
       });
       for (const source of inventory) {
+        const previous = await tx.itemLegacyInventory.findUnique({ where: { inventoryItemId: source.id }, include: { item: { select: { legacyProductId: true } } } });
         await tx.itemLegacyInventory.upsert({ where: { inventoryItemId: source.id }, create: { inventoryItemId: source.id, itemId: item.id }, update: { itemId: item.id } });
+        // Linked without its mirror: the Item it had of its own is now
+        // nobody's (as rehomeInventoryDocuments does at runtime).
+        if (previous && previous.itemId !== item.id && !previous.item.legacyProductId && !(await tx.itemLegacyInventory.count({ where: { itemId: previous.itemId } }))) {
+          await tx.item.delete({ where: { id: previous.itemId } });
+          retired++;
+        }
       }
     });
     merged++;
