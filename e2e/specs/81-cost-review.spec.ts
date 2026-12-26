@@ -70,6 +70,8 @@ test("a Contract past its Cost review is in Needs attention until it's marked st
   // Its own page says so, and has no "Last reviewed" yet.
   await expect(page.locator("#main").getByText(/Cost review overdue by \d+ days/).first()).toBeVisible();
   await expect(page.getByText(/^Last reviewed /)).toHaveCount(0);
+  // #675 — a Cost review sends Reminders, so the page has a Reminders card for it.
+  await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
 
   // Needs attention: what it costs a year, and the two answers.
   await page.goto("/dashboard");
@@ -114,4 +116,5 @@ test("an admin can switch Cost reviews off, which takes them all away", async ({
   await expect(page.locator("li", { hasText: title })).toHaveCount(0);
   await page.goto(contractUrl);
   await expect(page.getByText(/Cost review/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toHaveCount(0);
 });
