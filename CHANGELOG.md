@@ -67,6 +67,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Xcode 27. The Android app still targets Android 16
   rather than 17: an app that targets 17 has to ask before it can reach a
   server on the home network, and Hearth doesn't ask yet.
+- **A contract with only a cost review has a Reminders card** (#675). A
+  contract with no end date used to have no Reminders card, even while its
+  cost review was sending reminders. Its page now shows the card, with when
+  the next reminder goes out and the test button, like any other date.
 - **Hearth's pages follow the iPhone's text size inside the app** (#815).
   When the iPhone app is connected to your server, the pages' text now grows
   and shrinks with the text size chosen in iOS Settings, up to twice its

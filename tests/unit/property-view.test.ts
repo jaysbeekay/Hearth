@@ -200,8 +200,14 @@ describe("tenancyView", () => {
     await contract({ title: "Not rental", category: "OTHER" });
     const heldByTrashed = await contract({ title: "Held by trashed" });
     await tenancy(p.id, { leaseStart: day("2024-01-01"), leaseEnd: day("2025-01-01"), contractId: heldByTrashed.id, deletedAt: new Date() });
-    const older = await tenancy(p.id, { leaseStart: day("2025-01-01"), leaseEnd: day("2026-01-01") });
-    const current = await tenancy(p.id, { leaseStart: day("2026-01-01"), leaseEnd: day("2027-01-15"), contractId: linked.id });
+    // Entered a year apart: two rows made in the same millisecond have no order to go by.
+    const older = await tenancy(p.id, { leaseStart: day("2025-01-01"), leaseEnd: day("2026-01-01"), createdAt: day("2025-01-01") });
+    const current = await tenancy(p.id, {
+      leaseStart: day("2026-01-01"),
+      leaseEnd: day("2027-01-15"),
+      contractId: linked.id,
+      createdAt: day("2026-01-01"),
+    });
     const early = await db.prisma.rentalStatement.create({ data: { propertyId: p.id, periodStart: day("2026-01-01") } });
     await db.prisma.rentalStatement.create({ data: { propertyId: p.id, periodStart: day("2026-02-01") } });
     await db.prisma.rentalStatement.create({ data: { propertyId: p.id, periodStart: day("2026-03-01"), deletedAt: new Date() } });

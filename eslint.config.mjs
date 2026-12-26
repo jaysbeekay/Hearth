@@ -48,19 +48,16 @@ const eslintConfig = defineConfig([
     files: [
       // The loader itself.
       "src/lib/loadDueRecords.ts",
-      // Detail and edit pages, which show a record's Covers and current Tenancy (#675).
-      "src/app/\\(app\\)/contracts/\\[id\\]/page.tsx",
+      // The Vehicle edit page, which shows the dates its Contracts Cover.
       "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
       // The lists' and Search's rough `?due=` filters (ADR 0002), which ask
       // the Due policy in memory; tests/unit/list-due.test.ts checks them
       // against the loader.
       "src/lib/listDue.ts",
       "src/app/api/search/route.ts",
-      // Not Due queries: the Vehicles list and export showing Covered dates,
-      // and the notice shown when saving a Contract changes what it Covers.
+      // Not Due queries: the Vehicles list and export showing Covered dates.
       "src/app/\\(app\\)/vehicles/page.tsx",
       "src/app/api/export/vehicles/route.ts",
-      "src/lib/coverNotice.ts",
       // Tests build fixture rows with them.
       "tests/**",
     ],
