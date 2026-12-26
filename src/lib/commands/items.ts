@@ -12,8 +12,14 @@ import {
   type UpdateOptions,
 } from "@/lib/commands/shared";
 import { assertLinksLive, newLinks } from "@/lib/commands/links";
+import type { ProductReviewCorrections } from "@/lib/commands/products";
+import { assertSnoozeLength } from "@/lib/commands/snooze";
+import type { CalendarDay } from "@/lib/duePolicy";
+import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import { assertItemsCanonical } from "@/lib/items/canonical";
 import { clearNotificationLogs } from "@/lib/notifications/logs";
+import { dayToDate } from "@/lib/notifications/reminderSchedule";
+import { snoozeKey } from "@/lib/snooze";
 import { removeItemDocumentFiles } from "@/lib/storage";
 import type { ClearablePatch } from "@/lib/validation/fullFormUpdate";
 import type { ItemInput } from "@/lib/validation/item";
@@ -33,7 +39,16 @@ import type { Item, Prisma, Warranty } from "@/generated/prisma/client";
 type Tx = Prisma.TransactionClient;
 type ItemWithWarranty = Item & { warranty: Warranty | null };
 
-export type ItemPatch = ClearablePatch<ItemInput>;
+/** Scan-review bookkeeping a create or update can set alongside the input, as for a Product. */
+export interface ItemExtractionFields {
+  extractionPending?: boolean;
+  extractionConfirmedAt?: Date | null;
+}
+
+export type ItemPatch = ClearablePatch<ItemInput> & ItemExtractionFields;
+
+/** The fields a field-level scan review can correct: a Product's (#331). */
+export type ItemReviewCorrections = ProductReviewCorrections;
 
 async function findItem(id: string, db: Pick<Tx, "item"> = prisma): Promise<ItemWithWarranty> {
   const item = await db.item.findUnique({ where: { id }, include: { warranty: true } });
@@ -65,6 +80,7 @@ function assertDateOrder(purchaseDate: Date | null | undefined, warrantyEndDate:
 export async function createItemCommand(
   input: ItemInput,
   actorId: string,
+  extra?: ItemExtractionFields,
   // Runs in the create's transaction; throwing rolls the new Item back.
   alsoInTransaction?: (tx: Tx, created: { id: string }) => Promise<unknown>,
 ) {
@@ -75,7 +91,7 @@ export async function createItemCommand(
   const created = await prisma.$transaction(async (tx) => {
     await assertLinksLive(item, tx);
     const row = await tx.item.create({
-      data: { ...item, createdById: actorId, warranty: hasWarranty ? { create: warranty } : undefined },
+      data: { ...item, ...extra, createdById: actorId, warranty: hasWarranty ? { create: warranty } : undefined },
     });
     if (alsoInTransaction) await alsoInTransaction(tx, row);
     return row;
@@ -89,11 +105,25 @@ export async function createItemCommand(
 // `false` removes it (and its Snooze); left out, the Warranty is kept as
 // it is. A Warranty's fields can only be set on an Item that has one.
 export async function updateItemCommand(id: string, patch: ItemPatch, actorId: string, options: UpdateOptions = {}) {
+  await writeItem(id, actorId, options, { patch });
+  return { id };
+}
+
+interface ItemWrite {
+  // The patch, or a function that works it out inside the transaction.
+  patch: ItemPatch | ((tx: Tx) => Promise<ItemPatch>);
+  // More writes that must land with the patch or not at all.
+  alsoInTransaction?: (tx: Tx) => Promise<unknown>;
+}
+
+// The one write behind every update, as writeProduct. Everything in here
+// must use `tx`, never the global `prisma`.
+async function writeItem(id: string, actorId: string, options: UpdateOptions, write: ItemWrite) {
   await assertItemsCanonical();
-  const { item, hasWarranty, warranty } = itemFields(patch);
   await prisma.$transaction(async (tx) => {
     const existing = await findItem(id, tx);
     if (existing.deletedAt) throw new RecordNotFoundError("Item");
+    const { item, hasWarranty, warranty } = itemFields(typeof write.patch === "function" ? await write.patch(tx) : write.patch);
     // Stale first, so a stale offline replay is reported as stale.
     assertNotStale(existing, options.baseUpdatedAt);
     const keepsWarranty = hasWarranty ?? Boolean(existing.warranty);
@@ -119,9 +149,71 @@ export async function updateItemCommand(id: string, patch: ItemPatch, actorId: s
       const data = { ...warranty, registered: warranty.registered ?? undefined, extended: warranty.extended ?? undefined };
       await tx.warranty.upsert({ where: { itemId: id }, create: { itemId: id, ...data }, update: data });
     }
+    if (write.alsoInTransaction) await write.alsoInTransaction(tx);
   });
   revalidateItem(id);
+}
+
+// Confirm details and field-level scan review, as
+// confirmProductExtractionCommand. A correction to the Warranty's end date
+// on an Item with no Warranty is refused, as in any update.
+export async function confirmItemExtractionCommand(
+  id: string,
+  corrections: ItemReviewCorrections | ((pendingFieldNames: ReadonlySet<string>) => ItemReviewCorrections),
+  actorId: string,
+  // The Item's updatedAt when the reviewer loaded it: refused if it has
+  // changed since, so a review can't overwrite someone else's newer edit.
+  options: UpdateOptions = {},
+) {
+  const reviewedAt = new Date();
+  const pendingWhere = { ownerType: "ITEM" as const, ownerId: id, reviewedAt: null };
+  let reviewedFieldNames: string[] = [];
+  await writeItem(id, actorId, options, {
+    patch: async (tx) => {
+      const pending = await tx.extractionReviewField.findMany({ where: pendingWhere, select: { fieldName: true } });
+      reviewedFieldNames = pending.map((field) => field.fieldName);
+      const reviewed = typeof corrections === "function" ? corrections(new Set(reviewedFieldNames)) : corrections;
+      return { ...reviewed, extractionPending: false, extractionConfirmedAt: reviewedAt };
+    },
+    alsoInTransaction: (tx) =>
+      tx.extractionReviewField.updateMany({ where: pendingWhere, data: { reviewedAt, reviewedById: actorId } }),
+  });
+  // Only a confirmation that reviewed pending fields is logged, after it has
+  // committed; the log never throws (see logExtractionConfirmed).
+  if (reviewedFieldNames.length > 0) await logExtractionConfirmed({ ownerType: "ITEM", ownerId: id, actorId, fieldNames: reviewedFieldNames });
   return { id };
+}
+
+// #354 — Snooze and Unsnooze of an Item's Warranty, as for a Product in
+// commands/snooze.ts. The Snooze lives on the Warranty row, so it isn't an
+// edit to the Item: `updatedAt` and `updatedById` stay as they are. The key
+// is the one a Product's Snooze has ("warranty:<end day>"), so a Snooze
+// carried over at the switch-over keeps running, and a later change to the
+// end date ends it. The key is read and written in one transaction, so it
+// is of the end date the write lands on.
+type WarrantySnooze = Pick<Warranty, "snoozedUntil" | "snoozedFor" | "snoozedById">;
+
+async function writeWarrantySnooze(id: string, data: (key: string) => WarrantySnooze) {
+  await assertItemsCanonical();
+  await prisma.$transaction(async (tx) => {
+    const item = await findItem(id, tx);
+    if (item.deletedAt) throw new RecordNotFoundError("Item");
+    if (!item.warranty) throw new RecordValidationError("This item has no warranty to snooze.");
+    const key = snoozeKey({ kind: "warranty", warrantyEndDate: item.warranty.endDate });
+    await tx.warranty.update({ where: { itemId: id }, data: data(key) });
+  });
+  revalidateItem(id);
+  revalidatePath("/calendar");
+}
+
+/** Snoozes the Item's Warranty until `until`, the day it comes back (tomorrow at the earliest). */
+export async function snoozeItemWarrantyCommand(id: string, until: CalendarDay, today: CalendarDay, actorId: string) {
+  assertSnoozeLength(today, until);
+  await writeWarrantySnooze(id, (key) => ({ snoozedUntil: dayToDate(until), snoozedFor: key, snoozedById: actorId }));
+}
+
+export async function unsnoozeItemWarrantyCommand(id: string) {
+  await writeWarrantySnooze(id, () => ({ snoozedUntil: null, snoozedFor: null, snoozedById: null }));
 }
 
 // Soft delete: the Item goes to Trash with its Warranty and Documents.

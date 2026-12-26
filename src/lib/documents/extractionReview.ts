@@ -8,7 +8,9 @@ import { BILLING_FREQUENCIES, contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import type { ZodType } from "zod";
 
-export type ExtractionReviewOwnerType = "CONTRACT" | "PRODUCT";
+// ITEM (#380): an Item's scan review, once Items are the household's
+// records. Its reviewable fields are a Product's.
+export type ExtractionReviewOwnerType = "CONTRACT" | "PRODUCT" | "ITEM";
 
 interface SubmittedReviewField {
   fieldName: string;
@@ -89,6 +91,7 @@ export async function saveExtractionReviewFieldsFromForm(
           ownerId,
           contractId: ownerType === "CONTRACT" ? ownerId : null,
           productId: ownerType === "PRODUCT" ? ownerId : null,
+          itemId: ownerType === "ITEM" ? ownerId : null,
           fieldName: field.fieldName,
           value: field.value,
           source: field.source ?? "unknown",
@@ -166,10 +169,7 @@ export async function getPendingExtractionReview(
   const relevant = pending.filter((f) => allowed.includes(f.fieldName));
   if (relevant.length === 0) return [];
 
-  const record =
-    ownerType === "CONTRACT"
-      ? await prisma.contract.findUnique({ where: { id: ownerId } })
-      : await prisma.product.findUnique({ where: { id: ownerId } });
+  const record = await reviewedRecord(ownerType, ownerId);
   if (!record) return [];
 
   return relevant.map((f) => ({
@@ -179,6 +179,15 @@ export async function getPendingExtractionReview(
     source: f.source,
     confidence: f.confidence,
   }));
+}
+
+// The live record a review's values are read from. An Item's warranty end
+// date is on its Warranty.
+async function reviewedRecord(ownerType: ExtractionReviewOwnerType, ownerId: string) {
+  if (ownerType === "CONTRACT") return prisma.contract.findUnique({ where: { id: ownerId } });
+  if (ownerType === "PRODUCT") return prisma.product.findUnique({ where: { id: ownerId } });
+  const item = await prisma.item.findUnique({ where: { id: ownerId }, include: { warranty: true } });
+  return item && { ...item, warrantyEndDate: item.warranty?.endDate ?? null };
 }
 
 // The review panel's submitted value for a field that's still pending, or
