@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import type { Role } from "@/generated/prisma/enums";
 
 // #1013 — signing out ends that one session on the server. Sessions are
@@ -38,17 +39,31 @@ export async function liveSessionUser(
  * Ends one session. A session from before sessions had an id can't be named,
  * so it is ended the only way there is: by moving the account's
  * sessionVersion, which signs the member out everywhere, once.
+ *
+ * An account that is gone has no session left to end: liveSessionUser already
+ * refuses its tokens. Deleting your own account signs out after the row is
+ * removed, and that sign-out used to fail here on the foreign key (#1023).
  */
 export async function endSession(userId: string, sessionId: string | undefined): Promise<void> {
   if (!sessionId) {
     await prisma.user.updateMany({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
     return;
   }
-  await prisma.revokedSession.upsert({
-    where: { sid: sessionId },
-    create: { sid: sessionId, userId },
-    update: {},
-  });
+  try {
+    await prisma.revokedSession.upsert({
+      where: { sid: sessionId },
+      create: { sid: sessionId, userId },
+      update: {},
+    });
+  } catch (error) {
+    if (isMissingAccount(error)) return;
+    throw error;
+  }
+}
+
+/** The only foreign key on a revoked session is its account. */
+function isMissingAccount(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
 }
 
 /**

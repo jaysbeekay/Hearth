@@ -130,6 +130,18 @@ describe("signing out", () => {
     expect(await version()).toBe(1);
   });
 
+  // #1023: deleting your own account removes the row and then signs out, and
+  // a member an admin removed can still press Sign out.
+  it("has nothing to end, and nothing to fail on, once the account is gone", async () => {
+    const user = await createTestUser();
+    await db.prisma.user.delete({ where: { id: user.id } });
+
+    await expect(endSessionOfToken({ sub: user.id, sv: 0, sid: "this-browser" })).resolves.toBeUndefined();
+    await expect(endSessionOfToken({ sub: user.id, sv: 0 })).resolves.toBeUndefined();
+    await expect(endSession(user.id, "this-browser")).resolves.toBeUndefined();
+    expect(await db.prisma.revokedSession.count()).toBe(0);
+  });
+
   it("fails without clearing the cookie when the session can't be read", async () => {
     vi.mocked(auth).mockRejectedValue(new Error("database is locked"));
     await expect(logout()).rejects.toThrow("database is locked");
