@@ -1,4 +1,4 @@
-import { getAppSetting } from "@/lib/appSettings";
+import { prisma } from "@/lib/prisma";
 
 // #380 — the one switch of the Items switch-over. While it is off (the
 // default), Products and Inventory items are the household's records and the
@@ -9,8 +9,13 @@ import { getAppSetting } from "@/lib/appSettings";
 // the owner's sign-off.
 export const ITEMS_CANONICAL_SETTING = "items.canonical";
 
+// Read straight from the table, not through getAppSetting, which answers a
+// failed read with its fallback. A failed read here must fail its caller:
+// taking it for "off" after the switch-over would load Products as the
+// household's Warranties again and send their Reminders a second time.
 export async function itemsAreCanonical(): Promise<boolean> {
-  return (await getAppSetting(ITEMS_CANONICAL_SETTING)) === "1";
+  const row = await prisma.appSetting.findUnique({ where: { key: ITEMS_CANONICAL_SETTING }, select: { value: true } });
+  return row?.value === "1";
 }
 
 /** An Item write refused because Items aren't the household's records yet. */

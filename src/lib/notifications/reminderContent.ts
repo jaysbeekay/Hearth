@@ -22,6 +22,8 @@ export interface ReminderInput {
    * no page of its own, so its Reminder opens its Property.
    */
   propertyId?: string;
+  /** Warranty only (#380): the Warranty is an Item's, so the Reminder links to the Item's page. */
+  item?: boolean;
   /** Which date a vehicle reminder is about. Required when kind is "vehicle". */
   vehicleField?: VehicleReminderField;
   /** Days until the date this reminder is about — the notice deadline when `notice` is set. */
@@ -67,12 +69,12 @@ function testNoteText(input: ReminderInput): string {
   return `This is a test of the reminder Hearth sends for this record. The real one goes out ${when}.`;
 }
 
-function recordPath(kind: ReminderKind): string {
+function recordPath(kind: ReminderKind, item?: boolean): string {
   switch (kind) {
     case "contract":
       return "contracts";
     case "warranty":
-      return "products";
+      return item ? "items" : "products";
     case "vehicle":
       return "vehicles";
     case "tenancy":
@@ -90,14 +92,15 @@ export function reminderRecordUrl(
   appUrl: string | null | undefined,
   kind: ReminderKind,
   id: string,
+  item?: boolean,
 ): string | null {
   if (!appUrl) return null;
-  return `${appUrl.replace(/\/+$/, "")}/${recordPath(kind)}/${encodeURIComponent(id)}`;
+  return `${appUrl.replace(/\/+$/, "")}/${recordPath(kind, item)}/${encodeURIComponent(id)}`;
 }
 
 /** The link back to the record a Reminder is about: a Tenancy's opens its Property. */
 function inputUrl(input: ReminderInput): string | null {
-  return reminderRecordUrl(input.appUrl, input.kind, input.kind === "tenancy" ? (input.propertyId ?? input.id) : input.id);
+  return reminderRecordUrl(input.appUrl, input.kind, input.kind === "tenancy" ? (input.propertyId ?? input.id) : input.id, input.item);
 }
 
 /**
@@ -275,7 +278,7 @@ export function buildPushReminder(input: ReminderInput): { title: string; body: 
   return {
     title: headers.Title,
     body,
-    url: `/${recordPath(input.kind)}/${encodeURIComponent(id)}`,
+    url: `/${recordPath(input.kind, input.item)}/${encodeURIComponent(id)}`,
     // One notification per record and date: a newer Reminder replaces an older one.
     tag: `hearth-${input.kind}-${input.id}-${input.vehicleField ?? (input.costReview ? "cost-review" : input.notice ? "notice" : "end")}`,
   };

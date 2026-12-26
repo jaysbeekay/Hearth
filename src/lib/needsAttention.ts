@@ -5,6 +5,7 @@ import {
   tenancyDue,
   vehicleDueRecord,
   warrantyDue,
+  warrantyHref,
   type ContractDueRow,
   type TenancyDueRow,
   type VehicleDueRow,
@@ -178,6 +179,8 @@ type AttentionProduct = Pick<
   "id" | "description" | "manufacturer" | "warrantyEndDate" | "reminderDaysBefore" | SnoozeColumns
 > & {
   _count: { documents: number };
+  /** The Warranty's page when it isn't its Product's: its Item's, once Items are switched on (#380). */
+  href?: string;
 };
 
 export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: DueContext): AttentionItem[] {
@@ -187,6 +190,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
     // Only a Warranty ending soon is Due; a Lapsed one leaves the queue.
     const entry = warrantyDue(product, ctx).find(isDue);
     if (!entry) continue;
+    const href = product.href ?? `/products/${product.id}`;
     // A warranty running out is something to know, not something to do,
     // so the row has no action button (#357).
     items.push({
@@ -196,7 +200,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
       title: product.description,
       subtitle: product.manufacturer ?? undefined,
       entry,
-      href: `/products/${product.id}`,
+      href,
       noDocument: product._count.documents === 0,
       snooze: { kind: "warranty", recordId: product.id },
     });
@@ -309,7 +313,7 @@ function attentionTenancy({ propertyId, propertyLabel, tenancy }: DueTenancy): A
 export function attentionRows(records: LoadedDueRecord[]) {
   return {
     contracts: records.flatMap((r) => (r.kind === "contract" ? [r.row] : [])),
-    products: records.flatMap((r) => (r.kind === "warranty" ? [r.row] : [])),
+    products: records.flatMap((r) => (r.kind === "warranty" ? [{ ...r.row, href: warrantyHref(r) }] : [])),
     vehicles: records.flatMap((r) => (r.kind === "vehicle" ? [r.row] : [])),
     tenancies: records.flatMap((r) => (r.kind === "tenancy" ? [attentionTenancy(r.row)] : [])),
   };
@@ -398,7 +402,7 @@ export function buildExtractionReviewItems(
 }
 
 export interface FailedReminderLog {
-  // "ITEM" rows only exist after the Item switch-over (#380) and get no row here yet.
+  // "ITEM" rows only exist after the Items switch-over (#380): a Warranty's owner is then its Item.
   ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY" | "ITEM";
   ownerId: string;
   error: string | null;
@@ -443,17 +447,18 @@ export function buildReminderFailureItems(
         action: { label: "View", href: `/contracts/${contract.id}` },
         badge: "Reminder failed",
       });
-    } else if (log.ownerType === "PRODUCT") {
+    } else if (log.ownerType === "PRODUCT" || log.ownerType === "ITEM") {
       const product = productMap.get(log.ownerId);
       if (!product) continue;
+      const href = warrantyHref({ ownerType: log.ownerType, id: product.id });
       items.push({
         id: `failed-product-${product.id}`,
         kind: "warranty",
         group: "housekeeping",
         title: product.description,
         subtitle: `Reminder delivery failed${suffix}`,
-        href: `/products/${product.id}`,
-        action: { label: "View", href: `/products/${product.id}` },
+        href,
+        action: { label: "View", href },
         badge: "Reminder failed",
       });
     } else if (log.ownerType === "TENANCY") {

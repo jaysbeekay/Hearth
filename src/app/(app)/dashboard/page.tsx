@@ -88,6 +88,7 @@ export default async function DashboardPage() {
     {
       CONTRACT: dueRecordsOf("CONTRACT"),
       PRODUCT: dueRecordsOf("PRODUCT"),
+      ITEM: dueRecordsOf("ITEM"),
       VEHICLE: dueRecordsOf("VEHICLE"),
       TENANCY: dueRecordsOf("TENANCY"),
     },
