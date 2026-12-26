@@ -5,6 +5,7 @@ import {
   tenancyDue,
   vehicleDueRecord,
   warrantyDue,
+  warrantyHref,
   type ContractDueRow,
   type TenancyDueRow,
   type VehicleDueRow,
@@ -398,7 +399,7 @@ export function buildExtractionReviewItems(
 }
 
 export interface FailedReminderLog {
-  // "ITEM" rows only exist after the Item switch-over (#380) and get no row here yet.
+  // "ITEM" rows only exist after the Items switch-over (#380): a Warranty's owner is then its Item.
   ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY" | "ITEM";
   ownerId: string;
   error: string | null;
@@ -443,17 +444,18 @@ export function buildReminderFailureItems(
         action: { label: "View", href: `/contracts/${contract.id}` },
         badge: "Reminder failed",
       });
-    } else if (log.ownerType === "PRODUCT") {
+    } else if (log.ownerType === "PRODUCT" || log.ownerType === "ITEM") {
       const product = productMap.get(log.ownerId);
       if (!product) continue;
+      const href = warrantyHref({ ownerType: log.ownerType, id: product.id });
       items.push({
         id: `failed-product-${product.id}`,
         kind: "warranty",
         group: "housekeeping",
         title: product.description,
         subtitle: `Reminder delivery failed${suffix}`,
-        href: `/products/${product.id}`,
-        action: { label: "View", href: `/products/${product.id}` },
+        href,
+        action: { label: "View", href },
         badge: "Reminder failed",
       });
     } else if (log.ownerType === "TENANCY") {

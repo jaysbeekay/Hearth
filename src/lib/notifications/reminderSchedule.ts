@@ -278,7 +278,9 @@ export function isCurrentLogRow(row: Pick<SentLogRow, "field" | "dueDate">, entr
 }
 
 /** A household's records by log owner type and id. */
-export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>>;
+// ITEM: a Warranty's owner once Items are switched on (#380); none before then.
+export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>> &
+  Partial<Record<"ITEM", Map<string, ReminderRecord>>>;
 
 /** The parts of a log row that decide whether a failure is still live. */
 export interface FailureLogRow {
