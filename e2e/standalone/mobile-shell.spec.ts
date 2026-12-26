@@ -3440,6 +3440,72 @@ test("standalone Upcoming and Trash leave out a hidden module's records (#1035)"
   await expect(view).toContainText("Beach House");
 });
 
+// #1038: the links the web clears when a record is deleted for good (onDelete: SetNull).
+for (const [title, open, unlink] of [
+  ["Property", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.getByRole("button", { name: /Properties/ }).click(); await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click(); }, [["products", "property_id", "property-1"], ["contracts", "property_id", "property-1"]]],
+  ["Vehicle", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.locator('#mobile-view button[data-record-type="vehicles"]').click(); await page.getByRole("button", { name: /Family Car/ }).click(); }, [["contracts", "vehicle_id", "vehicle-1"]]],
+  ["Warranty", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click(); await page.getByRole("button", { name: /Laptop/ }).click(); }, [["inventory_items", "warranty_product_id", "product-1"]]],
+  ["Contract", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click(); await page.getByRole("button", { name: /Broadband Plan/ }).click(); }, [["rental_agreements", "contract_id", "contract-1"]]],
+] as const) {
+  test(`standalone deleting a ${title} clears the links to it (#1038)`, async ({ page }) => {
+    page.on("dialog", (dialog) => void dialog.accept());
+    await open(page);
+    await page.locator("#mobile-view button[data-delete-record]").click();
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    const cleared = await page.evaluate(
+      (unlink) => {
+        const runs = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns;
+        return unlink.map(([table, column, id]) => runs.some((run) => run.statement.startsWith(`UPDATE ${table} SET ${column} = NULL`) && run.statement.endsWith(`WHERE ${column} = ?`) && run.values.length === 1 && run.values[0] === id));
+      },
+      unlink.map((entry) => [...entry]),
+    );
+    expect(cleared).toEqual(unlink.map(() => true));
+  });
+}
+
+test("standalone shows no row for a link whose record is gone (#1038)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].property_id = "property-gone";
+    rows.inventory_items[0].warranty_product_id = "product-gone";
+    rows.rental_agreements[0].contract_id = "contract-gone";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const more = async () => page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(view).toContainText("Tech Store");
+  const label = (text: string) => view.locator(".detail-label").filter({ hasText: new RegExp(`^${text}$`) });
+  await expect(label("Vendor")).toHaveCount(1);
+  await expect(label("Property")).toHaveCount(0);
+
+  await more();
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(label("Category")).toHaveCount(1);
+  await expect(label("Warranty")).toHaveCount(0);
+
+  await more();
+  await page.getByRole("button", { name: /Properties/ }).click();
+  await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  await page.getByRole("button", { name: /Tenancy/ }).first().click();
+  await expect(label("Weekly rent")).toHaveCount(1);
+  await expect(label("Linked contract")).toHaveCount(0);
+
+  // Hidden module: no "Current property" for a Property that is gone.
+  await more();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("hidden");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+});
+
 test("standalone inventory item links to a warranty, and the warranty lists it back", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
