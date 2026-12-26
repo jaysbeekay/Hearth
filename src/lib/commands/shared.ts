@@ -273,3 +273,16 @@ export async function writeKeepingUpdatedAt<Row extends { updatedAt: Date }>(
   }
   throw new RecordValidationError("This record was just changed by someone else. Please try again.");
 }
+
+/**
+ * The item's row (and its Document rows) are gone, but removing its files
+ * failed. Not a failed delete: the document-store reconciliation (#251,
+ * run by the scheduler) removes files with no row once they're stale, so
+ * callers report the delete as done and the cleanup as pending.
+ */
+export class PurgeFilesPendingError extends Error {
+  constructor(cause: unknown) {
+    super("The item was deleted; its files will be removed by the next cleanup.", { cause });
+    this.name = "PurgeFilesPendingError";
+  }
+}
