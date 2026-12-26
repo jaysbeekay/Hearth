@@ -2,9 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Plus, Plane, BedDouble, Ticket } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
 import {
   deleteTrip,
   deleteTripSegment,
@@ -17,13 +15,12 @@ import { DetailField as Detail } from "@/components/DetailField";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
 import { TRIP_SEGMENT_TYPE_LABELS, formatCurrency, formatDate, formatTimestamp, formatDistance } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getHouseholdMemberCount } from "@/lib/household";
-import { shouldAutoRefresh, FLIGHT_STATUS_LABELS, flightStatusTone, refreshFlightStatus } from "@/lib/integrations/flightStatus";
-import { computeSegmentDistance } from "@/lib/integrations/flightDistance";
+import { FLIGHT_STATUS_LABELS, flightStatusTone } from "@/lib/integrations/flightStatus";
+import { tripView } from "@/lib/views/tripView";
 import { FlightRefreshForm } from "@/components/FlightRefreshForm";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
@@ -52,81 +49,16 @@ export default async function TripDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireModuleEnabled("TRAVEL");
-
   const { id } = await params;
   const canWrite = sessionCanWrite(await auth());
-  const [trip, { dateFormat, displayTimeZone, region }, memberCount] = await Promise.all([
-    prisma.trip.findUnique({
-      where: { id },
-      include: {
-        createdBy: true,
-        updatedBy: true,
-        segments: {
-          where: { deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-        },
-      },
-    }),
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, displayTimeZone, region }, memberCount] = await Promise.all([
+    tripView(id, { canWrite }),
     getUserPreferences(),
     getHouseholdMemberCount(),
   ]);
-  if (!trip || trip.deletedAt) notFound();
-
-  const trashedLinks = await getTrashedVersionLinks(
-    "TRIP_SEGMENT",
-    trip.segments.map((s) => s.id),
-  );
-  const segments = [...trip.segments].sort((a, b) => {
-    if (!a.startDate && !b.startDate) return 0;
-    if (!a.startDate) return 1;
-    if (!b.startDate) return -1;
-    return a.startDate.getTime() - b.startDate.getTime();
-  });
-
-  // Auto-refresh stale flight status for segments in the tracking window.
-  // #400 — that writes the segment, so a read-only viewer sees the status
-  // as last refreshed instead.
-  await Promise.all(
-    segments
-      .filter((s) => canWrite && shouldAutoRefresh(s))
-      .map((s) => refreshFlightStatus(s.id)),
-  );
-
-  // #13 — unlike flight status, distance never goes stale once computed, so
-  // this isn't gated by shouldAutoRefresh's near-departure window: any
-  // flight segment with both airports known but no cached distance yet
-  // (including past trips) gets one lookup attempt. #326 review: NOT
-  // awaited — each AviationStack call carries a 10s timeout, and gating
-  // first paint on N of them (one per uncomputed segment) is a real latency
-  // risk this page shouldn't take on for a nice-to-have enrichment. The
-  // computed distance shows up on the next view instead of this one; the
-  // negative-cache TTL in flightDistance.ts keeps a background retry storm
-  // from ever building up behind it. #400/#391 — it writes the segment, so,
-  // like the status refresh, only a member who can write triggers it.
-  const needsDistance = (s: (typeof segments)[number]) =>
-    canWrite &&
-    s.type === "FLIGHT" && s.distanceKm == null && Boolean(s.departureIata) && Boolean(s.arrivalIata);
-  void Promise.all(segments.filter(needsDistance).map((s) => computeSegmentDistance(s.id))).catch(() => {});
-
-  // Re-fetch segments if any were refreshed so we display current data
-  const refreshedAny = segments.some((s) => shouldAutoRefresh(s));
-  const displaySegments = refreshedAny
-    ? await prisma.tripSegment
-        .findMany({
-          where: { tripId: id, deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-          orderBy: { startDate: "asc" },
-        })
-        .then((rows) =>
-          rows.sort((a, b) => {
-            if (!a.startDate && !b.startDate) return 0;
-            if (!a.startDate) return 1;
-            if (!b.startDate) return -1;
-            return a.startDate.getTime() - b.startDate.getTime();
-          }),
-        )
-    : segments;
+  if (!view) notFound();
+  const { trip, segments: displaySegments, trashedLinks } = view;
 
   return (
     <PageShell width="detail">
@@ -378,9 +310,9 @@ export default async function TripDetailPage({
       </div>
 
       <RecordMeta
-        createdByName={trip.createdBy.name}
+        createdByName={view.createdByName}
         creatorRemoved={trip.creatorRemoved}
-        updatedByName={trip.updatedBy?.name}
+        updatedByName={view.updatedByName}
         createdAt={trip.createdAt}
         updatedAt={trip.updatedAt}
         memberCount={memberCount}
