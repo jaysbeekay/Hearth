@@ -61,9 +61,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   Groundwork for merging Warranties and Inventory into Items; nothing you
   can see changes yet. The staged copy of each warranty now keeps its
   snooze, whether a scan is still waiting for review, and who last edited
-  it, and the migration check fails if any of them is missing. The step
-  that hands a warranty's reminder history to its Item at the switch-over
-  is built and tested, so reminders already sent won't be sent again.
+  it and when, and the migration check fails if any of them is missing.
+  The step that hands a warranty's reminder history to its Item at the
+  switch-over is built and tested, ready for the Items reminders to use.
 - **Hearth's pages follow the iPhone's text size inside the app** (#815).
   When the iPhone app is connected to your server, the pages' text now grows
   and shrinks with the text size chosen in iOS Settings, up to twice its

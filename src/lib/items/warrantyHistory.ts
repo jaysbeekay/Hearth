@@ -11,8 +11,10 @@ import type { Prisma } from "@/generated/prisma/client";
  * the dashboard's failed-Reminder rows. Rows of a Product with no staged Item
  * are left alone, which the stage verifier reports before any switch-over.
  *
- * Run it in the switch-over's transaction. The move can be undone from
- * `items.legacyProductId` for as long as that column is kept.
+ * Run it once, in the switch-over's transaction, with the legacy writers
+ * stopped. If a Product row with the same key turns up after a move (the
+ * legacy app ran again), a second run fails on the unique key and rolls
+ * back rather than guess which row wins.
  */
 export async function moveWarrantyHistoryToItems(tx: Prisma.TransactionClient) {
   const reminderLogs = await tx.$executeRaw`

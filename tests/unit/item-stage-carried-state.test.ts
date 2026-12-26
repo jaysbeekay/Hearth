@@ -6,10 +6,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { createProductCommand } from "@/lib/commands/products";
+import { createPropertyCommand, deletePropertyCommand, permanentlyDeletePropertyCommand } from "@/lib/commands/home";
 import { snoozeRecordCommand, unsnoozeRecordCommand } from "@/lib/commands/snooze";
-import { syncLegacyProduct } from "@/lib/items/syncLegacyItem";
+import { syncLegacyInventory, syncLegacyProduct } from "@/lib/items/syncLegacyItem";
 import { moveWarrantyHistoryToItems } from "@/lib/items/warrantyHistory";
 import { recordNotificationOutcome } from "@/lib/notifications/logs";
 
@@ -18,6 +19,8 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }
 const db = setupTestDb();
 const repoRoot = path.resolve(__dirname, "../..");
 const END = new Date("2027-06-30T00:00:00.000Z");
+const PAST = new Date("2024-03-01T08:00:00.000Z");
+const EDITED = new Date("2025-09-15T10:30:00.000Z");
 
 /** Runs a stage script against the test database, as an operator would against a copy. */
 function runScript(name: string, withUploads: boolean) {
@@ -49,20 +52,48 @@ const staged = (productId: string) =>
 describe("staged Item: carried state", () => {
   it("mirrors the Product's Snooze, scan-review state, editor and creation time", async () => {
     const { user, product } = await snoozedProduct();
-    const source = await db.prisma.product.findUniqueOrThrow({ where: { id: product.id } });
     const item = await staged(product.id);
 
     expect(item.extractionPending).toBe(true);
-    expect(item.createdAt).toEqual(source.createdAt);
     expect(item.warranty).toMatchObject({
       snoozedUntil: new Date("2027-06-20T00:00:00.000Z"),
       snoozedFor: "warranty:2027-06-30",
       snoozedById: user.id,
     });
 
-    await db.prisma.product.update({ where: { id: product.id }, data: { updatedById: user.id, extractionPending: false, extractionConfirmedAt: END } });
+    await db.prisma.product.update({
+      where: { id: product.id },
+      data: { updatedById: user.id, extractionPending: false, extractionConfirmedAt: END, createdAt: PAST, updatedAt: EDITED },
+    });
     await db.prisma.$transaction((tx) => syncLegacyProduct(tx, product.id));
-    expect(await staged(product.id)).toMatchObject({ updatedById: user.id, extractionPending: false, extractionConfirmedAt: END });
+    expect(await staged(product.id)).toMatchObject({
+      updatedById: user.id, extractionPending: false, extractionConfirmedAt: END, createdAt: PAST, updatedAt: EDITED,
+    });
+
+    // A Snooze isn't an edit: neither the Product's nor the Item's updatedAt moves.
+    await snoozeRecordCommand("warranty", product.id, "2027-06-25", "2027-06-01", user.id);
+    expect((await staged(product.id)).updatedAt).toEqual(EDITED);
+  });
+
+  it("mirrors an unlinked Inventory item's editor and times", async () => {
+    const user = await createTestUser();
+    const source = await db.prisma.inventoryItem.create({
+      data: { label: "Ladder", createdById: user.id, updatedById: user.id, createdAt: PAST, updatedAt: EDITED },
+    });
+    await db.prisma.$transaction((tx) => syncLegacyInventory(tx, source.id));
+    const link = await db.prisma.itemLegacyInventory.findUniqueOrThrow({ where: { inventoryItemId: source.id }, include: { item: true } });
+    expect(link.item).toMatchObject({ updatedById: user.id, createdAt: PAST, updatedAt: EDITED });
+  });
+
+  it("a purged Property unlinks the staged Item without moving its updatedAt", async () => {
+    const { user, product } = await snoozedProduct();
+    await setModuleEnabled("HOME", true);
+    const property = await createPropertyCommand({ label: "Beach house", lat: null, lng: null, occupancyStatus: "OWNER_OCCUPIED" }, user.id);
+    await db.prisma.product.update({ where: { id: product.id }, data: { propertyId: property.id, updatedAt: EDITED } });
+    await db.prisma.$transaction((tx) => syncLegacyProduct(tx, product.id));
+    await deletePropertyCommand(property.id);
+    await permanentlyDeletePropertyCommand(property.id);
+    expect(await staged(product.id)).toMatchObject({ propertyId: null, updatedAt: EDITED });
   });
 
   it("clears the staged Snooze on Unsnooze", async () => {
@@ -77,13 +108,13 @@ describe("staged Item: carried state", () => {
     const transaction = vi.spyOn(db.prisma, "$transaction").mockRejectedValueOnce(new Error("disk full"));
     try {
       await unsnoozeRecordCommand("warranty", product.id);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("Snooze"), product.id, expect.any(Error));
     } finally {
       transaction.mockRestore();
+      error.mockRestore();
     }
     expect((await db.prisma.product.findUniqueOrThrow({ where: { id: product.id } })).snoozedUntil).toBeNull();
     expect((await staged(product.id)).warranty?.snoozedUntil).not.toBeNull();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("Snooze"), product.id, expect.any(Error));
-    error.mockRestore();
   });
 
   it("the verifier reports a stage that lost them, and a backfill rerun repairs it", async () => {
@@ -93,13 +124,14 @@ describe("staged Item: carried state", () => {
     // A stage written before these columns existed, or whose mirror failed.
     const item = await staged(product.id);
     await db.prisma.warranty.update({ where: { itemId: item.id }, data: { snoozedUntil: null, snoozedFor: null, snoozedById: null } });
-    await db.prisma.item.update({ where: { id: item.id }, data: { extractionPending: false, createdAt: new Date("2020-01-01") } });
+    await db.prisma.item.update({ where: { id: item.id }, data: { extractionPending: false, createdAt: PAST, updatedAt: EDITED } });
 
     const stale = runScript("verify-item-stage", true);
     expect(stale.status).toBe(1);
     expect(stale.output).toContain(`Product ${product.id} Warranty field snoozedUntil differs`);
     expect(stale.output).toContain(`Product ${product.id} Item field extractionPending differs`);
     expect(stale.output).toContain(`Product ${product.id} Item field createdAt differs`);
+    expect(stale.output).toContain(`Product ${product.id} Item field updatedAt differs`);
 
     expect(runScript("backfill-items", false)).toMatchObject({ status: 0 });
     expect(runScript("verify-item-stage", true)).toMatchObject({ status: 0 });
@@ -149,6 +181,12 @@ describe("switch-over: Reminder log and scan-review rows", () => {
 
     // Running it again finds nothing left to move.
     expect(await db.prisma.$transaction((tx) => moveWarrantyHistoryToItems(tx))).toEqual({ reminderLogs: 0, reviewFields: 0 });
+
+    // The legacy app ran again and logged the same Reminder: a second move
+    // refuses and rolls back instead of picking a row.
+    await log("PRODUCT", product.id);
+    await expect(db.prisma.$transaction((tx) => moveWarrantyHistoryToItems(tx))).rejects.toThrow();
+    expect(await db.prisma.notificationLog.count({ where: { ownerType: "PRODUCT", ownerId: product.id } })).toBe(1);
   });
 
   it("moved scan-review rows go when their Item is deleted", async () => {

@@ -61,17 +61,23 @@ A Product holds more than its fields, and the stage keeps all of it:
   Warranty. Snooze and Unsnooze mirror it; the mirror is best-effort and
   logged, and a backfill rerun repairs it.
 - **Scan-review state** (`extractionPending`, `extractionConfirmedAt`), who
-  last edited the record (`updatedById`) and when it was added (`createdAt`)
-  are on the staged Item. A merged Item takes them from its Product.
+  last edited the record and when (`updatedById`, `updatedAt`) and when it
+  was added (`createdAt`) are on the staged Item. A merged Item takes them
+  from its Product.
 
-The verifier compares each of these, so a stage that lost a Snooze fails.
+The verifier compares each of these, so a stage that lost a Snooze fails. A
+stage filled before these columns existed is stale until each record is next
+edited: rerun `backfill-items.ts` after upgrading, before the verifier.
 
 The **Reminder log** and the **scan-review field rows** stay with the Product
 until the switch-over, because the legacy scheduler and review screens still
 read them and a copy would be counted twice. The switch-over must call
 `moveWarrantyHistoryToItems` (`src/lib/items/warrantyHistory.ts`) in its
 transaction: it hands each Product's rows to the Item staged from it, so a
-Reminder that was already sent isn't sent again. Nothing calls it before then.
+Reminder that was already sent isn't sent again, provided the Item scheduler
+reads the log by `ITEM`, the Item's id and the same `warrantyEndDate` field.
+Nothing calls it before then. It runs once, with the legacy writers stopped;
+a second run after new Product rows fails on the unique key and rolls back.
 
 ## Cutover gate: Document mirrors
 

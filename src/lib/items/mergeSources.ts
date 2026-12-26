@@ -41,12 +41,14 @@ function equal(a: unknown, b: unknown): boolean {
 
 /**
  * What a staged Item and its Warranty carry over from their Product besides
- * the merged fields: when it was added and who last edited it, its
- * scan-review state, and its Snooze. One place, so the mirror, the backfill
+ * the merged fields: when it was added, when and by whom it was last edited,
+ * its scan-review state, and its Snooze. `updatedAt` is set outright, or
+ * every mirror and backfill run would stamp the Item with its own time. One place, so the mirror, the backfill
  * and the verifier can't disagree about what is carried (#380).
  */
 export function carriedProductState(product: {
   createdAt: Date;
+  updatedAt: Date;
   updatedById: string | null;
   extractionPending: boolean;
   extractionConfirmedAt: Date | null;
@@ -57,6 +59,7 @@ export function carriedProductState(product: {
   return {
     item: {
       createdAt: product.createdAt,
+      updatedAt: product.updatedAt,
       updatedById: product.updatedById,
       extractionPending: product.extractionPending,
       extractionConfirmedAt: product.extractionConfirmedAt,
@@ -70,8 +73,8 @@ export function carriedProductState(product: {
 }
 
 /** The same for an Item staged from an InventoryItem that has no Product. */
-export function carriedInventoryState(source: { createdAt: Date; updatedById: string | null }) {
-  return { createdAt: source.createdAt, updatedById: source.updatedById };
+export function carriedInventoryState(source: { createdAt: Date; updatedAt: Date; updatedById: string | null }) {
+  return { createdAt: source.createdAt, updatedAt: source.updatedAt, updatedById: source.updatedById };
 }
 
 /**
