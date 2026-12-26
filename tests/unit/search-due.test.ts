@@ -46,8 +46,8 @@ describe("Search Due filters match the Contracts list", () => {
 
   async function listTitles(due: "soon" | "overdue") {
     const selection = await loadDueSelection(["contract"], await getDueContext());
-    const rows = await db.prisma.contract.findMany({ where: selection.where("contract", due) });
-    return rows.map((r) => r.title).sort();
+    const rows = await db.prisma.contract.findMany();
+    return rows.filter(selection.matches("contract", due)).map((r) => r.title).sort();
   }
 
   it("?due=soon counts to the notice deadline", async () => {
@@ -62,5 +62,27 @@ describe("Search Due filters match the Contracts list", () => {
   it("?due=overdue leaves Cancelled Contracts out", async () => {
     expect(await contractTitles("due=overdue")).toEqual(["ended"]);
     expect(await contractTitles("due=overdue")).toEqual(await listTitles("overdue"));
+  });
+});
+
+// #994 — the filter checks ids in memory. Bound into the query as
+// `id IN (...)`, this many would pass the database's parameter limit and
+// fail the whole request.
+describe("a household with more due records than a query can bind", () => {
+  it("?due=lapsed still answers, with the usual number of results", async () => {
+    await db.prisma.product.createMany({
+      data: Array.from({ length: 1100 }, (_, i) => ({
+        description: `Lapsed ${i}`,
+        createdById: userId,
+        warrantyEndDate: inDays(-30),
+      })),
+    });
+    const selection = await loadDueSelection(["warranty"], await getDueContext());
+    expect(selection.ids("warranty", "lapsed")).toHaveLength(1100);
+
+    const res = await GET(new NextRequest("http://localhost/api/search?due=lapsed"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { groups: Record<string, { title: string }[]> };
+    expect(body.groups.Warranties).toHaveLength(8);
   });
 });

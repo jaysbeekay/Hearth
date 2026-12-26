@@ -157,8 +157,8 @@ describe("Contract Due filter (the Due record loader, #384/#994)", () => {
 
     const selection = await loadDueSelection(["contract"], ctx);
     for (const [due, expected] of [["soon", ["soon"]], ["overdue", ["overdue"]]] as const) {
-      const rows = await db.prisma.contract.findMany({ where: selection.where("contract", due) });
-      expect(rows.map((r) => r.title)).toEqual(expected);
+      const all = await db.prisma.contract.findMany();
+      expect(all.filter(selection.matches("contract", due)).map((r) => r.title)).toEqual(expected);
     }
   });
 });

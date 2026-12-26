@@ -10,6 +10,7 @@ import type { DocumentKind } from "@/lib/documents/documentQueries";
 import { searchDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
 import {
+  bothMatch,
   contractFilterWheres,
   contractMissingParts,
   CONTRACT_MISSING_SELECT,
@@ -27,7 +28,7 @@ import {
   VEHICLE_MISSING_SELECT,
   vehicleRules,
 } from "@/lib/recordFilters";
-import { loadDueSelection } from "@/lib/listDue";
+import { loadDueSelection, type ListDueKind } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 
 export interface SearchResult {
@@ -116,17 +117,18 @@ export async function GET(request: NextRequest) {
   }
 
   // #384/#994 — Due is the Due record loader's, exactly as on the lists
-  // (ADR 0002): each query takes the ids the loader marks in the state asked
-  // for, so Search has no end-date range of its own.
+  // (ADR 0002): each query keeps the rows the loader marks in the state
+  // asked for, so Search has no end-date range of its own.
   const { due } = filters;
   const dueSelection = due ? await loadDueSelection(["contract", "warranty", "vehicle"], await getDueContext()) : null;
 
-  // Missing key details is rough in the database (ADR 0007). A query with
-  // that left to check in memory can't be limited until after the check.
+  // Missing key details is rough in the database too (ADR 0007). A query with
+  // anything left to check in memory can't be limited until after that check.
   const { missingDetails } = filters;
-  const contractMatches = missingDetails ? contractRules.missingDetails.matches : null;
-  const warrantyMatches = missingDetails ? productRules.missingDetails.matches : null;
-  const vehicleMatches = missingDetails ? vehicleRules.missingDetails.matches : null;
+  const dueMatches = (kind: ListDueKind) => due && dueSelection?.matches(kind, due);
+  const contractMatches = bothMatch(dueMatches("contract"), missingDetails && contractRules.missingDetails.matches);
+  const warrantyMatches = bothMatch(dueMatches("warranty"), missingDetails && productRules.missingDetails.matches);
+  const vehicleMatches = bothMatch(dueMatches("vehicle"), missingDetails && vehicleRules.missingDetails.matches);
   const inventoryMatches = missingDetails ? inventoryRules.missingDetails.matches : null;
 
   const enabledModules = await getEnabledModuleKeys();
@@ -181,7 +183,6 @@ export async function GET(request: NextRequest) {
                   },
                 ]
               : []),
-            ...(due && dueSelection ? [dueSelection.where("contract", due)] : []),
             ...contractFilterWheres(filters),
           ],
         },
@@ -237,7 +238,6 @@ export async function GET(request: NextRequest) {
                   },
                 ]
               : []),
-            ...(due && dueSelection ? [dueSelection.where("warranty", due)] : []),
             ...productFilterWheres(filters),
           ],
         },
@@ -342,9 +342,6 @@ export async function GET(request: NextRequest) {
                     },
                   ]
                 : []),
-              // A Vehicle has a Due entry per date (rego, insurance, next
-              // service); any one of them in the state asked for matches.
-              ...(due && dueSelection ? [dueSelection.where("vehicle", due)] : []),
               // No review/noDocument/important equivalent: vehicles have no
               // extraction-review flag, so those filters skip vehicles
               // entirely (vehicleFilterOnly above).

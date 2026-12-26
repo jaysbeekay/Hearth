@@ -1,10 +1,12 @@
 // #395/#384/#994 — what `?due=soon` / `?due=overdue` / `?due=lapsed` select on
 // the Contracts and Warranties lists, their chip counts, and Search's same
-// filters. The Due record loader decides (ADR 0002, #674): a filter is the
-// ids of the loaded records with a Due entry in the state asked for, so the
-// lists and Search show exactly what the dashboard, Upcoming and Reminders
-// do. There is no date-range query here; a Due entry with no end date
-// behind it (a Cost review, ADR 0005) is selected like any other.
+// filters. The Due record loader decides (ADR 0002, #674): a filter keeps
+// the rows whose id the loader gave a Due entry in the state asked for, so
+// the lists and Search show exactly what the dashboard, Upcoming and
+// Reminders do. There is no date-range query here; a Due entry with no end
+// date behind it (a Cost review, ADR 0005) is selected like any other. The
+// check is in memory, not an `id IN (...)`: years of Lapsed Warranties
+// would pass the database's limit on query parameters.
 //
 // - `soon`: an entry is due soon, inside the record's own due-soon window.
 // - `overdue`: on Contracts, an Expired (manual-renewal) one. Ended and
@@ -44,8 +46,8 @@ function selectedState(kind: ListDueKind, due: DueFilter): DueState | null {
 export interface DueSelection {
   /** The ids of the records of `kind` that `?due=` selects. */
   ids(kind: ListDueKind, due: DueFilter): string[];
-  /** The same as a Prisma `where`, for any of the three models. */
-  where(kind: ListDueKind, due: DueFilter): { id: { in: string[] } };
+  /** Whether a row of `kind` is one of them, for filtering a query's rows in memory. */
+  matches(kind: ListDueKind, due: DueFilter): (row: { id: string }) => boolean;
 }
 
 /**
@@ -63,5 +65,11 @@ export async function loadDueSelection(kinds: readonly ListDueKind[], context: D
       .filter((record) => record.kind === kind && record.entries.some((entry) => entry.state === state))
       .map((record) => record.id);
   };
-  return { ids, where: (kind, due) => ({ id: { in: ids(kind, due) } }) };
+  return {
+    ids,
+    matches: (kind, due) => {
+      const selected = new Set(ids(kind, due));
+      return (row) => selected.has(row.id);
+    },
+  };
 }

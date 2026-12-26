@@ -8,6 +8,7 @@ import { ContractListClient } from "@/components/ContractListClient";
 import { loadDueSelection, type DueSelection } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 import {
+  bothMatch,
   CONTRACT_MISSING_SELECT,
   contractFilterWheres,
   contractRules,
@@ -42,9 +43,9 @@ interface ContractQuery {
 }
 
 // The list's query for a set of filters: what Prisma narrows, and what still
-// decides in memory when Missing key details (ADR 0007) is on. Null `matches`
-// means the query is exact. A due chip is exact: the Due record loader's ids
-// (ADR 0002, #994).
+// decides in memory when a due chip (ADR 0002: the Due record loader's
+// records, #994) or Missing key details (ADR 0007) is on. Null `matches`
+// means the query is exact.
 function contractListQuery({ q, category, status }: ContractQuery, filters: ListFilters, due: DueSelection) {
   const and: Prisma.ContractWhereInput[] = [];
   if (category) and.push({ category });
@@ -54,9 +55,11 @@ function contractListQuery({ q, category, status }: ContractQuery, filters: List
       OR: [{ title: { contains: q } }, { provider: { contains: q } }, { contractNumber: { contains: q } }],
     });
   }
-  if (filters.due) and.push(due.where("contract", filters.due));
   and.push(...contractFilterWheres(filters));
-  const matches = filters.missingDetails ? contractRules.missingDetails.matches : null;
+  const matches = bothMatch(
+    filters.due && due.matches("contract", filters.due),
+    filters.missingDetails && contractRules.missingDetails.matches,
+  );
   return { where: { deletedAt: null, AND: and } satisfies Prisma.ContractWhereInput, matches };
 }
 
@@ -68,7 +71,7 @@ async function contractCounts(query: ContractQuery, filters: ListFilters, due: D
     CONTRACT_CHIPS.map(async (chip) => {
       const { where, matches } = contractListQuery(query, filtersForChip(filters, chip), due);
       const count = matches
-        ? (await prisma.contract.findMany({ where, select: CONTRACT_MISSING_SELECT })).filter(matches).length
+        ? (await prisma.contract.findMany({ where, select: { id: true, ...CONTRACT_MISSING_SELECT } })).filter(matches).length
         : await prisma.contract.count({ where });
       return [chip, count] as const;
     }),

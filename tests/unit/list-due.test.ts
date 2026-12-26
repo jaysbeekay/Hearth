@@ -193,8 +193,8 @@ describe("Contracts list, its counts and Search agree with the loader", () => {
   it("selects the same Contracts for ?due=soon and ?due=overdue", async () => {
     for (const due of ["soon", "overdue"] as const) {
       const expected = loadedWith("contract", due === "soon" ? "due-soon" : "overdue");
-      const rows = await db.prisma.contract.findMany({ where: selection.where("contract", due) });
-      expect(rows.map((r) => r.title).sort(), due).toEqual(expected);
+      const rows = await db.prisma.contract.findMany();
+      expect(rows.filter(selection.matches("contract", due)).map((r) => r.title).sort(), due).toEqual(expected);
       expect(await searchTitles("Contracts", due), due).toEqual(expected);
       expect(expected.length, due).toBeGreaterThan(0);
     }
@@ -218,8 +218,8 @@ describe("Warranties list, its counts and Search agree with the loader", () => {
   it("selects the same Warranties for ?due=soon and ?due=lapsed, and none for ?due=overdue", async () => {
     for (const [due, state] of [["soon", "due-soon"], ["lapsed", "lapsed"]] as const) {
       const expected = loadedWith("warranty", state);
-      const rows = await db.prisma.product.findMany({ where: selection.where("warranty", due) });
-      expect(rows.map((r) => r.description).sort(), due).toEqual(expected);
+      const rows = await db.prisma.product.findMany();
+      expect(rows.filter(selection.matches("warranty", due)).map((r) => r.description).sort(), due).toEqual(expected);
       expect(expected.length, due).toBe(1);
       expect(await searchTitles("Warranties", due), due).toEqual(expected);
     }
@@ -237,8 +237,8 @@ describe("Vehicle filters and Search agree with the loader", () => {
   it("selects the live Vehicles, not the Archived or Covered one, for ?due=soon and ?due=overdue", async () => {
     for (const [due, names] of [["soon", ["Car"]], ["overdue", ["Car", "Car with ended cover"]]] as const) {
       const expected = loadedWith("vehicle", due === "soon" ? "due-soon" : "overdue");
-      const rows = await db.prisma.vehicle.findMany({ where: selection.where("vehicle", due) });
-      expect(rows.map((r) => r.label).sort(), due).toEqual(expected);
+      const rows = await db.prisma.vehicle.findMany();
+      expect(rows.filter(selection.matches("vehicle", due)).map((r) => r.label).sort(), due).toEqual(expected);
       expect(await searchTitles("Vehicles", due), due).toEqual(expected);
       expect(expected, due).toEqual(names);
     }

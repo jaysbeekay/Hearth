@@ -10,6 +10,7 @@ import { isModuleEnabled } from "@/lib/modules/enablement";
 import { loadDueSelection, type DueSelection } from "@/lib/listDue";
 import { getDueContext } from "@/lib/appSettings";
 import {
+  bothMatch,
   hasListFilters,
   legacyListRedirect,
   warrantyLapsedRedirect,
@@ -35,9 +36,9 @@ const WARRANTY_CHIPS: ToggleableFilter[] = ["dueSoon", "lapsed", "review", "noDo
 
 // The list's query for a search and a set of filters. `?due=soon` is a
 // Warranty ending inside its due-soon window; `?due=lapsed` is one past its
-// end date (the "Lapsed" chip); both are the Due record loader's ids (ADR 0002,
-// #994). For Missing key details the query only narrows, and `matches`
-// decides (ADR 0007).
+// end date (the "Lapsed" chip). Those are the Due record loader's records
+// (ADR 0002, #994), checked in memory; for Missing key details the query
+// only narrows, and `matches` decides (ADR 0007).
 function warrantyListQuery(q: string | undefined, filters: ListFilters, due: DueSelection) {
   const and: Prisma.ProductWhereInput[] = [];
   if (q) {
@@ -52,9 +53,11 @@ function warrantyListQuery(q: string | undefined, filters: ListFilters, due: Due
       ],
     });
   }
-  if (filters.due) and.push(due.where("warranty", filters.due));
   and.push(...productFilterWheres(filters));
-  const matches = filters.missingDetails ? productRules.missingDetails.matches : null;
+  const matches = bothMatch(
+    filters.due && due.matches("warranty", filters.due),
+    filters.missingDetails && productRules.missingDetails.matches,
+  );
   return { where: { deletedAt: null, AND: and } satisfies Prisma.ProductWhereInput, matches };
 }
 
@@ -65,7 +68,7 @@ async function warrantyCounts(q: string | undefined, filters: ListFilters, due: 
     WARRANTY_CHIPS.map(async (chip) => {
       const { where, matches } = warrantyListQuery(q, filtersForChip(filters, chip), due);
       const count = matches
-        ? (await prisma.product.findMany({ where, select: PRODUCT_MISSING_SELECT })).filter(matches).length
+        ? (await prisma.product.findMany({ where, select: { id: true, ...PRODUCT_MISSING_SELECT } })).filter(matches).length
         : await prisma.product.count({ where });
       return [chip, count] as const;
     }),

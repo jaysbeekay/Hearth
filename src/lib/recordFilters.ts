@@ -228,6 +228,19 @@ export interface RecordRule<Where, Row> {
   matches(row: Row): boolean;
 }
 
+type Check<Row> = ((row: Row) => boolean) | null | undefined | false;
+
+/**
+ * What a rough query still has to check in memory: the Due filter's check
+ * (ADR 0002), Missing key details' (ADR 0007), or both. Null when there is
+ * neither: then the query is exact, and can be counted or limited in the
+ * database.
+ */
+export function bothMatch<A, B>(due: Check<A>, missingDetails: Check<B>): ((row: A & B) => boolean) | null {
+  if (!due && !missingDetails) return null;
+  return (row) => (!due || due(row)) && (!missingDetails || missingDetails(row));
+}
+
 /** Live (not soft-deleted) Documents of a record, as loaded with `documents: { where: { deletedAt: null }, select: { isImportant: true } }`. */
 export interface LiveDocumentsRow {
   documents: { isImportant: boolean }[];

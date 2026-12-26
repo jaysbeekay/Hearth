@@ -224,6 +224,33 @@ test("chip counts follow the search and the other chips", async ({ page }) => {
   await expect(main.getByRole("button", { name: "No document · 1", pressed: false }).first()).toBeVisible();
 });
 
+// #994 — the due chips count, and open, the Contracts the Due record loader
+// marks: one read serves the list and every chip.
+test("due chip counts match the lists they open", async ({ page }) => {
+  const stamp = Date.now();
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  await createContract(page, { title: `Due Chip Soon ${stamp}`, endDate: inDays(5) });
+  await createContract(page, { title: `Due Chip Expired ${stamp}`, endDate: inDays(-5) });
+  await createContract(page, { title: `Due Chip Later ${stamp}`, endDate: "2031-01-01" });
+
+  const main = page.locator("main");
+  const shown = (title: string) => main.getByText(`${title} ${stamp}`).filter({ visible: true });
+  await page.goto(`/contracts?q=${stamp}`);
+  await expect(main.getByRole("button", { name: "Due soon · 1", pressed: false }).first()).toBeVisible();
+  await expect(main.getByRole("button", { name: "Expired · 1", pressed: false }).first()).toBeVisible();
+
+  await page.goto(`/contracts?q=${stamp}&due=soon`);
+  await expect(main.getByRole("button", { name: "Due soon · 1", pressed: true }).first()).toBeVisible();
+  await expect(shown("Due Chip Soon")).toBeVisible();
+  await expect(shown("Due Chip Expired")).toHaveCount(0);
+  await expect(shown("Due Chip Later")).toHaveCount(0);
+
+  await page.goto(`/contracts?q=${stamp}&due=overdue`);
+  await expect(main.getByRole("button", { name: "Expired · 1", pressed: true }).first()).toBeVisible();
+  await expect(shown("Due Chip Expired")).toBeVisible();
+  await expect(shown("Due Chip Soon")).toHaveCount(0);
+});
+
 // #517 review — an active chip whose list is empty can still be turned off.
 test("a zero-count active chip turns off", async ({ page }) => {
   const stamp = Date.now();
