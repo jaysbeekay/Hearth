@@ -13,11 +13,13 @@ import {
   restoreItemCommand,
   updateItemCommand,
 } from "@/lib/commands/items";
-import { RecordNotFoundError, RecordNotInTrashError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
+import { PurgeFilesPendingError, RecordNotFoundError, RecordNotInTrashError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
 import { setAppSetting } from "@/lib/appSettings";
 import { recordNotificationOutcome } from "@/lib/notifications/logs";
+import * as storage from "@/lib/storage";
 import { itemPatchSchema, itemSchema } from "@/lib/validation/item";
+import { parseNamedPatch } from "@/lib/validation/namedPatch";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
@@ -34,7 +36,7 @@ beforeEach(async () => {
 
 describe("before the switch-over", () => {
   it("Items aren't canonical by default, and every Item command is refused", async () => {
-    await setAppSetting(ITEMS_CANONICAL_SETTING, "");
+    await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_CANONICAL_SETTING } });
     expect(await itemsAreCanonical()).toBe(false);
     // A staged Item, as the mirror would leave it.
     const staged = await db.prisma.item.create({ data: { description: "Staged", createdById: actorId, deletedAt: new Date() } });
@@ -127,6 +129,32 @@ describe("updateItemCommand", () => {
     expect((await load(id)).purchaseDate).toEqual(new Date("2028-01-01"));
   });
 
+  it("a patch that names neither the Warranty nor the currency keeps both, Snooze included", async () => {
+    const { id } = await createItemCommand(fridge({ currency: "USD", hasWarranty: "true", warrantyEndDate: "2027-06-30", warrantyRegistered: "true" }), actorId);
+    await db.prisma.warranty.update({ where: { itemId: id }, data: { snoozedUntil: END, snoozedFor: "warranty:2027-06-30" } });
+
+    // Bare parse: the switches have no default in a patch.
+    expect(itemPatchSchema.parse({ notes: "x" })).not.toHaveProperty("hasWarranty");
+    expect(itemPatchSchema.parse({ notes: "x" })).not.toHaveProperty("warrantyRegistered");
+    const patch = parseNamedPatch(itemPatchSchema, { notes: "x" });
+    if (!patch.success) throw new Error(patch.error);
+    expect(patch.data).toEqual({ notes: "x" });
+    expect(await updateItemCommand(id, patch.data, actorId)).toEqual({ id });
+    expect(await load(id)).toMatchObject({
+      notes: "x", currency: "USD", warranty: { endDate: END, registered: true, snoozedUntil: END, snoozedFor: "warranty:2027-06-30" },
+    });
+  });
+
+  it("an Item whose stored dates are out of order can still be edited, but not have a date moved into the wrong order", async () => {
+    // As the merge can leave it: the purchase date and the end date come from two records.
+    const item = await db.prisma.item.create({
+      data: { description: "Merged", createdById: actorId, purchaseDate: new Date("2028-01-01"), warranty: { create: { endDate: new Date("2027-01-01") } } },
+    });
+    await updateItemCommand(item.id, { notes: "x" }, actorId);
+    expect((await load(item.id)).notes).toBe("x");
+    await expect(updateItemCommand(item.id, { warrantyEndDate: new Date("2027-06-01") }, actorId)).rejects.toThrow("Warranty end date can't be before the purchase date.");
+  });
+
   it("refuses a stale edit, an Item in Trash, a missing Item, and a new link to a trashed Property", async () => {
     const { id } = await createItemCommand(fridge(), actorId);
     await expect(updateItemCommand(id, { notes: "late" }, actorId, { baseUpdatedAt: new Date("2020-01-01") })).rejects.toThrow(StaleEditError);
@@ -146,8 +174,9 @@ describe("Trash", () => {
   it("delete keeps the first Trash date, and restore brings the Item back with its Warranty", async () => {
     const { id } = await createItemCommand(fridge({ hasWarranty: "true", warrantyEndDate: "2027-06-30" }), actorId);
     await deleteItemCommand(id);
-    const first = (await load(id)).deletedAt;
-    expect(first).not.toBeNull();
+    expect((await load(id)).deletedAt).not.toBeNull();
+    const first = new Date("2026-01-05T00:00:00.000Z");
+    await db.prisma.item.update({ where: { id }, data: { deletedAt: first } });
     await deleteItemCommand(id);
     expect((await load(id)).deletedAt).toEqual(first);
 
@@ -181,6 +210,23 @@ describe("Trash", () => {
     expect(existsSync(dir)).toBe(false);
     expect(await db.prisma.notificationLog.findMany({ select: { ownerId: true } })).toEqual([{ ownerId: other.id }]);
     await expect(permanentlyDeleteItemCommand(id)).rejects.toThrow(RecordNotFoundError);
+  });
+
+  it("a permanent delete whose files can't be removed still clears the Reminder log, and says the cleanup is pending", async () => {
+    const { id } = await createItemCommand(fridge(), actorId);
+    await recordNotificationOutcome({ ownerType: "ITEM", ownerId: id, field: "warrantyEndDate", dueDate: END, channel: "EMAIL", thresholdDays: 30, status: "SENT" });
+    await deleteItemCommand(id);
+    const remove = vi.spyOn(storage, "removeItemDocumentFiles").mockRejectedValue(new Error("EACCES"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(purgeItem(id)).rejects.toThrow(PurgeFilesPendingError);
+      expect(logged).toHaveBeenCalled();
+    } finally {
+      remove.mockRestore();
+      logged.mockRestore();
+    }
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await db.prisma.notificationLog.count()).toBe(0);
   });
 
   it("Trash retention's purge leaves an Item deleted again since its cutoff", async () => {

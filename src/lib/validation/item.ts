@@ -27,10 +27,15 @@ const dateOrderIssue = { message: "Warranty end date can't be before the purchas
 
 export const itemSchema = itemBaseSchema.overwrite(capAmounts("price")).refine(datesInOrder, dateOrderIssue);
 
-/** A partial update: only the fields given are written. */
-export const itemPatchSchema = itemBaseSchema.partial().refine(datesInOrder, dateOrderIssue);
+// A partial update: only the fields given are written. The three switches
+// carry no default here, so a patch that leaves `hasWarranty` out keeps the
+// Warranty instead of removing it. `currency` still defaults, as in
+// productPatchSchema: parse a patch with parseNamedPatch, which drops the
+// keys the caller didn't name.
+const optionalSwitch = z.coerce.boolean().optional();
+export const itemPatchSchema = itemBaseSchema
+  .partial()
+  .extend({ hasWarranty: optionalSwitch, warrantyRegistered: optionalSwitch, warrantyExtended: optionalSwitch })
+  .refine(datesInOrder, dateOrderIssue);
 
 export type ItemInput = z.infer<typeof itemSchema>;
-
-/** The Warranty's fields within an ItemInput. */
-export const ITEM_WARRANTY_FIELDS = ["warrantyEndDate", "reminderDaysBefore", "warrantyRegistered", "warrantyExtended"] as const;

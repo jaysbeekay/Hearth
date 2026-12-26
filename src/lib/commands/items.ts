@@ -4,6 +4,7 @@ import { capAmount } from "@/lib/currencies";
 import {
   assertNotStale,
   deleteFromTrash,
+  PurgeFilesPendingError,
   RecordNotFoundError,
   RecordValidationError,
   updateUnlessStale,
@@ -97,14 +98,19 @@ export async function updateItemCommand(id: string, patch: ItemPatch, actorId: s
     assertNotStale(existing, options.baseUpdatedAt);
     const keepsWarranty = hasWarranty ?? Boolean(existing.warranty);
     if (!keepsWarranty && given(warranty)) throw new RecordValidationError("Add a warranty to set its details.");
-    assertDateOrder(
-      item.purchaseDate === undefined ? existing.purchaseDate : item.purchaseDate,
-      !keepsWarranty ? null : warranty.endDate === undefined ? existing.warranty?.endDate : warranty.endDate,
-    );
+    // Only when the patch moves a date, as for a Product: an Item whose
+    // stored dates are already out of order (the merge takes them from two
+    // records) can still have its other fields edited.
+    if (item.purchaseDate !== undefined || warranty.endDate !== undefined) {
+      assertDateOrder(
+        item.purchaseDate === undefined ? existing.purchaseDate : item.purchaseDate,
+        !keepsWarranty ? null : warranty.endDate === undefined ? existing.warranty?.endDate : warranty.endDate,
+      );
+    }
     const amount = item.price == null ? {} : { price: capAmount(item.price, item.currency ?? existing.currency) };
     await assertLinksLive(newLinks(item, existing), tx);
     await updateUnlessStale(options.baseUpdatedAt, (guard) =>
-      tx.item.updateMany({ where: { id, ...guard }, data: { ...item, ...amount, updatedById: actorId } }),
+      tx.item.updateMany({ where: { id, deletedAt: null, ...guard }, data: { ...item, ...amount, updatedById: actorId } }),
     );
     if (!keepsWarranty) {
       await tx.warranty.deleteMany({ where: { itemId: id } });
@@ -115,6 +121,7 @@ export async function updateItemCommand(id: string, patch: ItemPatch, actorId: s
     }
   });
   revalidateItem(id);
+  return { id };
 }
 
 // Soft delete: the Item goes to Trash with its Warranty and Documents.
@@ -146,7 +153,9 @@ export async function permanentlyDeleteItemCommand(id: string) {
 // Trash retention can call it from a page render. Only an Item in Trash is
 // deleted (deleteFromTrash, #534). Its Warranty, Document rows and
 // scan-review rows go with the row; the files and the Reminder log aren't
-// FK-linked, so they're removed straight after.
+// FK-linked, so they're removed straight after: the log first, then the
+// files. If the files can't be removed the delete still happened, and the
+// document-store reconciliation sweeps them (PurgeFilesPendingError).
 export async function purgeItem(id: string, options: PurgeOptions = {}) {
   await assertItemsCanonical();
   await deleteFromTrash(
@@ -155,6 +164,11 @@ export async function purgeItem(id: string, options: PurgeOptions = {}) {
     (inTrash) => prisma.item.deleteMany({ where: { id, ...inTrash } }),
     () => prisma.item.findUnique({ where: { id }, select: { deletedAt: true } }),
   );
-  await removeItemDocumentFiles(id);
   await clearNotificationLogs("ITEM", id);
+  try {
+    await removeItemDocumentFiles(id);
+  } catch (error) {
+    console.error("[items] item %s deleted, but removing its files failed; reconciliation will sweep them", id, error);
+    throw new PurgeFilesPendingError(error);
+  }
 }
