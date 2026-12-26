@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
 import { carriedInventoryState, carriedProductState, mergeItemSources } from "../src/lib/items/mergeSources";
-import { assertDisposableTargets } from "./itemStageGuard";
+import { assertDisposableTargets, assertNotSwitchedOver } from "./itemStageGuard";
 
 async function main() {
 const argument = process.argv[2];
@@ -23,6 +23,7 @@ let conflicts = 0;
 let retired = 0;
 
 try {
+  await assertNotSwitchedOver(prisma);
   // A purge whose stage cleanup failed leaves a staged Item for a Product
   // that is gone, or a link for an InventoryItem that is gone. Retire them
   // first, so a rerun repairs the stage; surviving InventoryItems get a

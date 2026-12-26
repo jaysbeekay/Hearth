@@ -70,6 +70,13 @@ describe("before the switch-over", () => {
 
 describe("once Items are switched on", () => {
   beforeEach(() => setAppSetting(ITEMS_CANONICAL_SETTING, "1"));
+  // A record made before the switch-over: the old commands refuse after it.
+  async function beforeTheSwitch<T>(make: () => Promise<T>): Promise<T> {
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "0");
+    const made = await make();
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
+    return made;
+  }
 
   it("list_products gives the Items that have a Warranty, under the ids whats_due uses", async () => {
     await db.prisma.product.create({ data: { description: "Legacy", warrantyEndDate: new Date(`${END}T00:00:00.000Z`), createdById: actorId } });
@@ -95,7 +102,7 @@ describe("once Items are switched on", () => {
 
   it("list_inventory_items gives every Item the household still has, under an Inventory item's field names", async () => {
     await setModuleEnabled("INVENTORY", true);
-    await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE" }), actorId);
+    await beforeTheSwitch(() => createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE" }), actorId));
     await db.prisma.item.deleteMany();
     const fridge = await createItemCommand(covered({ category: "APPLIANCE", location: "Kitchen", price: "1299", purchaseDate: "2025-01-02" }), actorId);
     const sofa = await createItemCommand(item({ description: "Sofa", manufacturer: "" }), actorId);
@@ -167,7 +174,7 @@ describe("once Items are switched on", () => {
     await deleteItemCommand(trashed.id);
 
     // Remembered before the switch-over, under the Product's own id.
-    const oven = await createProductCommand(productSchema.parse({ description: "Oven" }), actorId);
+    const oven = await beforeTheSwitch(() => createProductCommand(productSchema.parse({ description: "Oven" }), actorId));
     const ovenItem = await db.prisma.item.findUniqueOrThrow({ where: { legacyProductId: oven.id } });
 
     const recent = `warranty:${fridge.id},inventory:${sofa.id},warranty:${legacy.id},warranty:${trashed.id},warranty:${oven.id}`;
@@ -181,7 +188,7 @@ describe("once Items are switched on", () => {
 
   it("net worth counts every Item the household still has, with or without a Warranty or the Inventory module", async () => {
     await setModuleEnabled("INVENTORY", true);
-    await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE", purchasePrice: "50" }), actorId);
+    await beforeTheSwitch(() => createInventoryItemCommand(inventoryItemSchema.parse({ label: "Legacy lamp", category: "FURNITURE", purchasePrice: "50" }), actorId));
     await db.prisma.item.deleteMany();
     await setModuleEnabled("INVENTORY", false);
     await createItemCommand(covered({ price: "1299" }), actorId);

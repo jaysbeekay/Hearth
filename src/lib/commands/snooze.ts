@@ -5,6 +5,7 @@ import { assertModuleEnabled } from "@/lib/modules/enablement";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 import { addDays, daysBetween, type CalendarDay } from "@/lib/duePolicy";
 import { MAX_SNOOZE_DAYS, snoozeKey, type SnoozeKind } from "@/lib/snooze";
+import { assertLegacyRecordsLive } from "@/lib/items/canonical";
 import { syncLegacyProduct } from "@/lib/items/syncLegacyItem";
 
 // #354 — Snooze and Unsnooze, for a Contract, Warranty or Vehicle. A Snooze
@@ -68,6 +69,8 @@ async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => 
         data,
       );
     case "warranty":
+      // Once Items are switched on, the Snooze is the Item's Warranty's (commands/items.ts).
+      await assertLegacyRecordsLive();
       return writeSnoozeWith(
         kind,
         () => prisma.product.findUnique({ where: { id } }),

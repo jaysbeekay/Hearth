@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Prisma } from "@/generated/prisma/client";
@@ -154,6 +155,8 @@ export async function retireStagedProduct(productId: string, stagedItemId: strin
  * retired the same way the purge would have.
  */
 export async function retireOrphanedStages() {
+  // Once Items are switched on they aren't staged copies any more: an Item whose Product has gone is kept.
+  if (await itemsAreCanonical()) return;
   const productItems = await prisma.item.findMany({ where: { legacyProductId: { not: null } }, select: { id: true, legacyProductId: true } });
   const liveProducts = new Set((await prisma.product.findMany({
     where: { id: { in: productItems.map((item) => item.legacyProductId!) } }, select: { id: true },

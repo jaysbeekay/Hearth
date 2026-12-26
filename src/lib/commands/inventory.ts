@@ -18,6 +18,7 @@ import {
 import type { ClearablePatch } from "@/lib/validation/fullFormUpdate";
 import type { InventoryItemInput } from "@/lib/validation/inventory";
 import { withStagedFileMoves } from "@/lib/items/stagedFileMoves";
+import { assertLegacyRecordsLive } from "@/lib/items/canonical";
 import { purgeLegacyInventoryStage, syncLegacyInventory } from "@/lib/items/syncLegacyItem";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -69,6 +70,7 @@ export async function createInventoryItemCommand(
   actorId: string,
   alsoInTransaction?: (tx: Db, created: { id: string }) => Promise<unknown>,
 ) {
+  await assertLegacyRecordsLive();
   await assertModuleEnabled("INVENTORY");
   const item = await withStagedFileMoves(() => prisma.$transaction(async (tx) => {
     if (input.warrantyProductId) await assertWarrantyLive(tx, input.warrantyProductId);
@@ -97,6 +99,7 @@ export async function updateInventoryItemCommand(
   actorId: string,
   options: UpdateOptions = {},
 ) {
+  await assertLegacyRecordsLive();
   await assertModuleEnabled("INVENTORY");
   const { item, previousWarrantyId } = await withStagedFileMoves(() => prisma.$transaction(async (tx) => {
     const loadItem = () => tx.inventoryItem.findUnique({ where: { id } });
@@ -130,6 +133,7 @@ export async function updateInventoryItemCommand(
 // that's already in Trash is a no-op, so a repeated delete (a replayed
 // offline delete, say) doesn't reset its Trash retention clock.
 export async function deleteInventoryItemCommand(id: string) {
+  await assertLegacyRecordsLive();
   await assertModuleEnabled("INVENTORY");
   const item = await withStagedFileMoves(() => prisma.$transaction(async (tx) => {
     const { count } = await tx.inventoryItem.updateMany({
@@ -148,6 +152,7 @@ export async function deleteInventoryItemCommand(id: string) {
 }
 
 export async function restoreInventoryItemCommand(id: string) {
+  await assertLegacyRecordsLive();
   await assertModuleEnabled("INVENTORY");
   const item = await withStagedFileMoves(() => prisma.$transaction(async (tx) => {
     const existing = await tx.inventoryItem.findUnique({ where: { id } });
@@ -190,6 +195,7 @@ export type { PurgeOptions };
 // ItemNotInTrashError; one deleted again since `deletedBefore` returns false
 // and is left alone.
 export async function purgeInventoryItem(id: string, options: PurgeOptions = {}): Promise<boolean> {
+  await assertLegacyRecordsLive();
   // #380 staging: the staged copies of its Documents are retired with it.
   const documentIds = (await prisma.inventoryItemDocument.findMany({ where: { inventoryItemId: id }, select: { id: true } })).map((doc) => doc.id);
   const { count } = await prisma.inventoryItem.deleteMany({

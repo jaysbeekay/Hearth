@@ -17,6 +17,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { purgeDocument } from "@/lib/commands/documents";
 import { DOCUMENT_KIND_MODULE, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { retireOrphanedStages } from "@/lib/items/syncLegacyItem";
 import type { ModuleKey } from "@/lib/modules/registry";
 
@@ -87,18 +88,25 @@ export async function purgeExpiredTrash(): Promise<void> {
   // Documents first: a Document in Trash under a record that's also expiring
   // would otherwise lose its row to the record's cascade before its own
   // purge, and purgeDocument would report it missing.
+  // #380 — once Items are switched on, the Products and Inventory items left
+  // in the old tables are no longer the household's records. Purging one
+  // would retire the Item made from it, so they and their Documents are
+  // left as they are.
+  const legacyRetired = await itemsAreCanonical();
+  const legacyKind = (kind: OwnedDocumentKind) => kind === "PRODUCT" || kind === "INVENTORY_ITEM";
   for (const { kind, id } of await expiredDocuments(cutoff)) {
+    if (legacyRetired && legacyKind(kind)) continue;
     await skipIfGone(() => purgeDocument(kind, id, options));
   }
 
   const [contracts, products, vehicles, properties, trips, inventoryItems, homeItems, vehicleItems] =
     await Promise.all([
       prisma.contract.findMany(expired(cutoff)),
-      prisma.product.findMany(expired(cutoff)),
+      legacyRetired ? [] : prisma.product.findMany(expired(cutoff)),
       prisma.vehicle.findMany(expired(cutoff)),
       prisma.property.findMany(expired(cutoff)),
       prisma.trip.findMany(expired(cutoff)),
-      prisma.inventoryItem.findMany(expired(cutoff)),
+      legacyRetired ? [] : prisma.inventoryItem.findMany(expired(cutoff)),
       prisma.homeItem.findMany(expired(cutoff)),
       prisma.vehicleItem.findMany(expired(cutoff)),
     ]);

@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { assertDisposableTargets } from "./itemStageGuard";
+import { assertDisposableTargets, assertNotSwitchedOver } from "./itemStageGuard";
 import { strayStagedFiles } from "./itemStageFiles";
 
 async function main() {
@@ -72,6 +72,7 @@ async function main() {
   }
 
   try {
+    await assertNotSwitchedOver(prisma);
     const items = await prisma.item.findMany({ include: { legacyInventories: true } });
     for (const item of items) {
       if (item.legacyProductId) {

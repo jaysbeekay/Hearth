@@ -17,6 +17,7 @@ import { getDocumentVersionChain } from "@/lib/documents/documentQueries";
 import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertLegacyRecordsLive } from "@/lib/items/canonical";
 import { syncLegacyDocument, removeStagedLegacyDocument } from "@/lib/items/syncLegacyDocument";
 
 async function mirrorStagedDocument(kind: OwnedDocumentKind, id: string) {
@@ -352,7 +353,15 @@ function toRecord(kind: OwnedDocumentKind, row: Record<string, unknown>): Docume
   };
 }
 
+// #380 — a Product's or Inventory item's Documents are its Item's once Items
+// are switched on: writing or purging the old row would overwrite or remove
+// the Item's copy.
+async function assertKindLive(kind: OwnedDocumentKind) {
+  if (kind === "PRODUCT" || kind === "INVENTORY_ITEM") await assertLegacyRecordsLive();
+}
+
 async function gate(kind: OwnedDocumentKind) {
+  await assertKindLive(kind);
   const key = DOCUMENT_KIND_MODULE[kind];
   if (key) await assertModuleEnabled(key);
 }
@@ -658,6 +667,7 @@ export async function setDocumentCategoryCommand(
 // is not found; a live one is a DocumentNotInTrashError (Trash retention
 // skips both).
 export async function purgeDocument(kind: OwnedDocumentKind, id: string, options: PurgeOptions = {}) {
+  await assertKindLive(kind);
   const doc = await requireDocument(kind, id);
   const { count } = await KINDS[kind].delegate(prisma).deleteMany({ where: { id, ...inTrashWhere(options) } });
   if (count === 0) {

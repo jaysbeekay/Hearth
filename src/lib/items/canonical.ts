@@ -29,3 +29,20 @@ export class ItemsNotCanonicalError extends Error {
 export async function assertItemsCanonical(): Promise<void> {
   if (!(await itemsAreCanonical())) throw new ItemsNotCanonicalError();
 }
+
+/**
+ * A Product or Inventory item write refused because Items are the
+ * household's records now. After the switch-over the old tables are kept
+ * only as they were: a write there would not reach the Item, and its mirror
+ * would overwrite or retire the Item the household has edited since.
+ */
+export class LegacyRecordsRetiredError extends Error {
+  constructor() {
+    super("This record has moved to your items. Open it from there.");
+    this.name = "LegacyRecordsRetiredError";
+  }
+}
+
+export async function assertLegacyRecordsLive(): Promise<void> {
+  if (await itemsAreCanonical()) throw new LegacyRecordsRetiredError();
+}
