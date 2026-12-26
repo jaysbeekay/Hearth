@@ -13,6 +13,8 @@ import { ProductDocumentKind } from "@/generated/prisma/enums";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { describeUploadRejection } from "@/lib/uploadValidation";
 import { addDocumentCommand, discardFiledDocument, supersedeDocumentCommand } from "@/lib/commands/documents";
+import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import { isSearchTextKind, type SearchTextKind } from "@/lib/documents/documentText";
 import {
   addInboxDocumentCommand,
   deleteInboxDocumentCommand,
@@ -281,13 +283,21 @@ export async function attachInboxDocumentAsVersion(
     return documentCommandError(error);
   }
 
-  // Leaving the Inbox is the second half of filing. If it fails, take the
-  // new version back out so the file isn't left filed twice.
+  const left = await leaveInboxOrTakeBack(inboxId, targetKind, filed.id);
+  if (left) return left;
+
+  return { success: "Attached as a new version." };
+}
+
+// Leaving the Inbox is the second half of filing. If it fails, the Document
+// just filed is taken back out, so the file isn't left filed twice. Returns
+// the error to show, or nothing once it has left.
+async function leaveInboxOrTakeBack(inboxId: string, filedKind: OwnedDocumentKind, filedId: string) {
   try {
     await deleteInboxDocumentCommand(inboxId);
   } catch (error) {
     try {
-      await discardFiledDocument(targetKind, filed.id);
+      await discardFiledDocument(filedKind, filedId);
     } catch (rollbackError) {
       // Keep the Inbox failure as the cause, so the log shows why filing
       // stopped and not only that the rollback failed too.
@@ -298,6 +308,45 @@ export async function attachInboxDocumentAsVersion(
     // Discarded or filed by someone else meanwhile: said, not thrown.
     return documentCommandError(error);
   }
+}
 
-  return { success: "Attached as a new version." };
+/**
+ * Files an Inbox Document onto a Service record, Maintenance record, Trip
+ * segment, Rental statement or Trade that already exists (#581): the kinds
+ * whose text is kept for Search. Nothing is created here. Text the Inbox already read goes with it, so it's searchable at once and
+ * isn't extracted again; without text it's queued as an upload is. The
+ * Document command refuses a disabled module and a record that's missing or
+ * in Trash.
+ */
+export async function fileInboxDocumentOntoRecord(
+  inboxId: string,
+  targetKind: SearchTextKind,
+  targetOwnerId: string,
+): Promise<ImportResult> {
+  await requireUser();
+  // Bound arguments come back from the client, so each is checked.
+  if (typeof inboxId !== "string") return { error: "Document not found." };
+  if (!isSearchTextKind(targetKind) || typeof targetOwnerId !== "string") return { error: "Record not found." };
+
+  const doc = await prisma.inboxDocument.findUnique({ where: { id: inboxId } });
+  if (!doc) return { error: "Document not found." };
+
+  const buffer = await readInboxDocument(doc.storedName);
+  const file = new File([new Uint8Array(buffer)], doc.filename, { type: doc.mimeType });
+
+  let filed;
+  try {
+    filed = await addDocumentCommand(targetKind, targetOwnerId, {
+      file,
+      filename: doc.filename,
+      extractedText: doc.extractedText || null,
+    });
+  } catch (error) {
+    return documentCommandError(error);
+  }
+
+  const left = await leaveInboxOrTakeBack(inboxId, targetKind, filed.id);
+  if (left) return left;
+
+  return { success: "Filed.", id: filed.id };
 }

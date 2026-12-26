@@ -73,8 +73,9 @@ export interface AddDocumentInput {
   /** PRODUCT only: the legacy Product document kind. Defaults to OTHER. */
   productKind?: ProductDocumentKind;
   /**
-   * CONTRACT/PRODUCT only: text already extracted elsewhere (the Inbox),
-   * so the extraction job isn't queued again. Null or omitted queues it.
+   * Text already extracted elsewhere (the Inbox), so the extraction job
+   * isn't queued again. Null or omitted queues it. INVENTORY_ITEM has no
+   * text column and ignores it.
    */
   extractedText?: string | null;
 }
@@ -121,15 +122,17 @@ interface KindConfig {
 
 // #398 — a kind whose text is extracted only for Search: PDFs and images
 // are queued for extraction; anything else is settled at once, with no text.
-// `input.extractedText` isn't used here yet: nothing files an Inbox Document
-// onto these kinds. When something does, pass it through and skip the job,
-// and make the kind's `fts_*_ai` trigger insert NEW."extractedText" (it
-// inserts NULL today); see the implementation note on #398.
+// Text that came with the file (#581: an Inbox Document being filed) is
+// kept and nothing is queued; each kind's `fts_*_ai` trigger carries it
+// into Search.
 function searchTextHooks(kind: SearchTextKind): Pick<KindConfig, "createData" | "afterCreate"> {
   return {
-    createData: (_input, stored) => ({ extractionStatus: hasExtractableText(stored.mimeType) ? "PENDING" : "COMPLETED" }),
-    afterCreate: async (doc) => {
-      if (!hasExtractableText(doc.mimeType)) return;
+    createData: (input, stored) =>
+      input.extractedText != null
+        ? { extractedText: input.extractedText, extractionStatus: "COMPLETED" }
+        : { extractionStatus: hasExtractableText(stored.mimeType) ? "PENDING" : "COMPLETED" },
+    afterCreate: async (doc, input) => {
+      if (input.extractedText != null || !hasExtractableText(doc.mimeType)) return;
       try {
         await queueDocumentExtraction({
           kind,
