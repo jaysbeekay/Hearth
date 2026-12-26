@@ -2,9 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Plus, Wrench, Tag, RotateCw, Zap, Receipt } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
 import {
   archiveVehicle,
   deleteVehicle,
@@ -20,19 +18,15 @@ import { DetailField as Detail } from "@/components/DetailField";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
 import { ContractCard } from "@/components/ContractCard";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
-import { getReminderHealth } from "@/lib/notifications/health";
 import { VEHICLE_ITEM_TYPE_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getHouseholdMemberCount } from "@/lib/household";
-import { getDueContext } from "@/lib/appSettings";
-import { vehicleDue, vehicleDueRecord } from "@/lib/dueRecords";
-import { withVehicleCovers } from "@/lib/covers";
+import type { VehicleDueField } from "@/lib/duePolicy";
+import { vehicleView } from "@/lib/views/vehicleView";
 import { DetailStatusBanner } from "@/components/DetailStatusBanner";
-import { activeSnoozeUntil } from "@/lib/snooze";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
@@ -51,6 +45,11 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   OTHER: Tag,
 };
 
+const CARD_LABELS = new Map<VehicleDueField, string>([
+  ["regoExpiry", "Registration"],
+  ["insuranceExpiry", "Insurance"],
+  ["nextServiceDue", "Service"],
+]);
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -62,72 +61,22 @@ export default async function VehicleDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireModuleEnabled("VEHICLES");
-
   const { id } = await params;
   const session = await auth();
   const canWrite = sessionCanWrite(session);
-  const [vehicle, { dateFormat, region }, linkedContracts, memberCount, due] = await Promise.all([
-    prisma.vehicle.findUnique({
-      where: { id },
-      include: {
-        createdBy: true,
-        updatedBy: true,
-        snoozedBy: { select: { name: true } },
-        items: {
-          where: { deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-        },
-      },
-    }),
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, region }, memberCount] = await Promise.all([
+    vehicleView(id, { userId: session?.user.id }),
     getUserPreferences(),
-    prisma.contract.findMany({ where: { vehicleId: id, deletedAt: null }, orderBy: { title: "asc" } }),
     getHouseholdMemberCount(),
-    getDueContext(),
   ]);
-  if (!vehicle || vehicle.deletedAt) notFound();
-
-  // #456 - a date a Covering Contract supplies shows as that Contract's end
-  // date and is the Contract's to remind about, so the Vehicle has no
-  // Reminder health or Due row of its own for it.
-  const withCovers = withVehicleCovers({ ...vehicle, contracts: linkedContracts });
-  const coverFor = (field: "regoExpiry" | "insuranceExpiry") => withCovers.covers.find((c) => c.field === field);
-  const regoCover = coverFor("regoExpiry");
-  const insuranceCover = coverFor("insuranceExpiry");
-  const dueRow = vehicleDueRecord({ ...vehicle, contracts: linkedContracts });
+  if (!view) notFound();
+  const { vehicle, regoExpiry, insuranceExpiry, contracts: linkedContracts, serviceRecords: items, trashedLinks } = view;
   // The hint for a typed-in date no Contract Covers: said once, naming the
   // right thing for each date, and a link to the pre-linked form for writers.
-  const hintFor = (field: "regoExpiry" | "insuranceExpiry") =>
-    withCovers.coveredFields.includes(field) ||
-    !(field === "regoExpiry" ? vehicle.regoExpiry : vehicle.insuranceExpiry)
-      ? null
-      : field;
-  const hintInsurance = hintFor("insuranceExpiry");
-  const hintRego = hintFor("regoExpiry");
+  const hintInsurance = insuranceExpiry.ownDateOnly;
+  const hintRego = regoExpiry.ownDateOnly;
   const newContract = (category: string) => `/contracts/new?vehicleId=${vehicle.id}&category=${category}`;
-
-  const healthFor = (field: "regoExpiry" | "insuranceExpiry" | "nextServiceDue", date: Date | null) =>
-    // An Archived Vehicle has no Reminders to report on (#355); a Covered date
-    // is the Contract's to remind about (#456).
-    date && !vehicle.archivedAt && !withCovers.coveredFields.includes(field)
-      ? getReminderHealth({ ownerType: "VEHICLE", ownerId: vehicle.id, field, record: dueRow, userId: session?.user.id })
-      : null;
-  const [regoHealth, insuranceHealth, serviceHealth] = await Promise.all([
-    healthFor("regoExpiry", vehicle.regoExpiry),
-    healthFor("insuranceExpiry", vehicle.insuranceExpiry),
-    healthFor("nextServiceDue", vehicle.nextServiceDue),
-  ]);
-
-  const trashedLinks = await getTrashedVersionLinks(
-    "VEHICLE_ITEM",
-    vehicle.items.map((i) => i.id),
-  );
-  const items = [...vehicle.items].sort((a, b) => {
-    if (!a.date && !b.date) return 0;
-    if (!a.date) return 1;
-    if (!b.date) return -1;
-    return b.date.getTime() - a.date.getTime();
-  });
 
   return (
     <PageShell width="detail">
@@ -197,22 +146,12 @@ export default async function VehicleDetailPage({
       {/* #384 — one row per Due entry (rego, insurance, service), each with
           its own state from the Due policy. An Archived Vehicle has none. */}
       <DetailStatusBanner
-        entries={vehicleDue({ ...vehicle, contracts: linkedContracts }, due)}
+        entries={view.entries}
         hasDocuments
         documentsHref={`/vehicles/${vehicle.id}`}
         editHref={`/vehicles/${vehicle.id}/edit`}
         renewLabel="Update dates"
-        snooze={
-          vehicle.archivedAt
-            ? undefined
-            : {
-                kind: "vehicle",
-                recordId: vehicle.id,
-                title: vehicle.label,
-                until: activeSnoozeUntil(dueRow, due.today),
-                byName: vehicle.snoozedBy?.name,
-              }
-        }
+        snooze={view.snooze ? { kind: "vehicle", recordId: vehicle.id, title: vehicle.label, ...view.snooze } : undefined}
       />
 
       <Card>
@@ -223,20 +162,20 @@ export default async function VehicleDetailPage({
           {vehicle.licensePlate && (
             <Detail label="Licence plate" value={vehicle.licensePlate} copyable />
           )}
-          {withCovers.regoExpiry && (
+          {regoExpiry.date && (
             <Detail
               label="Registration expires"
-              value={formatDate(withCovers.regoExpiry, dateFormat)}
-              note={regoCover ? `From ${regoCover.contract.title} →` : undefined}
-              noteHref={regoCover ? `/contracts/${regoCover.contract.id}` : undefined}
+              value={formatDate(regoExpiry.date, dateFormat)}
+              note={regoExpiry.coveredBy ? `From ${regoExpiry.coveredBy.title} →` : undefined}
+              noteHref={regoExpiry.coveredBy ? `/contracts/${regoExpiry.coveredBy.id}` : undefined}
             />
           )}
-          {withCovers.insuranceExpiry && (
+          {insuranceExpiry.date && (
             <Detail
               label="Insurance expires"
-              value={formatDate(withCovers.insuranceExpiry, dateFormat)}
-              note={insuranceCover ? `From ${insuranceCover.contract.title} →` : undefined}
-              noteHref={insuranceCover ? `/contracts/${insuranceCover.contract.id}` : undefined}
+              value={formatDate(insuranceExpiry.date, dateFormat)}
+              note={insuranceExpiry.coveredBy ? `From ${insuranceExpiry.coveredBy.title} →` : undefined}
+              noteHref={insuranceExpiry.coveredBy ? `/contracts/${insuranceExpiry.coveredBy.id}` : undefined}
             />
           )}
           {vehicle.nextServiceDue && (
@@ -266,7 +205,7 @@ export default async function VehicleDetailPage({
             as a contract to track cost and documents.
           </p>
         )}
-        {withCovers.covers.some((c) => c.count > 1) && (
+        {view.severalCoverOneDate && (
           <p className="mt-2 text-xs text-muted">
             More than one contract covers the same date: the one ending last sets it, and the others keep their own reminders.
           </p>
@@ -279,23 +218,11 @@ export default async function VehicleDetailPage({
       {/* #360 — one card for all three dates. */}
       <ReminderHealthCard
         dateFormat={dateFormat}
-        entries={[
-          regoHealth && {
-            label: "Registration",
-            health: regoHealth,
-            testTarget: { kind: "vehicle", id: vehicle.id, field: "regoExpiry" } as const,
-          },
-          insuranceHealth && {
-            label: "Insurance",
-            health: insuranceHealth,
-            testTarget: { kind: "vehicle", id: vehicle.id, field: "insuranceExpiry" } as const,
-          },
-          serviceHealth && {
-            label: "Service",
-            health: serviceHealth,
-            testTarget: { kind: "vehicle", id: vehicle.id, field: "nextServiceDue" } as const,
-          },
-        ].filter((entry) => !!entry)}
+        entries={view.reminderCards.map(({ field, health }) => ({
+          label: CARD_LABELS.get(field),
+          health,
+          testTarget: { kind: "vehicle", id: vehicle.id, field },
+        }))}
       />
 
       <div className="space-y-3">
@@ -305,7 +232,7 @@ export default async function VehicleDetailPage({
             <div className="flex flex-wrap items-center gap-2">
               {/* #456 - shortcuts for the two things a contract can Cover; each
                   goes away once a Covering Contract is in place. */}
-              {!insuranceCover && (
+              {!insuranceExpiry.coveredBy && (
                 <Link
                   href={`/contracts/new?vehicleId=${vehicle.id}&category=CAR_INSURANCE`}
                   className={buttonClass("secondary")}
@@ -314,7 +241,7 @@ export default async function VehicleDetailPage({
                   Add insurance
                 </Link>
               )}
-              {!regoCover && (
+              {!regoExpiry.coveredBy && (
                 <Link
                   href={`/contracts/new?vehicleId=${vehicle.id}&category=REGISTRATION`}
                   className={buttonClass("secondary")}
@@ -340,7 +267,7 @@ export default async function VehicleDetailPage({
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {linkedContracts.map((contract) => (
-              <ContractCard key={contract.id} contract={contract} due={due} dateFormat={dateFormat} region={region} />
+              <ContractCard key={contract.id} contract={contract} due={view.context} dateFormat={dateFormat} region={region} />
             ))}
           </div>
         )}
@@ -443,9 +370,9 @@ export default async function VehicleDetailPage({
       </div>
 
       <RecordMeta
-        createdByName={vehicle.createdBy.name}
+        createdByName={view.createdByName}
         creatorRemoved={vehicle.creatorRemoved}
-        updatedByName={vehicle.updatedBy?.name}
+        updatedByName={view.updatedByName}
         createdAt={vehicle.createdAt}
         updatedAt={vehicle.updatedAt}
         memberCount={memberCount}

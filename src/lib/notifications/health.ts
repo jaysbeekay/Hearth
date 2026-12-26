@@ -124,9 +124,11 @@ function summarize(
 
 async function loadContext(
   userId: string | undefined,
+  // The caller's Due context when it has already loaded one (#675), so a page loads it once.
+  given?: DueContext,
 ): Promise<{ ctx: DueContext; channels: Channels; reach: Awaited<ReturnType<typeof memberReach>> }> {
   const [ctx, active] = await Promise.all([
-    getDueContext(),
+    given ?? getDueContext(),
     // The channels the scheduler will really send on (#387 review).
     activeChannels(),
   ]);
@@ -153,17 +155,36 @@ export async function getReminderHealth(params: {
   /** #800 — the member looking, whose own push and email count. */
   userId?: string;
 }): Promise<ReminderHealth> {
+  const [health] = await getReminderHealths({ ...params, fields: [params.field] });
+  return health;
+}
+
+/**
+ * The same read-out for several of a record's dates at once (#675): one
+ * health per entry of `fields`, in that order, from one load of the Due
+ * context, the channels and the sent log. A detail view passes the context
+ * it already loaded.
+ */
+export async function getReminderHealths(params: {
+  ownerType: NotificationOwnerType;
+  ownerId: string;
+  record: ReminderHealthRecord;
+  /** A Vehicle's dates; `[undefined]` for a record with a single card. */
+  fields: (VehicleDueField | undefined)[];
+  userId?: string;
+  context?: DueContext;
+}): Promise<ReminderHealth[]> {
   const [{ ctx, channels, reach }, logsByOwner] = await Promise.all([
-    loadContext(params.userId),
+    loadContext(params.userId, params.context),
     getNotificationLogsByOwner(params.ownerType, [params.ownerId]),
   ]);
   const logs = logsByOwner.get(params.ownerId) ?? [];
   const plan = reminderPlan(params.record, ctx, logs.map(toSentLogRow));
-  return {
-    ...summarize(plan, params.field, logs, reach.channels, channels),
-    noReminder: noReminderReason(params.record, ctx, params.field),
+  return params.fields.map((field) => ({
+    ...summarize(plan, field, logs, reach.channels, channels),
+    noReminder: noReminderReason(params.record, ctx, field),
     memberState: reach.state,
-  };
+  }));
 }
 
 export interface UncoveredRecord {

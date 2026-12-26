@@ -53,6 +53,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **A vehicle's Reminders card follows its Due dates** (#675). The vehicle
+  page now gets everything it shows from one place, which also decides the
+  Reminders card: a date has a line there exactly when it is due on the page.
+  The one visible difference: once a fixed-term contract that covered a
+  vehicle's registration or insurance has ended, the card now says that date
+  has passed, where it used to say nothing.
+
 - **Phone app: a tab bar drawn as each phone draws its own** (#951). In
   standalone mode, the current tab is shown on iPhone by the accent colour
   and a filled icon, and on Android by a filled icon with a pill behind it.
