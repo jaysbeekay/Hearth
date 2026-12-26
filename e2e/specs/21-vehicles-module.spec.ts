@@ -272,6 +272,11 @@ test.describe.serial("Vehicles module", () => {
         await page.goto("/contracts");
         await expect(row()).toBeVisible();
         await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+
+        // The edit form keeps the link selectable (#413) without naming the Vehicle.
+        await page.goto(`/contracts/${policyId}/edit`);
+        await expect(page.getByRole("heading", { name: "Edit contract" })).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
       });
 
       await page.goto("/contracts");

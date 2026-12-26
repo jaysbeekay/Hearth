@@ -80,6 +80,11 @@ test.describe.serial("contracts and warranties can link to a property", () => {
       await page.goto(warrantyUrl);
       await expect(page.getByRole("heading", { name: "Property-Linked Warranty" })).toBeVisible();
       await expect(page.locator("#main")).not.toContainText("Linking Test Property");
+
+      // Nor does its edit form, with or without Vehicles on to show the field.
+      await page.goto(`${warrantyUrl}/edit`);
+      await expect(page.locator("#description")).toHaveValue("Property-Linked Warranty");
+      await expect(page.locator("#main")).not.toContainText("Linking Test Property");
     });
 
     await page.goto(warrantyUrl);
