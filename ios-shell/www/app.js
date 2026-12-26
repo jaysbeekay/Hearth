@@ -1466,6 +1466,13 @@ function getRecord(type, id) {
   return (cache[type] ?? []).find((row) => row.id === id) ?? null;
 }
 
+// The title of a linked record, or null when there is no link or its record
+// is gone (#1038), so the detail shows no row.
+function linkedTitle(type, id) {
+  const row = id ? getRecord(type, id) : null;
+  return row ? recordTitle(type, row) : null;
+}
+
 function docsFor(ownerType, ownerId) {
   return cache.documents.filter((doc) => doc.owner_type === ownerType && doc.owner_id === ownerId);
 }
@@ -5889,7 +5896,7 @@ function renderDetailRows(type, row) {
       ["Reminds you", thresholds],
       ["Price", money(row.price, row.currency)],
       // #1035: a hidden Home module's Property isn't named; the link is kept.
-      ["Property", row.property_id && moduleEnabled("properties") ? recordTitle("properties", getRecord("properties", row.property_id)) : null],
+      ["Property", moduleEnabled("properties") ? linkedTitle("properties", row.property_id) : null],
       ["Notes", row.notes],
     ],
     vehicles: [
@@ -5935,7 +5942,7 @@ function renderDetailRows(type, row) {
       ["Lease start", readableDate(row.lease_start)],
       ["Lease end", readableDate(row.lease_end)],
       ["Bond", money(row.bond_amount, row.currency)],
-      ["Linked contract", row.contract_id ? recordTitle("contracts", getRecord("contracts", row.contract_id)) : null],
+      ["Linked contract", linkedTitle("contracts", row.contract_id)],
       ["Notes", row.notes],
     ],
     rentalStatements: [
@@ -5956,7 +5963,7 @@ function renderDetailRows(type, row) {
       ["Purchase date", readableDate(row.purchase_date)],
       ["Purchase price", money(row.purchase_price, row.currency)],
       ["Location", row.location],
-      ["Warranty", row.warranty_product_id ? recordTitle("products", getRecord("products", row.warranty_product_id)) : null],
+      ["Warranty", linkedTitle("products", row.warranty_product_id)],
       ["Warranty registered", row.warranty_registered ? "Yes" : null],
       ["Extended warranty", row.warranty_extended ? "Yes" : null],
       ["Notes", row.notes],
@@ -6787,7 +6794,7 @@ function propertyPickerOrHint(propertyId) {
     // #1035: while Home is hidden no Property is named. A linked Warranty
     // keeps its link through a name-free option, as the web form does (#413),
     // so saving doesn't drop it.
-    if (propertyId) {
+    if (getRecord("properties", propertyId)) {
       return `
         <label>Property<select name="propertyId"><option value="">Not linked</option><option value="${escapeAttr(propertyId)}" selected>Current property</option></select></label>
       `;
@@ -7614,6 +7621,16 @@ async function setRecordArchived(type, id, archived) {
   await render();
 }
 
+// #1038: the links that point at a record, cleared when it is deleted. The
+// web clears the same ones (onDelete: SetNull); the shell can't bring a
+// deleted record back, so its delete is the point to do it.
+const LINKS_TO_RECORD = {
+  properties: [["products", "property_id"], ["contracts", "property_id"]],
+  vehicles: [["contracts", "vehicle_id"]],
+  products: [["inventory_items", "warranty_product_id"]],
+  contracts: [["rental_agreements", "contract_id"]],
+};
+
 async function softDeleteRecord(type, id) {
   const ownerType = ownerTypeForRecordType(type);
   const docs = docsFor(ownerType, id);
@@ -7636,6 +7653,9 @@ async function softDeleteRecord(type, id) {
   }[type];
   if (!table) throw new Error("Unsupported record type.");
   await run(`UPDATE ${table} SET deleted_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [nowIso(), nowIso(), id]);
+  for (const [linkTable, column] of LINKS_TO_RECORD[type] ?? []) {
+    await run(`UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, [id]);
+  }
   if (type === "vehicles") {
     const items = cache.vehicleItems.filter((item) => item.vehicle_id === id);
     for (const item of items) await softDeleteRecord("vehicleItems", item.id);
