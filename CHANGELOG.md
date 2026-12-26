@@ -57,6 +57,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **Staged Items keep a warranty's snooze and scan-review state (#380).**
+  Groundwork for merging Warranties and Inventory into Items; nothing you
+  can see changes yet. The staged copy of each warranty now keeps its
+  snooze, whether a scan is still waiting for review, and who last edited
+  it and when, and the migration check fails if any of them is missing.
+  The step that hands a warranty's reminder history to its Item at the
+  switch-over is built and tested, ready for the Items reminders to use.
 - **A contract with only a cost review has a Reminders card** (#675). A
   contract with no end date used to have no Reminders card, even while its
   cost review was sending reminders. Its page now shows the card, with when
@@ -185,6 +192,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ### Fixed
 
 - **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
+- **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
 - **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.
 - **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
 - **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
