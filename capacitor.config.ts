@@ -31,6 +31,10 @@ const config: CapacitorConfig = {
     CapacitorSQLite: {
       iosDatabaseLocation: "Library/CapacitorDatabase",
       iosIsEncryption: true,
+      // The database stays out of iCloud and computer backups, as it did
+      // before version 9 of the plugin made that a setting. Its key is in the
+      // Keychain, so a restored copy without that key couldn't be opened.
+      iosExcludeFromBackup: true,
       iosKeychainPrefix: "hearth-standalone",
       androidIsEncryption: true,
       biometricAuth: false,

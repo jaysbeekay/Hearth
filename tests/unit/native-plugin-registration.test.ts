@@ -145,6 +145,15 @@ describe("native plugin registration", () => {
     );
   });
 
+  // The SQLite plugin excluded its folder from backups by itself up to 8.x.
+  // From 9.0.0 it sets the flag from this setting on every start, default off.
+  it("keeps the iPhone's database out of iCloud and computer backups", () => {
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/^\s+iosExcludeFromBackup: true,$/m);
+    expect(
+      read(path.join(root, "node_modules/@capacitor-community/sqlite/ios/Sources/CapacitorSQLitePlugin/CapacitorSQLitePlugin.swift")),
+    ).toContain('config.iosExcludeFromBackup = configPlugin.getBoolean("iosExcludeFromBackup", false)');
+  });
+
   it("registers every Android plugin in MainActivity", () => {
     const activity = read(path.join(androidDir, "MainActivity.java"));
     for (const { name } of androidPlugins()) {
