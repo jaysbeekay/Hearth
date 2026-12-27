@@ -13,6 +13,8 @@ import { documentTypeLabel } from "@/lib/documents/documentList";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { cn, formatDate } from "@/lib/utils";
 import { LIVE_DOCUMENT_WHERE as LIVE } from "@/lib/documents/liveDocuments";
+import { ITEM_DOCUMENTS_TYPE, countLiveItemDocuments, listedDocumentsType, liveItemDocumentRows, withItemSource } from "@/lib/documents/itemDocumentRows";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { chipClass, tapAreaClass } from "@/lib/ui";
@@ -43,7 +45,15 @@ interface TypeSource {
 
 // #617 — `typeLabel` and `ownerName` describe a previewed image the same way
 // the record's own Document list does (DocumentList), so the alt text matches.
-function buildSources(enabledModules: Set<string>, dateFormat: string | null): TypeSource[] {
+function buildSources(enabledModules: Set<string>, dateFormat: string | null, items: boolean): TypeSource[] {
+  const sources = legacySources(enabledModules, dateFormat);
+  if (!items) return sources;
+  // #380: once Items are switched on, their Documents take the place of the
+  // Warranties' and the Inventory items', which stay behind in the old tables.
+  return withItemSource(sources, { type: ITEM_DOCUMENTS_TYPE, count: () => countLiveItemDocuments(), fetchPage: liveItemDocumentRows });
+}
+
+function legacySources(enabledModules: Set<string>, dateFormat: string | null): TypeSource[] {
   const sources: TypeSource[] = [
     {
       type: "Contracts",
@@ -396,15 +406,16 @@ export default async function DocumentsPage({
 }: {
   searchParams: Promise<{ type?: string; view?: string; page?: string }>;
 }) {
-  const { type, view, page: pageParam } = await searchParams;
+  const { type: typeParam, view, page: pageParam } = await searchParams;
   const session = await auth();
   const canWrite = sessionCanWrite(session);
   const showAll = view === "all";
   const page = Math.max(0, Number(pageParam) || 0);
 
-  const [enabledModules, { dateFormat }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
+  const [enabledModules, { dateFormat }, items] = await Promise.all([getEnabledModuleKeys(), getUserPreferences(), itemsAreCanonical()]);
+  const type = listedDocumentsType(typeParam, items);
 
-  const filedSources = buildSources(enabledModules, dateFormat);
+  const filedSources = buildSources(enabledModules, dateFormat, items);
   const activeSources = showAll ? [...filedSources, INBOX_SOURCE] : filedSources;
 
   const [filedCount, inboxCount, counts] = await Promise.all([

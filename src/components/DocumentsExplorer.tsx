@@ -19,7 +19,8 @@ import { Pill } from "@/components/ui/Pill";
 import { uploadHref } from "@/lib/uploadOrigin";
 
 // #374 — a Document attached to a record can be shared; an Inbox file
-// (served from its own route) can't.
+// (served from its own route) can't. Nor can an Item's Document (#380): it
+// is served from the Item file route and has no share link yet.
 const shareable = (doc: DocRow) => doc.downloadHref === documentFileHref(doc.id);
 
 // #366 — the area a Document belongs to (Contracts, Vehicles…) is "Belongs
