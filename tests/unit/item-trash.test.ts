@@ -7,7 +7,9 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { permanentlyDeleteItemDocumentAction } from "@/lib/actions/items";
 import { setAppSetting } from "@/lib/appSettings";
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
-import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
+import { addDocumentCommand } from "@/lib/commands/documents";
+import { createItemCommand, deleteItemCommand, purgeItem } from "@/lib/commands/items";
+import { RecordNotInTrashError } from "@/lib/commands/shared";
 import { createProductCommand, deleteProductCommand } from "@/lib/commands/products";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { getTrashEntries, purgeExpiredTrash, TRASH_RETENTION_DAYS } from "@/lib/trash";
@@ -52,6 +54,7 @@ describe("once Items are switched on", () => {
     expect(entries).toContainEqual(["itemDocument", "manual.pdf", "Fridge"]);
     // The staged copy of the old Warranty is an Item in Trash now; the Product row itself is not listed.
     expect(entries.filter(([domain]) => domain === "product")).toEqual([]);
+    expect(entries.filter(([, label]) => label === "Old oven")).toEqual([["item", "Old oven", null]]);
     expect(entries.filter(([, label]) => label === "kept.pdf")).toEqual([]);
   });
 
@@ -92,6 +95,31 @@ describe("once Items are switched on", () => {
     expect(existsSync(fileOf(gone.id, trashedDoc.storedName))).toBe(false);
     // A second run finds nothing left to do.
     await expect(purgeExpiredTrash()).resolves.toBeUndefined();
+  });
+
+  it("purging an Item takes the original rows and files of Documents that came from its Warranty", async () => {
+    const product = await createProductCommand(productSchema.parse({ description: "Old oven" }), actorId);
+    const original = await addDocumentCommand("PRODUCT", product.id, { file: pdf("receipt.pdf") });
+    const originalFile = path.join(db.uploadsDir, "products", product.id, original.storedName);
+    expect(existsSync(originalFile)).toBe(true);
+    await switchOn();
+    const staged = await db.prisma.item.findFirstOrThrow({ where: { legacyProductId: product.id } });
+    expect(await db.prisma.itemDocument.count({ where: { itemId: staged.id } })).toBe(1);
+
+    // Deleted a moment ago, so the 30-day clean-up leaves the Item, its Document and the original alone (#534).
+    await deleteItemCommand(staged.id);
+    await expect(purgeItem(staged.id, { deletedBefore: daysAgo(TRASH_RETENTION_DAYS) })).rejects.toBeInstanceOf(RecordNotInTrashError);
+    await purgeExpiredTrash();
+    expect(await db.prisma.item.count()).toBe(1);
+    expect(await db.prisma.productDocument.count()).toBe(1);
+    expect(existsSync(originalFile)).toBe(true);
+
+    await db.prisma.item.update({ where: { id: staged.id }, data: { deletedAt: daysAgo(TRASH_RETENTION_DAYS + 1) } });
+    await purgeExpiredTrash();
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await db.prisma.itemDocument.count()).toBe(0);
+    expect(await db.prisma.productDocument.count()).toBe(0);
+    expect(existsSync(originalFile)).toBe(false);
   });
 
   it("Delete permanently removes a Document in Trash, and refuses a live one, an unknown id, read-only and signed-out", async () => {

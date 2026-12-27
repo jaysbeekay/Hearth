@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { documentStoreFor, itemDocumentStore } from "@/lib/storage";
+import { itemDocumentStore } from "@/lib/storage";
 import {
   requireLive,
   assertParentRestored,
@@ -13,6 +13,7 @@ import {
 import { DocumentNotInTrashError } from "@/lib/commands/documents";
 import { queueDocumentExtraction } from "@/lib/documents/queueExtraction";
 import { assertItemsCanonical } from "@/lib/items/canonical";
+import { deleteLegacyOriginal, removeLegacyOriginalFile } from "@/lib/items/legacyDocumentOriginals";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -308,29 +309,8 @@ export async function purgeItemDocument(id: string, options: PurgeOptions = {}) 
     return { doc: found, original: await deleteLegacyOriginal(found.sourceKind, found.sourceDocumentId, tx) };
   });
   await itemDocumentStore().remove(doc.itemId, doc.storedName);
-  if (original) await documentStoreFor(original.kind).remove(original.ownerId, original.storedName);
+  if (original) await removeLegacyOriginalFile(original);
   return { itemId: doc.itemId };
-}
-
-// A Document that came from a Warranty or an Inventory item still has its
-// original row and file, which nothing writes any more. A permanent delete
-// takes the row in the same transaction, so the Document can't stay behind
-// in the old table (or in Search) once the Item's copy is gone. Returns the
-// file to remove afterwards.
-async function deleteLegacyOriginal(sourceKind: string, sourceDocumentId: string, tx: Db) {
-  if (sourceKind === "PRODUCT") {
-    const original = await tx.productDocument.findUnique({ where: { id: sourceDocumentId } });
-    if (!original) return null;
-    await tx.productDocument.delete({ where: { id: sourceDocumentId } });
-    return { kind: "PRODUCT" as const, ownerId: original.productId, storedName: original.storedName };
-  }
-  if (sourceKind === "INVENTORY_ITEM") {
-    const original = await tx.inventoryItemDocument.findUnique({ where: { id: sourceDocumentId } });
-    if (!original) return null;
-    await tx.inventoryItemDocument.delete({ where: { id: sourceDocumentId } });
-    return { kind: "INVENTORY_ITEM" as const, ownerId: original.inventoryItemId, storedName: original.storedName };
-  }
-  return null;
 }
 
 // ── Extraction results ─────────────────────────────────────────────────────

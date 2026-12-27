@@ -17,6 +17,7 @@ import { assertSnoozeLength } from "@/lib/commands/snooze";
 import type { CalendarDay } from "@/lib/duePolicy";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import { assertItemsCanonical } from "@/lib/items/canonical";
+import { deleteLegacyOriginal, removeLegacyOriginalFile, type LegacyOriginalFile } from "@/lib/items/legacyDocumentOriginals";
 import { clearNotificationLogs } from "@/lib/notifications/logs";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 import { snoozeKey } from "@/lib/snooze";
@@ -244,21 +245,35 @@ export async function permanentlyDeleteItemCommand(id: string) {
 // The row-and-files part of a permanent delete, with no revalidation, so
 // Trash retention can call it from a page render. Only an Item in Trash is
 // deleted (deleteFromTrash, #534). Its Warranty, Document rows and
-// scan-review rows go with the row; the files and the Reminder log aren't
-// FK-linked, so they're removed straight after: the log first, then the
-// files. If the files can't be removed the delete still happened, and the
-// document-store reconciliation sweeps them (PurgeFilesPendingError).
+// scan-review rows go with the row, and so do the original rows of Documents
+// that came from a Warranty or an Inventory item, as when one Document is
+// deleted permanently. The files and the Reminder log aren't FK-linked, so
+// they're removed straight after: the log first, then the files. If the
+// files can't be removed the delete still happened, and the document-store
+// reconciliation sweeps them (PurgeFilesPendingError).
 export async function purgeItem(id: string, options: PurgeOptions = {}) {
   await assertItemsCanonical();
+  const originals: LegacyOriginalFile[] = [];
   await deleteFromTrash(
     "Item",
     options,
-    (inTrash) => prisma.item.deleteMany({ where: { id, ...inTrash } }),
+    (inTrash) =>
+      prisma.$transaction(async (tx) => {
+        const documents = await tx.itemDocument.findMany({ where: { itemId: id }, select: { sourceKind: true, sourceDocumentId: true } });
+        const removed = await tx.item.deleteMany({ where: { id, ...inTrash } });
+        if (removed.count === 0) return removed;
+        for (const doc of documents) {
+          const original = await deleteLegacyOriginal(doc.sourceKind, doc.sourceDocumentId, tx);
+          if (original) originals.push(original);
+        }
+        return removed;
+      }),
     () => prisma.item.findUnique({ where: { id }, select: { deletedAt: true } }),
   );
   await clearNotificationLogs("ITEM", id);
   try {
     await removeItemDocumentFiles(id);
+    for (const original of originals) await removeLegacyOriginalFile(original);
   } catch (error) {
     console.error("[items] item %s deleted, but removing its files failed; reconciliation will sweep them", id, error);
     throw new PurgeFilesPendingError(error);

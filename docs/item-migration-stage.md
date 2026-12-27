@@ -91,6 +91,15 @@ reads the log by `ITEM`, the Item's id and the same `warrantyEndDate` field.
 Nothing calls it before then. It runs once, with the legacy writers stopped;
 a second run after new Product rows fails on the unique key and rolls back.
 
+**Trash at the switch-over.** A staged Item is in Trash when its Warranty or
+any linked Inventory item is, from the earliest of their dates
+(`mergeItemSources`). Before the switch-over that mends itself: the old
+record's own 30-day clean-up re-syncs the Item. After it nothing does, and
+Recently deleted purges the whole Item 30 days from that date, including the
+half nobody deleted. So the switch-over must first put back every staged Item
+whose Warranty or a linked Inventory item is still live (clear its
+`deletedAt`), or refuse to run while one exists.
+
 ## Cutover gate: Document mirrors
 
 Staged Document mirrors (`mirrorStagedDocument`) are best-effort, and so are
