@@ -18,7 +18,10 @@ export const RECENT_KIND_LABELS = new Map<RecentKind, string>([
 
 /** The found records in the order they were viewed, most recent first. */
 export function orderRecent(recent: RecentRecord[], found: SearchResult[]): SearchResult[] {
-  return recent.flatMap((r) => found.find((f) => f.group === r.kind && f.id === r.id) ?? []);
+  const ordered = recent.flatMap((r) => found.find((f) => f.group === r.kind && f.id === r.id) ?? []);
+  // #380 — one Item can be remembered twice (as a Warranty and as an item,
+  // or under the id it had before Items were switched on): list its page once.
+  return ordered.filter((row, i) => ordered.findIndex((other) => other.href === row.href) === i);
 }
 
 /** The first Due rows, each saying when in the viewer's date format. */
