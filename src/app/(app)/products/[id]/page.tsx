@@ -23,6 +23,7 @@ import { ProductDocumentUploadForm } from "@/components/ProductDocumentUploadFor
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { RecordPhoto } from "@/components/RecordPhoto";
 import { AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
@@ -157,14 +158,7 @@ export default async function ProductDetailPage({
         </div>
       </div>
 
-      {photo && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={documentFileHref(photo.id)}
-          alt={product.description}
-          className="max-h-80 w-full rounded-lg border border-border object-contain"
-        />
-      )}
+      {photo && <RecordPhoto src={documentFileHref(photo.id)} alt={product.description} />}
 
       <DocFallbackBanner docFallback={docFallback} />
 
