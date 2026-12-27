@@ -168,6 +168,32 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.item.count()).toBe(0);
   });
 
+  it("a file refused while it's being filed goes to the Inbox, and the Item page is told", async () => {
+    const { itemDocumentStore } = await import("@/lib/storage");
+    const { UploadRejectedError } = await import("@/lib/uploadValidation");
+    const save = vi.spyOn(itemDocumentStore(), "save").mockRejectedValue(new UploadRejectedError("That file can't be stored."));
+    const data = form(FRIDGE);
+    data.set("invoiceFile", pdf("invoice.pdf"));
+    await expect(createItem(null, data)).rejects.toThrow("REDIRECT /items/");
+    const item = await theItem();
+    expect(redirected.to).toHaveBeenCalledWith(`/items/${item.id}?docFallback=inbox`);
+    expect(await db.prisma.itemDocument.count()).toBe(0);
+    expect(await db.prisma.inboxDocument.findMany()).toMatchObject([{ filename: "invoice.pdf" }]);
+
+    // The Inbox can't take it either: the page says the file wasn't kept.
+    const inbox = await import("@/lib/commands/inboxDocuments");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const noInbox = vi.spyOn(inbox, "addInboxDocumentCommand").mockRejectedValue(new Error("disk full"));
+    const second = form({ ...FRIDGE, description: "Freezer" });
+    second.set("invoiceFile", pdf("invoice.pdf"));
+    await expect(createItem(null, second)).rejects.toThrow("REDIRECT /items/");
+    expect(redirected.to).toHaveBeenLastCalledWith(expect.stringMatching(/\?docFallback=failed$/));
+    expect(await db.prisma.item.count()).toBe(2);
+    noInbox.mockRestore();
+    errors.mockRestore();
+    save.mockRestore();
+  });
+
   it("a Document is uploaded to the Item itself, typed from the form", async () => {
     const item = await made();
     const upload = new FormData();

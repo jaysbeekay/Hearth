@@ -35,8 +35,6 @@ function requireKind(kind: unknown): OwnedDocumentKind {
   return kind;
 }
 
-
-
 function parseProductKind(value: FormDataEntryValue | null): ProductDocumentKind | null {
   const allowed = Object.values(ProductDocumentKind) as string[];
   return typeof value === "string" && allowed.includes(value) ? (value as ProductDocumentKind) : null;

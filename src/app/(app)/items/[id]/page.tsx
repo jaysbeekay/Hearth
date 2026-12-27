@@ -14,17 +14,25 @@ import { formatDate } from "@/lib/utils";
 import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { addItemDocumentAction } from "@/lib/actions/items";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
+import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return recordMetadata("item", id, detailTitle("item"), "Item");
 }
 
-export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ItemPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ docFallback?: string }>;
+}) {
   // #380 — open once Items are switched on; before that, only as the hidden preview.
   const canonical = await itemsAreCanonical();
   if (!canonical && (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready)) redirect("/products");
   const { id } = await params;
+  const { docFallback } = await searchParams;
   const item = await prisma.item.findUnique({ where: { id }, include: { warranty: true, legacyInventories: true, documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" } } } });
   if (!item || item.deletedAt) notFound();
   const [session, inventoryEnabled, { dateFormat }] = await Promise.all([auth(), isModuleEnabled("INVENTORY"), getUserPreferences()]);
@@ -35,6 +43,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   return <div className="mx-auto max-w-3xl space-y-6 p-6">
     <BackLink href="/items" label="Items" />
     <header className="flex items-start justify-between gap-4"><div><h1 className="text-2xl font-medium">{item.description}</h1>{item.manufacturer && <p className="text-muted">{item.manufacturer}</p>}</div>{writable && <Link href={`/items/${id}/edit`} className={buttonClass("secondary")}>Edit</Link>}</header>
+    <DocFallbackBanner docFallback={docFallback} />
     {item.mergeConflictFields && !canonical && <Banner tone="warning">This item combines {item.legacyInventories.length} inventory record{item.legacyInventories.length === 1 ? "" : "s"} with a warranty record. Some source fields differ; review the details before public cutover.</Banner>}
     {item.warranty && <section><h2 className={sectionHeadingClass()}>Warranty</h2><p>{item.warranty.endDate ? `Ends ${formatDate(item.warranty.endDate, dateFormat)}` : "No end date recorded"}</p></section>}
     <section className="space-y-3"><h2 className={sectionHeadingClass()}>Documents</h2>{item.documents.length === 0 ? <p className="text-muted">None yet.</p> : <ul className="mt-2 space-y-2">

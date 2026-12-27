@@ -27,7 +27,7 @@ import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 
-/** Item uploads use a canonical legacy owner until shared Document cutover. */
+/** An upload on the Item page: to the Item itself once Items are switched on (#380), until then to the legacy record behind it. */
 export async function addItemDocumentAction(itemId: string, state: ActionState, formData: FormData): Promise<ActionState> {
   // Signed in before anything is read. addDocumentAction then applies the
   // role (READONLY refused) and the owner kind's module gate.
@@ -121,7 +121,7 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
   await logExtractionConfirmedFromForm("ITEM", item.id, user.id, formData);
 
   // The Item is saved either way. A file refused here goes to the Inbox, as
-  // a Warranty's does, and the Item page says so.
+  // a Warranty's does, and the Item page says so (DocFallbackBanner).
   let docFallback: "inbox" | "failed" | null = null;
   const uploads = [
     { file: invoiceFile, kind: ProductDocumentKind.INVOICE, category: parseDocumentCategory(formData.get("documentCategory")) ?? "INVOICE" },

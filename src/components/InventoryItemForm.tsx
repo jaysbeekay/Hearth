@@ -11,7 +11,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { FormActions } from "@/components/FormActions";
 import { FormMessage } from "@/components/FormMessage";
 import { Field } from "@/components/FormField";
-import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
+import { INVENTORY_ITEM_CATEGORIES, INVENTORY_ITEM_CATEGORY_LABELS as CATEGORY_LABELS } from "@/lib/validation/inventory";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { FileDropZone } from "@/components/FileDropZone";
 import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
@@ -27,18 +27,6 @@ import { DateInput } from "@/components/DateInput";
 import { bannerClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { AmountInput } from "@/components/AmountInput";
-
-export const CATEGORY_LABELS: Record<string, string> = {
-  APPLIANCE: "Appliance",
-  ELECTRONICS: "Electronics",
-  FURNITURE: "Furniture",
-  TOOL: "Tool",
-  CLOTHING: "Clothing",
-  SPORTING: "Sporting",
-  BOOK: "Book",
-  MEDIA: "Media",
-  OTHER: "Other",
-};
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";

@@ -29,8 +29,7 @@ import {
 import { Field } from "@/components/FormField";
 import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
-import { CATEGORY_LABELS } from "@/components/InventoryItemForm";
-import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
+import { INVENTORY_ITEM_CATEGORIES, INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
 import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
@@ -120,7 +119,14 @@ export function ProductForm({
   );
 
   // Items can't be saved offline yet: nothing replays a queued Item write.
-  const [state, formAction] = useActionState<ActionState, FormData>(item ? action : offlineAwareAction, null);
+  // The form says so and keeps what was typed.
+  const itemAction = async (prev: ActionState, formData: FormData): Promise<ActionState> => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return { error: "You're offline. Items can't be saved until you reconnect.", values: serializeFormData(formData).values };
+    }
+    return action(prev, formData);
+  };
+  const [state, formAction] = useActionState<ActionState, FormData>(item ? itemAction : offlineAwareAction, null);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -134,7 +140,9 @@ export function ProductForm({
   const [autoFilled, setAutoFilled] = useState<AutoFilledField[]>([]);
 
   const router = useRouter();
-  const pendingOpId = useSearchParams().get("pendingOpId");
+  // No Item write is ever queued, so a pending entry in the address is another record's.
+  const queuedOpId = useSearchParams().get("pendingOpId");
+  const pendingOpId = item ? null : queuedOpId;
   const [pendingOp, setPendingOp] = useState<QueuedOperation | null | undefined>(
     pendingOpId ? undefined : null,
   );
@@ -154,7 +162,7 @@ export function ProductForm({
     if (!pendingOp) return;
     const { values } = serializeFormData(new FormData(e.currentTarget));
     await updateOperationFormValues(pendingOp.id, values);
-    router.push(item ? "/items" : "/products");
+    router.push("/products");
   }
 
   const descriptionRef = useRef<HTMLInputElement>(null);
@@ -303,6 +311,9 @@ export function ProductForm({
               />
               This item has a warranty
             </label>
+            {item?.hasWarranty && !hasWarranty && (
+              <p className="mt-1 text-sm text-muted">Saving removes this item&apos;s warranty and its reminders.</p>
+            )}
           </div>
   );
   const endDateField = (
@@ -459,7 +470,7 @@ export function ProductForm({
                     <option value="">No category</option>
                     {INVENTORY_ITEM_CATEGORIES.map((category) => (
                       <option key={category} value={category}>
-                        {CATEGORY_LABELS[category] ?? category}
+                        {INVENTORY_ITEM_CATEGORY_LABELS[category] ?? category}
                       </option>
                     ))}
                   </select>
@@ -569,7 +580,7 @@ export function ProductForm({
           <div className="space-y-2">
             <p className="flex items-center gap-2 text-sm font-medium">
               <Upload size={16} />
-              Photo of the product (optional)
+              {item ? "Photo of the item (optional)" : "Photo of the product (optional)"}
             </p>
             <FileDropZone
               name="photoFile"
@@ -582,8 +593,8 @@ export function ProductForm({
         )}
       </FormSection>
 
-      {item && hasWarranty && (
-        <fieldset className="space-y-3 rounded-lg border border-border p-4">
+      {item && (
+        <fieldset className={hasWarranty ? "space-y-3 rounded-lg border border-border p-4" : "hidden"}>
           <legend className="px-1 text-sm font-medium">Warranty tracking</legend>
           <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
             <input

@@ -32,7 +32,14 @@ async function EditItem({ id }: { id: string }) {
     getReminderConfig(),
   ]);
   if (!item || item.deletedAt) notFound();
-  const { warranty, ...fields } = item;
+  const { warranty } = item;
+  // Only what the form shows goes to the browser.
+  const record = {
+    id: item.id, description: item.description, manufacturer: item.manufacturer, model: item.model, vendor: item.vendor,
+    serialNumber: item.serialNumber, barcode: item.barcode, purchaseDate: item.purchaseDate, price: item.price,
+    currency: item.currency, notes: item.notes, propertyId: item.propertyId, updatedAt: item.updatedAt,
+    warrantyEndDate: warranty?.endDate ?? null, reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
+  };
   const properties = homeEnabled ? await propertyLinkTargets(item.propertyId) : [];
   return (
     <PageShell width="form">
@@ -46,7 +53,7 @@ async function EditItem({ id }: { id: string }) {
           cancelHref={`/items/${id}`}
           defaultReminderDays={defaultDays}
           action={updateItem.bind(null, id)}
-          product={{ ...fields, warrantyEndDate: warranty?.endDate ?? null, reminderDaysBefore: warranty?.reminderDaysBefore ?? null }}
+          product={record}
           item={{
             category: item.category,
             location: item.location,
