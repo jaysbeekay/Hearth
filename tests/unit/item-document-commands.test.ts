@@ -1,7 +1,7 @@
 // #380 part C: the Item Document command. Once Items are switched on, an
 // Item's Documents are added, replaced, starred, typed, moved to Trash,
 // restored and purged here; until then every command refuses.
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
@@ -45,10 +45,11 @@ const switchOff = () => db.prisma.appSetting.deleteMany({ where: { key: ITEMS_CA
 const ocrJobs = () => db.prisma.backgroundJob.findMany({ where: { type: "OCR_DOCUMENT" } });
 
 let itemId: string;
+let actorId: string;
 beforeEach(async () => {
   vi.mocked(queueDocumentExtraction).mockClear();
   vi.mocked(revalidatePath).mockClear();
-  const actorId = (await createTestUser()).id;
+  actorId = (await createTestUser()).id;
   await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
   itemId = (await createItemCommand(itemSchema.parse({ description: "Fridge" }), actorId)).id;
 });
@@ -60,18 +61,18 @@ describe("before the switch-over", () => {
     await switchOff();
     const before = await db.prisma.itemDocument.findMany();
     const refusals = [
-      addItemDocumentCommand(itemId, { file: pdf() }),
-      supersedeItemDocumentCommand(doc.id, { file: pdf() }),
-      deleteItemDocumentCommand(doc.id),
-      restoreItemDocumentCommand(doc.id),
-      permanentlyDeleteItemDocumentCommand(doc.id),
-      purgeItemDocument(doc.id),
-      setItemDocumentImportantCommand(doc.id, true),
-      setItemDocumentCategoryCommand(doc.id, "RECEIPT"),
-      recordItemExtractedTextCommand(doc.id, async () => "text"),
-      giveUpItemExtractedTextCommand(doc.id),
+      () => addItemDocumentCommand(itemId, { file: pdf() }),
+      () => supersedeItemDocumentCommand(doc.id, { file: pdf() }),
+      () => deleteItemDocumentCommand(doc.id),
+      () => restoreItemDocumentCommand(doc.id),
+      () => permanentlyDeleteItemDocumentCommand(doc.id),
+      () => purgeItemDocument(doc.id),
+      () => setItemDocumentImportantCommand(doc.id, true),
+      () => setItemDocumentCategoryCommand(doc.id, "RECEIPT"),
+      () => recordItemExtractedTextCommand(doc.id, async () => "text"),
+      () => giveUpItemExtractedTextCommand(doc.id),
     ];
-    for (const refusal of refusals) await expect(refusal).rejects.toThrow(ItemsNotCanonicalError);
+    for (const refusal of refusals) await expect(refusal()).rejects.toThrow(ItemsNotCanonicalError);
     expect(await db.prisma.itemDocument.findMany()).toEqual(before);
     expect(await exists(filePath(itemId, doc.storedName))).toBe(true);
   });
@@ -192,6 +193,18 @@ describe("supersedeItemDocumentCommand", () => {
     expect(third).toMatchObject({ itemId, supersedesId: second.id, category: null, kind: "INVOICE" });
   });
 
+  it("refuses a Document in Trash, and takes type and kind from the newest version that isn't", async () => {
+    const first = await addItemDocumentCommand(itemId, { file: pdf("v1.pdf"), category: "RECEIPT" });
+    const second = await supersedeItemDocumentCommand(first.id, { file: pdf("v2.pdf"), category: "MANUAL", kind: "MANUAL" });
+    await deleteItemDocumentCommand(second.id);
+    await expect(supersedeItemDocumentCommand(second.id, { file: pdf("v3.pdf") })).rejects.toThrow(RecordNotFoundError);
+    expect(await db.prisma.itemDocument.count()).toBe(2);
+    expect(await readdir(path.join(db.uploadsDir, "items", itemId))).toHaveLength(2);
+    // The link to the first is taken by the version in Trash, so the new one follows that.
+    const third = await supersedeItemDocumentCommand(first.id, { file: pdf("v3.pdf") });
+    expect(third).toMatchObject({ supersedesId: second.id, category: "RECEIPT", kind: "OTHER" });
+  });
+
   it("refuses a Document of another Item, and one that doesn't exist", async () => {
     const doc = await addItemDocumentCommand(itemId, { file: pdf() });
     await expect(supersedeItemDocumentCommand(doc.id, { file: pdf() }, { itemId: "other" })).rejects.toThrow(RecordNotFoundError);
@@ -243,6 +256,57 @@ describe("Trash", () => {
     expect(await findItemDocument(doc.id)).toBeNull();
     expect(await exists(filePath(itemId, doc.storedName))).toBe(false);
     await expect(permanentlyDeleteItemDocumentCommand(doc.id)).rejects.toThrow(RecordNotFoundError);
+  });
+
+  it("a Document that came from a Warranty takes its original row and file with it", async () => {
+    const product = await db.prisma.product.create({ data: { description: "Oven", createdById: actorId } });
+    const original = await db.prisma.productDocument.create({
+      data: { productId: product.id, filename: "old.pdf", storedName: "old.pdf", mimeType: "application/pdf", size: 9, extractedText: "oven invoice" },
+    });
+    const legacyFile = path.join(db.uploadsDir, "products", product.id, "old.pdf");
+    await mkdir(path.dirname(legacyFile), { recursive: true });
+    await writeFile(legacyFile, "%PDF-1.4\n");
+    const itemFile = filePath(itemId, "product-old.pdf");
+    await mkdir(path.dirname(itemFile), { recursive: true });
+    await writeFile(itemFile, "%PDF-1.4\n");
+    const mirrored = await db.prisma.itemDocument.create({
+      data: {
+        id: "mirrored-1", itemId, sourceKind: "PRODUCT", sourceDocumentId: original.id, filename: "old.pdf", storedName: "product-old.pdf",
+        mimeType: "application/pdf", size: 9, deletedAt: new Date(),
+      },
+    });
+    await purgeItemDocument(mirrored.id);
+    expect(await findItemDocument(mirrored.id)).toBeNull();
+    expect(await db.prisma.productDocument.count()).toBe(0);
+    expect(await exists(itemFile)).toBe(false);
+    expect(await exists(legacyFile)).toBe(false);
+  });
+
+  it("an Inventory item's original goes too, and a failure there is logged without undoing the delete", async () => {
+    const inventory = await db.prisma.inventoryItem.create({ data: { label: "Sofa", category: "FURNITURE", createdById: actorId } });
+    const originals = await Promise.all(["a.jpg", "b.jpg"].map((name) =>
+      db.prisma.inventoryItemDocument.create({
+        data: { inventoryItemId: inventory.id, filename: name, storedName: name, mimeType: "image/jpeg", size: 9 },
+      }),
+    ));
+    const mirrors = await Promise.all(originals.map((original, index) =>
+      db.prisma.itemDocument.create({
+        data: {
+          id: `mirrored-${index}`, itemId, sourceKind: "INVENTORY_ITEM", sourceDocumentId: original.id, filename: original.filename,
+          storedName: `inventory_item-${original.filename}`, mimeType: "image/jpeg", size: 9, deletedAt: new Date(),
+        },
+      }),
+    ));
+    await purgeItemDocument(mirrors[0].id);
+    expect(await db.prisma.inventoryItemDocument.findMany({ select: { id: true } })).toEqual([{ id: originals[1].id }]);
+
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = vi.spyOn(db.prisma.inventoryItemDocument, "delete").mockRejectedValueOnce(new Error("database is locked"));
+    await purgeItemDocument(mirrors[1].id);
+    broken.mockRestore();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("couldn't be removed"), "INVENTORY_ITEM", originals[1].id, expect.any(Error));
+    errors.mockRestore();
+    expect(await findItemDocument(mirrors[1].id)).toBeNull();
   });
 
   it("Trash retention's cutoff spares a Document deleted after it", async () => {

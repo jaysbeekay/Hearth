@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { itemDocumentStore } from "@/lib/storage";
+import { documentStoreFor, itemDocumentStore } from "@/lib/storage";
 import {
   requireLive,
   assertParentRestored,
@@ -170,21 +170,28 @@ export async function addItemDocumentCommand(itemId: string, input: AddItemDocum
   return insertItemDocument(itemId, input, null);
 }
 
-// The newest version of the chain `doc` is in: the one nothing supersedes.
-async function chainHead(doc: ItemDocumentRecord): Promise<ItemDocumentRecord> {
+// The chain `doc` is in, from `doc` to its newest version: `head` is the one
+// nothing supersedes, `newestLive` the newest that isn't in Trash.
+async function chainEnd(doc: ItemDocumentRecord) {
   let head = doc;
+  let newestLive = doc;
+  const seen = new Set([doc.id]);
   for (;;) {
     const next = await prisma.itemDocument.findUnique({ where: { supersedesId: head.id }, select: ROW_SELECT });
-    if (!next) return head;
+    if (!next || seen.has(next.id)) return { head, newestLive };
+    seen.add(next.id);
     head = next;
+    if (!next.deletedAt) newestLive = next;
   }
 }
 
 /**
- * Adds a newer version of an existing Document, on the same Item. The new
- * one supersedes the chain's current head, which may not be `documentId`
- * itself if that was already replaced (supersedesId is unique). The Document
- * type and kind carry over unless new ones are given.
+ * Adds a newer version of an existing Document, on the same Item. A
+ * Document in Trash is not found. The new one supersedes the chain's current
+ * head, which may not be `documentId` itself if that was already replaced
+ * (supersedesId is unique), and may be a version in Trash. The Document type
+ * and kind carry over from the newest version that isn't in Trash, unless
+ * new ones are given.
  */
 export async function supersedeItemDocumentCommand(
   documentId: string,
@@ -192,14 +199,14 @@ export async function supersedeItemDocumentCommand(
   scope: ItemDocumentScope = {},
 ): Promise<ItemDocumentRecord> {
   await assertItemsCanonical();
-  const target = await requireItemDocument(documentId, scope);
-  const head = await chainHead(target);
+  const target = requireLive(await requireItemDocument(documentId, scope), "Document");
+  const { head, newestLive } = await chainEnd(target);
   return insertItemDocument(
     target.itemId,
     {
       ...input,
-      category: input.category !== undefined ? input.category : head.category,
-      kind: input.kind ?? head.kind,
+      category: input.category !== undefined ? input.category : newestLive.category,
+      kind: input.kind ?? newestLive.kind,
     },
     head.id,
   );
@@ -270,13 +277,38 @@ export async function setItemDocumentCategoryCommand(id: string, category: strin
 export async function purgeItemDocument(id: string, options: PurgeOptions = {}) {
   await assertItemsCanonical();
   const doc = await requireItemDocument(id);
+  const source = await prisma.itemDocument.findUnique({ where: { id }, select: { sourceKind: true, sourceDocumentId: true } });
   const { count } = await prisma.itemDocument.deleteMany({ where: { id, ...inTrashWhere(options) } });
   if (count === 0) {
     await requireItemDocument(id);
     throw new DocumentNotInTrashError();
   }
   await itemDocumentStore().remove(doc.itemId, doc.storedName);
+  if (source) await removeLegacyOriginal(source.sourceKind, source.sourceDocumentId);
   return { itemId: doc.itemId };
+}
+
+// A Document that came from a Warranty or an Inventory item still has its
+// original row and file, which nothing writes any more. A permanent delete
+// takes those too, so the Document isn't left on disk or in Search. Best
+// effort: the Item's copy is already gone, and a failure is logged for the
+// admin rather than undoing the delete.
+async function removeLegacyOriginal(sourceKind: string, sourceDocumentId: string) {
+  try {
+    if (sourceKind === "PRODUCT") {
+      const original = await prisma.productDocument.findUnique({ where: { id: sourceDocumentId } });
+      if (!original) return;
+      await prisma.productDocument.delete({ where: { id: sourceDocumentId } });
+      await documentStoreFor("PRODUCT").remove(original.productId, original.storedName);
+    } else if (sourceKind === "INVENTORY_ITEM") {
+      const original = await prisma.inventoryItemDocument.findUnique({ where: { id: sourceDocumentId } });
+      if (!original) return;
+      await prisma.inventoryItemDocument.delete({ where: { id: sourceDocumentId } });
+      await documentStoreFor("INVENTORY_ITEM").remove(original.inventoryItemId, original.storedName);
+    }
+  } catch (error) {
+    console.error("[items] item document deleted, but its original %s document %s couldn't be removed", sourceKind, sourceDocumentId, error);
+  }
 }
 
 // ── Extraction results ─────────────────────────────────────────────────────
