@@ -225,7 +225,8 @@ export async function permanentlyDeleteItem(itemId: string): Promise<ActionState
 
 // ── An Item's Documents, from their rows on the Item page ───────────────────
 // `itemId` is the Item the list showed the Document under: a Document of
-// another Item is reported as not found.
+// another Item is reported as not found. That keeps a stale row from acting
+// on the wrong Item; it is not an access check (records are household-wide).
 
 function itemDocumentError(error: unknown): { error: string } {
   if (error instanceof RecordNotFoundError) return { error: `${error.message}.` };

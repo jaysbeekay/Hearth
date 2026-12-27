@@ -126,8 +126,8 @@ export function DocumentList({
                 </DocumentLink>
                 <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                   {/* #405 — the type is set here, outside the file link, so an
-                      "Add document" upload can be typed afterwards. A Warranty
-                      Document's type is fixed at upload (it drives the hero photo). */}
+                      "Add document" upload can be typed afterwards. A Warranty's
+                      or an Item's Document's type is fixed at upload (it drives the hero photo). */}
                   {kind !== "PRODUCT" && kind !== "ITEM" && (
                     <DocumentTypeSelect
                       kind={kind}
