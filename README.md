@@ -1491,6 +1491,9 @@ joins the `artifacts` job only after a signed proof run has reached
 TestFlight.
 See [`docs/deployment/ios-testflight.md`](./docs/deployment/ios-testflight.md)
 for the signing and App Store Connect secrets it needs.
+For everything else between here and a live App Store listing (enrolment,
+the app record, the listing, review and release), see
+[`docs/deployment/app-store.md`](./docs/deployment/app-store.md).
 
 ## License
 
