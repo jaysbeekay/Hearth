@@ -74,7 +74,9 @@ export async function searchDocumentsFts(
  * The same ranked search over the Documents of Items (#380), which have an
  * index of their own (item_document_search_fts) so that they aren't found
  * twice while their Warranty's or Inventory item's copy is still the one in
- * use. Search reads it once Items are switched on.
+ * use. Search reads it once Items are switched on. bm25 takes one weight
+ * per column, the unindexed itemId and docId included, so the filename's 3
+ * is the third.
  */
 export async function searchItemDocumentsFts(query: string, limit = DEFAULT_LIMIT): Promise<{ docId: string; itemId: string }[]> {
   const trimmed = query.trim();
@@ -82,7 +84,7 @@ export async function searchItemDocumentsFts(query: string, limit = DEFAULT_LIMI
   return prisma.$queryRawUnsafe<{ docId: string; itemId: string }[]>(
     `SELECT docId, itemId FROM item_document_search_fts
      WHERE item_document_search_fts MATCH ?
-     ORDER BY bm25(item_document_search_fts, 3.0, 1.0)
+     ORDER BY bm25(item_document_search_fts, 0, 0, 3.0, 1.0)
      LIMIT ?`,
     escapeFtsMatchQuery(trimmed),
     limit,

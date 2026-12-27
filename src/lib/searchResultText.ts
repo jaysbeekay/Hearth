@@ -1,4 +1,7 @@
-// Wording shared by every kind of Search result (GET /api/search).
+// Wording and limits shared by every kind of Search result (GET /api/search).
+
+/** The most results one group shows. */
+export const SEARCH_GROUP_LIMIT = 8;
 
 export function matchedViaFields(q: string, fields: (string | null | undefined)[]) {
   const needle = q.toLowerCase();

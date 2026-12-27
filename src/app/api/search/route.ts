@@ -9,7 +9,7 @@ import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS } from "@/lib/documents/kind
 import type { DocumentKind } from "@/lib/documents/documentQueries";
 import { searchDocumentsFts, searchItemDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
-import { matchedViaFields, missingSubtitle, olderLabel, ownerSubtitle, withArchived } from "@/lib/searchResultText";
+import { SEARCH_GROUP_LIMIT, matchedViaFields, missingSubtitle, olderLabel, ownerSubtitle, withArchived } from "@/lib/searchResultText";
 import { itemsAreCanonical } from "@/lib/items/canonical";
 import { itemDocumentSearchResults, itemSearchResults } from "@/lib/items/itemSearch";
 import {
@@ -47,7 +47,7 @@ export interface SearchResult {
   matchedInDocument?: boolean;
 }
 
-const LIMIT = 8;
+const LIMIT = SEARCH_GROUP_LIMIT;
 
 // #332/#362 — the nav said "Policies & contracts" / "Purchases &
 // warranties" for a while and now says "Contracts" / "Warranties" again.
@@ -78,6 +78,8 @@ export async function GET(request: NextRequest) {
   // (Missing key details only; left out under any other filter). Trips,
   // Property, Wealth and Document-name hits don't take part in filters:
   // they only appear for search text, and then unfiltered.
+  // Once Items are switched on (#380), Items take every filter the Warranties
+  // did, whether or not they have a Warranty (src/lib/items/itemSearch.ts).
   const filters = parseSearchFilters(request.nextUrl.searchParams);
   const filter = hasListFilters(filters);
   const vehicleFilterOnly = !filters.review && !filters.noDocument && !filters.important;

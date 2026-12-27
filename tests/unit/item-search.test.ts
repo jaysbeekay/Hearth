@@ -124,11 +124,32 @@ describe("once Items are switched on", () => {
     expect(Object.keys(await search("q=possum"))).toEqual(["Contracts", "Items", "Documents"]);
   });
 
-  it("'warranties' finds every Item with a Warranty and no other", async () => {
+  it("'warranties' and 'purchase' find every Item with a Warranty, and any Item that says the word", async () => {
     await switchOn();
     await createItemCommand(item({ description: "Fridge", hasWarranty: "true", warrantyEndDate: "2031-01-01" }), actorId);
     await createItemCommand(item({ description: "Chair" }), actorId);
+    await createItemCommand(item({ description: "Purchase folder" }), actorId);
     expect(titles((await search("q=warranties")).Items)).toEqual(["Fridge"]);
+    expect(titles((await search("q=purchase")).Items).sort()).toEqual(["Fridge", "Purchase folder"]);
+  });
+
+  it("matches the text read from a Document, and ranks a filename match above a text match", async () => {
+    await switchOn();
+    const fridge = await createItemCommand(item({ description: "Fridge" }), actorId);
+    const byText = await addItemDocumentCommand(fridge.id, { file: docx("scan-0001.docx") });
+    const byName = await addItemDocumentCommand(fridge.id, { file: docx("echidna-user-manual-and-installation-guide-second-edition.docx") });
+    await db.prisma.itemDocument.update({ where: { id: byText.id }, data: { extractedText: "echidna" } });
+
+    expect((await search("q=echidna")).Documents.map((h) => [h.id, h.matchedInDocument])).toEqual([
+      [byName.id, false],
+      [byText.id, true],
+    ]);
+  });
+
+  it("a Warranty is never overdue, so Overdue selects no Item", async () => {
+    await switchOn();
+    await createItemCommand(item({ description: "Lapsed", hasWarranty: "true", warrantyEndDate: "2020-01-01" }), actorId);
+    expect((await search("due=overdue")).Items).toBeUndefined();
   });
 
   it("applies the list filters to Items", async () => {

@@ -3,14 +3,13 @@ import { LIVE_ITEM_DOCUMENT } from "@/lib/documents/itemDocumentRows";
 import { sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
 import { ITEM_MISSING_SELECT, itemFilterWheres, itemMissingParts, itemRules, type ListFilters } from "@/lib/recordFilters";
-import { matchedViaFields, missingSubtitle, olderLabel, ownerSubtitle, withArchived } from "@/lib/searchResultText";
+import { SEARCH_GROUP_LIMIT as LIMIT, matchedViaFields, missingSubtitle, olderLabel, ownerSubtitle, withArchived } from "@/lib/searchResultText";
 
 // #380: what Search finds once Items are switched on, in place of the
 // Warranties and Inventory items left in the old tables. One group, "Items",
 // with every filter the Warranties took; the Inventory module doesn't gate
-// it, as Items are always on (ADR 0001).
-
-const LIMIT = 8;
+// it, as Items are always on (ADR 0001). So an Item that was an Inventory
+// item now takes part in every filter, where it only had Missing key details.
 
 /** The heading Search files an Item under. */
 export const ITEM_SEARCH_GROUP = "Items";
@@ -49,10 +48,13 @@ export async function itemSearchResults(input: ItemSearchInput): Promise<ItemRes
     where: {
       deletedAt: null,
       AND: [
-        ...(text
+        ...(textOk
           ? [
               {
                 OR: [
+                  // "warranties" finds every Item that has one, as well as
+                  // any Item that says the word.
+                  ...(warrantyAlias ? [{ warranty: { isNot: null } }] : []),
                   { description: contains },
                   { manufacturer: contains },
                   { model: contains },
@@ -64,8 +66,6 @@ export async function itemSearchResults(input: ItemSearchInput): Promise<ItemRes
               },
             ]
           : []),
-        // "warranties" finds every Item that has one.
-        ...(warrantyAlias ? [{ warranty: { isNot: null } }] : []),
         ...itemFilterWheres(filters),
       ],
     },
