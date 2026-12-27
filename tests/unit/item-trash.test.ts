@@ -3,16 +3,18 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { permanentlyDeleteItemDocumentAction } from "@/lib/actions/items";
 import { setAppSetting } from "@/lib/appSettings";
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
 import { addDocumentCommand } from "@/lib/commands/documents";
-import { createItemCommand, deleteItemCommand, purgeItem } from "@/lib/commands/items";
+import { createInventoryItemCommand } from "@/lib/commands/inventory";
+import { createItemCommand, deleteItemCommand, permanentlyDeleteItemCommand, purgeItem } from "@/lib/commands/items";
 import { RecordNotInTrashError } from "@/lib/commands/shared";
 import { createProductCommand, deleteProductCommand } from "@/lib/commands/products";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { getTrashEntries, purgeExpiredTrash, TRASH_RETENTION_DAYS } from "@/lib/trash";
+import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { itemSchema } from "@/lib/validation/item";
 import { productSchema } from "@/lib/validation/product";
 
@@ -119,6 +121,24 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.item.count()).toBe(0);
     expect(await db.prisma.itemDocument.count()).toBe(0);
     expect(await db.prisma.productDocument.count()).toBe(0);
+    expect(existsSync(originalFile)).toBe(false);
+  });
+
+  it("Delete permanently on an Item takes the original of a Document that came from an Inventory item", async () => {
+    await setModuleEnabled("INVENTORY", true);
+    const drill = await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Drill", category: "TOOL" }), actorId);
+    const original = await addDocumentCommand("INVENTORY_ITEM", drill.id, { file: pdf("manual.pdf") });
+    const originalFile = path.join(db.uploadsDir, "inventory-items", drill.id, original.storedName);
+    expect(existsSync(originalFile)).toBe(true);
+    await switchOn();
+    const link = await db.prisma.itemLegacyInventory.findUniqueOrThrow({ where: { inventoryItemId: drill.id } });
+    expect(await db.prisma.itemDocument.count({ where: { itemId: link.itemId } })).toBe(1);
+
+    await deleteItemCommand(link.itemId);
+    await permanentlyDeleteItemCommand(link.itemId);
+
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await db.prisma.inventoryItemDocument.count()).toBe(0);
     expect(existsSync(originalFile)).toBe(false);
   });
 
