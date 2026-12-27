@@ -15,6 +15,7 @@ import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { addItemDocumentAction } from "@/lib/actions/items";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
+import { DocumentList } from "@/components/DocumentList";
 import { Home, Pencil, Trash2 } from "lucide-react";
 import { confirmItemExtraction, deleteItem, restoreItem, reviewItemExtraction } from "@/lib/actions/items";
 import { AddEndDateCard } from "@/components/EndDateNote";
@@ -203,22 +204,11 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
         </Card>
       )}
 
-      <Card id="documents" className="scroll-mt-20">
-        <h2 className={sectionHeadingClass("mb-3")}>Documents</h2>
-        {documents.length === 0 ? (
-          <p className="text-sm text-muted">No documents uploaded yet.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {documents.map((doc) => (
-              <li key={doc.id} className="py-2">
-                <a className="underline" href={`/api/items/documents/${doc.id}`}>
-                  {doc.filename}
-                </a>
-                {doc.isImportant && <span className="ml-2 text-sm">★</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+      <Card id="documents" className="scroll-mt-20" data-focus-list>
+        <h2 className={sectionHeadingClass("mb-3")} data-focus-list-fallback>
+          Documents
+        </h2>
+        <DocumentList kind="ITEM" ownerId={id} ownerName={item.description} documents={documents} trashedLinks={view.trashedLinks} />
         {writable && (
           <div className="mt-4 border-t border-border pt-4">
             <ProductDocumentUploadForm action={addItemDocumentAction.bind(null, id)} />

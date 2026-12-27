@@ -111,6 +111,9 @@ describe("itemView", () => {
     expect(view?.documents.map((d) => d.filename)).toEqual(["scan.pdf", "new.jpg", "old.jpg"]);
     expect(view?.documents[0]).not.toHaveProperty("extractedText");
     expect(view?.photo?.id).toBe(newest.id);
+    // The version in Trash still links the chain for the list.
+    expect(view?.trashedLinks.map((l) => l.supersedesId)).toEqual([null]);
+    expect(view?.trashedLinks).toHaveLength(1);
   });
 
   it("scanned details wait for Confirm details, or for the field review while fields are pending", async () => {

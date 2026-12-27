@@ -29,7 +29,7 @@ export async function itemView(id: string, options: { userId?: string; context?:
   ]);
   if (!item) return null;
 
-  const [cards, scanned, property, createdBy] = await Promise.all([
+  const [cards, scanned, property, createdBy, trashedLinks] = await Promise.all([
     loaded ? reminderCards(loaded, context, options.userId) : [],
     item.extractionPending ? getPendingExtractionReview("ITEM", id) : [],
     // #1030 — a module that is off shows none of its records here.
@@ -38,6 +38,7 @@ export async function itemView(id: string, options: { userId?: string; context?:
       : null,
     // Item has no relation to whoever added it, only the id.
     prisma.user.findUnique({ where: { id: item.createdById }, select: { name: true } }),
+    prisma.itemDocument.findMany({ where: { itemId: id, deletedAt: { not: null } }, select: { id: true, supersedesId: true } }),
   ]);
 
   const { warranty, documents, updatedBy, ...rest } = item;
@@ -50,6 +51,8 @@ export async function itemView(id: string, options: { userId?: string; context?:
     warranty,
     /** Documents not in Trash, newest first. */
     documents,
+    /** Version links of its Documents in Trash, so a version in Trash doesn't split a Document in two. */
+    trashedLinks,
     /** The picture at the top of the page: the newest photo that is an image. */
     photo: documents.find((doc) => doc.kind === "PHOTO" && doc.mimeType.startsWith("image/")) ?? null,
     /** The Warranty's Due entries; none without a Warranty or once Archived. */

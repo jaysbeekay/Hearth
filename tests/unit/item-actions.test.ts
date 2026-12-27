@@ -3,11 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import {
-  addItemDocumentAction, confirmItemExtraction, createItem, deleteItem, permanentlyDeleteItem, restoreItem, reviewItemExtraction,
-  updateItem,
+  addItemDocumentAction, confirmItemExtraction, createItem, deleteItem, deleteItemDocumentAction, permanentlyDeleteItem, restoreItem,
+  restoreItemDocumentAction, reviewItemExtraction, setItemDocumentImportantAction, updateItem,
 } from "@/lib/actions/items";
 import { setAppSetting } from "@/lib/appSettings";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+import { listedDocumentHref } from "@/lib/documents/kinds";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 // Like the real redirect, it ends the action by throwing.
@@ -228,6 +229,61 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.itemDocument.count()).toBe(1);
   });
 
+  async function filed(itemId: string) {
+    const upload = new FormData();
+    upload.set("file", pdf("manual.pdf"));
+    expect(await addItemDocumentAction(itemId, null, upload)).toEqual({ success: "Document uploaded." });
+    return db.prisma.itemDocument.findFirstOrThrow({ where: { itemId } });
+  }
+  const stored = (id: string) => db.prisma.itemDocument.findUniqueOrThrow({ where: { id } });
+
+  it("a Document's row stars it, moves it to Trash and brings it back", async () => {
+    const item = await made();
+    const doc = await filed(item.id);
+
+    expect(await setItemDocumentImportantAction(doc.id, item.id, true)).toEqual({ success: "Marked as important." });
+    expect((await stored(doc.id)).isImportant).toBe(true);
+    expect(await setItemDocumentImportantAction(doc.id, item.id, false)).toEqual({ success: "Unmarked as important." });
+    expect((await stored(doc.id)).isImportant).toBe(false);
+
+    expect(await deleteItemDocumentAction(doc.id, item.id)).toEqual({ success: "Document deleted." });
+    expect((await stored(doc.id)).deletedAt).not.toBeNull();
+    // In Trash it can't be starred; Undo brings it back.
+    expect(await setItemDocumentImportantAction(doc.id, item.id, true)).toEqual({ error: "Document not found." });
+    expect(await restoreItemDocumentAction(doc.id)).toEqual({ success: "Restored." });
+    expect(await stored(doc.id)).toMatchObject({ deletedAt: null, isImportant: false });
+  });
+
+  it("a Document of another Item, an unknown id and a malformed id are not found, and nothing changes", async () => {
+    const item = await made();
+    const doc = await filed(item.id);
+    const other = await db.prisma.item.create({ data: { description: "Kettle", createdById: actorId } });
+    const notFound = { error: "Document not found." };
+
+    expect(await deleteItemDocumentAction(doc.id, other.id)).toEqual(notFound);
+    expect(await setItemDocumentImportantAction(doc.id, other.id, true)).toEqual(notFound);
+    for (const id of ["nope", "../etc"]) {
+      expect(await deleteItemDocumentAction(id, item.id)).toEqual(notFound);
+      expect(await restoreItemDocumentAction(id)).toEqual(notFound);
+      expect(await setItemDocumentImportantAction(id, item.id, true)).toEqual(notFound);
+    }
+    expect(await stored(doc.id)).toMatchObject({ deletedAt: null, isImportant: false });
+  });
+
+  it("a Document can't be restored while its Item is in Trash", async () => {
+    const item = await made();
+    const doc = await filed(item.id);
+    await deleteItemDocumentAction(doc.id, item.id);
+    await db.prisma.item.update({ where: { id: item.id }, data: { deletedAt: new Date() } });
+    expect(await restoreItemDocumentAction(doc.id)).toMatchObject({ error: expect.stringContaining("Restore") });
+    expect((await stored(doc.id)).deletedAt).not.toBeNull();
+  });
+
+  it("an Item's Document is served from the Item file route, any other from the Document route", () => {
+    expect(listedDocumentHref("ITEM", "d1")).toBe("/api/items/documents/d1");
+    expect(listedDocumentHref("PRODUCT", "d1")).toBe("/api/documents/d1");
+  });
+
   it("a read-only member and a signed-out visitor can't write", async () => {
     const item = await made();
     for (const user of [{ id: actorId, role: "READONLY" }, null]) {
@@ -240,6 +296,9 @@ describe("once Items are switched on", () => {
         () => deleteItem(item.id),
         () => restoreItem(item.id),
         () => permanentlyDeleteItem(item.id),
+        () => deleteItemDocumentAction("any", item.id),
+        () => restoreItemDocumentAction("any"),
+        () => setItemDocumentImportantAction("any", item.id, true),
       ];
       for (const write of refused) await expect(write()).rejects.toThrow(user ? "read-only" : "Not signed in");
     }
@@ -260,6 +319,13 @@ describe("before the switch-over", () => {
     expect(await deleteItem(staged.id)).toEqual(notYet);
     expect(await restoreItem(staged.id)).toEqual(notYet);
     expect(await permanentlyDeleteItem(staged.id)).toEqual(notYet);
+    const id = crypto.randomUUID();
+    const row = { id, itemId: staged.id, sourceKind: "ITEM", sourceDocumentId: id, filename: "a.pdf", storedName: id, mimeType: "application/pdf", size: 1 };
+    await db.prisma.itemDocument.create({ data: row });
+    expect(await deleteItemDocumentAction(id, staged.id)).toEqual(notYet);
+    expect(await restoreItemDocumentAction(id)).toEqual(notYet);
+    expect(await setItemDocumentImportantAction(id, staged.id, true)).toEqual(notYet);
+    expect(await db.prisma.itemDocument.findUniqueOrThrow({ where: { id } })).toMatchObject({ deletedAt: null, isImportant: false });
     expect(await db.prisma.item.findUniqueOrThrow({ where: { id: staged.id } })).toMatchObject({ description: "Staged" });
     expect(redirected.to).not.toHaveBeenCalled();
   });
