@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import type { ListedDocumentKind } from "@/lib/documents/kinds";
 
 // #398 follow-up — Search shows one result per Document, the way its
 // record's page does: the latest version, with older versions under it
@@ -24,7 +24,7 @@ function toSuccessors(rows: { id: string; supersedesId: string | null; deletedAt
 }
 
 /** The versions that replaced these ones, in Trash or not. */
-async function successorsOf(kind: OwnedDocumentKind, ids: string[]): Promise<Successor[]> {
+async function successorsOf(kind: ListedDocumentKind, ids: string[]): Promise<Successor[]> {
   const where = { supersedesId: { in: ids } };
   switch (kind) {
     case "CONTRACT":
@@ -43,6 +43,8 @@ async function successorsOf(kind: OwnedDocumentKind, ids: string[]): Promise<Suc
       return toSuccessors(await prisma.inventoryItemDocument.findMany({ where, select: SUCCESSOR_SELECT }));
     case "TRADE":
       return toSuccessors(await prisma.tradeDocument.findMany({ where, select: SUCCESSOR_SELECT }));
+    case "ITEM":
+      return toSuccessors(await prisma.itemDocument.findMany({ where, select: SUCCESSOR_SELECT }));
   }
 }
 
@@ -53,7 +55,7 @@ async function successorsOf(kind: OwnedDocumentKind, ids: string[]): Promise<Suc
  * past the last version. A chain that loops back (the app never writes
  * one) leaves each row as its own latest, as the record page lists it.
  */
-export async function latestVersionIds(kind: OwnedDocumentKind, ids: string[]): Promise<Map<string, string>> {
+export async function latestVersionIds(kind: ListedDocumentKind, ids: string[]): Promise<Map<string, string>> {
   const successor = new Map<string, Successor>();
   const seen = new Set(ids);
   let frontier = ids;
@@ -87,7 +89,7 @@ export async function latestVersionIds(kind: OwnedDocumentKind, ids: string[]): 
  * marked so the result can say so. The order is kept.
  */
 export async function collapseVersionHits<T extends { id: string }>(
-  kind: OwnedDocumentKind,
+  kind: ListedDocumentKind,
   rows: T[],
 ): Promise<(T & { olderVersion: boolean })[]> {
   if (rows.length === 0) return [];

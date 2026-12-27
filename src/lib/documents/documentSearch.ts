@@ -70,6 +70,25 @@ export async function searchDocumentsFts(
   return rows.map((r) => ({ kind: r.kind, docId: r.docId, ownerId: r.ownerId, filename: r.filename }));
 }
 
+/**
+ * The same ranked search over the Documents of Items (#380), which have an
+ * index of their own (item_document_search_fts) so that they aren't found
+ * twice while their Warranty's or Inventory item's copy is still the one in
+ * use. Search reads it once Items are switched on.
+ */
+export async function searchItemDocumentsFts(query: string, limit = DEFAULT_LIMIT): Promise<{ docId: string; itemId: string }[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  return prisma.$queryRawUnsafe<{ docId: string; itemId: string }[]>(
+    `SELECT docId, itemId FROM item_document_search_fts
+     WHERE item_document_search_fts MATCH ?
+     ORDER BY bm25(item_document_search_fts, 3.0, 1.0)
+     LIMIT ?`,
+    escapeFtsMatchQuery(trimmed),
+    limit,
+  );
+}
+
 /** Distinct ownerIds among this kind's hits — used to fold document-content
  * matches into a Contract/Product's own record-search `OR` clause. */
 export function hitOwnerIds(hits: DocumentSearchHit[], kind: DocumentKind): string[] {
@@ -87,7 +106,7 @@ export function hitDocIds(hits: DocumentSearchHit[], kind: DocumentKind): string
  * — needed because owner-liveness resolution (`id IN (...)`) doesn't
  * preserve MATCH ranking, and can drop hits entirely.
  */
-export function sortByHitRank<T extends { id: string }>(rows: T[], hits: DocumentSearchHit[]): T[] {
+export function sortByHitRank<T extends { id: string }>(rows: T[], hits: { docId: string }[]): T[] {
   const rank = new Map(hits.map((h, i) => [h.docId, i]));
   return [...rows].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
 }
