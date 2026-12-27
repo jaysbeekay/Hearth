@@ -19,6 +19,7 @@ import { DOCUMENT_KIND_MODULE, type OwnedDocumentKind } from "@/lib/documents/ki
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { itemsAreCanonical } from "@/lib/items/canonical";
 import { retireOrphanedStages } from "@/lib/items/syncLegacyItem";
+import { purgeItem } from "@/lib/commands/items";
 import type { ModuleKey } from "@/lib/modules/registry";
 
 // #287 — how long a soft-deleted record sits in Trash before it's purged for
@@ -98,6 +99,14 @@ export async function purgeExpiredTrash(): Promise<void> {
     if (legacyRetired && legacyKind(kind)) continue;
     await skipIfGone(() => purgeDocument(kind, id, options));
   }
+  // #380 — once Items are switched on, they and their Documents have the
+  // same 30 days: Documents first, as above.
+  if (legacyRetired) {
+    // Loaded here, as the job runner does: the extraction queue reaches this
+    // file through the scheduler, and the command imports the queue.
+    const { purgeItemDocument } = await import("@/lib/commands/itemDocuments");
+    for (const d of await prisma.itemDocument.findMany(expired(cutoff))) await skipIfGone(() => purgeItemDocument(d.id, options));
+  }
 
   const [contracts, products, vehicles, properties, trips, inventoryItems, homeItems, vehicleItems] =
     await Promise.all([
@@ -141,6 +150,14 @@ export async function purgeExpiredTrash(): Promise<void> {
       if (!(error instanceof PurgeFilesPendingError)) throw error;
     }
   }
+  for (const i of legacyRetired ? await prisma.item.findMany(expired(cutoff)) : []) {
+    // As for an Inventory item: files that couldn't be removed are swept later.
+    try {
+      await skipIfGone(() => purgeItem(i.id, options));
+    } catch (error) {
+      if (!(error instanceof PurgeFilesPendingError)) throw error;
+    }
+  }
   // #445 review: a retirement that failed above (or in an earlier run, or in
   // a manual purge) is retried here, since its legacy source is already gone.
   try { await retireOrphanedStages(); }
@@ -163,7 +180,10 @@ export interface TrashEntry {
     | "tenancy"
     | "propertyValuation"
     | "trade"
-    | "document";
+    | "document"
+    // #380 — an Item and an Item's Document, once Items are switched on.
+    | "item"
+    | "itemDocument";
   /** Set when domain is "document": which kind of Document it is. */
   documentKind?: OwnedDocumentKind;
   label: string;
@@ -177,9 +197,10 @@ const inTrash = { where: { deletedAt: { not: null } } } as const;
 // of a module that's turned off: they can't be restored or deleted until
 // it's back on (they're still purged when their 30 days run out). The
 // subtitle names the record it was attached to.
-async function trashedDocuments(): Promise<TrashEntry[]> {
+async function trashedDocuments(legacyRetired: boolean): Promise<TrashEntry[]> {
   const enabled = await getEnabledModuleKeys();
   const visible = (kind: OwnedDocumentKind) => {
+    if (legacyRetired && (kind === "PRODUCT" || kind === "INVENTORY_ITEM")) return false;
     const key = DOCUMENT_KIND_MODULE[kind];
     return key === null || enabled.has(key);
   };
@@ -226,6 +247,28 @@ async function trashedDocuments(): Promise<TrashEntry[]> {
       .then((rows) => rows.map((d) => entry("TRADE", d, d.trade.holding.ticker))),
   ]);
   return lists.flat().filter((entry) => visible(entry.documentKind!));
+}
+
+// #380 — once Items are switched on, what Trash holds for them: Items, and
+// Documents of Items (subtitled with their Item, in Trash or not).
+async function trashedItems(): Promise<TrashEntry[]> {
+  const [items, documents] = await Promise.all([
+    prisma.item.findMany({ ...inTrash, select: { id: true, description: true, manufacturer: true, deletedAt: true } }),
+    prisma.itemDocument.findMany({
+      ...inTrash,
+      select: { id: true, filename: true, deletedAt: true, item: { select: { description: true } } },
+    }),
+  ]);
+  return [
+    ...items.map((i) => ({ id: i.id, domain: "item" as const, label: i.description, subtitle: i.manufacturer, deletedAt: i.deletedAt! })),
+    ...documents.map((d) => ({
+      id: d.id,
+      domain: "itemDocument" as const,
+      label: d.filename,
+      subtitle: d.item.description,
+      deletedAt: d.deletedAt!,
+    })),
+  ];
 }
 
 function tradeTypeLabel(type: string): string {
@@ -338,16 +381,23 @@ async function trashedEntries(dateFormat?: string | null): Promise<TrashEntry[]>
 // purgeExpiredTrash() so nothing already past its window shows as "restorable".
 // `dateFormat` is the viewer's, for the dates some labels carry.
 export async function getTrashEntries(dateFormat?: string | null): Promise<TrashEntry[]> {
-  const [contracts, products, vehicles, properties, trips, inventoryItems, homeItems, vehicleItems, documents, recordEntries] =
+  // #380 — once Items are switched on, the Warranties and Inventory items
+  // left in the old tables (and their Documents) are no longer the
+  // household's records: their restore and delete are refused, so they
+  // aren't listed, and Items are.
+  const legacyRetired = await itemsAreCanonical();
+  const [contracts, products, vehicles, properties, trips, inventoryItems, homeItems, vehicleItems, documents, recordEntries, items] =
     await Promise.all([
       prisma.contract.findMany({
         ...inTrash,
         select: { id: true, title: true, provider: true, deletedAt: true },
       }),
-      prisma.product.findMany({
-        ...inTrash,
-        select: { id: true, description: true, manufacturer: true, deletedAt: true },
-      }),
+      legacyRetired
+        ? []
+        : prisma.product.findMany({
+            ...inTrash,
+            select: { id: true, description: true, manufacturer: true, deletedAt: true },
+          }),
       prisma.vehicle.findMany({
         ...inTrash,
         select: { id: true, label: true, make: true, model: true, deletedAt: true },
@@ -360,10 +410,12 @@ export async function getTrashEntries(dateFormat?: string | null): Promise<Trash
         ...inTrash,
         select: { id: true, title: true, destination: true, deletedAt: true },
       }),
-      prisma.inventoryItem.findMany({
-        ...inTrash,
-        select: { id: true, label: true, brand: true, deletedAt: true },
-      }),
+      legacyRetired
+        ? []
+        : prisma.inventoryItem.findMany({
+            ...inTrash,
+            select: { id: true, label: true, brand: true, deletedAt: true },
+          }),
       prisma.homeItem.findMany({
         ...inTrash,
         select: { id: true, title: true, property: { select: { label: true } }, deletedAt: true },
@@ -372,8 +424,9 @@ export async function getTrashEntries(dateFormat?: string | null): Promise<Trash
         ...inTrash,
         select: { id: true, title: true, vehicle: { select: { label: true } }, deletedAt: true },
       }),
-      trashedDocuments(),
+      trashedDocuments(legacyRetired),
       trashedEntries(dateFormat),
+      legacyRetired ? trashedItems() : [],
     ]);
 
   const entries: TrashEntry[] = [
@@ -435,6 +488,7 @@ export async function getTrashEntries(dateFormat?: string | null): Promise<Trash
     })),
     ...recordEntries,
     ...documents,
+    ...items,
   ];
 
   return entries.sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime());
