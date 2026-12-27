@@ -51,13 +51,25 @@ export function formToProductInput(formData: FormData) {
 // queue replays the same strings. A real boolean, so "false" can't read as true.
 const ticked = (value: unknown) => value === "on" || value === "true" || value === "1";
 
+/**
+ * Whether the submission carries an Item form's Warranty section (its hidden
+ * `warrantySection` field). An unticked box and a box that was never
+ * rendered both send nothing, so without this an edit from a form with no
+ * Warranty section would read as "remove the Warranty".
+ */
+export const hasWarrantySection = (formData: FormData) => formData.get("warrantySection") != null;
+
 /** An Item form (#380): a Warranty's fields, plus category, location and the Warranty switches. */
 export function formToItemInput(formData: FormData) {
+  const item = { ...formToProductInput(formData), category: formData.get("category"), location: formData.get("location") };
+  if (!hasWarrantySection(formData)) return item;
+  if (!ticked(formData.get("hasWarranty"))) {
+    // No Warranty: whatever is still typed in its fields goes with it.
+    return { ...item, hasWarranty: false, warrantyEndDate: "", reminderDaysBefore: "", warrantyRegistered: false, warrantyExtended: false };
+  }
   return {
-    ...formToProductInput(formData),
-    category: formData.get("category"),
-    location: formData.get("location"),
-    hasWarranty: ticked(formData.get("hasWarranty")),
+    ...item,
+    hasWarranty: true,
     warrantyRegistered: ticked(formData.get("warrantyRegistered")),
     warrantyExtended: ticked(formData.get("warrantyExtended")),
   };

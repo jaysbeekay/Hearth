@@ -11,7 +11,7 @@ import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { productReviewCorrectionsFromForm, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
 import { formDataToStringValues } from "@/lib/form-state";
-import { formToItemInput } from "@/lib/formMappers";
+import { formToItemInput, hasWarrantySection } from "@/lib/formMappers";
 import { ItemsNotCanonicalError } from "@/lib/items/canonical";
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
@@ -51,7 +51,7 @@ export async function addItemDocumentAction(itemId: string, state: ActionState, 
 const ITEM_FORM_FIELDS = [
   "description", "manufacturer", "model", "vendor", "serialNumber", "barcode", "purchaseDate", "warrantyEndDate", "price",
   "currency", "notes", "reminderDaysBefore", "propertyId", "category", "location", "hasWarranty", "warrantyRegistered",
-  "warrantyExtended",
+  "warrantyExtended", "warrantySection",
 ];
 
 async function requireItemUser() {
@@ -97,12 +97,12 @@ export async function updateItem(itemId: string, _prevState: ActionState, formDa
   const form = parseItemForm(formData);
   if (!form.data) return form.invalid;
 
+  // A form with no Warranty section leaves the Warranty as it is: the three
+  // switches the schema defaulted to false are not part of what it sent.
+  const { hasWarranty, warrantyRegistered, warrantyExtended, ...rest } = fullFormUpdate(itemBaseSchema, form.data, formData);
+  const patch = hasWarrantySection(formData) ? { ...rest, hasWarranty, warrantyRegistered, warrantyExtended } : rest;
   try {
-    await updateItemCommand(
-      itemId,
-      { ...fullFormUpdate(itemBaseSchema, form.data, formData), ...extractionFieldsFromForm(formData) },
-      user.id,
-    );
+    await updateItemCommand(itemId, { ...patch, ...extractionFieldsFromForm(formData) }, user.id);
     await saveExtractionReviewFieldsFromForm("ITEM", itemId, user.id, formData);
     await logExtractionConfirmedFromForm("ITEM", itemId, user.id, formData);
   } catch (error) {

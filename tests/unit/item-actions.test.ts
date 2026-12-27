@@ -1,7 +1,7 @@
 // #380 part C: the server actions behind the Item pages. They write through
 // the Item commands, so nothing is written before Items are switched on.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import {
   confirmItemExtraction, createItem, deleteItem, permanentlyDeleteItem, restoreItem, reviewItemExtraction, updateItem,
 } from "@/lib/actions/items";
@@ -25,7 +25,7 @@ function form(fields: Record<string, string>) {
 const FRIDGE = {
   description: "Fridge", manufacturer: "Coolco", model: "X1", vendor: "", serialNumber: "S-9", barcode: "", purchaseDate: "2026-01-02",
   warrantyEndDate: "2028-01-02", price: "1299", currency: "AUD", notes: "", reminderDaysBefore: "", category: "APPLIANCE",
-  location: "Kitchen", hasWarranty: "on",
+  location: "Kitchen", warrantySection: "1", hasWarranty: "on",
 };
 const theItem = () => db.prisma.item.findFirstOrThrow({ include: { warranty: true } });
 async function made(fields: Record<string, string> = FRIDGE) {
@@ -72,10 +72,29 @@ describe("once Items are switched on", () => {
     await expect(updateItem(item.id, null, form({ ...FRIDGE, model: "", location: "Garage" }))).rejects.toThrow(`REDIRECT /items/${item.id}`);
     expect(await theItem()).toMatchObject({ model: null, location: "Garage", updatedById: actorId });
 
-    const unticked = form({ ...FRIDGE, warrantyEndDate: "" });
+    // Unticked with its fields still filled in: the Warranty goes, with no complaint about the fields.
+    const unticked = form({ ...FRIDGE, reminderDaysBefore: "30, 7", warrantyRegistered: "on" });
     unticked.delete("hasWarranty");
     await expect(updateItem(item.id, null, unticked)).rejects.toThrow("REDIRECT");
     expect((await theItem()).warranty).toBeNull();
+  });
+
+  it("a form with no Warranty section leaves the Warranty as it is", async () => {
+    const item = await made({ ...FRIDGE, warrantyRegistered: "on" });
+    await expect(updateItem(item.id, null, form({ description: "Fridge freezer", currency: "AUD" }))).rejects.toThrow("REDIRECT");
+    const after = await theItem();
+    expect(after).toMatchObject({ description: "Fridge freezer", model: "X1" });
+    expect(after.warranty).toMatchObject({ registered: true });
+    expect(after.warranty?.endDate?.toISOString()).toBe("2028-01-02T00:00:00.000Z");
+  });
+
+  it("a link to a Property in Trash is refused with what was typed", async () => {
+    await setModuleEnabled("HOME", true);
+    const property = await db.prisma.property.create({ data: { label: "Beach house", createdById: actorId, deletedAt: new Date() } });
+    const state = await createItem(null, form({ ...FRIDGE, propertyId: property.id }));
+    expect(state?.error).toBeTruthy();
+    expect(state?.values).toMatchObject({ description: "Fridge" });
+    expect(await db.prisma.item.count()).toBe(0);
   });
 
   it("an edit to an Item in Trash, or one that doesn't exist, is refused with what was typed", async () => {
@@ -107,6 +126,13 @@ describe("once Items are switched on", () => {
     expect(item.extractionPending).toBe(true);
     expect(await confirmItemExtraction(item.id)).toEqual({ success: "Details confirmed." });
     expect(await theItem()).toMatchObject({ extractionPending: false, description: "Fridge" });
+
+    const second = await db.prisma.item.create({ data: { description: "Ovn", createdById: actorId, extractionPending: true } });
+    await db.prisma.extractionReviewField.create({
+      data: { ownerType: "ITEM", ownerId: second.id, itemId: second.id, fieldName: "description", value: "Ovn", source: "rules" },
+    });
+    expect(await reviewItemExtraction(second.id, null, form({ "reviewField:description": "Oven" }))).toEqual({ success: "Details confirmed." });
+    expect(await db.prisma.item.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ description: "Oven", extractionPending: false });
     expect(await reviewItemExtraction("nope", null, form({}))).toEqual({ error: "Item not found." });
   });
 
