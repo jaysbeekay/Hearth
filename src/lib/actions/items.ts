@@ -16,7 +16,9 @@ import { ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
 import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
-import { addItemDocumentCommand } from "@/lib/commands/itemDocuments";
+import {
+  addItemDocumentCommand, deleteItemDocumentCommand, restoreItemDocumentCommand, setItemDocumentImportantCommand,
+} from "@/lib/commands/itemDocuments";
 import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
 import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { describeUploadRejection, UploadRejectedError } from "@/lib/uploadValidation";
@@ -219,4 +221,47 @@ export async function permanentlyDeleteItem(itemId: string): Promise<ActionState
     return itemCommandError(error);
   }
   return { success: "Deleted permanently." };
+}
+
+// ── An Item's Documents, from their rows on the Item page ───────────────────
+// `itemId` is the Item the list showed the Document under: a Document of
+// another Item is reported as not found. That keeps a stale row from acting
+// on the wrong Item; it is not an access check (records are household-wide).
+
+function itemDocumentError(error: unknown): { error: string } {
+  if (error instanceof RecordNotFoundError) return { error: `${error.message}.` };
+  return itemCommandError(error);
+}
+
+/** Moves one of the Item's Documents to Trash. */
+export async function deleteItemDocumentAction(documentId: string, itemId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await deleteItemDocumentCommand(documentId, { itemId });
+  } catch (error) {
+    return itemDocumentError(error);
+  }
+  return { success: "Document deleted." };
+}
+
+/** Undo for the delete above. */
+export async function restoreItemDocumentAction(documentId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await restoreItemDocumentCommand(documentId);
+  } catch (error) {
+    return itemDocumentError(error);
+  }
+  return { success: "Restored." };
+}
+
+/** Stars or unstars one of the Item's Documents. */
+export async function setItemDocumentImportantAction(documentId: string, itemId: string, isImportant: boolean): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await setItemDocumentImportantCommand(documentId, isImportant === true, { itemId });
+  } catch (error) {
+    return itemDocumentError(error);
+  }
+  return { success: isImportant === true ? "Marked as important." : "Unmarked as important." };
 }

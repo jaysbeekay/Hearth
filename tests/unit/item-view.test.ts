@@ -8,6 +8,7 @@ import { createItemCommand, deleteItemCommand, snoozeItemWarrantyCommand, update
 import type { DueContext } from "@/lib/duePolicy";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { itemSchema } from "@/lib/validation/item";
+import { groupDocumentVersions } from "@/lib/documents/documentList";
 import { itemView } from "@/lib/views/itemView";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -111,6 +112,20 @@ describe("itemView", () => {
     expect(view?.documents.map((d) => d.filename)).toEqual(["scan.pdf", "new.jpg", "old.jpg"]);
     expect(view?.documents[0]).not.toHaveProperty("extractedText");
     expect(view?.photo?.id).toBe(newest.id);
+  });
+
+  it("a version in Trash still links its Document's versions, and only this Item's", async () => {
+    const { id } = await createItemCommand(input(), actorId);
+    const other = await createItemCommand(input({ description: "Kettle" }), actorId);
+    const v1 = await document(id, { filename: "v1.pdf", uploadedAt: day("2026-01-01") });
+    const v2 = await document(id, { filename: "v2.pdf", uploadedAt: day("2026-02-01"), supersedesId: v1.id, deletedAt: new Date() });
+    const v3 = await document(id, { filename: "v3.pdf", uploadedAt: day("2026-03-01"), supersedesId: v2.id });
+    await document(other.id, { filename: "theirs.pdf", deletedAt: new Date() });
+
+    const view = await itemView(id, { context });
+    expect(view?.trashedLinks).toEqual([{ id: v2.id, supersedesId: v1.id }]);
+    const groups = groupDocumentVersions(view?.documents ?? [], view?.trashedLinks);
+    expect(groups.map((g) => [g.latest.id, g.older.map((o) => o.id)])).toEqual([[v3.id, [v1.id]]]);
   });
 
   it("scanned details wait for Confirm details, or for the field review while fields are pending", async () => {

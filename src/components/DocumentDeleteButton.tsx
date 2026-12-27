@@ -2,7 +2,8 @@ import { Trash2 } from "lucide-react";
 import { deleteDocumentAction, restoreDocumentAction } from "@/lib/actions/documents";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { WriteOnly } from "@/components/CanWriteProvider";
-import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import { deleteItemDocumentAction, restoreItemDocumentAction } from "@/lib/actions/items";
+import type { ListedDocumentKind } from "@/lib/documents/kinds";
 import { menuItemClass } from "@/lib/ui";
 
 // #396 — the same delete for a Document of every kind: to Trash, with Undo,
@@ -13,7 +14,7 @@ export function DocumentDeleteButton({
   ownerId,
   filename,
 }: {
-  kind: OwnedDocumentKind;
+  kind: ListedDocumentKind;
   documentId: string;
   ownerId: string;
   filename: string;
@@ -23,17 +24,20 @@ export function DocumentDeleteButton({
     <WriteOnly>
       <ConfirmForm
         removesRow
-        action={deleteDocumentAction.bind(null, kind, documentId, ownerId)}
-        undo={{ action: restoreDocumentAction.bind(null, kind, documentId) }}
+        action={
+          kind === "ITEM" ? deleteItemDocumentAction.bind(null, documentId, ownerId) : deleteDocumentAction.bind(null, kind, documentId, ownerId)
+        }
+        undo={{
+          action: kind === "ITEM" ? restoreItemDocumentAction.bind(null, documentId) : restoreDocumentAction.bind(null, kind, documentId),
+        }}
         confirmText={`Delete ${filename}? You can restore it within 30 days from Household settings → Recently deleted.`}
         className={menuItemClass({ destructive: true })}
-        offline={{
-          entity: "document",
-          kind,
-          entityId: documentId,
-          parentId: ownerId,
-          label: `Delete ${filename}`,
-        }}
+        // An Item's Documents aren't queued offline yet (#380): nothing replays them.
+        offline={
+          kind === "ITEM"
+            ? undefined
+            : { entity: "document", kind, entityId: documentId, parentId: ownerId, label: `Delete ${filename}` }
+        }
       >
         <Trash2 size={16} aria-hidden />
         Delete
