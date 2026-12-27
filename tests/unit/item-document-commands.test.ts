@@ -10,6 +10,8 @@ import { DocumentNotInTrashError } from "@/lib/commands/documents";
 import { ParentInTrashError, RecordNotFoundError } from "@/lib/commands/shared";
 import { createItemCommand, deleteItemCommand, purgeItem, restoreItemCommand } from "@/lib/commands/items";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
+import { MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
+import { UploadRejectedError } from "@/lib/uploadValidation";
 import { itemSchema } from "@/lib/validation/item";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -96,9 +98,15 @@ describe("addItemDocumentCommand", () => {
     expect(await exists(path.join(db.uploadsDir, "items", itemId))).toBe(false);
   });
 
-  it("refuses an empty file", async () => {
-    await expect(addItemDocumentCommand(itemId, { file: new File([], "empty.pdf", { type: "application/pdf" }) })).rejects.toThrow();
+  it("refuses an empty file, an oversized one, and one whose bytes aren't what it claims", async () => {
+    const empty = new File([], "empty.pdf", { type: "application/pdf" });
+    const huge = new File([Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(MAX_UPLOAD_BYTES)])], "huge.pdf", { type: "application/pdf" });
+    const script = new File(["<script>alert(1)</script>"], "receipt.pdf", { type: "application/pdf" });
+    for (const file of [empty, huge, script]) {
+      await expect(addItemDocumentCommand(itemId, { file })).rejects.toThrow(UploadRejectedError);
+    }
     expect(await db.prisma.itemDocument.count()).toBe(0);
+    expect(await readdir(path.join(db.uploadsDir, "items", itemId))).toEqual([]);
   });
 
   it("removes the saved file when the row can't be created", async () => {
