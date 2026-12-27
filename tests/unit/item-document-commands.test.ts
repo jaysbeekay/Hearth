@@ -7,12 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { setAppSetting } from "@/lib/appSettings";
 import { DocumentNotInTrashError } from "@/lib/commands/documents";
-import { ParentInTrashError, RecordNotFoundError } from "@/lib/commands/shared";
+import { ParentInTrashError, RecordNotFoundError, StaleEditError } from "@/lib/commands/shared";
 import { createItemCommand, deleteItemCommand, purgeItem, restoreItemCommand } from "@/lib/commands/items";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
 import { MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import { UploadRejectedError } from "@/lib/uploadValidation";
 import { itemSchema } from "@/lib/validation/item";
+import { Prisma } from "@/generated/prisma/client";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/lib/documents/textExtraction", async (importOriginal) => {
@@ -203,6 +204,32 @@ describe("supersedeItemDocumentCommand", () => {
     // The link to the first is taken by the version in Trash, so the new one follows that.
     const third = await supersedeItemDocumentCommand(first.id, { file: pdf("v3.pdf") });
     expect(third).toMatchObject({ supersedesId: second.id, category: "RECEIPT", kind: "OTHER" });
+    // Purging the version in Trash joins the history back up.
+    await purgeItemDocument(second.id);
+    expect((await row(third.id)).supersedesId).toBe(first.id);
+  });
+
+  it("refuses the second of two new versions filed at once, and leaves no file", async () => {
+    const first = await addItemDocumentCommand(itemId, { file: pdf("v1.pdf") });
+    const results = await Promise.allSettled([
+      supersedeItemDocumentCommand(first.id, { file: pdf("v2a.pdf") }),
+      supersedeItemDocumentCommand(first.id, { file: pdf("v2b.pdf") }),
+    ]);
+    const rows = await db.prisma.itemDocument.findMany({ orderBy: { uploadedAt: "asc" } });
+    // Either both landed one after the other, or the loser was refused as changed elsewhere.
+    for (const result of results) if (result.status === "rejected") expect(result.reason).toBeInstanceOf(StaleEditError);
+    expect(rows).toHaveLength(1 + results.filter((result) => result.status === "fulfilled").length);
+    expect(new Set(rows.map((r) => r.supersedesId)).size).toBe(rows.length);
+    expect(await readdir(path.join(db.uploadsDir, "items", itemId))).toHaveLength(rows.length);
+  });
+
+  it("reports a head taken by another new version as changed elsewhere", async () => {
+    const first = await addItemDocumentCommand(itemId, { file: pdf("v1.pdf") });
+    const taken = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
+    const spy = vi.spyOn(db.prisma, "$transaction").mockRejectedValueOnce(taken);
+    await expect(supersedeItemDocumentCommand(first.id, { file: pdf("v2.pdf") })).rejects.toThrow(StaleEditError);
+    spy.mockRestore();
+    expect(await readdir(path.join(db.uploadsDir, "items", itemId))).toHaveLength(1);
   });
 
   it("refuses a Document of another Item, and one that doesn't exist", async () => {
@@ -282,7 +309,7 @@ describe("Trash", () => {
     expect(await exists(legacyFile)).toBe(false);
   });
 
-  it("an Inventory item's original goes too, and a failure there is logged without undoing the delete", async () => {
+  it("an Inventory item's original goes too, and if it can't be deleted nothing is", async () => {
     const inventory = await db.prisma.inventoryItem.create({ data: { label: "Sofa", category: "FURNITURE", createdById: actorId } });
     const originals = await Promise.all(["a.jpg", "b.jpg"].map((name) =>
       db.prisma.inventoryItemDocument.create({
@@ -300,13 +327,17 @@ describe("Trash", () => {
     await purgeItemDocument(mirrors[0].id);
     expect(await db.prisma.inventoryItemDocument.findMany({ select: { id: true } })).toEqual([{ id: originals[1].id }]);
 
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const broken = vi.spyOn(db.prisma.inventoryItemDocument, "delete").mockRejectedValueOnce(new Error("database is locked"));
-    await purgeItemDocument(mirrors[1].id);
-    broken.mockRestore();
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("couldn't be removed"), "INVENTORY_ITEM", originals[1].id, expect.any(Error));
-    errors.mockRestore();
-    expect(await findItemDocument(mirrors[1].id)).toBeNull();
+    // The original can't be deleted: the Item's copy stays too, so the delete can be tried again.
+    await db.prisma.$executeRawUnsafe(
+      `CREATE TRIGGER block_original BEFORE DELETE ON "inventory_item_documents" BEGIN SELECT RAISE(ABORT, 'blocked'); END`,
+    );
+    try {
+      await expect(purgeItemDocument(mirrors[1].id)).rejects.toThrow();
+    } finally {
+      await db.prisma.$executeRawUnsafe(`DROP TRIGGER block_original`);
+    }
+    expect(await findItemDocument(mirrors[1].id)).not.toBeNull();
+    expect(await db.prisma.inventoryItemDocument.count()).toBe(1);
   });
 
   it("Trash retention's cutoff spares a Document deleted after it", async () => {

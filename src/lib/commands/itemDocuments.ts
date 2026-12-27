@@ -6,6 +6,7 @@ import {
   requireLive,
   assertParentRestored,
   RecordNotFoundError,
+  StaleEditError,
   inTrashWhere,
   type PurgeOptions,
 } from "@/lib/commands/shared";
@@ -13,7 +14,7 @@ import { DocumentNotInTrashError } from "@/lib/commands/documents";
 import { queueDocumentExtraction } from "@/lib/documents/queueExtraction";
 import { assertItemsCanonical } from "@/lib/items/canonical";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 
 // The Item Document command (#380, ADR 0003). Once Items are switched on
 // (items.canonical), every write to an Item's Document goes through here, as
@@ -96,10 +97,16 @@ function wantsExtraction(input: AddItemDocumentInput) {
   return input.extractedText == null && input.kind === ProductDocumentKind.INVOICE;
 }
 
+// The Document a new version is filed on, re-read with the write.
+interface VersionOf {
+  documentId: string;
+  scope: ItemDocumentScope;
+}
+
 async function insertItemDocument(
   itemId: string,
-  input: AddItemDocumentInput,
-  supersedesId: string | null,
+  given: AddItemDocumentInput,
+  versionOf: VersionOf | null,
 ): Promise<ItemDocumentRecord> {
   // Checked again with the write below; this one only saves writing a file
   // that would be refused.
@@ -107,15 +114,19 @@ async function insertItemDocument(
 
   // Throws UploadRejectedError for an empty, oversized or mislabelled file.
   const store = itemDocumentStore();
-  const { storedName, size, sha256, mimeType } = await store.save(itemId, input.file);
+  const { storedName, size, sha256, mimeType } = await store.save(itemId, given.file);
   const id = randomUUID();
   let doc: ItemDocumentRecord;
+  let queue: boolean;
   try {
-    // The Item check and the row in one transaction, so the Item can't go to
-    // Trash in between.
-    doc = await prisma.$transaction(async (tx) => {
+    // The Item check, the version it replaces and the row in one
+    // transaction, so neither can go to Trash, and no other version can take
+    // the head's place, in between.
+    ({ doc, queue } = await prisma.$transaction(async (tx) => {
       await requireLiveItem(itemId, tx, "Item");
-      return tx.itemDocument.create({
+      const chain = versionOf && (await versionChainEnd(versionOf, itemId, tx));
+      const input = chain ? withCarriedOver(given, chain.newestLive) : given;
+      const created = await tx.itemDocument.create({
         data: {
           id,
           itemId,
@@ -128,19 +139,22 @@ async function insertItemDocument(
           sha256,
           kind: input.kind ?? ProductDocumentKind.OTHER,
           category: input.category ?? null,
-          supersedesId,
+          supersedesId: chain?.head.id ?? null,
           extractedText: input.extractedText ?? null,
           extractionStatus: wantsExtraction(input) ? "PENDING" : "COMPLETED",
         },
         select: ROW_SELECT,
       });
-    });
+      return { doc: created, queue: wantsExtraction(input) };
+    }));
   } catch (error) {
     // Keep file and row paired: no row, so no file either.
     await store.remove(itemId, storedName);
+    // Another new version took the head's place first (supersedesId is unique).
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new StaleEditError();
     throw error;
   }
-  if (wantsExtraction(input)) await queueItemExtraction(doc);
+  if (queue) await queueItemExtraction(doc);
   revalidate(itemId);
   return doc;
 }
@@ -170,14 +184,17 @@ export async function addItemDocumentCommand(itemId: string, input: AddItemDocum
   return insertItemDocument(itemId, input, null);
 }
 
-// The chain `doc` is in, from `doc` to its newest version: `head` is the one
-// nothing supersedes, `newestLive` the newest that isn't in Trash.
-async function chainEnd(doc: ItemDocumentRecord) {
-  let head = doc;
-  let newestLive = doc;
-  const seen = new Set([doc.id]);
+// The chain the Document is in, from it to its newest version: `head` is the
+// one nothing supersedes, `newestLive` the newest that isn't in Trash. A
+// Document in Trash, or of another Item, is not found.
+async function versionChainEnd({ documentId, scope }: VersionOf, itemId: string, db: Db) {
+  const target = requireLive(await requireItemDocument(documentId, scope, db), "Document");
+  if (target.itemId !== itemId) throw new RecordNotFoundError("Document");
+  let head = target;
+  let newestLive = target;
+  const seen = new Set([target.id]);
   for (;;) {
-    const next = await prisma.itemDocument.findUnique({ where: { supersedesId: head.id }, select: ROW_SELECT });
+    const next = await db.itemDocument.findUnique({ where: { supersedesId: head.id }, select: ROW_SELECT });
     if (!next || seen.has(next.id)) return { head, newestLive };
     seen.add(next.id);
     head = next;
@@ -185,13 +202,20 @@ async function chainEnd(doc: ItemDocumentRecord) {
   }
 }
 
+// The Document type and kind carry over unless new ones are given.
+function withCarriedOver(input: AddItemDocumentInput, from: ItemDocumentRecord): AddItemDocumentInput {
+  return { ...input, category: input.category !== undefined ? input.category : from.category, kind: input.kind ?? from.kind };
+}
+
 /**
  * Adds a newer version of an existing Document, on the same Item. A
  * Document in Trash is not found. The new one supersedes the chain's current
  * head, which may not be `documentId` itself if that was already replaced
- * (supersedesId is unique), and may be a version in Trash. The Document type
+ * (supersedesId is unique), and may be a version in Trash: when that one is
+ * purged, the new version is linked to the one before it. The Document type
  * and kind carry over from the newest version that isn't in Trash, unless
- * new ones are given.
+ * new ones are given. Two new versions filed at once: the second is refused
+ * as changed elsewhere.
  */
 export async function supersedeItemDocumentCommand(
   documentId: string,
@@ -199,17 +223,9 @@ export async function supersedeItemDocumentCommand(
   scope: ItemDocumentScope = {},
 ): Promise<ItemDocumentRecord> {
   await assertItemsCanonical();
+  // Read here for the Item to save the file under; read again with the write.
   const target = requireLive(await requireItemDocument(documentId, scope), "Document");
-  const { head, newestLive } = await chainEnd(target);
-  return insertItemDocument(
-    target.itemId,
-    {
-      ...input,
-      category: input.category !== undefined ? input.category : newestLive.category,
-      kind: input.kind ?? newestLive.kind,
-    },
-    head.id,
-  );
+  return insertItemDocument(target.itemId, input, { documentId, scope });
 }
 
 /**
@@ -276,39 +292,45 @@ export async function setItemDocumentCategoryCommand(id: string, category: strin
 // reconciliation.
 export async function purgeItemDocument(id: string, options: PurgeOptions = {}) {
   await assertItemsCanonical();
-  const doc = await requireItemDocument(id);
-  const source = await prisma.itemDocument.findUnique({ where: { id }, select: { sourceKind: true, sourceDocumentId: true } });
-  const { count } = await prisma.itemDocument.deleteMany({ where: { id, ...inTrashWhere(options) } });
-  if (count === 0) {
-    await requireItemDocument(id);
-    throw new DocumentNotInTrashError();
-  }
+  const { doc, original } = await prisma.$transaction(async (tx) => {
+    const found = await tx.itemDocument.findUnique({
+      where: { id },
+      select: { ...ROW_SELECT, sourceKind: true, sourceDocumentId: true, supersededBy: { select: { id: true } } },
+    });
+    if (!found) throw new RecordNotFoundError("Document");
+    const { count } = await tx.itemDocument.deleteMany({ where: { id, ...inTrashWhere(options) } });
+    if (count === 0) throw new DocumentNotInTrashError();
+    // A newer version filed on this one follows the one before it, so the
+    // history isn't cut in two (the delete has just freed that link).
+    if (found.supersededBy && found.supersedesId) {
+      await tx.itemDocument.update({ where: { id: found.supersededBy.id }, data: { supersedesId: found.supersedesId } });
+    }
+    return { doc: found, original: await deleteLegacyOriginal(found.sourceKind, found.sourceDocumentId, tx) };
+  });
   await itemDocumentStore().remove(doc.itemId, doc.storedName);
-  if (source) await removeLegacyOriginal(source.sourceKind, source.sourceDocumentId);
+  if (original) await documentStoreFor(original.kind).remove(original.ownerId, original.storedName);
   return { itemId: doc.itemId };
 }
 
 // A Document that came from a Warranty or an Inventory item still has its
 // original row and file, which nothing writes any more. A permanent delete
-// takes those too, so the Document isn't left on disk or in Search. Best
-// effort: the Item's copy is already gone, and a failure is logged for the
-// admin rather than undoing the delete.
-async function removeLegacyOriginal(sourceKind: string, sourceDocumentId: string) {
-  try {
-    if (sourceKind === "PRODUCT") {
-      const original = await prisma.productDocument.findUnique({ where: { id: sourceDocumentId } });
-      if (!original) return;
-      await prisma.productDocument.delete({ where: { id: sourceDocumentId } });
-      await documentStoreFor("PRODUCT").remove(original.productId, original.storedName);
-    } else if (sourceKind === "INVENTORY_ITEM") {
-      const original = await prisma.inventoryItemDocument.findUnique({ where: { id: sourceDocumentId } });
-      if (!original) return;
-      await prisma.inventoryItemDocument.delete({ where: { id: sourceDocumentId } });
-      await documentStoreFor("INVENTORY_ITEM").remove(original.inventoryItemId, original.storedName);
-    }
-  } catch (error) {
-    console.error("[items] item document deleted, but its original %s document %s couldn't be removed", sourceKind, sourceDocumentId, error);
+// takes the row in the same transaction, so the Document can't stay behind
+// in the old table (or in Search) once the Item's copy is gone. Returns the
+// file to remove afterwards.
+async function deleteLegacyOriginal(sourceKind: string, sourceDocumentId: string, tx: Db) {
+  if (sourceKind === "PRODUCT") {
+    const original = await tx.productDocument.findUnique({ where: { id: sourceDocumentId } });
+    if (!original) return null;
+    await tx.productDocument.delete({ where: { id: sourceDocumentId } });
+    return { kind: "PRODUCT" as const, ownerId: original.productId, storedName: original.storedName };
   }
+  if (sourceKind === "INVENTORY_ITEM") {
+    const original = await tx.inventoryItemDocument.findUnique({ where: { id: sourceDocumentId } });
+    if (!original) return null;
+    await tx.inventoryItemDocument.delete({ where: { id: sourceDocumentId } });
+    return { kind: "INVENTORY_ITEM" as const, ownerId: original.inventoryItemId, storedName: original.storedName };
+  }
+  return null;
 }
 
 // ── Extraction results ─────────────────────────────────────────────────────
