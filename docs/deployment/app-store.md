@@ -4,6 +4,10 @@ Every step from the repository as it stands to a live App Store listing, in the
 order to do them. It covers the first release in full, then what changes for
 later updates.
 
+This guide is for Apple's App Store only. Google Play has its own forms and
+is not covered here. Section 25 lists which parts of the store checklist in
+#842 this guide answers and which are left.
+
 Three other documents hold the detail for their own part. This guide says when
 to use each, and doesn't repeat their commands:
 
@@ -43,6 +47,7 @@ source. If a screen doesn't match, trust the linked page.
 22. [Later updates](#22-later-updates)
 23. [Yearly upkeep](#23-yearly-upkeep)
 24. [Final checklist](#24-final-checklist)
+25. [How this maps to issue 842](#25-how-this-maps-to-issue-842)
 
 ## 1. Where things stand
 
@@ -824,3 +829,28 @@ Submission
 - [ ] Release build selected, version numbers match
 - [ ] In-app purchase added to the same submission
 - [ ] Submitted, and the outcome recorded on #842
+
+## 25. How this maps to issue 842
+
+#842 lists what both stores need before the first submission. This guide
+answers its Apple side. Each item still has to be done by the owner in the
+store account, so #842 stays open until then.
+
+| #842 item | Where |
+| --- | --- |
+| Reviewers can get in: a demo server, with its address and a login in the review notes | Sections 12 and 17 |
+| The notes explain both modes, where the purchase is and how to restore it | Section 17, draft notes |
+| Listing text says standalone mode is a paid unlock | Section 13.1, Description |
+| Screenshots show the app in use, not the connect or sign-in screen | Section 13.3 |
+| Age rating answered | Section 15 |
+| Support address works | Sections 2 and 13.1 |
+| Apple: notes list what makes this more than a website (4.2) | Section 17, draft notes and the guideline table |
+| Apple: privacy answers include purchase history | Section 14 |
+| Apple: encryption question answered | Section 8.2. The answer itself is the owner's decision |
+| Google: Data safety form, including the data deletion questions | Not covered. This guide is Apple-only. It needs a Google Play guide of its own |
+| Google: privacy policy address entered | Not covered, for the same reason. The address to use is the one in section 8.5 |
+
+For the items shared by both stores, the content prepared here (demo login,
+review notes, listing text, screenshots' subject matter, support address) can
+be reused on Google Play, but the Play Console's fields, sizes and questions
+differ and are not described in this guide.
