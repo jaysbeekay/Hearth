@@ -17,7 +17,8 @@ import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
 import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
 import {
-  addItemDocumentCommand, deleteItemDocumentCommand, restoreItemDocumentCommand, setItemDocumentImportantCommand,
+  addItemDocumentCommand, deleteItemDocumentCommand, permanentlyDeleteItemDocumentCommand, restoreItemDocumentCommand,
+  setItemDocumentImportantCommand,
 } from "@/lib/commands/itemDocuments";
 import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
 import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
@@ -253,6 +254,17 @@ export async function restoreItemDocumentAction(documentId: string): Promise<Act
     return itemDocumentError(error);
   }
   return { success: "Restored." };
+}
+
+/** From Recently deleted: removes the Document and its file for good. */
+export async function permanentlyDeleteItemDocumentAction(documentId: string): Promise<ActionState> {
+  await requireItemUser();
+  try {
+    await permanentlyDeleteItemDocumentCommand(documentId);
+  } catch (error) {
+    return itemDocumentError(error);
+  }
+  return { success: "Deleted permanently." };
 }
 
 /** Stars or unstars one of the Item's Documents. */
