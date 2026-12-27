@@ -7,8 +7,11 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { TRADE_TYPE_LABELS } from "@/lib/validation/wealth";
 import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS } from "@/lib/documents/kinds";
 import type { DocumentKind } from "@/lib/documents/documentQueries";
-import { searchDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
+import { searchDocumentsFts, searchItemDocumentsFts, hitOwnerIds, hitDocIds, sortByHitRank } from "@/lib/documents/documentSearch";
 import { collapseVersionHits } from "@/lib/documents/searchVersions";
+import { SEARCH_GROUP_LIMIT, matchedViaFields, missingSubtitle, olderLabel, ownerSubtitle, withArchived } from "@/lib/searchResultText";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemDocumentSearchResults, itemSearchResults } from "@/lib/items/itemSearch";
 import {
   bothMatch,
   contractFilterWheres,
@@ -44,37 +47,7 @@ export interface SearchResult {
   matchedInDocument?: boolean;
 }
 
-const LIMIT = 8;
-
-function matchedViaFields(q: string, fields: (string | null | undefined)[]) {
-  const needle = q.toLowerCase();
-  return fields.some((f) => f?.toLowerCase().includes(needle));
-}
-
-// #398 — a Document hit names the record it's attached to, its date, then
-// that record's parent ("Logbook service · 12 Mar 2024 · Corolla").
-function ownerSubtitle(...parts: (string | null | undefined)[]): string {
-  return parts.filter(Boolean).join(" · ");
-}
-
-// A Document whose latest version isn't among the hits, only an older one
-// (an earlier policy's wording): it's shown, and says which it is. Rarely,
-// the latest also matched but ranked below the 60 hits asked for; the label
-// is still true.
-function olderLabel(hit: { olderVersion: boolean }): string | null {
-  return hit.olderVersion ? "Older version" : null;
-}
-
-// #395 — under Missing key details each row says which part is missing
-// ("No end date"), from the same rule that selected it.
-function missingSubtitle(parts: string[]): string | undefined {
-  return parts.length > 0 ? parts.join(" · ") : undefined;
-}
-
-// #355 — an Archived Vehicle or Property is still found, marked as such.
-function withArchived(subtitle: string | undefined, archivedAt: Date | null): string | undefined {
-  return archivedAt ? [subtitle, "Archived"].filter(Boolean).join(" · ") : subtitle;
-}
+const LIMIT = SEARCH_GROUP_LIMIT;
 
 // #332/#362 — the nav said "Policies & contracts" / "Purchases &
 // warranties" for a while and now says "Contracts" / "Warranties" again.
@@ -105,6 +78,8 @@ export async function GET(request: NextRequest) {
   // (Missing key details only; left out under any other filter). Trips,
   // Property, Wealth and Document-name hits don't take part in filters:
   // they only appear for search text, and then unfiltered.
+  // Once Items are switched on (#380), Items take every filter the Warranties
+  // did, whether or not they have a Warranty (src/lib/items/itemSearch.ts).
   const filters = parseSearchFilters(request.nextUrl.searchParams);
   const filter = hasListFilters(filters);
   const vehicleFilterOnly = !filters.review && !filters.noDocument && !filters.important;
@@ -131,7 +106,9 @@ export async function GET(request: NextRequest) {
   const vehicleMatches = bothMatch(dueMatches("vehicle"), missingDetails && vehicleRules.missingDetails.matches);
   const inventoryMatches = missingDetails ? inventoryRules.missingDetails.matches : null;
 
-  const enabledModules = await getEnabledModuleKeys();
+  // #380: once Items are switched on they are what Search finds, in place
+  // of the Warranties and Inventory items left in the old tables.
+  const [enabledModules, items] = await Promise.all([getEnabledModuleKeys(), itemsAreCanonical()]);
   const contains = { contains: q };
   const qNormalized = q.toLowerCase();
   const isContractAlias = textOk && CONTRACT_ALIASES.has(qNormalized);
@@ -152,6 +129,7 @@ export async function GET(request: NextRequest) {
   const searchKinds: DocumentKind[] = [
     "INBOX",
     ...OWNED_DOCUMENT_KINDS.filter((kind) => {
+      if (items && (kind === "PRODUCT" || kind === "INVENTORY_ITEM")) return false;
       const moduleKey = DOCUMENT_KIND_MODULE[kind];
       if (moduleKey !== null && !enabledModules.has(moduleKey)) return false;
       if (kind === "VEHICLE_ITEM") return vehicleFilterOnly;
@@ -162,6 +140,7 @@ export async function GET(request: NextRequest) {
   const [ftsHits, { dateFormat }] = textOk
     ? await Promise.all([searchDocumentsFts(q, { limit: 60, kinds: searchKinds }), getUserPreferences()])
     : [[], { dateFormat: null }];
+  const itemDocHits = items && textOk ? await searchItemDocumentsFts(q) : [];
   const day = (d: Date | null | undefined) => (d ? formatDate(d, dateFormat) : null);
 
   queries.push(
@@ -217,7 +196,13 @@ export async function GET(request: NextRequest) {
       ),
   );
 
-  queries.push(
+  // Items take the Warranties' place in the order of the groups.
+  if (items) {
+    queries.push(
+      itemSearchResults({ q, textOk, warrantyAlias: isProductAlias, filters, dueMatches: dueMatches("warranty"), documentHits: itemDocHits }),
+    );
+  }
+  if (!items) queries.push(
     prisma.product
       .findMany({
         where: {
@@ -297,6 +282,10 @@ export async function GET(request: NextRequest) {
           ),
       );
     }
+
+    // An Item's Documents have their own index, so they rank among
+    // themselves and follow the other kinds' Documents.
+    queries.push(itemDocumentSearchResults(q, itemDocHits));
 
     const productDocIds = hitDocIds(ftsHits, "PRODUCT");
     if (productDocIds.length > 0) {
@@ -591,7 +580,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  if (enabledModules.has("INVENTORY") && (textOk || filter) && inventoryFilterOk) {
+  if (!items && enabledModules.has("INVENTORY") && (textOk || filter) && inventoryFilterOk) {
     queries.push(
       prisma.inventoryItem
         .findMany({

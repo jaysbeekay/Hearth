@@ -460,6 +460,11 @@ export const itemRules = {
     matches: (row) => itemMissingParts(row).length > 0,
   } satisfies RecordRule<Prisma.ItemWhereInput, ItemRuleRow>,
 
+  review: {
+    where: { ...LIVE_ITEM, extractionPending: true },
+    matches: (row) => row.deletedAt == null && row.archivedAt == null && row.extractionPending,
+  } satisfies RecordRule<Prisma.ItemWhereInput, Pick<ItemRuleRow, "deletedAt" | "archivedAt"> & { extractionPending: boolean }>,
+
   noDocument: {
     where: { ...LIVE_ITEM, documents: { none: { deletedAt: null } } },
     matches: (row) => row.deletedAt == null && row.archivedAt == null && row.documents.length === 0,
@@ -475,6 +480,7 @@ export const itemRules = {
 export function itemFilterWheres(filters: ListFilters): Prisma.ItemWhereInput[] {
   const wheres: Prisma.ItemWhereInput[] = [];
   if (filters.missingDetails) wheres.push(itemRules.missingDetails.where);
+  if (filters.review) wheres.push(itemRules.review.where);
   if (filters.noDocument) wheres.push(itemRules.noDocument.where);
   if (filters.important) wheres.push(itemRules.important.where);
   return wheres;
