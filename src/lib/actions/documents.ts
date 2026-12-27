@@ -12,7 +12,7 @@ import {
 } from "@/lib/commands/documents";
 import { documentCommandError as commandError } from "@/lib/documents/commandErrors";
 import { isOwnedDocumentKind, type OwnedDocumentKind } from "@/lib/documents/kinds";
-import { parseDocumentCategory, type DocumentCategory } from "@/lib/documents/categories";
+import { productKindFromCategory, parseDocumentCategory } from "@/lib/documents/categories";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 
 // The Document actions for every kind (#396), replacing the per-owner
@@ -36,22 +36,6 @@ function requireKind(kind: unknown): OwnedDocumentKind {
 }
 
 
-// #350 — the upload form offers one "Document type" select; a Product
-// Document's legacy kind is derived from it, so a "Photo" upload still
-// becomes the warranty's hero image and an invoice/receipt is OCR'd.
-function productKindFromCategory(category: DocumentCategory | null): ProductDocumentKind {
-  switch (category) {
-    case "INVOICE":
-    case "RECEIPT":
-      return ProductDocumentKind.INVOICE;
-    case "PHOTO":
-      return ProductDocumentKind.PHOTO;
-    case "MANUAL":
-      return ProductDocumentKind.MANUAL;
-    default:
-      return ProductDocumentKind.OTHER;
-  }
-}
 
 function parseProductKind(value: FormDataEntryValue | null): ProductDocumentKind | null {
   const allowed = Object.values(ProductDocumentKind) as string[];

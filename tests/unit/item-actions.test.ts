@@ -3,7 +3,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import {
-  confirmItemExtraction, createItem, deleteItem, permanentlyDeleteItem, restoreItem, reviewItemExtraction, updateItem,
+  addItemDocumentAction, confirmItemExtraction, createItem, deleteItem, permanentlyDeleteItem, restoreItem, reviewItemExtraction,
+  updateItem,
 } from "@/lib/actions/items";
 import { setAppSetting } from "@/lib/appSettings";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
@@ -27,6 +28,7 @@ const FRIDGE = {
   warrantyEndDate: "2028-01-02", price: "1299", currency: "AUD", notes: "", reminderDaysBefore: "", category: "APPLIANCE",
   location: "Kitchen", warrantySection: "1", hasWarranty: "on",
 };
+const pdf = (name: string) => new File(["%PDF-1.4\ninvoice\n"], name, { type: "application/pdf" });
 const theItem = () => db.prisma.item.findFirstOrThrow({ include: { warranty: true } });
 async function made(fields: Record<string, string> = FRIDGE) {
   await expect(createItem(null, form(fields))).rejects.toThrow("REDIRECT /items/");
@@ -141,6 +143,51 @@ describe("once Items are switched on", () => {
     expect(await reviewItemExtraction(second.id, null, form({ "reviewField:description": "Oven" }))).toEqual({ success: "Details confirmed." });
     expect(await db.prisma.item.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ description: "Oven", extractionPending: false });
     expect(await reviewItemExtraction("nope", null, form({}))).toEqual({ error: "Item not found." });
+  });
+
+  it("the form's invoice and photo are filed on the new Item", async () => {
+    const data = form(FRIDGE);
+    data.set("invoiceFile", pdf("invoice.pdf"));
+    data.set("photoFile", new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])], "fridge.jpg", { type: "image/jpeg" }));
+    await expect(createItem(null, data)).rejects.toThrow("REDIRECT /items/");
+    const item = await theItem();
+    expect(redirected.to).toHaveBeenCalledWith(`/items/${item.id}`);
+    const documents = await db.prisma.itemDocument.findMany({ where: { itemId: item.id }, orderBy: { filename: "asc" } });
+    expect(documents).toMatchObject([
+      { filename: "fridge.jpg", kind: "PHOTO", category: "PHOTO", extractionStatus: "COMPLETED" },
+      { filename: "invoice.pdf", kind: "INVOICE", category: "INVOICE", extractionStatus: "PENDING" },
+    ]);
+  });
+
+  it("a file that isn't what it claims stops the form before anything is saved", async () => {
+    const data = form(FRIDGE);
+    data.set("invoiceFile", new File(["<script>"], "invoice.pdf", { type: "application/pdf" }));
+    const result = await createItem(null, data);
+    expect(result?.error).toBeTruthy();
+    expect(result?.values).toMatchObject({ description: "Fridge" });
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
+  it("a Document is uploaded to the Item itself, typed from the form", async () => {
+    const item = await made();
+    const upload = new FormData();
+    upload.set("file", pdf("receipt.pdf"));
+    upload.set("documentCategory", "RECEIPT");
+    expect(await addItemDocumentAction(item.id, null, upload)).toEqual({ success: "Document uploaded." });
+    expect(await db.prisma.itemDocument.findMany()).toMatchObject([
+      { itemId: item.id, filename: "receipt.pdf", category: "RECEIPT", kind: "INVOICE", sourceKind: "ITEM" },
+    ]);
+
+    expect(await addItemDocumentAction(item.id, null, new FormData())).toEqual({ error: "Choose a file to upload." });
+    const bad = new FormData();
+    bad.set("file", new File(["<script>"], "x.pdf", { type: "application/pdf" }));
+    expect((await addItemDocumentAction(item.id, null, bad))?.error).toBeTruthy();
+    expect(await addItemDocumentAction("nope", null, upload)).toEqual({ error: "Item not found." });
+    session.user = { id: actorId, role: "READONLY" };
+    expect(await addItemDocumentAction(item.id, null, upload)).toEqual({ error: "Your account has read-only access." });
+    session.user = null;
+    expect(await addItemDocumentAction(item.id, null, upload)).toEqual({ error: "Unauthorized" });
+    expect(await db.prisma.itemDocument.count()).toBe(1);
   });
 
   it("a read-only member and a signed-out visitor can't write", async () => {

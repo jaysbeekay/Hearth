@@ -28,7 +28,7 @@ import { bannerClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { AmountInput } from "@/components/AmountInput";
 
-const CATEGORY_LABELS: Record<string, string> = {
+export const CATEGORY_LABELS: Record<string, string> = {
   APPLIANCE: "Appliance",
   ELECTRONICS: "Electronics",
   FURNITURE: "Furniture",
