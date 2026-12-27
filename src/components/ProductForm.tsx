@@ -61,6 +61,8 @@ type ExtractedFields = Partial<
   >
 >;
 
+const CATEGORY_LABEL = new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
+
 /** The record's fields the form starts from: a Warranty's, which an Item also has (#380). */
 export type ProductFormRecord = Pick<
   ProductModel,
@@ -307,7 +309,9 @@ export function ProductForm({
                 type="checkbox"
                 name="hasWarranty"
                 checked={hasWarranty}
-                onChange={(event) => setWarrantyTicked(event.target.checked)}
+                onChange={(event) => {
+                  setWarrantyTicked(event.target.checked);
+                }}
               />
               This item has a warranty
             </label>
@@ -470,7 +474,7 @@ export function ProductForm({
                     <option value="">No category</option>
                     {INVENTORY_ITEM_CATEGORIES.map((category) => (
                       <option key={category} value={category}>
-                        {INVENTORY_ITEM_CATEGORY_LABELS[category] ?? category}
+                        {CATEGORY_LABEL.get(category) ?? category}
                       </option>
                     ))}
                   </select>
