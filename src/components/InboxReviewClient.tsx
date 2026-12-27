@@ -60,6 +60,7 @@ const KIND_LABELS: Record<string, string> = {
   HOME_ITEM: "a maintenance record",
   VEHICLE_ITEM: "a service record",
   INVENTORY_ITEM: "an item",
+  ITEM: "an item",
   TRADE: "a wealth trade",
   INBOX: "another unfiled document",
 };
@@ -632,7 +633,7 @@ export function InboxReviewClient({
 
   async function attachAsVersion(doc: InboxDocSummary, match: DuplicateMatch) {
     if (!match.ownerId) return;
-    const targetKind = match.kind as "CONTRACT" | "PRODUCT" | "INVENTORY_ITEM";
+    const targetKind = match.kind as "CONTRACT" | "PRODUCT" | "INVENTORY_ITEM" | "ITEM";
     setAttaching((prev) => new Set(prev).add(doc.id));
     const result = await attachInboxDocumentAsVersion(doc.id, targetKind, match.ownerId, match.docId);
     setAttaching((prev) => {

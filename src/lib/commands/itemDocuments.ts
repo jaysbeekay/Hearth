@@ -313,6 +313,20 @@ export async function purgeItemDocument(id: string, options: PurgeOptions = {}) 
   return { itemId: doc.itemId };
 }
 
+/**
+ * Takes back a live Document that was only just filed, row and file, for a
+ * caller undoing its own half-finished write (the Inbox's attach-as-new-
+ * version, when leaving the Inbox fails). Never for anything a person might
+ * have restored: that's purgeItemDocument.
+ */
+export async function discardFiledItemDocument(id: string) {
+  await assertItemsCanonical();
+  const doc = await requireItemDocument(id);
+  await prisma.itemDocument.delete({ where: { id } });
+  await itemDocumentStore().remove(doc.itemId, doc.storedName);
+  return { itemId: doc.itemId };
+}
+
 // ── Extraction results ─────────────────────────────────────────────────────
 
 /**
