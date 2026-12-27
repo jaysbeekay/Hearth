@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 
 export interface QuickCheckRecord {
-  kind: "CONTRACT" | "PRODUCT";
+  kind: "CONTRACT" | "PRODUCT" | "ITEM";
   id: string;
   title: string;
   subtitle?: string;
@@ -19,6 +19,11 @@ export interface QuickCheckRecord {
   /** The record's updatedAt when this page loaded, so a newer edit isn't overwritten. */
   version: string;
   fields: ReviewFieldSpec[];
+}
+
+function kindLabel(kind: QuickCheckRecord["kind"]) {
+  if (kind === "CONTRACT") return "Contract";
+  return kind === "ITEM" ? "Item" : "Warranty";
 }
 
 // #358 — every record waiting for a check, its auto-filled fields editable
@@ -43,7 +48,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                 </Link>
                 {record.subtitle && <p className="truncate text-xs text-muted">{record.subtitle}</p>}
               </div>
-              <Pill tone="plain">{record.kind === "CONTRACT" ? "Contract" : "Warranty"}</Pill>
+              <Pill tone="plain">{kindLabel(record.kind)}</Pill>
             </div>
             {record.fields.length === 0 ? (
               <p className="text-sm text-muted">Nothing left to check on its own: confirming keeps it as it is.</p>
