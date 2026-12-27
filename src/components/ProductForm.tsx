@@ -28,7 +28,8 @@ import {
 } from "@/lib/offlineQueue";
 import { Field } from "@/components/FormField";
 import { FormSection, hasAnyValue } from "@/components/FormSection";
-import { inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { INVENTORY_ITEM_CATEGORIES, INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
 import { EndDateNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { applyIfEmpty, applyScannedCurrency, extractionMessage } from "@/lib/autoFillHighlight";
@@ -60,11 +61,30 @@ type ExtractedFields = Partial<
   >
 >;
 
+const CATEGORY_LABEL = new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
+
+/** The record's fields the form starts from: a Warranty's, which an Item also has (#380). */
+export type ProductFormRecord = Pick<
+  ProductModel,
+  | "id" | "description" | "manufacturer" | "model" | "vendor" | "serialNumber" | "barcode" | "purchaseDate" | "warrantyEndDate"
+  | "price" | "currency" | "notes" | "reminderDaysBefore" | "propertyId" | "updatedAt"
+>;
+
+/** What an Item has that a Warranty doesn't (#380). */
+export interface ItemFormFields {
+  category: string | null;
+  location: string | null;
+  hasWarranty: boolean;
+  warrantyRegistered: boolean;
+  warrantyExtended: boolean;
+}
+
 export function ProductForm({
   action,
   cancelHref,
   defaultReminderDays,
   product,
+  item,
   defaultCurrency,
   properties = [],
   homeEnabled = false,
@@ -75,7 +95,13 @@ export function ProductForm({
   cancelHref: string;
   /** #360 — the household's default Reminder thresholds, for the presets. */
   defaultReminderDays: string;
-  product?: ProductModel;
+  product?: ProductFormRecord;
+  /**
+   * #380 — set on the Item pages: the form then also has a category, a
+   * location and a Warranty section that can be switched off, and saves an
+   * Item instead of a Warranty.
+   */
+  item?: ItemFormFields;
   defaultCurrency?: string;
   properties?: { id: string; label: string }[];
   homeEnabled?: boolean;
@@ -94,7 +120,15 @@ export function ProductForm({
     { success: "Saved offline. It will sync when you reconnect." },
   );
 
-  const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
+  // Items can't be saved offline yet: nothing replays a queued Item write.
+  // The form says so and keeps what was typed.
+  const itemAction = async (prev: ActionState, formData: FormData): Promise<ActionState> => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return { error: "You're offline. Items can't be saved until you reconnect.", values: serializeFormData(formData).values };
+    }
+    return action(prev, formData);
+  };
+  const [state, formAction] = useActionState<ActionState, FormData>(item ? itemAction : offlineAwareAction, null);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -108,7 +142,9 @@ export function ProductForm({
   const [autoFilled, setAutoFilled] = useState<AutoFilledField[]>([]);
 
   const router = useRouter();
-  const pendingOpId = useSearchParams().get("pendingOpId");
+  // No Item write is ever queued, so a pending entry in the address is another record's.
+  const queuedOpId = useSearchParams().get("pendingOpId");
+  const pendingOpId = item ? null : queuedOpId;
   const [pendingOp, setPendingOp] = useState<QueuedOperation | null | undefined>(
     pendingOpId ? undefined : null,
   );
@@ -117,6 +153,11 @@ export function ProductForm({
     getOperationById(pendingOpId).then((op) => setPendingOp(op ?? null));
   }, [pendingOpId]);
   const effectiveValues = state?.values ?? pendingOp?.formValues;
+  const noun = item ? "item" : "warranty";
+
+  // #380 — a Warranty always has its fields; an Item only while the box is ticked.
+  const [warrantyTicked, setWarrantyTicked] = useState<boolean>();
+  const hasWarranty = !item || (warrantyTicked ?? (state?.values ? state.values.hasWarranty === "on" : item.hasWarranty));
 
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -157,6 +198,7 @@ export function ProductForm({
     applyIfEmpty(warrantyEndDateRef.current, fields.warrantyEndDate);
     applyScannedCurrency([priceRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(priceRef.current, fields.price);
+    if (item && (fields.warrantyEndDate || fields.warrantyMonths)) setWarrantyTicked(true);
     // A scan that found no length keeps one already typed.
     if (fields.warrantyMonths) setWarrantyMonths(fields.warrantyMonths);
     readDates();
@@ -245,6 +287,90 @@ export function ProductForm({
     return <p className="text-sm text-muted">Loading…</p>;
   }
 
+  // The dates and money fields, placed below: a Warranty keeps its order; an
+  // Item has the Warranty's end date after the box that switches it on.
+  const purchaseField = (
+        <Field label="Purchase date" htmlFor="purchaseDate">
+          <DateInput
+            ref={purchaseDateRef}
+            id="purchaseDate"
+            name="purchaseDate"
+            defaultValue={effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate)}
+            onChange={readDates}
+            className={inputClass}
+          />
+        </Field>
+  );
+  const warrantyBox = (
+          <div className="md:col-span-2">
+            <input type="hidden" name="warrantySection" value="1" />
+            <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+              <input
+                type="checkbox"
+                name="hasWarranty"
+                checked={hasWarranty}
+                onChange={(event) => {
+                  setWarrantyTicked(event.target.checked);
+                }}
+              />
+              This item has a warranty
+            </label>
+            {item?.hasWarranty && !hasWarranty && (
+              <p className="mt-1 text-sm text-muted">Saving removes this item&apos;s warranty and its reminders.</p>
+            )}
+          </div>
+  );
+  const endDateField = (
+        <div className={hasWarranty ? undefined : "hidden"}>
+        <Field label="Warranty end date" htmlFor="warrantyEndDate">
+          <DateInput
+            ref={warrantyEndDateRef}
+            id="warrantyEndDate"
+            name="warrantyEndDate"
+            defaultValue={
+            effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate)
+            }
+            onChange={readDates}
+            aria-describedby={endDate ? undefined : "warrantyEndDate-note"}
+            className={inputClass}
+          />
+          {!endDate && <EndDateNote id="warrantyEndDate-note" />}
+          <WarrantyLengthOffer
+            purchaseDate={purchaseDate}
+            endDate={endDate}
+            months={warrantyMonths}
+            onUse={(day) => {
+              if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
+              readDates();
+              // The offer goes once taken: keep the keyboard's place.
+              warrantyEndDateRef.current?.focus();
+            }}
+          />
+        </Field>
+        </div>
+  );
+  const priceField = (
+        <Field label="Price" htmlFor="price">
+          <AmountInput
+            ref={priceRef}
+            id="price"
+            name="price"
+            min={0}
+            currency={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
+            defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
+            className={inputClass}
+          />
+        </Field>
+  );
+  const currencyField = (
+        <Field label="Currency" htmlFor="currency">
+          <CurrencySelect
+            name="currency"
+            defaultValue={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
+          />
+        </Field>
+  );
+
   return (
     <form
       {...(pendingOp ? { onSubmit: handlePendingSubmit } : { action: formAction })}
@@ -301,68 +427,31 @@ export function ProductForm({
           />
         </Field>
 
-        <Field label="Purchase date" htmlFor="purchaseDate">
-          <DateInput
-            ref={purchaseDateRef}
-            id="purchaseDate"
-            name="purchaseDate"
-            defaultValue={effectiveValues?.purchaseDate ?? toDateInputValue(product?.purchaseDate)}
-            onChange={readDates}
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label="Warranty end date" htmlFor="warrantyEndDate">
-          <DateInput
-            ref={warrantyEndDateRef}
-            id="warrantyEndDate"
-            name="warrantyEndDate"
-            defaultValue={
-            effectiveValues?.warrantyEndDate ?? toDateInputValue(product?.warrantyEndDate)
-            }
-            onChange={readDates}
-            aria-describedby={endDate ? undefined : "warrantyEndDate-note"}
-            className={inputClass}
-          />
-          {!endDate && <EndDateNote id="warrantyEndDate-note" />}
-          <WarrantyLengthOffer
-            purchaseDate={purchaseDate}
-            endDate={endDate}
-            months={warrantyMonths}
-            onUse={(day) => {
-              if (warrantyEndDateRef.current) warrantyEndDateRef.current.value = day;
-              readDates();
-              // The offer goes once taken: keep the keyboard's place.
-              warrantyEndDateRef.current?.focus();
-            }}
-          />
-        </Field>
-
-        <Field label="Price" htmlFor="price">
-          <AmountInput
-            ref={priceRef}
-            id="price"
-            name="price"
-            min={0}
-            currency={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
-            defaultValue={effectiveValues?.price ?? moneyInputValue(product?.price, product?.currency)}
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label="Currency" htmlFor="currency">
-          <CurrencySelect
-            name="currency"
-            defaultValue={effectiveValues?.currency ?? product?.currency ?? defaultCurrency}
-          />
-        </Field>
+        {item ? (
+          <>
+            {priceField}
+            {currencyField}
+            {warrantyBox}
+            {purchaseField}
+            {endDateField}
+          </>
+        ) : (
+          <>
+            {purchaseField}
+            {endDateField}
+            {priceField}
+            {currencyField}
+          </>
+        )}
       </div>
 
       {/* #361 — the dates and price that drive Reminders and Spend stay above. */}
       <FormSection
         title="More details"
-        hint="Model, serial, retailer, notes"
+        hint={item ? "Category, location, model, serial, retailer, notes" : "Model, serial, retailer, notes"}
         defaultOpen={hasAnyValue([
+          effectiveValues?.category ?? item?.category,
+          effectiveValues?.location ?? item?.location,
           effectiveValues?.model ?? product?.model,
           effectiveValues?.vendor ?? product?.vendor,
           effectiveValues?.serialNumber ?? product?.serialNumber,
@@ -372,6 +461,36 @@ export function ProductForm({
         ])}
       >
         <div className="grid gap-4 md:grid-cols-2">
+          {item && (
+            <>
+              <Field label="Category" htmlFor="category">
+                <SelectWrapper>
+                  <select
+                    id="category"
+                    name="category"
+                    defaultValue={effectiveValues?.category ?? item.category ?? ""}
+                    className={selectClass}
+                  >
+                    <option value="">No category</option>
+                    {INVENTORY_ITEM_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {CATEGORY_LABEL.get(category) ?? category}
+                      </option>
+                    ))}
+                  </select>
+                </SelectWrapper>
+              </Field>
+              <Field label="Location" htmlFor="location">
+                <input
+                  id="location"
+                  name="location"
+                  defaultValue={effectiveValues?.location ?? item.location ?? ""}
+                  placeholder="e.g. Garage"
+                  className={inputClass}
+                />
+              </Field>
+            </>
+          )}
           <Field label="Model" htmlFor="model">
             <input
               ref={modelRef}
@@ -445,7 +564,7 @@ export function ProductForm({
             id="linkedTo"
             properties={properties}
             homeEnabled={homeEnabled}
-            recordNoun="warranty"
+            recordNoun={noun}
             defaultValue={{ propertyId: effectiveValues?.propertyId ?? product?.propertyId ?? "" }}
             withHiddenInputs
             selectClassName={selectClass}
@@ -465,7 +584,7 @@ export function ProductForm({
           <div className="space-y-2">
             <p className="flex items-center gap-2 text-sm font-medium">
               <Upload size={16} />
-              Photo of the product (optional)
+              {item ? "Photo of the item (optional)" : "Photo of the product (optional)"}
             </p>
             <FileDropZone
               name="photoFile"
@@ -478,6 +597,29 @@ export function ProductForm({
         )}
       </FormSection>
 
+      {item && (
+        <fieldset className={hasWarranty ? "space-y-3 rounded-lg border border-border p-4" : "hidden"}>
+          <legend className="px-1 text-sm font-medium">Warranty tracking</legend>
+          <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+            <input
+              type="checkbox"
+              name="warrantyRegistered"
+              defaultChecked={state?.values ? state.values.warrantyRegistered === "on" : item.warrantyRegistered}
+            />
+            Warranty registered
+          </label>
+          <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+            <input
+              type="checkbox"
+              name="warrantyExtended"
+              defaultChecked={state?.values ? state.values.warrantyExtended === "on" : item.warrantyExtended}
+            />
+            Extended warranty purchased
+          </label>
+        </fieldset>
+      )}
+
+      <div className={hasWarranty ? undefined : "hidden"}>
       <FormSection
         title="Reminders"
         hint="Household default unless changed"
@@ -493,6 +635,7 @@ export function ProductForm({
           srOnlyLegend
         />
       </FormSection>
+      </div>
 
       {extractionUsed && <ExtractionReviewNote fields={autoFilled} />}
       <input type="hidden" name="extractionUsed" value={extractionUsed ? "1" : "0"} />
@@ -500,8 +643,9 @@ export function ProductForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
 
       <FormActions cancelHref={cancelHref}>
-        <SubmitButton>{pendingOp || product ? "Save changes" : "Add warranty"}</SubmitButton>
-        {extractionUsed && <SaveForLaterButton />}
+        <SubmitButton>{pendingOp || product ? "Save changes" : item ? "Add item" : "Add warranty"}</SubmitButton>
+        {/* An Item has no review step yet, so nothing is left waiting for one. */}
+        {extractionUsed && !item && <SaveForLaterButton />}
       </FormActions>
 
       {scannerOpen && (

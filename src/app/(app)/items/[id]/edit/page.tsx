@@ -10,13 +10,67 @@ import { updateCatalogItem } from "@/lib/actions/inventory";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { inTrashLabel } from "@/lib/trashWording";
 import { recordMetadata } from "@/lib/recordTitles";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { updateItem } from "@/lib/actions/items";
+import { ProductForm } from "@/components/ProductForm";
+import { getReminderConfig } from "@/lib/appSettings";
+import { propertyLinkTargets } from "@/lib/linkTargets";
+import { Card } from "@/components/ui/Card";
+import { PageShell } from "@/components/ui/PageShell";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return recordMetadata("item", id, (name) => `Edit ${name}`, "Edit item");
 }
 
+// #380 — once Items are switched on: the Item and its Warranty on one form.
+async function EditItem({ id }: { id: string }) {
+  redirectIfReadOnly(await auth(), `/items/${id}`);
+  const [item, homeEnabled, { defaultDays }] = await Promise.all([
+    prisma.item.findUnique({ where: { id }, include: { warranty: true } }),
+    isModuleEnabled("HOME"),
+    getReminderConfig(),
+  ]);
+  if (!item || item.deletedAt) notFound();
+  const { warranty } = item;
+  // Only what the form shows goes to the browser.
+  const record = {
+    id: item.id, description: item.description, manufacturer: item.manufacturer, model: item.model, vendor: item.vendor,
+    serialNumber: item.serialNumber, barcode: item.barcode, purchaseDate: item.purchaseDate, price: item.price,
+    currency: item.currency, notes: item.notes, propertyId: item.propertyId, updatedAt: item.updatedAt,
+    warrantyEndDate: warranty?.endDate ?? null, reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
+  };
+  const properties = homeEnabled ? await propertyLinkTargets(item.propertyId) : [];
+  return (
+    <PageShell width="form">
+      <BackLink href={`/items/${id}`} label={item.description} />
+      <div>
+        <h1 className="text-2xl font-medium">Edit item</h1>
+        <p className="text-sm text-muted">{item.description}</p>
+      </div>
+      <Card>
+        <ProductForm
+          cancelHref={`/items/${id}`}
+          defaultReminderDays={defaultDays}
+          action={updateItem.bind(null, id)}
+          product={record}
+          item={{
+            category: item.category,
+            location: item.location,
+            hasWarranty: Boolean(warranty),
+            warrantyRegistered: warranty?.registered ?? false,
+            warrantyExtended: warranty?.extended ?? false,
+          }}
+          properties={properties}
+          homeEnabled={homeEnabled}
+        />
+      </Card>
+    </PageShell>
+  );
+}
+
 export default async function EditItemPage({ params }: { params: Promise<{ id: string }> }) {
+  if (await itemsAreCanonical()) return <EditItem id={(await params).id} />;
   if (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready) redirect("/products");
   const { id } = await params;
   redirectIfReadOnly(await auth(), `/items/${id}`);

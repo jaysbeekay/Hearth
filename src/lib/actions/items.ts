@@ -12,22 +12,28 @@ import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit"
 import { productReviewCorrectionsFromForm, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
 import { formDataToStringValues } from "@/lib/form-state";
 import { formToItemInput, hasWarrantySection } from "@/lib/formMappers";
-import { ItemsNotCanonicalError } from "@/lib/items/canonical";
+import { ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
 import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
+import { addItemDocumentCommand } from "@/lib/commands/itemDocuments";
+import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
+import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
+import { describeUploadRejection, UploadRejectedError } from "@/lib/uploadValidation";
+import { ProductDocumentKind } from "@/generated/prisma/enums";
 import type { ActionState } from "@/lib/actions/auth";
 import { addDocumentAction } from "@/lib/actions/documents";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 
-/** Item uploads use a canonical legacy owner until shared Document cutover. */
+/** An upload on the Item page: to the Item itself once Items are switched on (#380), until then to the legacy record behind it. */
 export async function addItemDocumentAction(itemId: string, state: ActionState, formData: FormData): Promise<ActionState> {
   // Signed in before anything is read. addDocumentAction then applies the
   // role (READONLY refused) and the owner kind's module gate.
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
+  if (await itemsAreCanonical()) return addCanonicalItemDocument(itemId, session.user.role, formData);
   if (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready) return { error: "Items are not ready yet." };
   const item = await prisma.item.findUnique({ where: { id: itemId }, include: { legacyInventories: true } });
   if (!item || item.deletedAt) return { error: "Item not found." };
@@ -40,6 +46,21 @@ export async function addItemDocumentAction(itemId: string, state: ActionState, 
   const result = await addDocumentAction(source.kind, source.ownerId, state, formData);
   if (result?.success) revalidatePath(`/items/${itemId}`);
   return result;
+}
+
+// Once Items are switched on, the upload goes to the Item itself.
+async function addCanonicalItemDocument(itemId: string, role: string, formData: FormData): Promise<ActionState> {
+  if (role === "READONLY") return { error: "Your account has read-only access." };
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload." };
+  const category = parseDocumentCategory(formData.get("documentCategory"));
+  try {
+    await addItemDocumentCommand(itemId, { file, category, kind: productKindFromCategory(category) });
+  } catch (error) {
+    if (error instanceof UploadRejectedError) return { error: error.message };
+    return itemCommandError(error);
+  }
+  return { success: "Document uploaded." };
 }
 
 // ── Item records (#380) ─────────────────────────────────────────────────────
@@ -81,6 +102,15 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
   const form = parseItemForm(formData);
   if (!form.data) return form.invalid;
 
+  const invoiceFile = formData.get("invoiceFile");
+  const photoFile = formData.get("photoFile");
+  for (const file of [invoiceFile, photoFile]) {
+    if (file instanceof File && file.size > 0) {
+      const rejection = await describeUploadRejection(file);
+      if (rejection) return { error: rejection, values: formDataToStringValues(formData, ITEM_FORM_FIELDS) };
+    }
+  }
+
   let item;
   try {
     item = await createItemCommand(form.data, user.id, extractionFieldsFromForm(formData));
@@ -89,7 +119,28 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
   }
   await saveExtractionReviewFieldsFromForm("ITEM", item.id, user.id, formData);
   await logExtractionConfirmedFromForm("ITEM", item.id, user.id, formData);
-  redirect(`/items/${item.id}`);
+
+  // The Item is saved either way. A file refused here goes to the Inbox, as
+  // a Warranty's does, and the Item page says so (DocFallbackBanner).
+  let docFallback: "inbox" | "failed" | null = null;
+  const uploads = [
+    { file: invoiceFile, kind: ProductDocumentKind.INVOICE, category: parseDocumentCategory(formData.get("documentCategory")) ?? "INVOICE" },
+    { file: photoFile, kind: ProductDocumentKind.PHOTO, category: "PHOTO" },
+  ];
+  for (const { file, kind, category } of uploads) {
+    if (!(file instanceof File) || file.size === 0) continue;
+    try {
+      await addItemDocumentCommand(item.id, { file, kind, category });
+    } catch (error) {
+      // The Item exists, so the form mustn't fail now and be sent again.
+      if (!(error instanceof UploadRejectedError)) console.error("[items] couldn't file a document on item %s", item.id, error);
+      const kept = await saveFileToInboxFallback(file, user.id);
+      // One file that couldn't be kept anywhere outranks another that reached the Inbox.
+      if (!kept) docFallback = "failed";
+      else docFallback ??= "inbox";
+    }
+  }
+  redirect(`/items/${item.id}${docFallback ? `?docFallback=${docFallback}` : ""}`);
 }
 
 export async function updateItem(itemId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {

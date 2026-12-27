@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { auth } from "@/lib/auth";
 import { canWrite } from "@/lib/readOnly";
@@ -14,11 +15,15 @@ export const metadata: Metadata = { title: "Items" };
 
 /** Hidden preview until all Item writers and readers can cut over. */
 export default async function ItemsPage() {
-  if (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready) redirect("/products");
-  const [items, inventoryEnabled, session, { dateFormat }] = await Promise.all([
+  // #380 — open once Items are switched on; before that, only as the hidden preview.
+  const canonical = await itemsAreCanonical();
+  if (!canonical && (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready)) redirect("/products");
+  const [items, inventoryModule, session, { dateFormat }] = await Promise.all([
     prisma.item.findMany({ where: { deletedAt: null }, include: { warranty: true }, orderBy: { description: "asc" } }),
     isModuleEnabled("INVENTORY"), auth(), getUserPreferences(),
   ]);
+  // Items are always on (ADR 0001); the preview still adds through the Inventory module.
+  const inventoryEnabled = canonical || inventoryModule;
   // A <div>: the app layout already provides <main id="main"> (#445 review).
   return <div className="mx-auto max-w-3xl space-y-6 p-6">
     <header className="flex items-start justify-between gap-4"><h1 className="text-2xl font-medium">Items</h1>
