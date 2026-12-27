@@ -640,7 +640,8 @@ export function ProductForm({
 
       <FormActions cancelHref={cancelHref}>
         <SubmitButton>{pendingOp || product ? "Save changes" : item ? "Add item" : "Add warranty"}</SubmitButton>
-        {extractionUsed && <SaveForLaterButton />}
+        {/* An Item has no review step yet, so nothing is left waiting for one. */}
+        {extractionUsed && !item && <SaveForLaterButton />}
       </FormActions>
 
       {scannerOpen && (

@@ -189,6 +189,18 @@ describe("once Items are switched on", () => {
     await expect(createItem(null, second)).rejects.toThrow("REDIRECT /items/");
     expect(redirected.to).toHaveBeenLastCalledWith(expect.stringMatching(/\?docFallback=failed$/));
     expect(await db.prisma.item.count()).toBe(2);
+
+    // A lost invoice outranks a photo that reached the Inbox, and an
+    // unexpected error doesn't fail a form whose Item is already saved.
+    noInbox.mockReset();
+    noInbox.mockRejectedValueOnce(new Error("disk full"));
+    save.mockRejectedValue(new Error("EIO"));
+    const third = form({ ...FRIDGE, description: "Oven" });
+    third.set("invoiceFile", pdf("invoice.pdf"));
+    third.set("photoFile", pdf("photo.pdf"));
+    await expect(createItem(null, third)).rejects.toThrow("REDIRECT /items/");
+    expect(redirected.to).toHaveBeenLastCalledWith(expect.stringMatching(/\?docFallback=failed$/));
+    expect(await db.prisma.item.count()).toBe(3);
     noInbox.mockRestore();
     errors.mockRestore();
     save.mockRestore();

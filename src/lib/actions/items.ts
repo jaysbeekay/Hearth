@@ -132,8 +132,12 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
     try {
       await addItemDocumentCommand(item.id, { file, kind, category });
     } catch (error) {
-      if (!(error instanceof UploadRejectedError)) throw error;
-      docFallback = (await saveFileToInboxFallback(file, user.id)) ? "inbox" : (docFallback ?? "failed");
+      // The Item exists, so the form mustn't fail now and be sent again.
+      if (!(error instanceof UploadRejectedError)) console.error("[items] couldn't file a document on item %s", item.id, error);
+      const kept = await saveFileToInboxFallback(file, user.id);
+      // One file that couldn't be kept anywhere outranks another that reached the Inbox.
+      if (!kept) docFallback = "failed";
+      else docFallback ??= "inbox";
     }
   }
   redirect(`/items/${item.id}${docFallback ? `?docFallback=${docFallback}` : ""}`);
