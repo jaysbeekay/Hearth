@@ -6,10 +6,12 @@ import { setAppSetting } from "@/lib/appSettings";
 import { addDocumentCommand } from "@/lib/commands/documents";
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
 import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
+import { createInventoryItemCommand } from "@/lib/commands/inventory";
 import { createProductCommand } from "@/lib/commands/products";
-import { countLiveItemDocuments, liveItemDocumentRows } from "@/lib/documents/itemDocumentRows";
+import { countLiveItemDocuments, listedDocumentsType, liveItemDocumentRows, withItemSource } from "@/lib/documents/itemDocumentRows";
 import { getDocumentStats } from "@/lib/documents/stats";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { itemSchema } from "@/lib/validation/item";
 import { productSchema } from "@/lib/validation/product";
 
@@ -59,6 +61,23 @@ describe("Document counts", () => {
   });
 });
 
+describe("before the switch-over", () => {
+  it("counts the old tables, the Inventory one only with its module on", async () => {
+    await setModuleEnabled("INVENTORY", true);
+    const product = await createProductCommand(productSchema.parse({ description: "Oven" }), actorId);
+    await addDocumentCommand("PRODUCT", product.id, { file: pdf("receipt.pdf") });
+    const drill = await createInventoryItemCommand(inventoryItemSchema.parse({ label: "Drill", category: "TOOL" }), actorId);
+    await addDocumentCommand("INVENTORY_ITEM", drill.id, { file: pdf("manual.pdf") });
+
+    expect((await getDocumentStats(none)).total).toBe(1);
+    expect((await getDocumentStats(new Set(["INVENTORY"] as const))).total).toBe(2);
+
+    // After it, both are counted on their Items, with the module off too.
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
+    expect((await getDocumentStats(none)).total).toBe(2);
+  });
+});
+
 describe("Documents page rows", () => {
   it("list live Item Documents newest first, linked to the Item and its file route", async () => {
     await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
@@ -80,6 +99,23 @@ describe("Documents page rows", () => {
       downloadHref: `/api/items/documents/${first.id}`,
     });
     expect((await liveItemDocumentRows(1, 10)).map((r) => r.id)).toEqual([first.id]);
-    expect(second.id).not.toBe(first.id);
+    // A Document of an Item in Trash isn't listed.
+    const kettle = await createItemCommand(itemSchema.parse({ description: "Kettle" }), actorId);
+    await addItemDocumentCommand(kettle.id, { file: pdf("kettle.pdf") });
+    await deleteItemCommand(kettle.id);
+    expect((await liveItemDocumentRows(0, 10)).map((r) => r.id)).toEqual([second.id, first.id]);
+  });
+
+  it("put the Item group in place of Warranties and Inventory, after Contracts", () => {
+    const groups = ["Contracts", "Warranties", "Vehicles", "Inventory", "Wealth"].map((type) => ({ type }));
+    expect(withItemSource(groups, { type: "Items" }).map((g) => g.type)).toEqual(["Contracts", "Items", "Vehicles", "Wealth"]);
+  });
+
+  it("open the Item group from a link saved to a replaced group, only once switched on", () => {
+    expect(listedDocumentsType("Warranties", true)).toBe("Items");
+    expect(listedDocumentsType("Inventory", true)).toBe("Items");
+    expect(listedDocumentsType("Warranties", false)).toBe("Warranties");
+    expect(listedDocumentsType("Vehicles", true)).toBe("Vehicles");
+    expect(listedDocumentsType(undefined, true)).toBeUndefined();
   });
 });

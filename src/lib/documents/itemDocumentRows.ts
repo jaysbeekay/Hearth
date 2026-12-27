@@ -11,6 +11,21 @@ export const LIVE_ITEM_DOCUMENT = { deletedAt: null, item: { deletedAt: null } }
 /** The name the Documents page files an Item's Documents under. */
 export const ITEM_DOCUMENTS_TYPE = "Items";
 
+// The two groups the Documents page files these Documents under before the
+// switch-over.
+const REPLACED_TYPES = new Set(["Warranties", "Inventory"]);
+
+/** The Documents page's groups once Items are switched on: the Item group takes the place of the two it replaces, after Contracts. */
+export function withItemSource<T extends { type: string }>(sources: T[], itemSource: T): T[] {
+  const kept = sources.filter((source) => !REPLACED_TYPES.has(source.type));
+  return [...kept.slice(0, 1), itemSource, ...kept.slice(1)];
+}
+
+/** A link saved before the switch-over to one of the replaced groups opens the Item group. */
+export function listedDocumentsType(type: string | undefined, items: boolean): string | undefined {
+  return items && type && REPLACED_TYPES.has(type) ? ITEM_DOCUMENTS_TYPE : type;
+}
+
 export function countLiveItemDocuments(uploadedSince?: Date): Promise<number> {
   return prisma.itemDocument.count({
     where: uploadedSince ? { ...LIVE_ITEM_DOCUMENT, uploadedAt: { gte: uploadedSince } } : LIVE_ITEM_DOCUMENT,
