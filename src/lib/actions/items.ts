@@ -99,8 +99,13 @@ export async function updateItem(itemId: string, _prevState: ActionState, formDa
 
   // A form with no Warranty section leaves the Warranty as it is: the three
   // switches the schema defaulted to false are not part of what it sent.
-  const { hasWarranty, warrantyRegistered, warrantyExtended, ...rest } = fullFormUpdate(itemBaseSchema, form.data, formData);
-  const patch = hasWarrantySection(formData) ? { ...rest, hasWarranty, warrantyRegistered, warrantyExtended } : rest;
+  // The same goes for the currency, which the mapper fills in when the form sent none.
+  const { hasWarranty, warrantyRegistered, warrantyExtended, currency, ...rest } = fullFormUpdate(itemBaseSchema, form.data, formData);
+  const patch = {
+    ...rest,
+    ...(formData.get("currency") ? { currency } : {}),
+    ...(hasWarrantySection(formData) ? { hasWarranty, warrantyRegistered, warrantyExtended } : {}),
+  };
   try {
     await updateItemCommand(itemId, { ...patch, ...extractionFieldsFromForm(formData) }, user.id);
     await saveExtractionReviewFieldsFromForm("ITEM", itemId, user.id, formData);

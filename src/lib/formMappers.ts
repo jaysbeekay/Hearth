@@ -57,7 +57,9 @@ const ticked = (value: unknown) => value === "on" || value === "true" || value =
  * rendered both send nothing, so without this an edit from a form with no
  * Warranty section would read as "remove the Warranty".
  */
-export const hasWarrantySection = (formData: FormData) => formData.get("warrantySection") != null;
+export const hasWarrantySection = (formData: FormData) =>
+  // A ticked switch is proof enough, for a submission that lost the hidden field.
+  ["warrantySection", "hasWarranty", "warrantyRegistered", "warrantyExtended"].some((name) => formData.get(name) != null);
 
 /** An Item form (#380): a Warranty's fields, plus category, location and the Warranty switches. */
 export function formToItemInput(formData: FormData) {

@@ -57,6 +57,13 @@ describe("once Items are switched on", () => {
     expect((await made({ ...FRIDGE, warrantyEndDate: "", hasWarranty: "false" })).warranty).toBeNull();
   });
 
+  it("a ticked Warranty box counts even when the form's hidden section field is missing", async () => {
+    const noMarker = Object.fromEntries(Object.entries(FRIDGE).filter(([name]) => name !== "warrantySection"));
+    const item = await made({ ...noMarker, warrantyRegistered: "on" });
+    expect(item.warranty).toMatchObject({ registered: true });
+    expect(item.warranty?.endDate?.toISOString()).toBe("2028-01-02T00:00:00.000Z");
+  });
+
   it("an invalid form is returned with what was typed and writes nothing", async () => {
     const state = await createItem(null, form({ ...FRIDGE, description: "", warrantyEndDate: "2025-01-01" }));
     expect(state?.error).toBeTruthy();
@@ -80,10 +87,10 @@ describe("once Items are switched on", () => {
   });
 
   it("a form with no Warranty section leaves the Warranty as it is", async () => {
-    const item = await made({ ...FRIDGE, warrantyRegistered: "on" });
-    await expect(updateItem(item.id, null, form({ description: "Fridge freezer", currency: "AUD" }))).rejects.toThrow("REDIRECT");
+    const item = await made({ ...FRIDGE, warrantyRegistered: "on", currency: "USD" });
+    await expect(updateItem(item.id, null, form({ description: "Fridge freezer" }))).rejects.toThrow("REDIRECT");
     const after = await theItem();
-    expect(after).toMatchObject({ description: "Fridge freezer", model: "X1" });
+    expect(after).toMatchObject({ description: "Fridge freezer", model: "X1", currency: "USD", price: 1299 });
     expect(after.warranty).toMatchObject({ registered: true });
     expect(after.warranty?.endDate?.toISOString()).toBe("2028-01-02T00:00:00.000Z");
   });
