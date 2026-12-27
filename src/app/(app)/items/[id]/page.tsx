@@ -227,7 +227,7 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
       </Card>
 
       <RecordMeta
-        createdByName={view.createdByName ?? "a former member"}
+        createdByName={view.createdByName ?? ""}
         creatorRemoved={item.creatorRemoved || view.createdByName == null}
         updatedByName={view.updatedByName}
         createdAt={item.createdAt}

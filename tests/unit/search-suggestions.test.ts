@@ -48,6 +48,28 @@ describe("search suggestions", () => {
     expect(ordered.map((r) => r.title)).toEqual(["Car insurance", "Fridge"]);
   });
 
+  it("lists a page once when it was remembered under two kinds or two ids", () => {
+    const found: SearchResult[] = [
+      { id: "i1", title: "Fridge", href: "/items/i1", group: "warranty" },
+      { id: "i1", title: "Fridge", href: "/items/i1", group: "inventory" },
+      { id: "p1", title: "Fridge", href: "/items/i1", group: "warranty" },
+      { id: "i2", title: "Sofa", href: "/items/i2", group: "inventory" },
+    ];
+    const ordered = orderRecent(
+      [
+        { kind: "inventory", id: "i1" },
+        { kind: "inventory", id: "i2" },
+        { kind: "warranty", id: "i1" },
+        { kind: "warranty", id: "p1" },
+      ],
+      found,
+    );
+    expect(ordered.map((r) => [r.group, r.href])).toEqual([
+      ["inventory", "/items/i1"],
+      ["inventory", "/items/i2"],
+    ]);
+  });
+
   it("takes the first three Due rows and says when each is due", () => {
     const entry = {
       field: "endDate",

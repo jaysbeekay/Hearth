@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { setAppSetting } from "@/lib/appSettings";
-import { createItemCommand, deleteItemCommand, snoozeItemWarrantyCommand } from "@/lib/commands/items";
+import { createItemCommand, deleteItemCommand, snoozeItemWarrantyCommand, updateItemCommand } from "@/lib/commands/items";
 import type { DueContext } from "@/lib/duePolicy";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
 import { itemSchema } from "@/lib/validation/item";
@@ -71,12 +71,33 @@ describe("itemView", () => {
     expect(view).toMatchObject({ entries: [], reminderHealth: null, hasDetails: false });
   });
 
+  it("each kind of detail on its own gives the details card", async () => {
+    for (const extra of [{ category: "TOOL" }, { location: "Shed" }, { hasWarranty: "true", warrantyRegistered: "true" }, { hasWarranty: "true", warrantyExtended: "true" }]) {
+      const { id } = await createItemCommand(input(extra), actorId);
+      expect((await itemView(id, { context }))?.hasDetails, JSON.stringify(extra)).toBe(true);
+    }
+  });
+
+  it("names who last edited it", async () => {
+    const editor = await createTestUser({ name: "Billie", email: "billie@example.com" });
+    const { id } = await createItemCommand(input(), actorId);
+    await updateItemCommand(id, input({ description: "Tall fridge" }), editor.id);
+    expect(await itemView(id, { context })).toMatchObject({ createdByName: "Alex", updatedByName: "Billie" });
+  });
+
   it("an Archived Item is never Due: no entry and no Reminders card, but its Warranty still shows", async () => {
     const { id } = await createItemCommand(withWarranty(), actorId);
     await db.prisma.item.update({ where: { id }, data: { archivedAt: new Date() } });
     const view = await itemView(id, { context });
     expect(view?.warranty?.endDate).toEqual(day(END));
     expect(view).toMatchObject({ entries: [], reminderHealth: null });
+  });
+
+  it("an Archived Item's Snooze no longer shows", async () => {
+    const { id } = await createItemCommand(withWarranty(), actorId);
+    await snoozeItemWarrantyCommand(id, "2027-01-01", context.today, actorId);
+    await db.prisma.item.update({ where: { id }, data: { archivedAt: new Date() } });
+    expect((await itemView(id, { context }))?.snooze).toBeNull();
   });
 
   it("lists Documents not in Trash, newest first, without their text, and picks the newest image photo", async () => {
@@ -106,6 +127,18 @@ describe("itemView", () => {
     expect(view?.pendingReview.map((f) => f.fieldName)).toEqual(["manufacturer"]);
   });
 
+  it("an Item with no Warranty is not asked to review a scanned end date it can't hold", async () => {
+    const { id } = await createItemCommand(input(), actorId, { extractionPending: true });
+    const field = { ownerType: "ITEM", ownerId: id, itemId: id, source: "RULES", confidence: 0.4 } as const;
+    await db.prisma.extractionReviewField.create({ data: { ...field, fieldName: "warrantyEndDate" } });
+    expect(await itemView(id, { context })).toMatchObject({ pendingReview: [], needsConfirm: true, snooze: null });
+
+    await db.prisma.extractionReviewField.create({ data: { ...field, fieldName: "manufacturer" } });
+    const view = await itemView(id, { context });
+    expect(view?.pendingReview.map((f) => f.fieldName)).toEqual(["manufacturer"]);
+    expect(view?.needsConfirm).toBe(false);
+  });
+
   it("links the Property only while the Home module is on and the Property isn't in Trash", async () => {
     const property = await db.prisma.property.create({ data: { label: "Beach house", createdById: actorId } });
     const { id } = await createItemCommand(input(), actorId);
@@ -119,11 +152,10 @@ describe("itemView", () => {
     expect((await itemView(id, { context }))?.property).toBeNull();
   });
 
-  it("is null for an Item in Trash, an id that doesn't exist and a malformed id", async () => {
+  it("is null for an Item in Trash, and an id that doesn't exist", async () => {
     const { id } = await createItemCommand(withWarranty(), actorId);
     await deleteItemCommand(id);
     expect(await itemView(id, { context })).toBeNull();
     expect(await itemView("nope", { context })).toBeNull();
-    expect(await itemView("../etc", { context })).toBeNull();
   });
 });

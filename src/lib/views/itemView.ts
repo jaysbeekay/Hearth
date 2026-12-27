@@ -13,33 +13,37 @@ import { isModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
 import { LIVE_DOCUMENTS, reminderCards, snoozeState } from "@/lib/views/shared";
 
-const nameOf = async (userId: string | null) =>
-  userId ? ((await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name ?? null) : null;
-
 /** The Item's detail view, or null when it doesn't exist or is in Trash. */
 export async function itemView(id: string, options: { userId?: string; context?: DueContext } = {}) {
   const [item, { context, record: loaded }, homeEnabled] = await Promise.all([
     prisma.item.findFirst({
       where: { id, deletedAt: null },
-      include: { warranty: { include: { snoozedBy: { select: { name: true } } } }, documents: LIVE_DOCUMENTS },
+      include: {
+        warranty: { include: { snoozedBy: { select: { name: true } } } },
+        documents: LIVE_DOCUMENTS,
+        updatedBy: { select: { name: true } },
+      },
     }),
     loadDueRecord({ kind: "warranty", id }, { context: options.context }),
     isModuleEnabled("HOME"),
   ]);
   if (!item) return null;
 
-  const [cards, pendingReview, property, createdByName, updatedByName] = await Promise.all([
+  const [cards, scanned, property, createdBy] = await Promise.all([
     loaded ? reminderCards(loaded, context, options.userId) : [],
     item.extractionPending ? getPendingExtractionReview("ITEM", id) : [],
     // #1030 — a module that is off shows none of its records here.
     homeEnabled && item.propertyId
       ? prisma.property.findFirst({ where: { id: item.propertyId, deletedAt: null }, select: { id: true, label: true } })
       : null,
-    nameOf(item.createdById),
-    nameOf(item.updatedById),
+    // Item has no relation to whoever added it, only the id.
+    prisma.user.findUnique({ where: { id: item.createdById }, select: { name: true } }),
   ]);
 
-  const { warranty, documents, ...rest } = item;
+  const { warranty, documents, updatedBy, ...rest } = item;
+  // A scanned end date can't be set on an Item with no Warranty (the form
+  // adds one), so it isn't offered for review; "Confirm details" settles it.
+  const pendingReview = warranty ? scanned : scanned.filter((field) => field.fieldName !== "warrantyEndDate");
   const entries: DueEntry[] = loaded?.entries ?? [];
   return {
     item: rest,
@@ -69,10 +73,13 @@ export async function itemView(id: string, options: { userId?: string; context?:
       rest.category,
       rest.location,
       warranty?.endDate,
+      warranty?.registered || null,
+      warranty?.extended || null,
     ].some((value) => value != null && String(value).trim() !== ""),
     property,
-    createdByName,
-    updatedByName,
+    /** Null when that member's account no longer exists. */
+    createdByName: createdBy?.name ?? null,
+    updatedByName: updatedBy?.name ?? null,
   };
 }
 
