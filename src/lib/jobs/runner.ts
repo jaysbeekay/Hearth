@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { refreshAllPortfolioPrices } from "@/lib/prices";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
-import { readDocument, readProductDocument } from "@/lib/storage";
+import { readDocument, readItemDocument, readProductDocument } from "@/lib/storage";
 import { giveUpInboxExtractedTextCommand, recordInboxExtractedTextCommand } from "@/lib/commands/inboxDocuments";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { runBackup } from "@/lib/backup/scheduler";
@@ -275,6 +275,9 @@ async function settleFailedOcr(payload: string, error: unknown) {
       // #763: Contract and Product Documents settle through the Document command.
       const { giveUpExtractedTextCommand } = await import("@/lib/commands/documents");
       await giveUpExtractedTextCommand(kind === "contract" ? "CONTRACT" : "PRODUCT", id);
+    } else if (kind === "item" && typeof id === "string") {
+      const { giveUpItemExtractedTextCommand } = await import("@/lib/commands/itemDocuments");
+      await giveUpItemExtractedTextCommand(id);
     } else if (kind === "inbox" && typeof id === "string") {
       await giveUpInboxExtractedTextCommand(id);
     }
@@ -293,6 +296,14 @@ async function processOcr(payload: ExtractionJobPayload) {
     const read = kind === "CONTRACT" ? readDocument : readProductDocument;
     await recordExtractedTextCommand(kind, payload.id, async (doc) =>
       extractSearchableText(await read(doc.ownerId, doc.storedName), doc.mimeType),
+    );
+    return;
+  }
+  if (payload.kind === "item") {
+    // #380: an Item's Document, imported here for the same reason.
+    const { recordItemExtractedTextCommand } = await import("@/lib/commands/itemDocuments");
+    await recordItemExtractedTextCommand(payload.id, async (doc) =>
+      extractSearchableText(await readItemDocument(doc.itemId, doc.storedName), doc.mimeType),
     );
     return;
   }
