@@ -8,7 +8,7 @@ import type { ExtractionReviewOwnerType } from "@/lib/documents/extractionReview
 // entry in Settings > Security log instead: who confirmed which record's
 // auto-filled details, when, and which fields the scan had filled.
 
-const KIND_LABEL: Record<ExtractionReviewOwnerType, string> = { CONTRACT: "Contract", PRODUCT: "Warranty" };
+const KIND_LABEL: Record<ExtractionReviewOwnerType, string> = { CONTRACT: "Contract", PRODUCT: "Warranty", ITEM: "Item" };
 
 /** "warrantyEndDate" -> "Warranty end date". */
 export function fieldLabel(fieldName: string): string {
@@ -39,12 +39,14 @@ export async function logExtractionConfirmed(params: {
   fieldNames: readonly string[];
 }): Promise<void> {
   try {
+    const select = { description: true } as const;
+    const described = (row: { description: string } | null) => row && { title: row.description };
     const [record, actor] = await Promise.all([
       params.ownerType === "CONTRACT"
         ? prisma.contract.findUnique({ where: { id: params.ownerId }, select: { title: true } })
-        : prisma.product
-            .findUnique({ where: { id: params.ownerId }, select: { description: true } })
-            .then((product) => product && { title: product.description }),
+        : params.ownerType === "ITEM"
+          ? prisma.item.findUnique({ where: { id: params.ownerId }, select }).then(described)
+          : prisma.product.findUnique({ where: { id: params.ownerId }, select }).then(described),
       prisma.user.findUnique({ where: { id: params.actorId }, select: { email: true } }),
     ]);
     if (!record) return;

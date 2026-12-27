@@ -99,6 +99,15 @@ async function mirrorSnooze(kind: SnoozeKind, id: string) {
   }
 }
 
+/** A Snooze ends tomorrow at the earliest and runs for a year at most. */
+export function assertSnoozeLength(today: CalendarDay, until: CalendarDay) {
+  const days = daysBetween(today, until);
+  if (days < 1) throw new RecordValidationError("Choose a day after today.");
+  if (days > MAX_SNOOZE_DAYS) {
+    throw new RecordValidationError(`A snooze can run for a year at most (until ${addDays(today, MAX_SNOOZE_DAYS)}).`);
+  }
+}
+
 /** Snoozes the record until `until`, the day it comes back (tomorrow at the earliest). */
 export async function snoozeRecordCommand(
   kind: SnoozeKind,
@@ -107,11 +116,7 @@ export async function snoozeRecordCommand(
   today: CalendarDay,
   actorId: string,
 ) {
-  const days = daysBetween(today, until);
-  if (days < 1) throw new RecordValidationError("Choose a day after today.");
-  if (days > MAX_SNOOZE_DAYS) {
-    throw new RecordValidationError(`A snooze can run for a year at most (until ${addDays(today, MAX_SNOOZE_DAYS)}).`);
-  }
+  assertSnoozeLength(today, until);
   await writeSnooze(kind, id, (key) => ({ snoozedUntil: dayToDate(until), snoozedFor: key, snoozedById: actorId }));
   await mirrorSnooze(kind, id);
   revalidate(kind, id);

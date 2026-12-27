@@ -249,3 +249,8 @@ export const LIVE_TENANCY_AGREEMENTS = {
   where: { deletedAt: null },
   select: TENANCY_AGREEMENT_SELECT,
 } as const;
+
+/** Where a Warranty's record page is: its Product's, or its Item's once Items are switched on (#380). */
+export function warrantyHref(owner: { ownerType: "PRODUCT" | "ITEM"; id: string }): string {
+  return `/${owner.ownerType === "ITEM" ? "items" : "products"}/${owner.id}`;
+}

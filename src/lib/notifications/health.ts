@@ -13,7 +13,8 @@ import {
   type PlannedRecord,
 } from "@/lib/notifications/reminderSchedule";
 import type { DueContext, VehicleDueField } from "@/lib/duePolicy";
-import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { warrantyHref } from "@/lib/dueRecords";
+import { DUE_OWNER_TYPES, loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { prisma } from "@/lib/prisma";
 import { pushDeviceFailing } from "@/lib/notifications/pushStatus";
 import type { NotificationOwnerType } from "@/generated/prisma/enums";
@@ -225,7 +226,7 @@ function titleAndHref(loaded: LoadedDueRecord): [title: string, href: string] {
     case "contract":
       return [loaded.row.title, `/contracts/${loaded.id}`];
     case "warranty":
-      return [loaded.row.description, `/products/${loaded.id}`];
+      return [loaded.row.description, warrantyHref(loaded)];
     case "vehicle":
       return [loaded.row.label, `/vehicles/${loaded.id}`];
     case "tenancy":
@@ -266,7 +267,7 @@ export async function getHouseholdReminderHealth(userId?: string): Promise<House
     const { records } = await loadDueRecords({ context: ctx });
     const logsByType = new Map(
       await Promise.all(
-        (["CONTRACT", "PRODUCT", "VEHICLE", "TENANCY"] as const).map(
+        DUE_OWNER_TYPES.map(
           async (ownerType) =>
             [
               ownerType,

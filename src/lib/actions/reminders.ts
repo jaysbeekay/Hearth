@@ -71,6 +71,7 @@ async function reminderForTarget(
       return {
         kind: "warranty",
         id: product.id,
+        item: loaded.ownerType === "ITEM" ? true : undefined,
         title: product.description,
         detail: product.manufacturer ?? product.vendor ?? "",
         endDate: product.warrantyEndDate,
