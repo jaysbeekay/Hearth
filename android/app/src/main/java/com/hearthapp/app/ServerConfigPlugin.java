@@ -161,7 +161,6 @@ public class ServerConfigPlugin extends Plugin {
     }
 
     private void pickCertificateFile(PluginCall call) {
-        saveCall(call);
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);

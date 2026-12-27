@@ -39,7 +39,7 @@ final class PageMessageHandler extends MessageHandler {
     }
 
     private PageMessageHandler(Bridge bridge) {
-        super(bridge, bridge.getWebView(), null);
+        super(bridge, bridge.getWebView());
         this.bridge = bridge;
         this.webView = bridge.getWebView();
     }

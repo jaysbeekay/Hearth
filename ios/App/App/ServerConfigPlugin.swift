@@ -57,18 +57,13 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         onBundledPage(call) { [weak self] in
             let save = {
-                // Checked before saving, so a failure leaves nothing half done.
-                guard let window = self?.bridge?.viewController?.view.window else {
-                    call.reject("Hearth couldn't open this server just now. Please try again.")
-                    return
-                }
                 UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)
                 call.resolve()
                 // Restart so the new host is added to the bridge's
                 // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
                 // Without this, navigating the WebView straight to `url` would get
                 // bounced out to Safari instead of loading in-app.
-                MainViewController.reloadForUpdatedServerUrl(in: window)
+                MainViewController.reloadForUpdatedServerUrl()
             }
             // #712 review: the page check runs when the call is handled, not
             // when it was sent, so a server page could race it by navigating
