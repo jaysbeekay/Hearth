@@ -321,9 +321,21 @@ export async function purgeItemDocument(id: string, options: PurgeOptions = {}) 
  */
 export async function discardFiledItemDocument(id: string) {
   await assertItemsCanonical();
-  const doc = await requireItemDocument(id);
-  await prisma.itemDocument.delete({ where: { id } });
+  const doc = await prisma.$transaction(async (tx) => {
+    const found = await tx.itemDocument.findUnique({
+      where: { id },
+      select: { ...ROW_SELECT, supersededBy: { select: { id: true } } },
+    });
+    if (!found) throw new RecordNotFoundError("Document");
+    await tx.itemDocument.delete({ where: { id } });
+    // A version filed on this one meanwhile follows the one before it, as in purgeItemDocument.
+    if (found.supersededBy && found.supersedesId) {
+      await tx.itemDocument.update({ where: { id: found.supersededBy.id }, data: { supersedesId: found.supersedesId } });
+    }
+    return found;
+  });
   await itemDocumentStore().remove(doc.itemId, doc.storedName);
+  revalidate(doc.itemId);
   return { itemId: doc.itemId };
 }
 

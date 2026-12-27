@@ -9,7 +9,7 @@ import { auth } from "@/lib/auth";
 import { attachInboxDocumentAsVersion, classifyInboxDocument, importInventoryItem, importProduct, saveToInbox } from "@/lib/actions/import";
 import { addDocumentCommand } from "@/lib/commands/documents";
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
-import { createItemCommand } from "@/lib/commands/items";
+import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
 import { createProductCommand } from "@/lib/commands/products";
 import { findDocumentsByHash, findDocumentsByHashBatch } from "@/lib/documents/documentQueries";
 import { setAppSetting } from "@/lib/appSettings";
@@ -74,7 +74,10 @@ describe("once Items are switched on", () => {
     const item = await db.prisma.item.findUniqueOrThrow({ where: { id: result.id }, include: { warranty: true, documents: true } });
     expect(item).toMatchObject({ description: "Drill", category: "TOOL", manufacturer: "Boreco", price: 250, currency: "EUR" });
     expect(item.warranty).toBeNull();
-    expect(item.documents.map((d) => [d.filename, d.category])).toEqual([["receipt.pdf", "RECEIPT"]]);
+    // A receipt is read for Search, as one added on the Item's page is.
+    expect(item.documents.map((d) => [d.filename, d.category, d.kind, d.extractionStatus])).toEqual([
+      ["receipt.pdf", "RECEIPT", "INVOICE", "PENDING"],
+    ]);
     expect(await db.prisma.inventoryItem.count()).toBe(0);
   });
 
@@ -108,6 +111,22 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.inboxDocument.count()).toBe(0);
     const documents = await db.prisma.itemDocument.findMany({ where: { itemId: result.id } });
     expect(documents.map((d) => d.filename)).toEqual(["kettle-receipt.pdf"]);
+  });
+
+  it("takes the text the Inbox already read along, from either form", async () => {
+    for (const [type, fields] of [
+      ["PRODUCT", { description: "Kettle" }],
+      ["INVENTORY", { label: "Drill", category: "TOOL" }],
+    ] as const) {
+      await saveToInbox(form({ file: pdf(`${type}.pdf`) }));
+      const inbox = await db.prisma.inboxDocument.findFirstOrThrow();
+      await db.prisma.inboxDocument.update({ where: { id: inbox.id }, data: { extractedText: "two year guarantee" } });
+
+      const result = await classifyInboxDocument(inbox.id, type, form(fields));
+      const [document] = await db.prisma.itemDocument.findMany({ where: { itemId: result.id } });
+      expect(document).toMatchObject({ extractedText: "two year guarantee", extractionStatus: "COMPLETED" });
+      expect(await db.prisma.inboxDocument.count()).toBe(0);
+    }
   });
 });
 
@@ -161,14 +180,28 @@ describe("a file that is already saved", () => {
       expect(await attachInboxDocumentAsVersion(doc.id, "ITEM", other, oldId)).toEqual({ error: "Document not found." });
       expect(await attachInboxDocumentAsVersion(doc.id, "ITEM", itemId, "missing")).toEqual({ error: "Document not found." });
       expect(await attachInboxDocumentAsVersion(doc.id, "TRADE" as never, itemId, oldId)).toEqual({ error: "Document not found." });
+      expect(await attachInboxDocumentAsVersion({} as never, "ITEM", itemId, oldId)).toEqual({ error: "Document not found." });
       await deleteItemDocumentCommand(oldId);
       expect(await attachInboxDocumentAsVersion(doc.id, "ITEM", itemId, oldId)).toEqual({ error: "Document not found." });
       expect(await db.prisma.itemDocument.count()).toBe(1);
       expect(await db.prisma.inboxDocument.count()).toBe(1);
     });
 
-    it("refuses a read-only member", async () => {
+    it("doesn't match a Document in Trash, or one on an Item in Trash", async () => {
+      const { sha256 } = await db.prisma.itemDocument.findUniqueOrThrow({ where: { id: oldId } });
+      await deleteItemDocumentCommand(oldId);
+      expect(await findDocumentsByHash(sha256!)).toEqual([]);
+      await db.prisma.itemDocument.update({ where: { id: oldId }, data: { deletedAt: null } });
+      expect((await findDocumentsByHash(sha256!)).length).toBe(1);
+      await deleteItemCommand(itemId);
+      expect(await findDocumentsByHash(sha256!)).toEqual([]);
+      expect((await findDocumentsByHashBatch([sha256!])).get(sha256!)).toEqual([]);
+    });
+
+    it("refuses a read-only member and a signed-out visitor", async () => {
       const doc = await inboxed();
+      vi.mocked(auth).mockResolvedValue(null as never);
+      await expect(attachInboxDocumentAsVersion(doc.id, "ITEM", itemId, oldId)).rejects.toThrow("Not signed in");
       signIn(userId, "READONLY");
       await expect(attachInboxDocumentAsVersion(doc.id, "ITEM", itemId, oldId)).rejects.toThrow("read-only");
       expect(await db.prisma.itemDocument.count()).toBe(1);

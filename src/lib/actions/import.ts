@@ -33,7 +33,7 @@ import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/li
 import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
-import { parseDocumentCategory } from "@/lib/documents/categories";
+import { parseDocumentCategory, productKindFromCategory, type DocumentCategory } from "@/lib/documents/categories";
 import { issueState } from "@/lib/validation/issues";
 
 function formToInventoryItemInput(formData: FormData) {
@@ -113,7 +113,7 @@ async function importItem(
   userId: string,
   formData: FormData,
   parsed: { success: true; data: ItemInput } | { success: false; error: Parameters<typeof issueState>[0] },
-  document: { kind?: ProductDocumentKind; category: string },
+  document: { kind?: ProductDocumentKind; category: DocumentCategory; inboxText?: string | null },
 ): Promise<ImportResult> {
   if (!parsed.success) return { ...issueState(parsed.error) };
 
@@ -135,10 +135,14 @@ async function importItem(
   await logExtractionConfirmedFromForm("ITEM", item.id, userId, formData);
 
   if (file instanceof File && file.size > 0) {
+    const category = parseDocumentCategory(formData.get("documentCategory")) ?? document.category;
     await addItemDocumentCommand(item.id, {
       file,
-      kind: document.kind,
-      category: parseDocumentCategory(formData.get("documentCategory")) ?? document.category,
+      // As on the Item's page: a receipt is read for Search like an invoice.
+      kind: document.kind ?? productKindFromCategory(category),
+      category,
+      // Text the Inbox already read goes with the file, so it isn't read again.
+      extractedText: document.inboxText || undefined,
     });
   }
 
@@ -146,12 +150,18 @@ async function importItem(
 }
 
 export async function importProduct(formData: FormData): Promise<ImportResult> {
+  return saveWarranty(formData);
+}
+
+// `inboxText` is what the Inbox already read from the file being filed. Not
+// an argument of the action itself, which a client could then set.
+async function saveWarranty(formData: FormData, inboxText?: string | null): Promise<ImportResult> {
   const user = await requireUser();
   await fillCurrency(formData);
 
   if (await itemsAreCanonical()) {
     const parsed = itemSchema.safeParse({ ...formToProductInput(formData), hasWarranty: true });
-    return importItem(user.id, formData, parsed, { kind: ProductDocumentKind.INVOICE, category: "INVOICE" });
+    return importItem(user.id, formData, parsed, { kind: ProductDocumentKind.INVOICE, category: "INVOICE", inboxText });
   }
 
   const parsed = productSchema.safeParse(formToProductInput(formData));
@@ -186,6 +196,10 @@ export async function importProduct(formData: FormData): Promise<ImportResult> {
 }
 
 export async function importInventoryItem(formData: FormData): Promise<ImportResult> {
+  return saveInventoryItem(formData);
+}
+
+async function saveInventoryItem(formData: FormData, inboxText?: string | null): Promise<ImportResult> {
   const user = await requireUser();
   if (await itemsAreCanonical()) {
     // Items are always on, so the Inventory module doesn't gate this.
@@ -199,7 +213,7 @@ export async function importInventoryItem(formData: FormData): Promise<ImportRes
       currency: input.currency,
       hasWarranty: false,
     });
-    return importItem(user.id, formData, parsed, { category: "RECEIPT" });
+    return importItem(user.id, formData, parsed, { category: "RECEIPT", inboxText });
   }
   if (!(await isModuleEnabled("INVENTORY"))) return { error: "Inventory module is disabled." };
   await fillCurrency(formData);
@@ -267,8 +281,8 @@ export async function classifyInboxDocument(
     targetType === "CONTRACT"
       ? await importContract(fields)
       : targetType === "PRODUCT"
-        ? await importProduct(fields)
-        : await importInventoryItem(fields);
+        ? await saveWarranty(fields, doc.extractedText)
+        : await saveInventoryItem(fields, doc.extractedText);
 
   if (!result.error) {
     try {
@@ -327,7 +341,7 @@ export async function attachInboxDocumentAsVersion(
   await requireUser();
   // Bound arguments come back from the client, so each is checked.
   if (!VERSIONABLE_INBOX_KINDS.includes(targetKind)) return { error: "Document not found." };
-  if (typeof targetOwnerId !== "string" || typeof targetDocId !== "string") return { error: "Document not found." };
+  if ([inboxId, targetOwnerId, targetDocId].some((id) => typeof id !== "string")) return { error: "Document not found." };
 
   const doc = await prisma.inboxDocument.findUnique({ where: { id: inboxId } });
   if (!doc) return { error: "Document not found." };

@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 // read-only and additive: it doesn't touch how any existing page queries its
 // own document list.
 import type { DocumentKind, ListedDocumentKind } from "@/lib/documents/kinds";
+import { LIVE_ITEM_DOCUMENT } from "@/lib/documents/itemDocumentRows";
 import { itemsAreCanonical } from "@/lib/items/canonical";
 export type { DocumentKind };
 
@@ -126,7 +127,10 @@ const TABLES: TableConfig[] = [
 const ITEM_TABLE: TableConfig = {
   kind: "ITEM",
   ownerField: "itemId",
-  findMany: (where) => prisma.itemDocument.findMany({ where, select: { ...SELECT, itemId: true } }),
+  // Live ones only: a match offers "Attach as new version" and a link to
+  // the Item, and neither works for a Document or an Item in Trash.
+  findMany: (where) =>
+    prisma.itemDocument.findMany({ where: { ...where, ...LIVE_ITEM_DOCUMENT }, select: { ...SELECT, itemId: true } }),
 };
 
 async function hashLookupTables(): Promise<TableConfig[]> {
