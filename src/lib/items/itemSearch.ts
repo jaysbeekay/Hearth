@@ -41,9 +41,10 @@ export interface ItemSearchInput {
 export async function itemSearchResults(input: ItemSearchInput): Promise<ItemResult[]> {
   const { q, textOk, warrantyAlias, filters, dueMatches, documentHits } = input;
   const contains = { contains: q };
-  const text = textOk && !warrantyAlias;
   const missing = filters.missingDetails ? itemRules.missingDetails.matches : null;
-  const inMemory = dueMatches || missing;
+  // Under "warranties" the Items that have one come first, so the limit
+  // applies after that ordering.
+  const inMemory = dueMatches || missing || warrantyAlias;
   const rows = await prisma.item.findMany({
     where: {
       deletedAt: null,
@@ -69,16 +70,17 @@ export async function itemSearchResults(input: ItemSearchInput): Promise<ItemRes
         ...itemFilterWheres(filters),
       ],
     },
-    select: { id: true, description: true, manufacturer: true, vendor: true, ...ITEM_MISSING_SELECT },
+    select: { id: true, description: true, manufacturer: true, model: true, vendor: true, ...ITEM_MISSING_SELECT },
     orderBy: { createdAt: "desc" },
     // With an in-memory check the limit applies after it.
     ...(inMemory ? {} : { take: LIMIT }),
   });
-  const kept = inMemory
-    ? rows.filter((row) => (!dueMatches || dueMatches(row)) && (!missing || missing(row))).slice(0, LIMIT)
-    : rows;
-  return kept.map((r) => {
-    const ownFields = [r.description, r.manufacturer, r.vendor];
+  const passing = inMemory ? rows.filter((row) => (!dueMatches || dueMatches(row)) && (!missing || missing(row))) : rows;
+  const ordered = warrantyAlias ? [...passing.filter((row) => row.warranty), ...passing.filter((row) => !row.warranty)] : passing;
+  return ordered.slice(0, LIMIT).map((r) => {
+    const ownFields = [r.description, r.manufacturer, r.model, r.vendor];
+    // An Item listed for having a Warranty wasn't found by the word itself.
+    const text = textOk && !(warrantyAlias && r.warranty);
     const viaNumber = text && matchedViaFields(q, [r.serialNumber, r.barcode]) && !matchedViaFields(q, ownFields);
     const subtitle = filters.missingDetails
       ? missingSubtitle(itemMissingParts(r))

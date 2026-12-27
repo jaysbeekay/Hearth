@@ -130,7 +130,23 @@ describe("once Items are switched on", () => {
     await createItemCommand(item({ description: "Chair" }), actorId);
     await createItemCommand(item({ description: "Purchase folder" }), actorId);
     expect(titles((await search("q=warranties")).Items)).toEqual(["Fridge"]);
-    expect(titles((await search("q=purchase")).Items).sort()).toEqual(["Fridge", "Purchase folder"]);
+    // The Item with a Warranty comes first, though the other is newer.
+    expect(titles((await search("q=purchase")).Items)).toEqual(["Fridge", "Purchase folder"]);
+  });
+
+  it("an Item found by its model isn't said to be found in a Document", async () => {
+    await switchOn();
+    await createItemCommand(item({ description: "Fridge", model: "RF-900X" }), actorId);
+    expect((await search("q=RF-900")).Items.map((h) => [h.title, h.matchedInDocument])).toEqual([["Fridge", false]]);
+  });
+
+  it("a Document in Trash doesn't make its Item match", async () => {
+    await switchOn();
+    const kettle = await createItemCommand(item({ description: "Kettle" }), actorId);
+    const doc = await addItemDocumentCommand(kettle.id, { file: docx("dunnart-old.docx") });
+    expect(titles((await search("q=dunnart")).Items)).toEqual(["Kettle"]);
+    await deleteItemDocumentCommand(doc.id);
+    expect(await search("q=dunnart")).toEqual({});
   });
 
   it("matches the text read from a Document, and ranks a filename match above a text match", async () => {

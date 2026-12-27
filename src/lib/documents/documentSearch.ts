@@ -76,14 +76,17 @@ export async function searchDocumentsFts(
  * twice while their Warranty's or Inventory item's copy is still the one in
  * use. Search reads it once Items are switched on. bm25 takes one weight
  * per column, the unindexed itemId and docId included, so the filename's 3
- * is the third.
+ * is the third. Only live Documents of live Items are returned, so ones in
+ * Trash neither use up the limit nor make their Item match.
  */
 export async function searchItemDocumentsFts(query: string, limit = DEFAULT_LIMIT): Promise<{ docId: string; itemId: string }[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
   return prisma.$queryRawUnsafe<{ docId: string; itemId: string }[]>(
-    `SELECT docId, itemId FROM item_document_search_fts
-     WHERE item_document_search_fts MATCH ?
+    `SELECT f.docId AS docId, f.itemId AS itemId FROM item_document_search_fts f
+     JOIN item_documents d ON d.id = f.docId
+     JOIN items i ON i.id = d.itemId
+     WHERE item_document_search_fts MATCH ? AND d.deletedAt IS NULL AND i.deletedAt IS NULL
      ORDER BY bm25(item_document_search_fts, 0, 0, 3.0, 1.0)
      LIMIT ?`,
     escapeFtsMatchQuery(trimmed),
