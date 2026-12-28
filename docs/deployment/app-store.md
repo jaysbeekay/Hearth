@@ -51,7 +51,7 @@ source. If a screen doesn't match, trust the linked page.
 
 ## 1. Where things stand
 
-As of 27 December 2026, on `main`:
+As of 28 December 2026, on `main`:
 
 | Item | State |
 | --- | --- |
