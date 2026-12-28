@@ -4055,6 +4055,12 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   await expect(view).toContainText("2 items");
   await expect(view).not.toContainText("1 warranty");
   await expect(view).toContainText("1 item missing key details");
+  // An Item without a Warranty is missing only a way to identify it, as on the web.
+  const missing = await page.evaluate(() => {
+    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    return [parts("products", { has_warranty: 0 }), parts("products", { has_warranty: 0, barcode: "123" }), parts("products", { has_warranty: 0, deleted_at: "2099-01-01" })];
+  });
+  expect(missing).toEqual([["No serial number or barcode"], [], []]);
   await expect(view.locator("[data-dashboard-figures]")).toContainText("Items$1,300.00");
   await expect(view.getByRole("button", { name: "Item", exact: true })).toBeVisible();
 

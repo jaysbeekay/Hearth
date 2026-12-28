@@ -3798,7 +3798,7 @@ function renderDashboard() {
       <div class="list">
         ${missingDetailsRow(contractsMissingInfo, "contract", "contracts", "No end date, or a cost with no billing frequency")}
         ${itemsOn
-          ? missingDetailsRow(productsMissingInfo, "item", "products", "No warranty end date, or no serial number")
+          ? missingDetailsRow(productsMissingInfo, "item", "products", "No warranty end date, or no serial number or barcode")
           : missingDetailsRow(productsMissingInfo, "warranty", "products", "No end date, or no serial number or barcode", "warranties")}
         ${moduleEnabled("vehicles") ? missingDetailsRow(vehiclesMissingInfo, "vehicle", "vehicles", "No VIN or plate") : ""}
       </div>
@@ -5881,11 +5881,16 @@ function missingInfo(type, row) {
 }
 
 function recordMissingParts(type, row) {
-  // An Item without a Warranty is asked for what an Inventory item was (#380).
-  const kind = itemWithoutWarranty(type, row) ? "inventory" : MISSING_DETAILS_KINDS.get(type);
+  const kind = MISSING_DETAILS_KINDS.get(type);
   if (!kind) return [];
   // Blank text is no value, as the web's forms save it.
   const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
+  // An Item without a Warranty is missing only a way to identify it, as the
+  // web's itemMissingParts has it (#380).
+  if (itemWithoutWarranty(type, row)) {
+    const identified = value("serial_number") !== null || value("barcode") !== null;
+    return identified || value("deleted_at") !== null ? [] : ["No serial number or barcode"];
+  }
   return missingParts({
     kind,
     deletedAt: value("deleted_at"),
