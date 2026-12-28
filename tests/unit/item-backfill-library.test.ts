@@ -8,6 +8,8 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { backfillItems } from "@/lib/items/backfillItems";
 import { backfillItemDocuments } from "@/lib/items/backfillItemDocuments";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
+import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+import { setAppSetting } from "@/lib/appSettings";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
@@ -48,9 +50,31 @@ describe("the Items copy steps, run from the app", () => {
 
     // A second run changes nothing, and the old records are as they were.
     expect(await backfillItems(db.prisma)).toMatchObject({ retiredOrphans: 0, mergedProducts: 1, unlinkedInventoryItems: 1 });
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toEqual({ removedStrayFiles: 0, copiedDocuments: 1, restoredVersionLinks: 0, removedStaleDocuments: 0, missingLegacyFiles: [] });
+    expect(await db.prisma.itemDocument.count()).toBe(1);
     expect(await db.prisma.item.count()).toBe(2);
     expect(await db.prisma.product.count()).toBe(1);
     expect(await db.prisma.inventoryItem.count()).toBe(2);
+  });
+
+  it("stops when a copy already there differs from its original", async () => {
+    const { fridge } = await household();
+    await receipt(fridge.id, true);
+    await backfillItems(db.prisma);
+    await backfillItemDocuments(db.prisma, db.uploadsDir);
+    const copy = await db.prisma.itemDocument.findFirstOrThrow();
+    await writeFile(path.join(db.uploadsDir, "items", copy.itemId, copy.storedName), "other bytes");
+    await expect(backfillItemDocuments(db.prisma, db.uploadsDir)).rejects.toThrow("A copied document differs from its original");
+  });
+
+  it("refuses to run once Items are switched on, and writes nothing", async () => {
+    const { fridge } = await household();
+    await receipt(fridge.id, true);
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
+    await expect(backfillItems(db.prisma)).rejects.toThrow("must not run after the switch-over");
+    await expect(backfillItemDocuments(db.prisma, db.uploadsDir)).rejects.toThrow("must not run after the switch-over");
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await db.prisma.itemDocument.count()).toBe(0);
   });
 
   it("names a Document whose file is gone, and still copies its row", async () => {

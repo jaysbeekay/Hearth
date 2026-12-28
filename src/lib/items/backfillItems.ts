@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { assertNotSwitchedOver } from "./notSwitchedOver";
 import { carriedInventoryState, carriedProductState, mergeItemSources } from "./mergeSources";
 
 /**
  * Brings the staged Items in line with the Warranties and Inventory items
- * (#380). Rerunnable, and it leaves the legacy rows as they are. Never run it
- * once Items are canonical: it treats the legacy tables as the truth. The
- * caller checks that.
+ * (#380). Rerunnable, and it leaves the legacy rows as they are. It refuses
+ * to run once Items are canonical: it treats the legacy tables as the truth.
  */
 export async function backfillItems(prisma: PrismaClient) {
+  await assertNotSwitchedOver(prisma);
   let merged = 0;
   let standalone = 0;
   let conflicts = 0;

@@ -3,15 +3,16 @@ import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { assertNotSwitchedOver } from "./notSwitchedOver";
 import { strayStagedFiles } from "./strayStagedFiles";
 
 /**
  * Copies the Documents of Warranties and Inventory items onto their staged
  * Items, rows and files (#380). Run it after backfillItems. Rerunnable; the
- * legacy rows and files stay. Never run it once Items are canonical: the
- * caller checks that.
+ * legacy rows and files stay. It refuses to run once Items are canonical.
  */
 export async function backfillItemDocuments(prisma: PrismaClient, uploadsPath: string) {
+  await assertNotSwitchedOver(prisma);
   let copied = 0;
   let versionLinks = 0;
   let removedStale = 0;
