@@ -46,6 +46,25 @@ export class LegacyRecordsRetiredError extends RecordValidationError {
   }
 }
 
-export async function assertLegacyRecordsLive(): Promise<void> {
-  if (await itemsAreCanonical()) throw new LegacyRecordsRetiredError();
+// Set while the switch-over copies the records across, with the time it
+// started. Product and Inventory item writes wait it out, so nothing changes
+// under the copy. A switch-over that died leaves it behind: after this long
+// it no longer holds anything.
+export const ITEMS_SWITCHING_SETTING = "items.switching";
+export const ITEMS_SWITCHING_HOLD_MS = 15 * 60 * 1000;
+
+/** A Product or Inventory item write refused while the switch-over is copying. */
+export class ItemsSwitchingError extends RecordValidationError {
+  constructor() {
+    super("Your records are being moved to items. Try again in a few minutes.");
+    this.name = "ItemsSwitchingError";
+  }
+}
+
+export async function assertLegacyRecordsLive(now: Date = new Date()): Promise<void> {
+  const rows = await prisma.appSetting.findMany({ where: { key: { in: [ITEMS_CANONICAL_SETTING, ITEMS_SWITCHING_SETTING] } }, select: { key: true, value: true } });
+  const value = (key: string) => rows.find((row) => row.key === key)?.value;
+  if (value(ITEMS_CANONICAL_SETTING) === "1") throw new LegacyRecordsRetiredError();
+  const started = Date.parse(value(ITEMS_SWITCHING_SETTING) ?? "");
+  if (Number.isFinite(started) && now.getTime() - started < ITEMS_SWITCHING_HOLD_MS) throw new ItemsSwitchingError();
 }
