@@ -146,6 +146,8 @@ const OPTIONAL_MODULES = [
 // type and its module are gone from every screen. `itemsOn` is set at launch,
 // only after the Warranties and Inventory items were moved across in one
 // transaction: a move that fails leaves this launch on the old screens.
+// Turning this on must come with a higher STANDALONE_SCHEMA_VERSION, so a
+// build without Items refuses a backup that holds them.
 const ITEMS_CANONICAL = false;
 let itemsOn = false;
 function itemsCanonical() {
@@ -5129,9 +5131,29 @@ function mergedSnooze(type, record, local, backup) {
 async function buildRestoreStatements(tables, mode) {
   // A backup made before Items holds Warranties and Inventory items: they
   // are restored as the Items they make (#380).
-  if (itemsOn && !Array.isArray(tables.items)) {
-    const legacyRows = (key) => (Array.isArray(tables[key]) ? tables[key] : []).filter((row) => row && typeof row.id === "string");
-    tables = { ...tables, items: switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")) };
+  if (itemsOn && tables.items == null) {
+    // Checked here as every other table is below: a damaged list is refused, not read as empty.
+    const legacyRows = (key) => {
+      const rows = tables[key] ?? [];
+      if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
+        throw new Error("The backup contains a record Hearth cannot read.");
+      }
+      return rows;
+    };
+    const sources = [...legacyRows("products"), ...legacyRows("inventoryItems")];
+    // Each Item takes its record's own version, so a Merge still knows which copy is newer.
+    const versions = new Map(sources.map((row) => [row.id, row.version]));
+    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")).map((row) => ({ ...row, version: versions.get(row.id) ?? row.version }));
+    if (mode === "merge") {
+      // An Inventory item already inside an Item on this phone isn't added again as an Item of its own.
+      const inside = new Set((await query("SELECT legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]")));
+      items = items.filter((row) => !inside.has(row.id));
+    }
+    tables = { ...tables, items };
+  }
+  // A backup that holds Items can't be read while this phone is on the old records.
+  if (!itemsOn && tables.items != null) {
+    throw new Error("This backup was made by a newer version of Hearth. Update the app to restore it.");
   }
   const set = [];
   let restored = 0;
@@ -5219,7 +5241,7 @@ async function buildRestoreStatements(tables, mode) {
       if (keepLocal(row)) {
         kept += 1;
         if (snoozes && !local.deleted_at && (Number(local.version) || 0) === (Number(row.version) || 0)) {
-          const snooze = mergedSnooze(table.table, local, local, row);
+          const snooze = mergedSnooze(snoozeType, local, local, row);
           if (snooze) set.push({ statement: `UPDATE ${table.table} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, values: [snooze.snoozed_until, snooze.snoozed_for, row.id] });
         }
         continue;
