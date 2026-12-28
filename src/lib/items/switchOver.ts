@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -5,7 +6,7 @@ import { isModuleEnabled } from "@/lib/modules/enablement";
 import { ensureNotificationLogBackfill } from "@/lib/notifications/logBackfill";
 import { backfillItems } from "@/lib/items/backfillItems";
 import { backfillItemDocuments } from "@/lib/items/backfillItemDocuments";
-import { ITEMS_CANONICAL_SETTING, ITEMS_SWITCHING_HOLD_MS, ITEMS_SWITCHING_SETTING, itemsAreCanonical } from "@/lib/items/canonical";
+import { ITEMS_CANONICAL_SETTING, ITEMS_SWITCHING_SETTING, itemsAreCanonical, switchingHoldIsFresh } from "@/lib/items/canonical";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
 import { moveWarrantyHistoryToItems } from "@/lib/items/warrantyHistory";
 
@@ -47,25 +48,25 @@ async function deletedWarrantiesStillLinked(): Promise<string[]> {
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-const holdIsFresh = (value: string | null | undefined, at: Date) => {
-  const started = Date.parse(value ?? "");
-  return Number.isFinite(started) && at.getTime() - started < ITEMS_SWITCHING_HOLD_MS;
-};
+// The hold belongs to one run: "<run id>|<time last renewed>".
+const holdValue = (runId: string) => `${runId}|${new Date().toISOString()}`;
+const ownHold = (runId: string) => ({ key: ITEMS_SWITCHING_SETTING, value: { startsWith: `${runId}|` } });
 
-// The hold is this run's own: its value is the time this run last renewed it.
-async function renewHold(previous: string): Promise<string> {
-  const value = new Date().toISOString();
-  const { count } = await prisma.appSetting.updateMany({ where: { key: ITEMS_SWITCHING_SETTING, value: previous }, data: { value } });
-  if (count !== 1) throw new SwitchOverRefusedError(["the hold on changes was lifted while the move was running"]);
-  return value;
-}
-
-async function assertHoldStillOurs(tx: Tx, value: string) {
-  const row = await tx.appSetting.findUnique({ where: { key: ITEMS_SWITCHING_SETTING }, select: { value: true } });
-  if (row?.value !== value || !holdIsFresh(value, new Date())) {
-    throw new SwitchOverRefusedError(["the hold on changes ran out before the move finished"]);
+async function assertHoldStillOurs(tx: Tx, runId: string) {
+  const row = await tx.appSetting.findFirst({ where: ownHold(runId), select: { value: true } });
+  if (!switchingHoldIsFresh(row?.value, new Date())) {
+    throw new SwitchOverRefusedError(["the hold on changes was lost before the move finished"]);
   }
 }
+
+export type SwitchOverOptions = {
+  /** The time written on what the switch-over revokes or moves to Trash. */
+  now?: Date;
+  /** How many Documents with a lost file the admin has seen and accepts; any other count stops the run. */
+  acceptMissingFiles?: number;
+  /** How often the hold is renewed while the run is going. */
+  renewEveryMs?: number;
+};
 
 /**
  * #380: makes Items the household's records. Nothing calls this yet; running
@@ -76,27 +77,34 @@ async function assertHoldStillOurs(tx: Tx, value: string) {
  * their Documents up to date, checks them, and then in one transaction hands
  * the Reminder and scan-review history across and turns the switch on. Any
  * failure before that transaction commits leaves the old records in use.
- * `now` is only the time written on what the switch-over revokes or trashes;
- * the hold runs on the real clock, as the writers it holds do.
+ * The hold runs on the real clock, as the writers it holds do, and is
+ * renewed every minute for as long as the run goes on.
  */
-export async function switchOverToItems(now: Date = new Date()) {
+export async function switchOverToItems({ now = new Date(), acceptMissingFiles = 0, renewEveryMs = 60_000 }: SwitchOverOptions = {}) {
   if (await itemsAreCanonical()) return { switched: false as const, reason: "already" as const };
   const running = await prisma.appSetting.findUnique({ where: { key: ITEMS_SWITCHING_SETTING }, select: { value: true } });
-  if (holdIsFresh(running?.value, new Date())) throw new SwitchOverRefusedError(["a move to items is already running"]);
-  let hold = new Date().toISOString();
+  if (switchingHoldIsFresh(running?.value, new Date())) throw new SwitchOverRefusedError(["a move to items is already running"]);
+  const runId = randomUUID();
+  const hold = holdValue(runId);
   await prisma.appSetting.upsert({ where: { key: ITEMS_SWITCHING_SETTING }, create: { key: ITEMS_SWITCHING_SETTING, value: hold }, update: { value: hold } });
+  // A failed renewal isn't thrown from the timer: the last step checks the hold itself.
+  const renewal = setInterval(() => {
+    void prisma.appSetting.updateMany({ where: ownHold(runId), data: { value: holdValue(runId) } }).catch(() => undefined);
+  }, renewEveryMs);
   try {
     const items = await backfillItems(prisma);
-    hold = await renewHold(hold);
     const documents = await backfillItemDocuments(prisma, path.resolve(env.uploadsDir));
-    hold = await renewHold(hold);
     const readiness = await itemCutoverReadiness();
     const problems = [...readiness.problems, ...(await documentTrashMismatches()), ...(await deletedWarrantiesStillLinked())];
+    // A wrong uploads folder looks exactly like lost files, so the admin names the number they expect.
+    if (documents.missingLegacyFiles.length !== acceptMissingFiles) {
+      problems.push(`${documents.missingLegacyFiles.length} document file(s) are missing (${documents.missingLegacyFiles.slice(0, 5).join(", ")}): restore them, or accept exactly that number`);
+    }
     if (problems.length > 0) throw new SwitchOverRefusedError(problems);
     // Reminder logs written before the log table had owner columns get them first, so the move below sees them.
     await ensureNotificationLogBackfill();
     const moved = await prisma.$transaction(async (tx) => {
-      await assertHoldStillOurs(tx, hold);
+      await assertHoldStillOurs(tx, runId);
       // A Warranty still in use isn't lost to a deleted record that was linked to it.
       const restored = await tx.$executeRaw`
         UPDATE items SET deletedAt = NULL
@@ -128,7 +136,8 @@ export async function switchOverToItems(now: Date = new Date()) {
     });
     return { switched: true as const, items, documents, ...moved };
   } finally {
+    clearInterval(renewal);
     // Only this run's hold: a second run that was refused mustn't lift the first one's.
-    await prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING, value: hold } });
+    await prisma.appSetting.deleteMany({ where: ownHold(runId) });
   }
 }

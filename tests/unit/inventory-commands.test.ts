@@ -228,7 +228,7 @@ describe("Inventory delete and restore commands", () => {
 
   it("doesn't keep the refusal of a change that arrives while records move to Items (#380)", async () => {
     const op = { id: "op-held", entity: "inventoryItem", operation: "create", formValues: { label: "Saw" } };
-    await db.prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: new Date().toISOString() } });
+    await db.prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: `run|${new Date().toISOString()}` } });
     expect((await replay([op])).results).toEqual([{ id: "op-held", success: false, error: "Your records are being moved to items. Try again in a few minutes." }]);
     // Sent again once the hold is gone, the same change goes through.
     await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING } });

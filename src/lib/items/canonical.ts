@@ -46,10 +46,10 @@ export class LegacyRecordsRetiredError extends RecordValidationError {
   }
 }
 
-// Set while the switch-over copies the records across, with the time it
-// started. Product and Inventory item writes wait it out, so nothing changes
-// under the copy. A switch-over that died leaves it behind: after this long
-// it no longer holds anything.
+// Set while the switch-over copies the records across. Product and Inventory
+// item writes wait it out, so nothing changes under the copy. A switch-over
+// that died leaves it behind: this long after its last renewal it no longer
+// holds anything.
 export const ITEMS_SWITCHING_SETTING = "items.switching";
 export const ITEMS_SWITCHING_HOLD_MS = 15 * 60 * 1000;
 
@@ -65,6 +65,13 @@ export async function assertLegacyRecordsLive(now: Date = new Date()): Promise<v
   const rows = await prisma.appSetting.findMany({ where: { key: { in: [ITEMS_CANONICAL_SETTING, ITEMS_SWITCHING_SETTING] } }, select: { key: true, value: true } });
   const value = (key: string) => rows.find((row) => row.key === key)?.value;
   if (value(ITEMS_CANONICAL_SETTING) === "1") throw new LegacyRecordsRetiredError();
-  const started = Date.parse(value(ITEMS_SWITCHING_SETTING) ?? "");
-  if (Number.isFinite(started) && now.getTime() - started < ITEMS_SWITCHING_HOLD_MS) throw new ItemsSwitchingError();
+  if (switchingHoldIsFresh(value(ITEMS_SWITCHING_SETTING), now)) throw new ItemsSwitchingError();
+}
+
+// The hold's value is "<run id>|<time it was last renewed>". The running
+// switch-over renews it every minute, so it holds for as long as that runs
+// and lapses only when the run has died.
+export function switchingHoldIsFresh(value: string | null | undefined, now: Date): boolean {
+  const renewed = Date.parse((value ?? "").split("|")[1] ?? "");
+  return Number.isFinite(renewed) && now.getTime() - renewed < ITEMS_SWITCHING_HOLD_MS;
 }
