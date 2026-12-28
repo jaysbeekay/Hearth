@@ -172,7 +172,12 @@ export async function getPendingExtractionReview(
   const record = await reviewedRecord(ownerType, ownerId);
   if (!record) return [];
 
-  return relevant.map((f) => ({
+  // An Item without a Warranty has no end date to check or set: the review
+  // would refuse any date typed for it ("Add a warranty to set its details.").
+  const noWarranty = "warranty" in record && record.warranty === null;
+  const shown = noWarranty ? relevant.filter((f) => f.fieldName !== "warrantyEndDate") : relevant;
+
+  return shown.map((f) => ({
     fieldName: f.fieldName,
     currentValue: fieldToInputValue(f.fieldName, (record as Record<string, unknown>)[f.fieldName], record.currency),
     currency: MONEY_FIELDS.has(f.fieldName) ? record.currency : undefined,
