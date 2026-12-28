@@ -3863,7 +3863,7 @@ function renderMore() {
         <h2>Modules</h2>
       </div>
       <div class="list">
-        ${modules.length === 0 ? empty("No optional modules enabled", "Turn modules back on from Settings. Contracts, warranties and documents stay available.") : modules.map(renderMoreDestination).join("")}
+        ${modules.length === 0 ? empty("No optional modules enabled", `Turn modules back on from Settings. Contracts, ${itemsOn ? "items" : "warranties"} and documents stay available.`) : modules.map(renderMoreDestination).join("")}
       </div>
     </section>
     <section>
@@ -3902,7 +3902,7 @@ function renderSpend() {
     </section>
     <section class="grid-2">
       ${miniCard("Annualised contracts", money(monthly * 12, currency) ?? `${currency} 0`, "Recurring estimate")}
-      ${miniCard("Bought (one-off)", money(oneOffProducts, currency) ?? `${currency} 0`, "Purchase prices of warranties")}
+      ${miniCard("Bought (one-off)", money(oneOffProducts, currency) ?? `${currency} 0`, itemsOn ? "Purchase prices of items" : "Purchase prices of warranties")}
       ${miniCard("Maintenance records", money(homeCosts, currency) ?? `${currency} 0`, "Logged costs")}
       ${miniCard("Service records", money(vehicleCosts, currency) ?? `${currency} 0`, "Logged costs")}
       ${miniCard("Travel segments", money(tripCosts, currency) ?? `${currency} 0`, "Logged bookings")}
@@ -4667,7 +4667,7 @@ function assistantResults() {
 function renderSettings() {
   const moduleRows = [
     ["Contracts", cache.contracts.length],
-    ["Warranties", cache.products.length],
+    [typeLabel("products"), cache.products.length],
   ];
   return `
     <section class="hero-card">
@@ -6056,7 +6056,7 @@ function renderDetail() {
     ${type === "vehicles" ? renderVehicleContracts(row) : ""}
     ${type === "vehicles" ? renderChildRecords("Service records", "vehicleItems", cache.vehicleItems.filter((item) => item.vehicle_id === row.id), row.id, "No service records", "Track services, repairs and roadworthies here.") : ""}
     ${type === "properties" ? renderPropertyRentalSummary(row.id) : ""}
-    ${type === "properties" ? renderChildRecords("Warranties", "products", cache.products.filter((item) => item.property_id === row.id), row.id, "No warranties linked", "Register a warranty to this home so it shows up here.") : ""}
+    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", cache.products.filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
     ${type === "properties" ? renderChildRecords("Tenancies", "rentalAgreements", cache.rentalAgreements.filter((item) => item.property_id === row.id), row.id, "No tenancies", "Track the tenant, rent, bond and lease dates for this property.") : ""}
     ${type === "properties" ? renderChildRecords("Rental statements", "rentalStatements", cache.rentalStatements.filter((item) => item.property_id === row.id), row.id, "No rental statements", "Track rental income, fees, deductions and attached statements.") : ""}
     ${type === "properties" ? renderChildRecords("Maintenance records", "homeItems", cache.homeItems.filter((item) => item.property_id === row.id), row.id, "No maintenance records", "Track maintenance, repairs and improvements here.") : ""}
@@ -6719,6 +6719,8 @@ function renderSearch() {
 // a Vehicle with that date or the Contract it comes from.
 function recordKindWords(type, row) {
   const words = [typeLabel(type), typeLabel(ownerTypeForRecordType(type))];
+  // #380 — an Item is still found by what it used to be called.
+  if (itemsOn && type === "products") words.push("Inventory", ...(itemWithoutWarranty(type, row) ? [] : ["Warranty"]));
   if (type === "contracts" && row.category === "REGISTRATION") words.push("Rego");
   if (type === "vehicles" && vehicleDerivedDate(row, "rego_expiry")) words.push("Registration", "Rego");
   if (type === "vehicles" && vehicleDerivedDate(row, "insurance_expiry")) words.push("Insurance");

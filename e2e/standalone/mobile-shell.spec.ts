@@ -4066,6 +4066,19 @@ test("standalone with Items switched on shows one Items list in place of Warrant
 
   await nav.getByRole("button", { name: "More" }).click();
   await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
+  // Search still finds an Item by what it used to be called: "warranty" only those with one.
+  await view.locator('button[data-nav="search"]').click();
+  const found = view.locator("#search-results");
+  await page.locator("#global-search").fill("inventory");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).toContainText("Bike");
+  await page.locator("#global-search").fill("warranty");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="settings"]').click();
+  await expect(view).toContainText("Items");
+  await expect(view).not.toContainText("Warranties");
 
   await nav.getByRole("button", { name: "Items", exact: true }).click();
   await expect(view.getByPlaceholder("Search items…")).toBeVisible();
