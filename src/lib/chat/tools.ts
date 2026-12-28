@@ -12,6 +12,7 @@ import { productSchema, productPatchSchema } from "@/lib/validation/product";
 import { parseNamedPatch } from "@/lib/validation/namedPatch";
 import { linkedRecordError, newLinks, type RecordLinks } from "@/lib/commands/links";
 import { reviewProposal } from "@/lib/chat/proposalReview";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { getNetWorth } from "@/lib/wealth";
 import {
   DEFAULT_DUE_HORIZON_DAYS,
@@ -454,6 +455,29 @@ const proposeCreateProductTool = defineTool({
   },
 });
 
+// The record propose_update_product changes, in a Warranty's shape. Once
+// Items are switched on (#380) that's an Item, found by its own id or by the
+// id its Warranty had before, with its Warranty's fields alongside.
+async function warrantyToUpdate(id: string) {
+  if (!(await itemsAreCanonical())) {
+    const product = await prisma.product.findFirst({ where: { id, deletedAt: null } });
+    return product && { ...product, hasWarranty: true, isItem: false };
+  }
+  const item = await prisma.item.findFirst({
+    where: { OR: [{ id }, { legacyProductId: id }], deletedAt: null },
+    include: { warranty: { select: { endDate: true, reminderDaysBefore: true } } },
+  });
+  if (!item) return null;
+  const { warranty, ...fields } = item;
+  return {
+    ...fields,
+    hasWarranty: Boolean(warranty),
+    isItem: true,
+    warrantyEndDate: warranty?.endDate ?? null,
+    reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
+  };
+}
+
 const proposeUpdateProductTool = defineTool({
   name: "propose_update_product",
   description:
@@ -476,10 +500,16 @@ const proposeUpdateProductTool = defineTool({
     const parsed = parseNamedPatch(productPatchSchema, fields);
     if (!parsed.success) return { error: parsed.error };
     // The whole row, so the card can show each changing field's current value (#530).
-    const product = await prisma.product.findFirst({ where: { id: productId, deletedAt: null } });
+    const product = await warrantyToUpdate(productId);
     if (!product) return { error: "No product with that id." };
+    if (!product.hasWarranty && (parsed.data.warrantyEndDate !== undefined || parsed.data.reminderDaysBefore !== undefined)) {
+      return { error: "Add a warranty to set its details." };
+    }
     const { purchaseDate = product.purchaseDate, warrantyEndDate = product.warrantyEndDate } = parsed.data;
-    if (datesOutOfOrder(purchaseDate, warrantyEndDate)) {
+    // An Item made from several records can hold dates out of order, so, as
+    // its command does, the order is checked only when the change moves one.
+    const movesDate = parsed.data.purchaseDate !== undefined || parsed.data.warrantyEndDate !== undefined;
+    if ((movesDate || !product.isItem) && datesOutOfOrder(purchaseDate, warrantyEndDate)) {
       return { error: "Warranty end date can't be before the purchase date." };
     }
     const links = await linkDisplay(parsed.data, product);
@@ -488,7 +518,7 @@ const proposeUpdateProductTool = defineTool({
       proposed: true,
       entity: "product",
       operation: "update",
-      entityId: productId,
+      entityId: product.id,
       label: product.description,
       data: parsed.data,
       ...links,
@@ -515,6 +545,15 @@ const ALL_TOOLS: RegisteredTool[] = [
   proposeCreateProductTool,
   proposeUpdateProductTool,
 ];
+
+/**
+ * The modules whose tools the Assistant gets. Once Items are switched on
+ * (#380) list_inventory_items reads them, and Items are always on, so it no
+ * longer waits for the Inventory module.
+ */
+export async function assistantToolModules(enabledModules: Set<ModuleKey>): Promise<Set<ModuleKey>> {
+  return (await itemsAreCanonical()) ? new Set<ModuleKey>([...enabledModules, "INVENTORY"]) : enabledModules;
+}
 
 export function getAvailableTools(role: Role, enabledModules: Set<ModuleKey>): ToolDefinition[] {
   return ALL_TOOLS.filter(

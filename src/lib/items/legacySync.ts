@@ -62,6 +62,17 @@ export async function updateItemFromWarranty(id: string, patch: ClearablePatch<P
 }
 
 /**
+ * The Assistant's change to a Warranty. It read the Item itself, by its own
+ * id or the id its Warranty had before, and names only the fields it changes,
+ * so it applies to an Item made from several records too.
+ */
+export async function updateItemFromAssistant(id: string, patch: ClearablePatch<ProductInput>, userId: string) {
+  const item = await prisma.item.findFirst({ where: { OR: [{ id }, { legacyProductId: id }], deletedAt: null }, select: { id: true } });
+  if (!item) throw new RecordNotFoundError("Item");
+  await updateItemCommand(item.id, patch, userId, {});
+}
+
+/**
  * The Inventory edit form's fields under the Item's names. Its two warranty
  * switches aren't carried (see fromLegacyInput.ts). An edit that links it to
  * a Warranty is refused, as a new one is.
