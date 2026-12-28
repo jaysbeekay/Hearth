@@ -5591,6 +5591,12 @@ test.describe("standalone Snooze (#914)", () => {
     await expect(view(page)).not.toContainText("Work Ute");
   });
 
+  test("a Vehicle that comes next says which of its dates it is (#943)", async ({ page }) => {
+    // A Vehicle has three dates and its title is only its label; the web says "Work Ute — Registration".
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Work Ute — Registration expires on 20 Jan 2099.");
+  });
+
   test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
     // The harness has a Trip ahead, but a Trip is never Due.
     await open(page, "2098-12-31T08:00:00+10:00", {});
