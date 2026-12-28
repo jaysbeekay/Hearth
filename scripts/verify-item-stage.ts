@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { strayStagedFiles } from "./itemStageFiles";
+import { strayStagedFiles } from "../src/lib/items/strayStagedFiles";
 import { carriedInventoryState, carriedProductState, mergeItemSources } from "../src/lib/items/mergeSources";
 
 async function digest(file: string) {
