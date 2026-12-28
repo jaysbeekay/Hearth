@@ -1,6 +1,6 @@
-import { itemsAreCanonical } from "@/lib/items/canonical";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { CONTRACT_CATEGORIES, CONTRACT_STATUSES } from "@/lib/validation/contract";
 import {
   DEFAULT_DUE_HORIZON_DAYS,

@@ -28,8 +28,8 @@ async function propose(kind: "PRODUCT" | "INVENTORY_ITEM", input: Record<string,
   if (!result.ok) throw new Error(result.error);
   return result.proposalId;
 }
-async function toolNames() {
-  const server = await createMcpServer({ importLabel: "agent" });
+async function toolNames(importLabel: string | null = "agent") {
+  const server = await createMcpServer(importLabel ? { importLabel } : {});
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "item-mcp-imports-test", version: "1.0.0" });
@@ -89,8 +89,28 @@ describe("once Items are switched on", () => {
   it("refuses a read-only member, and writes nothing", async () => {
     const id = await propose("PRODUCT", WARRANTY);
     signInAs("READONLY");
-    await expect(approveMcpImports([id])).rejects.toThrow();
+    await expect(approveMcpImports([id])).rejects.toThrow(/read-only/i);
     expect(await db.prisma.item.count()).toBe(0);
+    expect((await db.prisma.mcpImportProposal.findUniqueOrThrow({ where: { id } })).status).toBe("PENDING");
+  });
+
+  it("leaves no Item behind when the proposal was rejected meanwhile", async () => {
+    const id = await propose("INVENTORY_ITEM", INVENTORY);
+    await db.prisma.mcpImportProposal.update({ where: { id }, data: { status: "REJECTED" } });
+    await expect(approveImportCommand(id, actorId)).rejects.toThrow("already been reviewed");
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
+  it("takes a Warranty import and an Inventory import of the same thing for duplicates, and creates one Item in a batch", async () => {
+    const warranty = await propose("PRODUCT", { description: "Drill", manufacturer: "Boreco", model: "B2" });
+    const inventory = await propose("INVENTORY_ITEM", INVENTORY);
+    const proposals = await db.prisma.mcpImportProposal.findMany({ select: { id: true, kind: true, data: true, summary: true } });
+    const hints = await findImportDuplicates(proposals);
+    expect(hints.get(warranty)?.map((hint) => hint.href)).toEqual([`#import-${inventory}`]);
+    expect(hints.get(inventory)?.map((hint) => hint.href)).toEqual([`#import-${warranty}`]);
+    const result = await approveMcpImports([warranty, inventory]);
+    expect(result.ok).toBe(1);
+    expect(await db.prisma.item.count()).toBe(1);
   });
 
   it("hints at an Item that looks like the proposal, by serial number or by name and maker", async () => {
@@ -108,5 +128,11 @@ describe("once Items are switched on", () => {
     const names = await toolNames();
     expect(names).toContain("list_inventory_items");
     expect(names).toContain("propose_import_inventory_item");
+  });
+
+  it("still keeps the import tools from a token that may not import", async () => {
+    const names = await toolNames(null);
+    expect(names).toContain("list_inventory_items");
+    expect(names.filter((name) => name.startsWith("propose_import_"))).toEqual([]);
   });
 });

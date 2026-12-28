@@ -197,7 +197,7 @@ export async function approveImportCommand(id: string, actorId: string): Promise
 
   // #380: once Items are switched on, a Warranty or Inventory item proposal
   // becomes an Item (the old commands refuse), and `recordId` is the Item's.
-  const items = await itemsAreCanonical();
+  const items = proposal.kind !== "CONTRACT" && (await itemsAreCanonical());
   let recordId: string;
   switch (proposal.kind) {
     case "CONTRACT":
@@ -259,6 +259,9 @@ export async function findImportDuplicates(
     else index.set(key, [id]);
   };
   const kinds = new Set<McpImportKind>();
+  // #380: once Items are switched on, a Warranty proposal and an Inventory
+  // item proposal both become Items, so the two kinds match each other.
+  const items = proposals.some((proposal) => proposal.kind !== "CONTRACT") && (await itemsAreCanonical());
   for (const proposal of proposals) {
     let data: Record<string, unknown>;
     try {
@@ -267,7 +270,7 @@ export async function findImportDuplicates(
       continue;
     }
     kinds.add(proposal.kind);
-    for (const key of matchKeys(proposal.kind, data)) add(key, proposal.id);
+    for (const key of matchKeys(proposal.kind, data, items)) add(key, proposal.id);
   }
 
   const result = new Map<string, DuplicateHint[]>();
@@ -301,18 +304,13 @@ export async function findImportDuplicates(
   }
   const wantsWarranties = kinds.has("PRODUCT");
   const wantsInventory = kinds.has("INVENTORY_ITEM");
-  if ((wantsWarranties || wantsInventory) && (await itemsAreCanonical())) {
+  if (items) {
     // #380: the household's Warranties and Inventory items are Items now.
-    // Each is matched as whichever kinds are waiting, under that kind's field names.
-    const items = await prisma.item.findMany({
+    const owned = await prisma.item.findMany({
       where: { deletedAt: null },
       select: { id: true, description: true, manufacturer: true, model: true, serialNumber: true },
     });
-    for (const i of items) {
-      const dup = { href: `/items/${i.id}`, label: i.description };
-      if (wantsWarranties) hint(matchKeys("PRODUCT", i), dup);
-      if (wantsInventory) hint(matchKeys("INVENTORY_ITEM", { label: i.description, brand: i.manufacturer, model: i.model, serialNumber: i.serialNumber }), dup);
-    }
+    for (const i of owned) hint(matchKeys("PRODUCT", i, true), { href: `/items/${i.id}`, label: i.description });
     return result;
   }
   if (wantsWarranties) {
@@ -335,9 +333,9 @@ export async function findImportDuplicates(
 const MAX_DUPLICATE_HINTS = 5;
 
 /** Match keys for a proposal's stored data (empty if unreadable). */
-export function proposalMatchKeys(kind: McpImportKind, json: string): string[] {
+export function proposalMatchKeys(kind: McpImportKind, json: string, itemsCanonical = false): string[] {
   try {
-    return matchKeys(kind, JSON.parse(json) as Record<string, unknown>);
+    return matchKeys(kind, JSON.parse(json) as Record<string, unknown>, itemsCanonical);
   } catch {
     return [];
   }
@@ -345,10 +343,13 @@ export function proposalMatchKeys(kind: McpImportKind, json: string): string[] {
 
 // The keys a record or proposal matches on: its identifier, and its name
 // plus maker (plus model for products and items). Matching keys = likely
-// duplicate. Kind-prefixed so a contract never matches a product.
-function matchKeys(kind: McpImportKind, data: Record<string, unknown>): string[] {
+// duplicate. Kind-prefixed so a contract never matches a product. Once Items
+// are switched on (#380) a Warranty and an Inventory item share one prefix,
+// since both are Items.
+function matchKeys(kind: McpImportKind, data: Record<string, unknown>, itemsCanonical = false): string[] {
   const keys: string[] = [];
-  const key = (...parts: unknown[]) => `${kind}\u0000${parts.map(norm).join("\u0000")}`;
+  const prefix = itemsCanonical && kind !== "CONTRACT" ? "ITEM" : kind;
+  const key = (...parts: unknown[]) => `${prefix}\u0000${parts.map(norm).join("\u0000")}`;
   if (kind === "CONTRACT") {
     if (norm(data.contractNumber)) keys.push(key("number", data.contractNumber));
     keys.push(key("name", data.title, data.provider));
