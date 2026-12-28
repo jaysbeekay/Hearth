@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_AUTH_FILE } from "../env";
 import { openTestDb } from "../db";
+import { textPdfBytes } from "../textPdf";
 
 // #380 — what a household sees once Items are switched on: Items in the
 // navigation, the Warranty and Inventory pages leading to the Item pages,
@@ -14,7 +15,11 @@ const NAME = "Switched-on kettle";
 // An Item as the stage leaves one made from a Warranty: it carries the Warranty's old id.
 const OLD = { name: "Switched-on old warranty", itemId: "e2e-item-from-warranty", productId: "e2e-old-warranty" };
 
-const CLEAN_UP = [NAME, OLD.name].flatMap((name) => [
+const SCANNED = "Switched-on scanned toaster";
+
+const CLEAN_UP = [NAME, OLD.name, SCANNED].flatMap((name) => [
+  { sql: `DELETE FROM extraction_review_fields WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
+  { sql: `DELETE FROM item_documents WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM items WHERE description = ?`, args: [name] },
 ]);
@@ -101,4 +106,18 @@ test("an Item with a Warranty is added, listed, opened and deleted", async ({ pa
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForURL(/\/items$/);
   await expect(page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true })).toHaveCount(0);
+});
+
+test("a scanned Item can be saved for later review, and waits on Quick check", async ({ page }) => {
+  await page.goto("/items/new?warranty=1");
+  await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
+  await page.locator("#description").fill(SCANNED);
+  const receipt = { name: "receipt.pdf", mimeType: "application/pdf", buffer: textPdfBytes(["Tax invoice", "Serial number: SN-778899", "Total AUD 89.00"]) };
+  await page.locator('input[type="file"]').first().setInputFiles(receipt);
+  await expect(page.getByRole("list", { name: "Auto-filled fields" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save for later review" }).click();
+  await expect(page).toHaveURL(/\/items\/(?!new)[^/?]+$/);
+  await page.goto("/review");
+  await expect(page.getByRole("region", { name: SCANNED })).toBeVisible();
 });
