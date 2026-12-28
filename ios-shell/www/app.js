@@ -166,6 +166,13 @@ async function loadItemDocumentOwners() {
   }
   itemDocumentOwner = (doc) => (doc.owner_type === "inventory_item" ? { ...doc, owner_type: "product", owner_id: itemIds.get(doc.owner_id) ?? doc.owner_id } : doc);
 }
+// What a backup holds and a restore writes. Once Items are on, the Items
+// take the place of the Warranties and Inventory items, whose tables stay
+// as they were at the switch-over (#380).
+function backupTables() {
+  if (!itemsOn) return BACKUP_TABLES;
+  return [...BACKUP_TABLES.filter((table) => !["products", "inventoryItems"].includes(table.key)), { key: "items", table: "items", columns: ITEM_COLUMNS }];
+}
 // The table behind the "products" record type.
 function warrantyTable() {
   return itemsOn ? "items" : "products";
@@ -2186,6 +2193,15 @@ function stagedItemRows(products, inventoryItems) {
   return [...withWarranty, ...withoutWarranty];
 }
 
+// The Items as they are once switched on. An Item is in Trash only when
+// every record it was made from is: a Warranty still in use isn't lost to a
+// deleted duplicate.
+function switchedItemRows(products, inventoryItems) {
+  const live = new Set([...products, ...inventoryItems].filter((row) => !row.deleted_at).map((row) => row.id));
+  const hasLiveSource = (row) => live.has(row.id) || JSON.parse(row.legacy_inventory_ids ?? "[]").some((id) => live.has(id));
+  return stagedItemRows(products, inventoryItems).map((row) => (hasLiveSource(row) ? { ...row, deleted_at: null } : row));
+}
+
 // Brings the staged Items in line with the Warranties and Inventory items,
 // in one transaction, at each launch: every Item is written again, and one
 // no record stands behind any more is removed. No screen, Reminder or
@@ -2208,11 +2224,7 @@ async function stageItems() {
         query("SELECT * FROM inventory_items"),
         query("SELECT * FROM items"),
       ]);
-      // At the switch-over an Item is in Trash only when every record it was
-      // made from is: a Warranty still in use isn't lost to a deleted duplicate.
-      const live = new Set([...products, ...inventoryItems].filter((row) => !row.deleted_at).map((row) => row.id));
-      const hasLiveSource = (row) => live.has(row.id) || JSON.parse(row.legacy_inventory_ids ?? "[]").some((id) => live.has(id));
-      const rows = stagedItemRows(products, inventoryItems).map((row) => (canonical && hasLiveSource(row) ? { ...row, deleted_at: null } : row));
+      const rows = canonical ? switchedItemRows(products, inventoryItems) : stagedItemRows(products, inventoryItems);
       const ids = new Set(rows.map((row) => row.id));
       const before = new Map(staged.map((row) => [row.id, row]));
       // Only what changed is written: most launches write nothing.
@@ -4817,7 +4829,7 @@ async function readBackupTables() {
     const began = await SQLite.beginTransaction?.({ database: DB }).then(() => true, () => false);
     try {
       const tables = {};
-      for (const table of BACKUP_TABLES) tables[table.key] = await query(`SELECT * FROM ${table.table}`);
+      for (const table of backupTables()) tables[table.key] = await query(`SELECT * FROM ${table.table}`);
       return { tables, restoreMarker: await currentRestoreMarker() };
     } finally {
       if (began) await SQLite.commitTransaction({ database: DB }).catch(() => undefined);
@@ -5115,6 +5127,12 @@ function mergedSnooze(type, record, local, backup) {
 // Validates every row and returns the statements that restore them. Merge
 // keeps a row already on this phone when its version is newer.
 async function buildRestoreStatements(tables, mode) {
+  // A backup made before Items holds Warranties and Inventory items: they
+  // are restored as the Items they make (#380).
+  if (itemsOn && !Array.isArray(tables.items)) {
+    const legacyRows = (key) => (Array.isArray(tables[key]) ? tables[key] : []).filter((row) => row && typeof row.id === "string");
+    tables = { ...tables, items: switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")) };
+  }
   const set = [];
   let restored = 0;
   let kept = 0;
@@ -5136,7 +5154,7 @@ async function buildRestoreStatements(tables, mode) {
         localKeyOwners.get(row.storage_key).add(`${table}:${row.id}`);
       }
     }
-    for (const table of BACKUP_TABLES.filter((candidate) => candidate.columns.includes("storage_key"))) {
+    for (const table of backupTables().filter((candidate) => candidate.columns.includes("storage_key"))) {
       for (const row of Array.isArray(tables[table.key]) ? tables[table.key] : []) {
         if (row && typeof row.id === "string" && row.storage_key != null) backupKeys.set(`${table.table}:${row.id}`, row.storage_key);
       }
@@ -5153,7 +5171,7 @@ async function buildRestoreStatements(tables, mode) {
   // #818: Merge into a phone that has never been used takes the backup's
   // profile, so its currency wins over the one just picked at first launch.
   const takeProfile = mode === "merge" && (await isUnusedPhone());
-  for (const table of BACKUP_TABLES) {
+  for (const table of backupTables()) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
     // Backups made on an iPhone before #782 have the plugin's row of column
@@ -5171,7 +5189,9 @@ async function buildRestoreStatements(tables, mode) {
     // phone doesn't have it.
     const versioned = table.columns.includes("version");
     const stamped = table.columns.includes("updated_at");
-    const snoozes = SNOOZE_TYPES.includes(table.table);
+    // An Item's Snooze is its Warranty's (#380).
+    const snoozeType = table.table === "items" ? "products" : table.table;
+    const snoozes = SNOOZE_TYPES.includes(snoozeType);
     const localRows = new Map();
     if (mode === "merge" && rows.length > 0) {
       const sql = snoozes ? `SELECT * FROM ${table.table}` : versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
@@ -5211,7 +5231,7 @@ async function buildRestoreStatements(tables, mode) {
       // Only the columns the row has: a backup from an older schema has
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
-      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(table.table, row, local, row) : null) }));
+      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(snoozeType, row, local, row) : null) }));
       if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({
@@ -5231,7 +5251,7 @@ async function isUnusedPhone() {
   // Read here, not from the cache, which can be behind a save just made in Settings.
   const [profile] = await query("SELECT version FROM local_profile WHERE id = 'local' LIMIT 1");
   if (Number(profile?.version) !== 1) return false;
-  for (const { key, table } of BACKUP_TABLES) {
+  for (const { key, table } of backupTables()) {
     if (key !== "profile" && (await query(`SELECT id FROM ${table} LIMIT 1`)).length > 0) return false;
   }
   return true;

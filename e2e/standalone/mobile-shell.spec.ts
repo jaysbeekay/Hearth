@@ -4137,6 +4137,48 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   await expect(view.locator("#record-results")).not.toContainText("Changed behind the Items");
 });
 
+test("standalone with Items switched on restores an older backup as Items, and backs the Items up (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", currency: "AUD", warranty_end_date: "2099-12-01", snoozed_until: null, snoozed_for: null, created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null, version: 1 }];
+    rows.inventory_items = [{ id: "bike", label: "Bike", category: "OTHER", currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null, version: 1 }];
+  });
+  const itemIds = () => page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => `${row.id}:${row.description}:${row.has_warranty}`).sort());
+
+  // A backup made before Items: it holds the Warranty and the Inventory item.
+  await reloadStandalone(page);
+  await openBackupSettings(page);
+  const older = (await exportBackup(page)).text;
+
+  // On a phone with Items on, it is restored as the Items those two make.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "only-here", description: "Only on this phone", has_warranty: 0, legacy_inventory_ids: "[]", version: 1 }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+  const { sqliteRuns } = await backupHarness(page);
+  expect(sqliteRuns.filter((run) => run.transaction === true && /^DELETE FROM (products|inventory_items)$/.test(run.statement))).toEqual([]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.locator("#record-results")).toContainText("Bike");
+  await expect(page.locator("#record-results")).not.toContainText("Only on this phone");
+
+  // A backup made now holds the Items, and brings them back.
+  await openBackupSettings(page);
+  const newer = (await exportBackup(page)).text;
+  await page.evaluate(() => {
+    (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items = [];
+  });
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+});
+
 test.describe("east of UTC+12", () => {
   test.use({ timezoneId: "Pacific/Auckland" });
   test("standalone Reminders go out on the threshold's own day (#676)", async ({ page }) => {
