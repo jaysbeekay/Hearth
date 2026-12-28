@@ -29,10 +29,13 @@ const PAGE_SIZE = 25;
 // classifyInboxDocument's boundary), so only they get a real link + an
 // "attach as new version" action — a duplicate match in any other domain is
 // still shown, just without an inline action (#206).
-const OWNER_HREF: Partial<Record<DocumentKind, (ownerId: string) => string>> = {
+// An Item's Documents ("ITEM") only match once Items are switched on (#380),
+// when they stand in for the Warranty's and the Inventory item's.
+const OWNER_HREF: Partial<Record<DocumentKind | "ITEM", (ownerId: string) => string>> = {
   CONTRACT: (id) => `/contracts/${id}`,
   PRODUCT: (id) => `/products/${id}`,
   INVENTORY_ITEM: (id) => `/inventory/${id}`,
+  ITEM: (id) => `/items/${id}`,
 };
 
 export default async function InboxPage({
