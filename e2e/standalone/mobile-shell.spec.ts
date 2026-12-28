@@ -4066,6 +4066,19 @@ test("standalone with Items switched on shows one Items list in place of Warrant
 
   await nav.getByRole("button", { name: "More" }).click();
   await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
+  // Search still finds an Item by what it used to be called: "warranty" only those with one.
+  await view.locator('button[data-nav="search"]').click();
+  const found = view.locator("#search-results");
+  await page.locator("#global-search").fill("inventory");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).toContainText("Bike");
+  await page.locator("#global-search").fill("warranty");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="settings"]').click();
+  await expect(view).toContainText("Items");
+  await expect(view).not.toContainText("Warranties");
 
   await nav.getByRole("button", { name: "Items", exact: true }).click();
   await expect(view.getByPlaceholder("Search items…")).toBeVisible();
@@ -4135,6 +4148,81 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   await nav.getByRole("button", { name: "Items", exact: true }).click();
   await expect(view.locator("#record-results")).toContainText("Ladder");
   await expect(view.locator("#record-results")).not.toContainText("Changed behind the Items");
+});
+
+test("standalone with Items switched on restores an older backup as Items, and backs the Items up (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", currency: "AUD", warranty_end_date: "2099-12-01", snoozed_until: null, snoozed_for: null, created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null, version: 4 }];
+    rows.inventory_items = [{ id: "bike", label: "Bike", category: "OTHER", currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null, version: 1 }];
+  });
+  const itemIds = () => page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => `${row.id}:${row.description}:${row.has_warranty}`).sort());
+
+  // A backup made before Items: it holds the Warranty and the Inventory item.
+  await reloadStandalone(page);
+  await openBackupSettings(page);
+  const older = (await exportBackup(page)).text;
+
+  // On a phone with Items on, it is restored as the Items those two make.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "only-here", description: "Only on this phone", has_warranty: 0, legacy_inventory_ids: "[]", version: 1 }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+  const { sqliteRuns } = await backupHarness(page);
+  expect(sqliteRuns.filter((run) => run.transaction === true && /^DELETE FROM (products|inventory_items)$/.test(run.statement))).toEqual([]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.locator("#record-results")).toContainText("Bike");
+  await expect(page.locator("#record-results")).not.toContainText("Only on this phone");
+
+  // A backup made now holds the Items, and brings them back.
+  await openBackupSettings(page);
+  const newer = (await exportBackup(page)).text;
+  await page.evaluate(() => {
+    (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items = [];
+  });
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+
+  // Merging a backup of what is already here keeps both, Snooze and all.
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+
+  // Merging the older backup: the Warranty's own version decides, and an
+  // Inventory item already inside an Item here isn't added a second time.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 2, updated_at: "2098-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["fridge:Fridge:1"]);
+
+  // A damaged list of Warranties is refused, not read as none.
+  const damaged = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> }).buildRestoreStatements({ products: {} }, "replace").then(
+      () => "restored",
+      (error: Error) => error.message,
+    ),
+  );
+  expect(damaged).toBe("The backup contains a record Hearth cannot read.");
+
+  // A phone still on the old records refuses a backup that holds Items, and deletes nothing.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "0" });
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("made by a newer version of Hearth");
+  const after = await backupHarness(page);
+  expect(after.sqliteRuns.filter((run) => /^DELETE FROM/.test(run.statement))).toEqual([]);
+  expect(after.rowsByTable.products.map((row) => row.id)).toEqual(["fridge"]);
 });
 
 test.describe("east of UTC+12", () => {

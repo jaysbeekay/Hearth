@@ -146,6 +146,8 @@ const OPTIONAL_MODULES = [
 // type and its module are gone from every screen. `itemsOn` is set at launch,
 // only after the Warranties and Inventory items were moved across in one
 // transaction: a move that fails leaves this launch on the old screens.
+// Turning this on must come with a higher STANDALONE_SCHEMA_VERSION, so a
+// build without Items refuses a backup that holds them.
 const ITEMS_CANONICAL = false;
 let itemsOn = false;
 function itemsCanonical() {
@@ -165,6 +167,13 @@ async function loadItemDocumentOwners() {
     for (const inventoryId of JSON.parse(item.legacy_inventory_ids ?? "[]")) itemIds.set(inventoryId, item.id);
   }
   itemDocumentOwner = (doc) => (doc.owner_type === "inventory_item" ? { ...doc, owner_type: "product", owner_id: itemIds.get(doc.owner_id) ?? doc.owner_id } : doc);
+}
+// What a backup holds and a restore writes. Once Items are on, the Items
+// take the place of the Warranties and Inventory items, whose tables stay
+// as they were at the switch-over (#380).
+function backupTables() {
+  if (!itemsOn) return BACKUP_TABLES;
+  return [...BACKUP_TABLES.filter((table) => !["products", "inventoryItems"].includes(table.key)), { key: "items", table: "items", columns: ITEM_COLUMNS }];
 }
 // The table behind the "products" record type.
 function warrantyTable() {
@@ -2186,6 +2195,15 @@ function stagedItemRows(products, inventoryItems) {
   return [...withWarranty, ...withoutWarranty];
 }
 
+// The Items as they are once switched on. An Item is in Trash only when
+// every record it was made from is: a Warranty still in use isn't lost to a
+// deleted duplicate.
+function switchedItemRows(products, inventoryItems) {
+  const live = new Set([...products, ...inventoryItems].filter((row) => !row.deleted_at).map((row) => row.id));
+  const hasLiveSource = (row) => live.has(row.id) || JSON.parse(row.legacy_inventory_ids ?? "[]").some((id) => live.has(id));
+  return stagedItemRows(products, inventoryItems).map((row) => (hasLiveSource(row) ? { ...row, deleted_at: null } : row));
+}
+
 // Brings the staged Items in line with the Warranties and Inventory items,
 // in one transaction, at each launch: every Item is written again, and one
 // no record stands behind any more is removed. No screen, Reminder or
@@ -2208,11 +2226,7 @@ async function stageItems() {
         query("SELECT * FROM inventory_items"),
         query("SELECT * FROM items"),
       ]);
-      // At the switch-over an Item is in Trash only when every record it was
-      // made from is: a Warranty still in use isn't lost to a deleted duplicate.
-      const live = new Set([...products, ...inventoryItems].filter((row) => !row.deleted_at).map((row) => row.id));
-      const hasLiveSource = (row) => live.has(row.id) || JSON.parse(row.legacy_inventory_ids ?? "[]").some((id) => live.has(id));
-      const rows = stagedItemRows(products, inventoryItems).map((row) => (canonical && hasLiveSource(row) ? { ...row, deleted_at: null } : row));
+      const rows = canonical ? switchedItemRows(products, inventoryItems) : stagedItemRows(products, inventoryItems);
       const ids = new Set(rows.map((row) => row.id));
       const before = new Map(staged.map((row) => [row.id, row]));
       // Only what changed is written: most launches write nothing.
@@ -3851,7 +3865,7 @@ function renderMore() {
         <h2>Modules</h2>
       </div>
       <div class="list">
-        ${modules.length === 0 ? empty("No optional modules enabled", "Turn modules back on from Settings. Contracts, warranties and documents stay available.") : modules.map(renderMoreDestination).join("")}
+        ${modules.length === 0 ? empty("No optional modules enabled", `Turn modules back on from Settings. Contracts, ${itemsOn ? "items" : "warranties"} and documents stay available.`) : modules.map(renderMoreDestination).join("")}
       </div>
     </section>
     <section>
@@ -3890,7 +3904,7 @@ function renderSpend() {
     </section>
     <section class="grid-2">
       ${miniCard("Annualised contracts", money(monthly * 12, currency) ?? `${currency} 0`, "Recurring estimate")}
-      ${miniCard("Bought (one-off)", money(oneOffProducts, currency) ?? `${currency} 0`, "Purchase prices of warranties")}
+      ${miniCard("Bought (one-off)", money(oneOffProducts, currency) ?? `${currency} 0`, itemsOn ? "Purchase prices of items" : "Purchase prices of warranties")}
       ${miniCard("Maintenance records", money(homeCosts, currency) ?? `${currency} 0`, "Logged costs")}
       ${miniCard("Service records", money(vehicleCosts, currency) ?? `${currency} 0`, "Logged costs")}
       ${miniCard("Travel segments", money(tripCosts, currency) ?? `${currency} 0`, "Logged bookings")}
@@ -4655,7 +4669,7 @@ function assistantResults() {
 function renderSettings() {
   const moduleRows = [
     ["Contracts", cache.contracts.length],
-    ["Warranties", cache.products.length],
+    [typeLabel("products"), cache.products.length],
   ];
   return `
     <section class="hero-card">
@@ -4817,7 +4831,7 @@ async function readBackupTables() {
     const began = await SQLite.beginTransaction?.({ database: DB }).then(() => true, () => false);
     try {
       const tables = {};
-      for (const table of BACKUP_TABLES) tables[table.key] = await query(`SELECT * FROM ${table.table}`);
+      for (const table of backupTables()) tables[table.key] = await query(`SELECT * FROM ${table.table}`);
       return { tables, restoreMarker: await currentRestoreMarker() };
     } finally {
       if (began) await SQLite.commitTransaction({ database: DB }).catch(() => undefined);
@@ -5115,6 +5129,32 @@ function mergedSnooze(type, record, local, backup) {
 // Validates every row and returns the statements that restore them. Merge
 // keeps a row already on this phone when its version is newer.
 async function buildRestoreStatements(tables, mode) {
+  // A backup made before Items holds Warranties and Inventory items: they
+  // are restored as the Items they make (#380).
+  if (itemsOn && tables.items == null) {
+    // Checked here as every other table is below: a damaged list is refused, not read as empty.
+    const legacyRows = (key) => {
+      const rows = tables[key] ?? [];
+      if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
+        throw new Error("The backup contains a record Hearth cannot read.");
+      }
+      return rows;
+    };
+    const sources = [...legacyRows("products"), ...legacyRows("inventoryItems")];
+    // Each Item takes its record's own version, so a Merge still knows which copy is newer.
+    const versions = new Map(sources.map((row) => [row.id, row.version]));
+    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")).map((row) => ({ ...row, version: versions.get(row.id) ?? row.version }));
+    if (mode === "merge") {
+      // An Inventory item already inside an Item on this phone isn't added again as an Item of its own.
+      const inside = new Set((await query("SELECT legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]")));
+      items = items.filter((row) => !inside.has(row.id));
+    }
+    tables = { ...tables, items };
+  }
+  // A backup that holds Items can't be read while this phone is on the old records.
+  if (!itemsOn && tables.items != null) {
+    throw new Error("This backup was made by a newer version of Hearth. Update the app to restore it.");
+  }
   const set = [];
   let restored = 0;
   let kept = 0;
@@ -5136,7 +5176,7 @@ async function buildRestoreStatements(tables, mode) {
         localKeyOwners.get(row.storage_key).add(`${table}:${row.id}`);
       }
     }
-    for (const table of BACKUP_TABLES.filter((candidate) => candidate.columns.includes("storage_key"))) {
+    for (const table of backupTables().filter((candidate) => candidate.columns.includes("storage_key"))) {
       for (const row of Array.isArray(tables[table.key]) ? tables[table.key] : []) {
         if (row && typeof row.id === "string" && row.storage_key != null) backupKeys.set(`${table.table}:${row.id}`, row.storage_key);
       }
@@ -5153,7 +5193,7 @@ async function buildRestoreStatements(tables, mode) {
   // #818: Merge into a phone that has never been used takes the backup's
   // profile, so its currency wins over the one just picked at first launch.
   const takeProfile = mode === "merge" && (await isUnusedPhone());
-  for (const table of BACKUP_TABLES) {
+  for (const table of backupTables()) {
     // A table the backup leaves out has no rows; one it has must be a list.
     if (tables[table.key] != null && !Array.isArray(tables[table.key])) throw new Error("The backup contains a record Hearth cannot read.");
     // Backups made on an iPhone before #782 have the plugin's row of column
@@ -5171,7 +5211,9 @@ async function buildRestoreStatements(tables, mode) {
     // phone doesn't have it.
     const versioned = table.columns.includes("version");
     const stamped = table.columns.includes("updated_at");
-    const snoozes = SNOOZE_TYPES.includes(table.table);
+    // An Item's Snooze is its Warranty's (#380).
+    const snoozeType = table.table === "items" ? "products" : table.table;
+    const snoozes = SNOOZE_TYPES.includes(snoozeType);
     const localRows = new Map();
     if (mode === "merge" && rows.length > 0) {
       const sql = snoozes ? `SELECT * FROM ${table.table}` : versioned ? `SELECT id, version${stamped ? ", updated_at" : ""} FROM ${table.table}` : `SELECT id FROM ${table.table}`;
@@ -5199,7 +5241,7 @@ async function buildRestoreStatements(tables, mode) {
       if (keepLocal(row)) {
         kept += 1;
         if (snoozes && !local.deleted_at && (Number(local.version) || 0) === (Number(row.version) || 0)) {
-          const snooze = mergedSnooze(table.table, local, local, row);
+          const snooze = mergedSnooze(snoozeType, local, local, row);
           if (snooze) set.push({ statement: `UPDATE ${table.table} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, values: [snooze.snoozed_until, snooze.snoozed_for, row.id] });
         }
         continue;
@@ -5211,7 +5253,7 @@ async function buildRestoreStatements(tables, mode) {
       // Only the columns the row has: a backup from an older schema has
       // none of the columns added since, and those take their defaults
       // instead of a NULL that a NOT NULL column would refuse (#226 review).
-      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(table.table, row, local, row) : null) }));
+      const fields = new Map(Object.entries({ ...row, ...(snoozes && local ? mergedSnooze(snoozeType, row, local, row) : null) }));
       if (fields.has("mime_type")) fields.set("mime_type", safeDocumentMimeType(fields.get("mime_type")));
       const columns = table.columns.filter((column) => fields.has(column));
       set.push({
@@ -5231,7 +5273,7 @@ async function isUnusedPhone() {
   // Read here, not from the cache, which can be behind a save just made in Settings.
   const [profile] = await query("SELECT version FROM local_profile WHERE id = 'local' LIMIT 1");
   if (Number(profile?.version) !== 1) return false;
-  for (const { key, table } of BACKUP_TABLES) {
+  for (const { key, table } of backupTables()) {
     if (key !== "profile" && (await query(`SELECT id FROM ${table} LIMIT 1`)).length > 0) return false;
   }
   return true;
@@ -6036,7 +6078,7 @@ function renderDetail() {
     ${type === "vehicles" ? renderVehicleContracts(row) : ""}
     ${type === "vehicles" ? renderChildRecords("Service records", "vehicleItems", cache.vehicleItems.filter((item) => item.vehicle_id === row.id), row.id, "No service records", "Track services, repairs and roadworthies here.") : ""}
     ${type === "properties" ? renderPropertyRentalSummary(row.id) : ""}
-    ${type === "properties" ? renderChildRecords("Warranties", "products", cache.products.filter((item) => item.property_id === row.id), row.id, "No warranties linked", "Register a warranty to this home so it shows up here.") : ""}
+    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", cache.products.filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
     ${type === "properties" ? renderChildRecords("Tenancies", "rentalAgreements", cache.rentalAgreements.filter((item) => item.property_id === row.id), row.id, "No tenancies", "Track the tenant, rent, bond and lease dates for this property.") : ""}
     ${type === "properties" ? renderChildRecords("Rental statements", "rentalStatements", cache.rentalStatements.filter((item) => item.property_id === row.id), row.id, "No rental statements", "Track rental income, fees, deductions and attached statements.") : ""}
     ${type === "properties" ? renderChildRecords("Maintenance records", "homeItems", cache.homeItems.filter((item) => item.property_id === row.id), row.id, "No maintenance records", "Track maintenance, repairs and improvements here.") : ""}
@@ -6699,6 +6741,8 @@ function renderSearch() {
 // a Vehicle with that date or the Contract it comes from.
 function recordKindWords(type, row) {
   const words = [typeLabel(type), typeLabel(ownerTypeForRecordType(type))];
+  // #380 — an Item is still found by what it used to be called.
+  if (itemsOn && type === "products") words.push("Inventory", ...(itemWithoutWarranty(type, row) ? [] : ["Warranty"]));
   if (type === "contracts" && row.category === "REGISTRATION") words.push("Rego");
   if (type === "vehicles" && vehicleDerivedDate(row, "rego_expiry")) words.push("Registration", "Rego");
   if (type === "vehicles" && vehicleDerivedDate(row, "insurance_expiry")) words.push("Insurance");
