@@ -427,6 +427,12 @@ test.beforeEach(async ({ page }, testInfo) => {
       if (!match) return [];
       const table = match[1];
       const rows = rowsByTable[table] ?? [];
+      // The Items' switch-over marker, and the Items in use (#380).
+      if (table === "schema_metadata" && /key = 'items_switched_on'/.test(statement)) return (rows as { key?: string }[]).filter((row) => row.key === "items_switched_on");
+      if (table === "items" && /deleted_at IS NULL/i.test(statement)) {
+        const byId = /WHERE id = \?/i.test(statement);
+        return (rows as { id?: unknown; deleted_at?: string | null }[]).filter((row) => !row.deleted_at && (!byId || row.id === values[0]));
+      }
       if (table === "documents") {
         // Each clause narrows the rows, like the WHERE it mirrors.
         let documents = rows as { id?: string; deleted_at?: string | null; storage_key?: string; uploaded_at?: string }[];
@@ -493,6 +499,11 @@ test.beforeEach(async ({ page }, testInfo) => {
         return;
       }
       const restoreRow = /^INSERT OR REPLACE INTO ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
+      // The Items' switch-over marker (#380).
+      if (restoreRow?.[1] === "schema_metadata" && /'items_switched_on'/.test(sql)) {
+        rowsByTable.schema_metadata = [...(rowsByTable.schema_metadata ?? []), { key: "items_switched_on", value: "1" }];
+        return;
+      }
       // A restore's commit marker (#226).
       if (restoreRow?.[1] === "schema_metadata" && /'last_restore_id'/.test(sql)) {
         rowsByTable.schema_metadata = [...((rowsByTable.schema_metadata ?? []) as { key?: unknown }[]).filter((row) => row.key !== "last_restore_id"), { key: "last_restore_id", value: values[0] }];
@@ -507,7 +518,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       // Tenancy edits and deletes land in the rows, so a resync of local
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
-      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
+      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties|items) SET (.+) WHERE id = \?$/i.exec(sql);
       if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
@@ -524,16 +535,17 @@ test.beforeEach(async ({ page }, testInfo) => {
         }
       }
       // A saved contract lands in the rows, so the next render reads back what the form wrote (#456).
-      const contractInsert = /^INSERT INTO contracts \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
+      // So does a saved Item (#380).
+      const contractInsert = /^INSERT INTO (contracts|items) \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
       if (contractInsert) {
-        const columns = contractInsert[1].split(",").map((column) => column.trim());
-        const placeholders = contractInsert[2].split(",").map((placeholder) => placeholder.trim());
+        const columns = contractInsert[2].split(",").map((column) => column.trim());
+        const placeholders = contractInsert[3].split(",").map((placeholder) => placeholder.trim());
         let next = 0;
         const row: Record<string, unknown> = {};
         columns.forEach((column, index) => {
           row[column] = placeholders[index] === "?" ? values[next++] : Number(placeholders[index]);
         });
-        (rowsByTable.contracts as Record<string, unknown>[]).push(row);
+        rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
       if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
@@ -645,6 +657,8 @@ test.beforeEach(async ({ page }, testInfo) => {
         return renames;
       },
       rowsByTable,
+      // "hearth-test-items-canonical" = "1" runs the shell with Items switched on (#380).
+      itemsCanonical: testFlag("hearth-test-items-canonical") === "1",
     };
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).Capacitor = {
       // "hearth-test-platform" = "android" runs the shell as on Android.
@@ -4011,6 +4025,116 @@ test("standalone still opens, on the old records, when staging Items fails (#380
   await expect(page.locator("#record-results")).not.toBeEmpty();
   const staged = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable.items ?? []);
   expect(staged).toEqual([]);
+});
+
+test("standalone with Items switched on shows one Items list in place of Warranties and Inventory (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    if ((rows.schema_metadata ?? []).length > 0 || (rows.items ?? []).length > 0) return;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null }];
+    rows.inventory_items = [
+      // A deleted duplicate doesn't take the Warranty's Item to Trash at the switch-over.
+      { id: "dupe", label: "Old fridge entry", category: "APPLIANCE", warranty_product_id: "fridge", currency: "AUD", created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-02-01") },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+    ];
+    // Documents filed on the Inventory items, as they were stored.
+    const doc = (id: string, ownerId: string, filename: string) => ({ id, owner_type: "inventory_item", owner_id: ownerId, filename, storage_key: filename, mime_type: "application/pdf", size: 10, kind: "RECEIPT", important: 0, is_head: 1, uploaded_at: at("2098-06-01"), deleted_at: null });
+    rows.documents = [doc("bike-receipt", "bike", "bike-receipt.pdf"), doc("dupe-manual", "dupe", "fridge-manual.pdf")];
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const items = (): Promise<Record<string, Record<string, unknown>>> => page.evaluate(() => Object.fromEntries((window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => [row.id, row])));
+
+  // One Items entry; Inventory is gone from More and from Settings.
+  await expect(nav.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Warranties", exact: true })).toHaveCount(0);
+  // The dashboard counts Items, and what they cost counts toward net worth.
+  await expect(view).toContainText("2 items");
+  await expect(view).not.toContainText("1 warranty");
+  await expect(view).toContainText("1 item missing key details");
+  // An Item without a Warranty is missing only a way to identify it, as on the web.
+  const missing = await page.evaluate(() => {
+    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    return [parts("products", { has_warranty: 0 }), parts("products", { has_warranty: 0, barcode: "123" }), parts("products", { has_warranty: 0, deleted_at: "2099-01-01" })];
+  });
+  expect(missing).toEqual([["No serial number or barcode"], [], []]);
+  await expect(view.locator("[data-dashboard-figures]")).toContainText("Items$1,300.00");
+  await expect(view.getByRole("button", { name: "Item", exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.getByPlaceholder("Search items…")).toBeVisible();
+  await expect(view.locator("#record-results")).toContainText("Old fridge entry");
+  await expect(view.locator("#record-results")).toContainText("Warranty 1 Dec 2099");
+  await expect(view.locator("#record-results")).toContainText("Bike");
+  await expect(view.locator("#record-results")).toContainText("No warranty");
+  expect((await items()).fridge).toMatchObject({ has_warranty: 1, deleted_at: null, legacy_inventory_ids: '["dupe"]' });
+
+  // An Item without a Warranty has no Reminder card and no thresholds, and isn't on the Reminders screen.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await expect(view).toContainText("Location");
+  await expect(view).not.toContainText("Reminds you");
+  await expect(view).not.toContainText("Add a target date");
+  // A Document filed on the Inventory item is the Item's; one filed on a
+  // merged duplicate is on the Item it was merged into.
+  await expect(view).toContainText("bike-receipt.pdf");
+  await nav.getByRole("button", { name: "Documents", exact: true }).click();
+  await expect(view).toContainText("Item · Old fridge entry");
+  await expect(view.getByRole("button", { name: "Inventory", exact: true })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.getByRole("button", { name: /Reminders/ }).click();
+  await expect(view).toContainText("Old fridge entry");
+  await expect(view).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // An Item without a Warranty is saved as one: unticking drops the Warranty's fields.
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.getByLabel("Description").fill("Ladder");
+  await view.getByLabel("Location").fill("Garage");
+  await view.getByLabel("Warranty end").fill("2099-03-01");
+  await view.getByLabel("This item has a warranty").uncheck();
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const saved = Object.values(await items()).find((row) => row.description === "Ladder");
+  expect(saved).toMatchObject({ location: "Garage", has_warranty: 0, warranty_end_date: null, reminder_days_before: null, extraction_pending: 0 });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+
+  // An end date typed on an Item that had no Warranty gives it one.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await view.getByRole("button", { name: "Edit", exact: true }).click();
+  await view.getByLabel("Warranty end").fill("2099-09-01");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  expect((await items()).bike).toMatchObject({ has_warranty: 1, warranty_end_date: "2099-09-01", location: "Shed" });
+  // Snooze reads and writes the Item: this one was never a Warranty.
+  await page.evaluate(() => (window as unknown as { writeSnooze: (type: string, id: string, until: string | null) => Promise<boolean> }).writeSnooze("products", "bike", "2099-02-01"));
+  expect((await items()).bike).toMatchObject({ snoozed_until: "2099-02-01", snoozed_for: "warranty:2099-09-01" });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // The old records are left as they were, and a later launch stages nothing over the Items.
+  const old = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].description = "Changed behind the Items";
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(old).toEqual([1, 2]);
+  const left = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    return { products: rows.products, inventory_items: rows.inventory_items, items: rows.items, schema_metadata: rows.schema_metadata };
+  });
+  await page.evaluate((rows) => {
+    window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-items-canonical": "1" }, rows })}`;
+  }, left);
+  await page.reload();
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+  await expect(view.locator("#record-results")).not.toContainText("Changed behind the Items");
 });
 
 test.describe("east of UTC+12", () => {
