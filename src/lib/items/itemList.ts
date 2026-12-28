@@ -25,9 +25,11 @@ export const ITEM_CHIPS: ToggleableFilter[] = ["dueSoon", "lapsed", "review", "n
 
 const INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Prisma.ItemInclude;
 
-// `?due=soon` and `?due=lapsed` are the Due record loader's Warranties (its
-// ids are Item ids once Items are switched on), checked in memory; Missing
-// key details narrows in the query and `matches` decides (ADR 0007).
+// `?due=soon` and `?due=lapsed` are the Due record loader's Warranties,
+// checked in memory. Its ids are Item ids once Items are switched on and the
+// Warranties' own before that (the preview), so a row matches by either.
+// Missing key details narrows in the query and `matches` decides (ADR 0007).
+// An Archived Item stays out until the list has its Archived section (#355).
 function itemListQuery(q: string | undefined, filters: ListFilters, due: DueSelection) {
   const and: Prisma.ItemWhereInput[] = [];
   if (q) {
@@ -43,11 +45,12 @@ function itemListQuery(q: string | undefined, filters: ListFilters, due: DueSele
     });
   }
   and.push(...itemFilterWheres(filters));
+  const selected = filters.due && due.matches("warranty", filters.due);
   const matches = bothMatch(
-    filters.due && due.matches("warranty", filters.due),
+    selected && ((row: { id: string; legacyProductId: string | null }) => selected(row) || (row.legacyProductId !== null && selected({ id: row.legacyProductId }))),
     filters.missingDetails && itemRules.missingDetails.matches,
   );
-  return { where: { deletedAt: null, AND: and } satisfies Prisma.ItemWhereInput, matches };
+  return { where: { deletedAt: null, archivedAt: null, AND: and } satisfies Prisma.ItemWhereInput, matches };
 }
 
 /** Each chip's count: the length of the list it opens from here, search and other chips kept. */
@@ -56,7 +59,7 @@ export async function itemListCounts(q: string | undefined, filters: ListFilters
     ITEM_CHIPS.map(async (chip) => {
       const { where, matches } = itemListQuery(q, filtersForChip(filters, chip), due);
       const count = matches
-        ? (await prisma.item.findMany({ where, select: { id: true, ...ITEM_MISSING_SELECT } })).filter(matches).length
+        ? (await prisma.item.findMany({ where, select: { id: true, legacyProductId: true, ...ITEM_MISSING_SELECT } })).filter(matches).length
         : await prisma.item.count({ where });
       return [chip, count] as const;
     }),
@@ -64,7 +67,7 @@ export async function itemListCounts(q: string | undefined, filters: ListFilters
   return Object.fromEntries(entries);
 }
 
-/** The list's rows: Warranties by end date, soonest first, then the Items without one, each group by name. */
+/** The list's rows: by Warranty end date, soonest first, then by name those with no end date or no Warranty. */
 export async function itemListRows(q: string | undefined, filters: ListFilters, due: DueSelection) {
   const { where, matches } = itemListQuery(q, filters, due);
   const items = await prisma.item.findMany({
