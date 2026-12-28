@@ -7,7 +7,7 @@ import { sendChatMessageSchema } from "@/lib/validation/chat";
 import { callChatCompletion, getChatConfig, isChatConfigured } from "@/lib/ai/chat/dispatch";
 import type { ChatTurn } from "@/lib/ai/chat/types";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
-import { getAvailableTools, runTool, type ToolContext } from "@/lib/chat/tools";
+import { assistantToolModules, getAvailableTools, runTool, type ToolContext } from "@/lib/chat/tools";
 import { runChatTurn } from "@/lib/chat/chatTurn";
 import { toReplayTurns } from "@/lib/chat/history";
 import { beginThreadTurn, waitForThreadTurn } from "@/lib/chat/threadTurns";
@@ -114,7 +114,7 @@ export async function POST(request: NextRequest) {
     });
     messages.push({ role: "user", content: message });
 
-    const enabledModules = await getEnabledModuleKeys();
+    const enabledModules = await assistantToolModules(await getEnabledModuleKeys());
     tools = getAvailableTools(session.user.role, enabledModules);
     ctx = { userId: session.user.id, role: session.user.role, enabledModules };
   } catch (error) {
