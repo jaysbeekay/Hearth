@@ -429,7 +429,10 @@ test.beforeEach(async ({ page }, testInfo) => {
       const rows = rowsByTable[table] ?? [];
       // The Items' switch-over marker, and the Items in use (#380).
       if (table === "schema_metadata" && /key = 'items_switched_on'/.test(statement)) return (rows as { key?: string }[]).filter((row) => row.key === "items_switched_on");
-      if (table === "items" && /deleted_at IS NULL/i.test(statement)) return (rows as { deleted_at?: string | null }[]).filter((row) => !row.deleted_at);
+      if (table === "items" && /deleted_at IS NULL/i.test(statement)) {
+        const byId = /WHERE id = \?/i.test(statement);
+        return (rows as { id?: unknown; deleted_at?: string | null }[]).filter((row) => !row.deleted_at && (!byId || row.id === values[0]));
+      }
       if (table === "documents") {
         // Each clause narrows the rows, like the WHERE it mirrors.
         let documents = rows as { id?: string; deleted_at?: string | null; storage_key?: string; uploaded_at?: string }[];
@@ -4095,6 +4098,17 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   expect(saved).toMatchObject({ location: "Garage", has_warranty: 0, warranty_end_date: null, reminder_days_before: null, extraction_pending: 0 });
   await nav.getByRole("button", { name: "Items", exact: true }).click();
   await expect(view.locator("#record-results")).toContainText("Ladder");
+
+  // An end date typed on an Item that had no Warranty gives it one.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await view.getByRole("button", { name: "Edit", exact: true }).click();
+  await view.getByLabel("Warranty end").fill("2099-09-01");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  expect((await items()).bike).toMatchObject({ has_warranty: 1, warranty_end_date: "2099-09-01", location: "Shed" });
+  // Snooze reads and writes the Item: this one was never a Warranty.
+  await page.evaluate(() => (window as unknown as { writeSnooze: (type: string, id: string, until: string | null) => Promise<boolean> }).writeSnooze("products", "bike", "2099-02-01"));
+  expect((await items()).bike).toMatchObject({ snoozed_until: "2099-02-01", snoozed_for: "warranty:2099-09-01" });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
 
   // The old records are left as they were, and a later launch stages nothing over the Items.
   const old = await page.evaluate(() => {

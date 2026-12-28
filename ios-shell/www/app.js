@@ -2192,13 +2192,15 @@ function stagedItemRows(products, inventoryItems) {
 // backup reads them yet (#380): the old records stay the ones in use, and a
 // staging that fails leaves the app as it was.
 async function stageItems() {
+  // Once switched on, the Items are the records: nothing is staged over them.
+  // This read is outside the catch below: if it fails the launch fails, and
+  // doesn't carry on with the old records, whose edits would then be lost.
+  const canonical = itemsCanonical();
+  if (canonical && (await query("SELECT value FROM schema_metadata WHERE key = 'items_switched_on'")).length > 0) {
+    itemsOn = true;
+    return;
+  }
   try {
-    // Once switched on, the Items are the records: nothing is staged over them.
-    const canonical = itemsCanonical();
-    if (canonical && (await query("SELECT value FROM schema_metadata WHERE key = 'items_switched_on'")).length > 0) {
-      itemsOn = true;
-      return;
-    }
     // Read and written in one turn at the database, so an edit can't land between the two.
     await withExclusiveDb(async () => {
       const [products, inventoryItems, staged] = await Promise.all([
@@ -7225,9 +7227,11 @@ async function saveProduct(form) {
 // "has a warranty" removes the Warranty with its fields, as the web's Item
 // command does: its end date, thresholds, switches, Snooze and held review.
 async function saveItem(form, id, exists, values) {
-  const hasWarranty = fieldChecked(form, "hasWarranty");
-  const [description, manufacturer, model, vendor, serialNumber, barcode, purchaseDate, warrantyEndDate, price, notes, reminderDays, extractionPending, extractionConfirmedAt, propertyId, now] = values;
   const existing = getRecord("products", id);
+  // An end date typed on an Item that had no Warranty adds one, rather than being dropped with the box unticked.
+  const addsWarranty = existing && !Number(existing.has_warranty) && Boolean(fieldValue(form, "warrantyEndDate"));
+  const hasWarranty = fieldChecked(form, "hasWarranty") || addsWarranty;
+  const [description, manufacturer, model, vendor, serialNumber, barcode, purchaseDate, warrantyEndDate, price, notes, reminderDays, extractionPending, extractionConfirmedAt, propertyId, now] = values;
   const fields = [
     ["description", description], ["manufacturer", manufacturer], ["model", model], ["vendor", vendor], ["serial_number", serialNumber],
     ["barcode", barcode], ["purchase_date", purchaseDate], ["price", price], ["notes", notes], ["property_id", propertyId],
@@ -8117,8 +8121,10 @@ async function restoreDocument(id, fromList = false) {
       if (fromList || state.route === "trash") await showStaleTrashRow();
       return;
     }
-    // A live Document under a deleted record would be unreachable.
-    if (!getRecord(recordTypeForOwnerType(doc.owner_type), doc.owner_id)) {
+    // A live Document under a deleted record would be unreachable. One filed
+    // on an Inventory item belongs to the Item made from it (#380).
+    const owner = itemDocumentOwner(doc);
+    if (!getRecord(recordTypeForOwnerType(owner.owner_type), owner.owner_id)) {
       throw new Error(`Can't restore "${doc.filename}": the record it belonged to was deleted.`);
     }
     // Never bring back a row whose bytes are gone (e.g. the app was killed
@@ -8697,10 +8703,11 @@ function snoozeRefusal(until, today) {
 // Snoozes the record until that day, or ends its Snooze when `until` is null.
 // Not an edit, as on the web: updated_at and version stay as they are.
 async function writeSnooze(type, id, until) {
-  const [row] = await query(`SELECT * FROM ${type} WHERE id = ? AND deleted_at IS NULL`, [id]);
+  const table = type === "products" ? warrantyTable() : type;
+  const [row] = await query(`SELECT * FROM ${table} WHERE id = ? AND deleted_at IS NULL`, [id]);
   if (!row) throw new Error("That record no longer exists.");
   const key = until ? snoozeKey(dueRecordFor(type, row)) : null;
-  await run(`UPDATE ${type === "products" ? warrantyTable() : type} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, [until, key, id]);
+  await run(`UPDATE ${table} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, [until, key, id]);
   if (!state.localRemindersEnabled) return true;
   return syncLocalReminders(false).then(() => true, (error) => {
     console.warn("Reminders not rescheduled:", error?.message);
