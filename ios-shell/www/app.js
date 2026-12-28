@@ -1993,6 +1993,31 @@ function snoozedUntilFor(type, row, ctx = dueContext()) {
   return SNOOZE_TYPES.includes(type) && !isArchived(row) ? activeSnoozeUntil(dueRecordFor(type, row), ctx) : null;
 }
 
+// ─── One Item from a Warranty and its Inventory items (#380) ─────────────────
+
+// The web's mergeItemSources (src/lib/items/mergeSources.ts):
+// tests/fixtures/item-merge-cases.json pins both copies. Values from the
+// Inventory item added first win, the Warranty fills the gaps, every field
+// whose values differ is flagged, and the Item is in Trash from the earliest
+// day any of its sources was. Dates are compared as the strings they're
+// stored as. Nothing calls this yet: the Item migration will.
+const ITEM_MERGE_FIELDS = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"];
+
+function mergeItemSources({ product, inventoryItems }) {
+  const present = (value) => value !== null && value !== undefined && value !== "";
+  const sorted = [...inventoryItems].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
+  const fields = {};
+  const conflicts = [];
+  for (const name of ITEM_MERGE_FIELDS) {
+    const values = [...sorted.map((item) => item[name]), product[name]].filter(present);
+    if (values.some((value) => value !== values[0])) conflicts.push(name);
+    if (values.length > 0) fields[name] = values[0];
+  }
+  const trashed = [product.deletedAt, ...sorted.map((item) => item.deletedAt)].filter(present);
+  trashed.sort((a, b) => Date.parse(a) - Date.parse(b));
+  return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt: trashed[0] ?? null, conflicts };
+}
+
 // ─── Local rows as Due records ────────────────────────────────────────────────
 
 // A local row's date for the policy, under the web's input contract: the
