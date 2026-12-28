@@ -52,6 +52,15 @@ describe("before the switch-over", () => {
   });
 });
 
+describe("before the switch-over, with the Inventory module off", () => {
+  it("still refuses a queued Inventory item", async () => {
+    await setModuleEnabled("INVENTORY", false);
+    const result = await replay({ entity: "inventoryItem", operation: "create", formValues: { label: "Drill", category: "TOOL" } });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("module is disabled") });
+    expect(await db.prisma.inventoryItem.count()).toBe(0);
+  });
+});
+
 describe("once Items are switched on", () => {
   it("a queued new Warranty becomes an Item with a Warranty, its files the Item's Documents", async () => {
     await switchOn();
@@ -101,6 +110,50 @@ describe("once Items are switched on", () => {
     expect((await itemOf({ id: item.id })).deletedAt).not.toBeNull();
   });
 
+  it("accepts an edit made against the record as it was at the switch-over", async () => {
+    const product = await warranty();
+    const drill = await inventory();
+    await switchOn();
+    const current = (row: { updatedAt: Date }) => row.updatedAt.toISOString();
+    expect(
+      await replay({ entity: "product", operation: "update", entityId: product.id, baseUpdatedAt: current(product), formValues: { description: "Dishwasher 2" } }),
+    ).toMatchObject({ success: true });
+    expect(
+      await replay({ entity: "inventoryItem", operation: "update", entityId: drill.id, baseUpdatedAt: current(drill), formValues: { label: "Drill 2", category: "TOOL" } }),
+    ).toMatchObject({ success: true });
+    expect((await itemOf({ legacyProductId: product.id })).description).toBe("Dishwasher 2");
+  });
+
+  it("a Warranty edit of an Item merged with an Inventory item changes only what the form changed", async () => {
+    const product = await warranty({ vendor: "Shop" });
+    await inventory({ label: "Bosch dishwasher", brand: "Bosch", notes: "In the kitchen", warrantyProductId: product.id });
+    await switchOn();
+    const before = await itemOf({ legacyProductId: product.id });
+    expect([before.description, before.manufacturer, before.notes]).toEqual(["Bosch dishwasher", "Bosch", "In the kitchen"]);
+    // The offline form sends every field as the Warranty held it; only the end date and the model were changed.
+    const edit = await replay({
+      entity: "product", operation: "update", entityId: product.id,
+      formValues: { description: "Dishwasher", manufacturer: "", notes: "", vendor: "Shop", model: "SMS4", warrantyEndDate: "2033-01-01" },
+    });
+    expect(edit).toMatchObject({ success: true });
+    const item = await itemOf({ legacyProductId: product.id });
+    expect([item.description, item.manufacturer, item.notes, item.model, item.warranty?.endDate?.getUTCFullYear()]).toEqual([
+      "Bosch dishwasher", "Bosch", "In the kitchen", "SMS4", 2033,
+    ]);
+  });
+
+  it("refuses an edit of an Item in Trash, and a Warranty change that names an Item by its own id", async () => {
+    const product = await warranty();
+    await switchOn();
+    const item = await itemOf({ legacyProductId: product.id });
+    const byOwnId = await replay({ entity: "product", operation: "update", entityId: item.id, formValues: { description: "X" } });
+    expect(byOwnId).toMatchObject({ success: false, error: "Item not found" });
+    await db.prisma.item.update({ where: { id: item.id }, data: { deletedAt: new Date() } });
+    const trashed = await replay({ entity: "product", operation: "update", entityId: product.id, formValues: { description: "X" } });
+    expect(trashed.success).toBe(false);
+    expect((await itemOf({ id: item.id })).description).toBe("Dishwasher");
+  });
+
   it("a stale Warranty edit is reported as stale and changes nothing", async () => {
     const product = await warranty();
     await switchOn();
@@ -139,7 +192,7 @@ describe("once Items are switched on", () => {
 
     const missing = await replay({ entity: "product", operation: "update", entityId: "nope", formValues: { description: "X" } });
     expect(missing).toMatchObject({ success: false, error: "Item not found" });
-    expect(await replay({ entity: "product", operation: "delete", entityId: "nope" })).toMatchObject({ success: false });
+    expect(await replay({ entity: "product", operation: "delete", entityId: "nope" })).toMatchObject({ success: false, error: "Item not found" });
   });
 
   it("a queued delete of a Warranty's Document puts the Item's Document in Trash; one with no Item's Document is refused", async () => {
@@ -157,6 +210,12 @@ describe("once Items are switched on", () => {
     expect(await replay({ ...op, entityId: legacy.id })).toMatchObject({ success: true });
 
     expect(await replay({ ...op, entityId: orphan.id })).toMatchObject({ success: false });
+
+    // A delete queued for another kind of record never reaches an Item's Document.
+    const kept = await db.prisma.itemDocument.findFirstOrThrow({ where: { sourceDocumentId: legacy.id } });
+    await db.prisma.itemDocument.update({ where: { id: kept.id }, data: { deletedAt: null } });
+    await replay({ ...op, kind: "CONTRACT", entityId: legacy.id });
+    expect((await db.prisma.itemDocument.findUniqueOrThrow({ where: { id: kept.id } })).deletedAt).toBeNull();
   });
 
   it("refuses a read-only member and a signed-out request", async () => {

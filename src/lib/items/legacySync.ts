@@ -15,12 +15,16 @@ import { ProductDocumentKind } from "@/generated/prisma/enums";
 // it had then. Once Items are switched on it is applied to the Item made
 // from that record, through the Item commands, instead of being refused.
 
-/** The Item made from a Warranty or Inventory item, or the Item with this id (one this sync just created). */
-async function itemFor(kind: LegacyRecordKind, id: string) {
+/**
+ * The Item made from a Warranty or Inventory item. `orOwnId` also takes the
+ * Item's own id: a file queued with a new record follows the Item this sync
+ * just created for it.
+ */
+async function itemFor(kind: LegacyRecordKind, id: string, orOwnId = false) {
   const legacy = kind === "PRODUCT" ? { legacyProductId: id } : { legacyInventories: { some: { inventoryItemId: id } } };
   const item = await prisma.item.findFirst({
-    where: { OR: [{ id }, legacy] },
-    select: { id: true, legacyProductId: true },
+    where: orOwnId ? { OR: [{ id }, legacy] } : legacy,
+    select: { id: true, legacyProductId: true, _count: { select: { legacyInventories: true } } },
   });
   if (!item) throw new RecordNotFoundError("Item");
   return item;
@@ -34,10 +38,32 @@ export async function createItemFromInventory(input: InventoryItemInput, userId:
   return createItemCommand(itemInputFromInventory(input), userId);
 }
 
-/** The Warranty edit form's fields are the Item's own; its Warranty is kept as it is. */
+// The fields a Warranty and its Inventory items both hold, where the merged
+// Item may show the Inventory item's value (mergeSources.ts).
+const SHARED_FIELDS = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"] as const;
+
+const sameValue = (a: unknown, b: unknown) =>
+  (a instanceof Date ? a.getTime() : (a ?? null)) === (b instanceof Date ? b.getTime() : (b ?? null));
+
+/**
+ * The Warranty edit form's fields are the Item's own; its Warranty is kept as
+ * it is. The offline form sends every field, as the Warranty held it. On an
+ * Item merged with Inventory items a shared field is applied only where the
+ * form changed it from the Warranty's own value, so an edit of the end date
+ * doesn't put the Warranty's name or blank maker over the Inventory item's.
+ */
 export async function updateItemFromWarranty(id: string, patch: ClearablePatch<ProductInput>, userId: string, options: UpdateOptions) {
   const item = await itemFor("PRODUCT", id);
-  await updateItemCommand(item.id, patch, userId, options);
+  const was = item._count.legacyInventories > 0 ? await prisma.product.findUnique({ where: { id } }) : null;
+  if (!was) {
+    await updateItemCommand(item.id, patch, userId, options);
+    return;
+  }
+  const changed: ItemPatch = { ...patch };
+  for (const field of SHARED_FIELDS) {
+    if (sameValue(patch[field], was[field])) delete changed[field];
+  }
+  await updateItemCommand(item.id, changed, userId, options);
 }
 
 /**
@@ -71,7 +97,7 @@ export async function deleteItemFromLegacy(kind: LegacyRecordKind, id: string) {
 
 /** A file queued with a Warranty's or Inventory item's form. Only a Warranty's photo field is a photo. */
 export async function addItemDocumentFromLegacy(kind: LegacyRecordKind, id: string, file: File, fieldName: string) {
-  const item = await itemFor(kind, id);
+  const item = await itemFor(kind, id, true);
   if (kind === "INVENTORY_ITEM") return addItemDocumentCommand(item.id, { file });
   const isPhoto = fieldName === "photoFile";
   return addItemDocumentCommand(item.id, {
@@ -88,7 +114,7 @@ export async function addItemDocumentFromLegacy(kind: LegacyRecordKind, id: stri
  */
 export async function deleteItemDocumentFromLegacy(documentId: string): Promise<boolean> {
   const doc = await prisma.itemDocument.findFirst({
-    where: { OR: [{ id: documentId }, { sourceDocumentId: documentId, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] } }] },
+    where: { sourceDocumentId: documentId, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] } },
     select: { id: true },
   });
   if (!doc) return false;
