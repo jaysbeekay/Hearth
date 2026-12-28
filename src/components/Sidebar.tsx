@@ -22,16 +22,19 @@ export function Sidebar({
   userEmail,
   enabledModules,
   chatConfigured,
+  itemsCanonical = false,
   inboxCount,
 }: {
   userName: string;
   userEmail: string;
   enabledModules: ModuleKey[];
   chatConfigured: boolean;
+  /** #380 — Items are switched on: the nav shows Items in the Warranties entry's place. */
+  itemsCanonical?: boolean;
   inboxCount: number;
 }) {
   const pathname = usePathname();
-  const items = getNavItems(new Set(enabledModules), chatConfigured);
+  const items = getNavItems(new Set(enabledModules), chatConfigured, itemsCanonical);
   const dashboardItems = items.filter((item) => item.group === "dashboard");
   const moduleItems = items.filter((item) => item.group === "modules");
   const toolItems = items.filter((item) => item.group === "tools");

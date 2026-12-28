@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getReminderConfig } from "@/lib/appSettings";
@@ -23,6 +24,8 @@ export default async function EditProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("PRODUCT", { id, suffix: "/edit" });
   redirectIfReadOnly(await auth(), `/products/${id}`);
   const [product, homeEnabled, { defaultDays }] = await Promise.all([
     prisma.product.findUnique({ where: { id } }),

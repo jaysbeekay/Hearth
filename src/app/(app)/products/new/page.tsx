@@ -1,3 +1,4 @@
+import { redirectToAddItem } from "@/lib/items/legacyRoutes";
 import Link from "next/link";
 import { createProduct } from "@/lib/actions/products";
 import { ProductForm } from "@/components/ProductForm";
@@ -16,6 +17,8 @@ import type { Metadata } from "next";
 export const metadata: Metadata = { title: "Add a warranty" };
 
 export default async function NewProductPage() {
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToAddItem("PRODUCT");
   redirectIfReadOnly(await auth(), "/products");
   const [{ preferredCurrency }, enabledModules, barcodeLookupEnabled, { defaultDays }] = await Promise.all([
     getUserPreferences(),

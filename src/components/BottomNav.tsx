@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES } from "@/components/nav-items";
+import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES, ITEMS_NAV_ITEM, WARRANTIES_HREF } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
 import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
@@ -83,19 +83,22 @@ function MoreLink({
 export function BottomNav({
   enabledModules,
   chatConfigured,
+  itemsCanonical = false,
   inboxCount,
   userName,
   userEmail,
 }: {
   enabledModules: ModuleKey[];
   chatConfigured: boolean;
+  /** #380 — Items are switched on: the nav shows Items in the Warranties entry's place. */
+  itemsCanonical?: boolean;
   inboxCount: number;
   userName: string;
   userEmail: string;
 }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const items = getNavItems(new Set(enabledModules), chatConfigured);
+  const items = getNavItems(new Set(enabledModules), chatConfigured, itemsCanonical);
   const version = versionLabel();
 
   // Close automatically on route change (link click).
@@ -105,10 +108,13 @@ export function BottomNav({
     setMoreOpen(false);
   }
 
-  const primary = PRIMARY_HREFS.map((href) => items.find((i) => i.href === href)).filter(
+  const primaryHrefs = itemsCanonical
+    ? PRIMARY_HREFS.map((href) => (href === WARRANTIES_HREF ? ITEMS_NAV_ITEM.href : href))
+    : PRIMARY_HREFS;
+  const primary = primaryHrefs.map((href) => items.find((i) => i.href === href)).filter(
     (i): i is NonNullable<typeof i> => i != null,
   );
-  const overflow = items.filter((i) => !PRIMARY_HREFS.includes(i.href));
+  const overflow = items.filter((i) => !primaryHrefs.includes(i.href));
   const overflowModules = overflow.filter((i) => i.group === "modules");
   const overflowTools = overflow.filter((i) => i.group === "tools");
   const overflowActive =

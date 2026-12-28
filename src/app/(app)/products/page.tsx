@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -82,6 +83,8 @@ export default async function ProductsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("PRODUCT", { params });
   // #395 — pre-#395 links (?expiring=30, ?missingInfo=true…) land on the same filter.
   const legacy = legacyListRedirect("/products", params);
   if (legacy) redirect(legacy);
