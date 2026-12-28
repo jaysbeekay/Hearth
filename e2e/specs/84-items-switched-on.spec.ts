@@ -11,6 +11,13 @@ test.use({ storageState: ADMIN_AUTH_FILE });
 test.describe.configure({ mode: "serial" });
 
 const NAME = "Switched-on kettle";
+// An Item as the stage leaves one made from a Warranty: it carries the Warranty's old id.
+const OLD = { name: "Switched-on old warranty", itemId: "e2e-item-from-warranty", productId: "e2e-old-warranty" };
+
+const CLEAN_UP = [NAME, OLD.name].flatMap((name) => [
+  { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
+  { sql: `DELETE FROM items WHERE description = ?`, args: [name] },
+]);
 
 async function run(statements: { sql: string; args?: string[] }[]) {
   const db = openTestDb();
@@ -23,6 +30,13 @@ async function run(statements: { sql: string; args?: string[] }[]) {
 
 test.beforeAll(async () => {
   await run([
+    // A run that failed part-way (CI retries once) may have left its rows behind.
+    ...CLEAN_UP,
+    {
+      sql: `INSERT INTO items (id, description, createdById, legacyProductId, updatedAt)
+            SELECT ?, ?, id, ?, ? FROM users ORDER BY createdAt LIMIT 1`,
+      args: [OLD.itemId, OLD.name, OLD.productId, new Date().toISOString()],
+    },
     {
       sql: `INSERT INTO app_settings ("key", "value", "encrypted", "updatedAt") VALUES ('items.canonical', '1', 0, ?)
             ON CONFLICT ("key") DO UPDATE SET "value" = '1'`,
@@ -32,11 +46,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await run([
-    { sql: `DELETE FROM app_settings WHERE "key" = 'items.canonical'` },
-    { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [NAME] },
-    { sql: `DELETE FROM items WHERE description = ?`, args: [NAME] },
-  ]);
+  await run([{ sql: `DELETE FROM app_settings WHERE "key" = 'items.canonical'` }, ...CLEAN_UP]);
 });
 
 test("the navigation shows Items, and the old pages lead to the Item pages", async ({ page }) => {
@@ -52,6 +62,21 @@ test("the navigation shows Items, and the old pages lead to the Item pages", asy
   await page.goto("/products/new");
   await expect(page).toHaveURL(/\/items\/new\?warranty=1$/);
   await expect(page.getByRole("checkbox", { name: "This item has a warranty" })).toBeChecked();
+  await page.goto("/inventory/new");
+  await expect(page).toHaveURL(/\/items\/new$/);
+
+  // An old filter link arrives as the filter the Item list reads.
+  await page.goto("/products?expiring=30");
+  await expect(page).toHaveURL(/\/items\?due=soon$/);
+
+  // A record's old page and edit form lead to the Item made from it.
+  await page.goto(`/products/${OLD.productId}`);
+  await expect(page).toHaveURL(new RegExp(`/items/${OLD.itemId}$`));
+  await expect(page.getByRole("heading", { name: OLD.name })).toBeVisible();
+  await page.goto(`/products/${OLD.productId}/edit`);
+  await expect(page).toHaveURL(new RegExp(`/items/${OLD.itemId}/edit$`));
+  await page.goto("/inventory/no-such-record");
+  await expect(page).toHaveURL(/\/items$/);
 });
 
 test("an Item with a Warranty is added, listed, opened and deleted", async ({ page }) => {

@@ -7,12 +7,14 @@ import { setAppSetting } from "@/lib/appSettings";
 import { createInventoryItemCommand } from "@/lib/commands/inventory";
 import { createProductCommand } from "@/lib/commands/products";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
-import { itemRouteFor } from "@/lib/items/legacyRoutes";
+import { itemRouteFor, redirectToAddItem, redirectToItems } from "@/lib/items/legacyRoutes";
 import { uploadBackLink } from "@/lib/uploadOrigin";
 import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { productSchema } from "@/lib/validation/product";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ redirect }));
 
 const db = setupTestDb();
 let productId: string;
@@ -21,6 +23,7 @@ let productItemId: string;
 let inventoryItemId: string;
 
 beforeEach(async () => {
+  redirect.mockClear();
   const userId = (await createTestUser()).id;
   await setModuleEnabled("INVENTORY", true);
   productId = (await createProductCommand(productSchema.parse({ description: "Dishwasher" }), userId)).id;
@@ -34,6 +37,16 @@ describe("a Warranty's or Inventory item's page", () => {
     expect(await itemRouteFor("PRODUCT")).toBeNull();
     expect(await itemRouteFor("PRODUCT", { id: productId })).toBeNull();
     expect(await itemRouteFor("INVENTORY_ITEM", { id: inventoryId, suffix: "/edit" })).toBeNull();
+    await redirectToItems("PRODUCT", { id: productId });
+    await redirectToAddItem("PRODUCT");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("stays where it is for any stored value but the switch's own", async () => {
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "0");
+    expect(await itemRouteFor("PRODUCT", { id: productId })).toBeNull();
+    await redirectToAddItem("INVENTORY_ITEM");
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   describe("once Items are switched on", () => {
@@ -58,6 +71,23 @@ describe("a Warranty's or Inventory item's page", () => {
       expect(await itemRouteFor("PRODUCT", { params: { due: "soon", q: "dish washer", missing: ["details"], page: undefined } })).toBe(
         "/items?due=soon&q=dish+washer&missing=details",
       );
+      expect(await itemRouteFor("PRODUCT", { params: { q: "a&b=c#d", tag: ["x", "y"] } })).toBe("/items?q=a%26b%3Dc%23d&tag=x&tag=y");
+    });
+
+    it("still leads to an Item in Trash, which its own page then refuses", async () => {
+      await db.prisma.item.update({ where: { id: productItemId }, data: { deletedAt: new Date() } });
+      expect(await itemRouteFor("PRODUCT", { id: productId })).toBe(`/items/${productItemId}`);
+    });
+
+    it("redirects the pages: a record to its Item, the Add pages to the Item form", async () => {
+      await redirectToItems("INVENTORY_ITEM", { id: inventoryId, suffix: "/edit" });
+      expect(redirect).toHaveBeenLastCalledWith(`/items/${inventoryItemId}/edit`);
+      await redirectToItems("PRODUCT", { params: { due: "lapsed" } });
+      expect(redirect).toHaveBeenLastCalledWith("/items?due=lapsed");
+      await redirectToAddItem("PRODUCT");
+      expect(redirect).toHaveBeenLastCalledWith("/items/new?warranty=1");
+      await redirectToAddItem("INVENTORY_ITEM");
+      expect(redirect).toHaveBeenLastCalledWith("/items/new");
     });
   });
 });

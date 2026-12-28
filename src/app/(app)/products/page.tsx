@@ -83,14 +83,15 @@ export default async function ProductsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  // #380 — once Items are switched on, this page is the Item's.
-  await redirectToItems("PRODUCT", { params });
   // #395 — pre-#395 links (?expiring=30, ?missingInfo=true…) land on the same filter.
   const legacy = legacyListRedirect("/products", params);
   if (legacy) redirect(legacy);
   // #384 — the Lapsed chip was `?due=overdue`; a Lapsed Warranty is never Due.
   const lapsedLink = warrantyLapsedRedirect(params);
   if (lapsedLink) redirect(lapsedLink);
+  // #380 — once Items are switched on, this page is the Item's. After the
+  // two above, so an old filter link arrives as the filter the Item list reads.
+  await redirectToItems("PRODUCT", { params });
 
   const q = first(params.q);
   const filters = parseListFilters(params);
