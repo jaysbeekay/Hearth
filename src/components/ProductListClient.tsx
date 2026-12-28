@@ -45,7 +45,45 @@ const CHIPS: { chip: ToggleableFilter; label: string; onlyWhenActive?: boolean }
 
 const TABLE_LABELS = { name: "Warranty", provider: "Made by", ends: "Warranty ends", cost: "Price" };
 
-type ListProduct = ProductModel & { _count?: { documents: number } };
+// What the list says about itself. The Items list (#380) is this list with
+// Items as its rows, once Items are switched on.
+const WARRANTIES = {
+  title: "Warranties",
+  path: "/products",
+  nameColumn: "Warranty",
+  add: "Add warranty",
+  searchLabel: "Search warranties",
+  one: "warranty",
+  many: "warranties",
+  untitled: "Untitled warranty",
+  noMatch: "No warranties match your search or filters.",
+  nothingYet: "No warranties yet. Add one manually, or upload an invoice and we'll fill in the details.",
+  pendingEntity: "product",
+  cacheKey: "products:list",
+};
+const ITEMS: typeof WARRANTIES = {
+  title: "Items",
+  path: "/items",
+  nameColumn: "Item",
+  add: "Add item",
+  searchLabel: "Search items",
+  one: "item",
+  many: "items",
+  untitled: "Untitled item",
+  noMatch: "No items match your search or filters.",
+  nothingYet: "No items yet. Add one manually, or upload an invoice and we'll fill in the details.",
+  pendingEntity: "item",
+  cacheKey: "items:list",
+};
+
+export type ListProduct = ProductModel & {
+  _count?: { documents: number };
+  /** An Item (#380): the page it opens, whether it has a Warranty, and its missing key details. */
+  item?: { href: string; hasWarranty: boolean; missing: string[] };
+};
+
+const missingParts = (product: ListProduct) => product.item?.missing ?? productMissingParts(product);
+const noEndDate = (product: ListProduct) => (product.item && !product.item.hasWarranty ? "No warranty" : "No warranty end date");
 
 // #952 — a warranty as a desktop table row: the card's facts, each once.
 function productRow(
@@ -59,12 +97,12 @@ function productRow(
   const maker = product.manufacturer ?? product.vendor;
   const details = [
     product.serialNumber ? `S/N: ${product.serialNumber}` : null,
-    ...(filters.missingDetails ? productMissingParts(product) : []),
+    ...(filters.missingDetails ? missingParts(product) : []),
     docs > 0 ? `${docs} ${docs === 1 ? "doc" : "docs"}` : null,
   ].filter(Boolean);
   return {
     id: product.id,
-    href: `/products/${product.id}`,
+    href: product.item?.href ?? `/products/${product.id}`,
     title: product.description,
     details: details.join(" · "),
     keys: { name: product.description, provider: maker, ends: product.warrantyEndDate, cost: product.price },
@@ -75,7 +113,7 @@ function productRow(
         endField="warrantyEndDate"
         endDate={product.warrantyEndDate}
         dateFormat={dateFormat}
-        empty="No warranty end date"
+        empty={noEndDate(product)}
       />
     ),
     cost:
@@ -100,6 +138,8 @@ interface Props {
   canWrite?: boolean;
   /** Records of this list in Trash, for the empty state's hint. */
   trashCount?: number;
+  /** #380 — the rows are Items: the list is titled, linked and worded for them. */
+  items?: boolean;
 }
 
 export function ProductListClient({
@@ -114,7 +154,9 @@ export function ProductListClient({
   region,
   canWrite = true,
   trashCount = 0,
+  items = false,
 }: Props) {
+  const copy = items ? ITEMS : WARRANTIES;
   const online = useOnlineStatus();
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -138,11 +180,11 @@ export function ProductListClient({
     },
     [router],
   );
-  const { pendingOps, refresh: refreshPending } = usePendingCreates("product");
+  const { pendingOps, refresh: refreshPending } = usePendingCreates(copy.pendingEntity);
 
   useEffect(() => {
-    cachePageData("products:list", products).catch(() => {});
-  }, [products]);
+    cachePageData(copy.cacheKey, products).catch(() => {});
+  }, [copy.cacheKey, products]);
 
   useEffect(() => {
     const onSyncComplete = () => router.refresh();
@@ -159,9 +201,9 @@ export function ProductListClient({
 
   const toggleFilter = useCallback(
     (chip: ToggleableFilter) => {
-      navigate(listHref("/products", toggleListFilter(filters, chip), { q }));
+      navigate(listHref(copy.path, toggleListFilter(filters, chip), { q }));
     },
-    [filters, q, navigate],
+    [copy.path, filters, q, navigate],
   );
 
   // #406 — a list with nothing in it yet shows one sentence and one button:
@@ -171,9 +213,10 @@ export function ProductListClient({
   return (
     <PageShell width="list">
       <ListPageHeader
-        title="Warranties"
-        exportPath={nothingYet ? undefined : "/api/export/products"}
-        action={canWrite ? { href: "/products/new", label: "Add warranty", online } : undefined}
+        title={copy.title}
+        // The export is the Warranties' own; the Items list has none yet (#380).
+        exportPath={nothingYet || items ? undefined : "/api/export/products"}
+        action={canWrite ? { href: `${copy.path}/new`, label: copy.add, online } : undefined}
       />
 
       {!nothingYet && (
@@ -187,7 +230,7 @@ export function ProductListClient({
                 type="search"
                 name="q"
                 defaultValue={q}
-                aria-label="Search warranties"
+                aria-label={copy.searchLabel}
                 placeholder="Search by description, brand, model, vendor, serial number, or barcode…"
                 onChange={() => {
                   clearTimeout(searchTimeout.current);
@@ -213,13 +256,13 @@ export function ProductListClient({
       {filtered && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">
-              {products.length} {products.length === 1 ? "warranty" : "warranties"}
+              {products.length} {products.length === 1 ? copy.one : copy.many}
           </span>
           {q && (
             <button
               type="button"
               onClick={() => {
-                navigate(listHref("/products", filters));
+                navigate(listHref(copy.path, filters));
               }}
               className={chipClass(true)}
             >
@@ -228,7 +271,7 @@ export function ProductListClient({
           )}
           <button
             type="button"
-            onClick={() => { navigate("/products"); }}
+            onClick={() => { navigate(copy.path); }}
             className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
@@ -242,9 +285,9 @@ export function ProductListClient({
             <PendingRecordCard
               key={op.id}
               op={op}
-              title={op.formValues?.description || "Untitled warranty"}
+              title={op.formValues?.description || copy.untitled}
               subtitle={op.formValues?.manufacturer}
-              editHref={`/products/new?pendingOpId=${op.id}`}
+              editHref={`${copy.path}/new?pendingOpId=${op.id}`}
               onDeleted={refreshPending}
             />
           ))}
@@ -255,18 +298,16 @@ export function ProductListClient({
         pendingOps.length === 0 && (
           <div className={emptyStateClass("flex flex-col items-center gap-3")}>
             <p className="text-sm text-muted">
-              {filtered
-                ? "No warranties match your search or filters."
-                : "No warranties yet. Add one manually, or upload an invoice and we'll fill in the details."}
+              {filtered ? copy.noMatch : copy.nothingYet}
             </p>
-            {!filtered && <TrashHint count={trashCount} singular="warranty" plural="warranties" />}
+            {!filtered && <TrashHint count={trashCount} singular={copy.one} plural={copy.many} />}
             {!filtered && canWrite && (
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <Link href="/products/new" className={buttonClass("primary")}>
+                <Link href={`${copy.path}/new`} className={buttonClass("primary")}>
                   <Plus size={16} />
-                  Add warranty
+                  {copy.add}
                 </Link>
-                <Link href={uploadHref("/products")} className={buttonClass("secondary")}>
+                <Link href={uploadHref(copy.path)} className={buttonClass("secondary")}>
                   <Upload size={16} />
                   Upload a document
                 </Link>
@@ -277,8 +318,8 @@ export function ProductListClient({
       ) : (
         <>
           <RecordTable
-            caption="Warranties"
-            labels={TABLE_LABELS}
+            caption={copy.title}
+            labels={{ ...TABLE_LABELS, name: copy.nameColumn }}
             rows={products.map((product) => productRow(product, due, filters, dateFormat, region))}
           />
           <div className={cn(cardGridClass, "lg:hidden")}>
@@ -289,7 +330,9 @@ export function ProductListClient({
                 due={due}
                 dateFormat={dateFormat}
                 region={region}
-                missing={filters.missingDetails ? productMissingParts(product) : undefined}
+                missing={filters.missingDetails ? missingParts(product) : undefined}
+                href={product.item?.href}
+                noEndDate={noEndDate(product)}
               />
             ))}
           </div>

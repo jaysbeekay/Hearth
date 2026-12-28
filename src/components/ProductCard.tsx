@@ -12,6 +12,8 @@ export function ProductCard({
   dateFormat,
   region,
   missing,
+  href,
+  noEndDate = "No warranty end date",
 }: {
   product: ProductModel & { _count?: { documents: number } };
   /** #384 — the household's today and default thresholds, for the Due policy. */
@@ -20,6 +22,9 @@ export function ProductCard({
   region?: string;
   /** #395 — which key details are missing, shown when the list is filtered to them. */
   missing?: string[];
+  /** #380 — an Item's own page, and what to say when it has no Warranty. */
+  href?: string;
+  noEndDate?: string;
 }) {
   const entry = headlineEntry(warrantyDue(product, due));
   // #944 — the badge already reads "Ends 14 Nov 2028" or "No warranty end date", so the line below doesn't repeat it.
@@ -27,14 +32,14 @@ export function ProductCard({
 
   return (
     <Link
-      href={`/products/${product.id}`}
+      href={href ?? `/products/${product.id}`}
       className={cardClass({ interactive: true }, "block min-w-0")}
     >
       <div className="flex items-start justify-between gap-3 text-scaled:flex-wrap">
         <p className="min-w-0 truncate text-sm text-muted">
-          {product.manufacturer ?? product.vendor ?? "Warranty"}
+          {product.manufacturer ?? product.vendor ?? (href ? "Item" : "Warranty")}
         </p>
-        <ExpiryBadge entry={entry} empty="No warranty end date" />
+        <ExpiryBadge entry={entry} empty={noEndDate} />
       </div>
       {/* #944 — below the badge, not beside it, so the description has the card's full width. */}
       <p className="line-clamp-2 font-medium" title={product.description}>
@@ -52,7 +57,7 @@ export function ProductCard({
                   Warranty ends <span className="whitespace-nowrap">{formatDate(product.warrantyEndDate, dateFormat)}</span>
                 </>
               ) : (
-                "No warranty end date"
+                noEndDate
               )}
             </span>
           )}
