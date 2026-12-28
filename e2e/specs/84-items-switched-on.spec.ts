@@ -1,0 +1,79 @@
+import { test, expect } from "@playwright/test";
+import { ADMIN_AUTH_FILE } from "../env";
+import { openTestDb } from "../db";
+
+// #380 — what a household sees once Items are switched on: Items in the
+// navigation, the Warranty and Inventory pages leading to the Item pages,
+// and an Item added, listed, opened and deleted through its own pages. The
+// switch is a stored setting nothing in the app turns on yet, so this spec
+// sets it for its own tests and takes it, and what it added, away again.
+test.use({ storageState: ADMIN_AUTH_FILE });
+test.describe.configure({ mode: "serial" });
+
+const NAME = "Switched-on kettle";
+
+async function run(statements: { sql: string; args?: string[] }[]) {
+  const db = openTestDb();
+  try {
+    for (const statement of statements) await db.execute({ sql: statement.sql, args: statement.args ?? [] });
+  } finally {
+    db.close();
+  }
+}
+
+test.beforeAll(async () => {
+  await run([
+    {
+      sql: `INSERT INTO app_settings ("key", "value", "encrypted", "updatedAt") VALUES ('items.canonical', '1', 0, ?)
+            ON CONFLICT ("key") DO UPDATE SET "value" = '1'`,
+      args: [new Date().toISOString()],
+    },
+  ]);
+});
+
+test.afterAll(async () => {
+  await run([
+    { sql: `DELETE FROM app_settings WHERE "key" = 'items.canonical'` },
+    { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [NAME] },
+    { sql: `DELETE FROM items WHERE description = ?`, args: [NAME] },
+  ]);
+});
+
+test("the navigation shows Items, and the old pages lead to the Item pages", async ({ page }) => {
+  await page.goto("/dashboard");
+  const nav = page.getByRole("navigation").filter({ visible: true }).first();
+  await expect(nav.getByRole("link", { name: "Items", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Warranties", exact: true })).toHaveCount(0);
+
+  await page.goto("/products");
+  await expect(page).toHaveURL(/\/items$/);
+  await page.goto("/inventory");
+  await expect(page).toHaveURL(/\/items$/);
+  await page.goto("/products/new");
+  await expect(page).toHaveURL(/\/items\/new\?warranty=1$/);
+  await expect(page.getByRole("checkbox", { name: "This item has a warranty" })).toBeChecked();
+});
+
+test("an Item with a Warranty is added, listed, opened and deleted", async ({ page }) => {
+  await page.goto("/items/new?warranty=1");
+  // The form needs the page's scripts (#609).
+  await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
+  await page.locator("#description").fill(NAME);
+  await page.locator("#warrantyEndDate").fill("2031-05-01");
+  await page.getByRole("button", { name: "Add item" }).click();
+  await expect(page).toHaveURL(/\/items\/(?!new)[^/?]+$/);
+  await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
+  const itemUrl = page.url();
+
+  await page.goto("/items");
+  const row = page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true }).first();
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page).toHaveURL(itemUrl);
+
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Delete" }).first().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await page.waitForURL(/\/items$/);
+  await expect(page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true })).toHaveCount(0);
+});
