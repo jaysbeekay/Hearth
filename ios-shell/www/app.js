@@ -2043,7 +2043,9 @@ function mergeItemSources({ product, inventoryItems }) {
   const conflicts = [];
   for (const name of ITEM_MERGE_FIELDS) {
     const values = [...sorted.map((item) => item[name]), product[name]].filter(present);
-    if (values.some((value) => value !== values[0])) conflicts.push(name);
+    // A day stored with a time is still that day, and a price stored as text that number.
+    const comparable = (value) => (name === "purchaseDate" ? String(value).slice(0, 10) : name === "price" ? Number(value) : value);
+    if (values.some((value) => comparable(value) !== comparable(values[0]))) conflicts.push(name);
     if (values.length > 0) fields[name] = values[0];
   }
   const trashed = [product.deletedAt, ...sorted.map((item) => item.deletedAt)].filter(present);
@@ -2072,8 +2074,12 @@ function stagedItemRows(products, inventoryItems) {
   const fromInventory = (row) => mergeFields(row, row.label, row.brand, row.purchase_price);
   const blank = Object.fromEntries(ITEM_COLUMNS.map((column) => [column, null]));
 
+  const linkedTo = new Map();
+  for (const item of inventoryItems) {
+    if (productIds.has(item.warranty_product_id)) linkedTo.set(item.warranty_product_id, [...(linkedTo.get(item.warranty_product_id) ?? []), item]);
+  }
   const withWarranty = products.map((product) => {
-    const linked = inventoryItems.filter((item) => item.warranty_product_id === product.id);
+    const linked = linkedTo.get(product.id) ?? [];
     const merged = mergeItemSources({
       product: mergeFields(product, product.description, product.manufacturer, product.price),
       inventoryItems: linked.map(fromInventory),
@@ -2150,19 +2156,28 @@ function stagedItemRows(products, inventoryItems) {
 // staging that fails leaves the app as it was.
 async function stageItems() {
   try {
-    const [products, inventoryItems, staged] = await Promise.all([
-      query("SELECT * FROM products"),
-      query("SELECT * FROM inventory_items"),
-      query("SELECT id FROM items"),
-    ]);
-    const rows = stagedItemRows(products, inventoryItems);
-    const ids = new Set(rows.map((row) => row.id));
-    const insert = `INSERT OR REPLACE INTO items (${ITEM_COLUMNS.join(", ")}) VALUES (${ITEM_COLUMNS.map(() => "?").join(", ")})`;
-    const set = [
-      ...staged.filter((row) => !ids.has(row.id)).map((row) => ({ statement: "DELETE FROM items WHERE id = ?", values: [row.id] })),
-      ...rows.map((row) => ({ statement: insert, values: ITEM_COLUMNS.map((column) => row[column]) })),
-    ];
-    if (set.length > 0) await runSet(set);
+    // Read and written in one turn at the database, so an edit can't land between the two.
+    await withExclusiveDb(async () => {
+      const [products, inventoryItems, staged] = await Promise.all([
+        query("SELECT * FROM products"),
+        query("SELECT * FROM inventory_items"),
+        query("SELECT * FROM items"),
+      ]);
+      const rows = stagedItemRows(products, inventoryItems);
+      const ids = new Set(rows.map((row) => row.id));
+      const before = new Map(staged.map((row) => [row.id, row]));
+      // Only what changed is written: most launches write nothing.
+      const same = (row) => {
+        const old = before.get(row.id);
+        return old !== undefined && ITEM_COLUMNS.every((column) => (old[column] ?? null) === (row[column] ?? null));
+      };
+      const insert = `INSERT OR REPLACE INTO items (${ITEM_COLUMNS.join(", ")}) VALUES (${ITEM_COLUMNS.map(() => "?").join(", ")})`;
+      const set = [
+        ...staged.filter((row) => !ids.has(row.id)).map((row) => ({ statement: "DELETE FROM items WHERE id = ?", values: [row.id] })),
+        ...rows.filter((row) => !same(row)).map((row) => ({ statement: insert, values: ITEM_COLUMNS.map((column) => row[column]) })),
+      ];
+      if (set.length > 0) await runSetLocked(set);
+    });
   } catch (error) {
     console.error("[items] staging failed:", error instanceof Error ? error.message : "unknown error");
   }

@@ -3980,6 +3980,20 @@ test("standalone stages Items from Warranties and Inventory items, and shows non
   });
   expect(staged.orphan).toMatchObject({ description: "Lamp", has_warranty: 0, legacy_inventory_ids: '["orphan"]' });
 
+  // Staging again with nothing changed writes nothing; one changed record rewrites only its Item.
+  const restaged = await page.evaluate(async () => {
+    const test = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[]; rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest;
+    const stage = (window as unknown as { stageItems: () => Promise<void> }).stageItems;
+    const itemWrites = () => test.sqliteRuns.filter((run) => /\bitems\b/.test(run.statement)).length;
+    const start = itemWrites();
+    await stage();
+    const unchanged = itemWrites() - start;
+    test.rowsByTable.inventory_items.find((row) => row.id === "bike")!.location = "Garage";
+    await stage();
+    return { unchanged, changed: test.sqliteRuns.slice(-1)[0].values[0], writes: itemWrites() - start };
+  });
+  expect(restaged).toEqual({ unchanged: 0, changed: "bike", writes: 1 });
+
   // The old records are untouched and still the ones on screen.
   const counts = await page.evaluate(() => {
     const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
@@ -3989,6 +4003,14 @@ test("standalone stages Items from Warranties and Inventory items, and shows non
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await expect(page.locator('#mobile-view button[data-record-type="inventoryItems"]')).toBeVisible();
   await expect(page.locator('#mobile-view button[data-record-type="items"]')).toHaveCount(0);
+});
+
+test("standalone still opens, on the old records, when staging Items fails (#380)", async ({ page }) => {
+  await reloadStandalone(page, { "hearth-test-query-error": "FROM items" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties", exact: true }).click();
+  await expect(page.locator("#record-results")).not.toBeEmpty();
+  const staged = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable.items ?? []);
+  expect(staged).toEqual([]);
 });
 
 test.describe("east of UTC+12", () => {
