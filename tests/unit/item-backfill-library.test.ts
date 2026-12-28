@@ -1,0 +1,63 @@
+// #380: the copy steps the switch-over runs from inside the app. The scripts
+// call the same two functions (item-stage-divergence.test.ts runs those).
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { backfillItems } from "@/lib/items/backfillItems";
+import { backfillItemDocuments } from "@/lib/items/backfillItemDocuments";
+import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+
+const db = setupTestDb();
+
+// Rows written straight to the old tables, as an install that never ran the mirrors has them.
+async function household() {
+  const user = await createTestUser();
+  const fridge = await db.prisma.product.create({ data: { description: "Fridge", currency: "AUD", createdById: user.id } });
+  const linked = await db.prisma.inventoryItem.create({ data: { label: "Kitchen fridge", location: "Kitchen", createdById: user.id, warrantyProductId: fridge.id } });
+  const ladder = await db.prisma.inventoryItem.create({ data: { label: "Ladder", createdById: user.id } });
+  return { fridge, linked, ladder };
+}
+
+async function receipt(productId: string, withFile: boolean) {
+  if (withFile) {
+    const dir = path.join(db.uploadsDir, "products", productId);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "receipt.pdf"), "receipt bytes");
+  }
+  return db.prisma.productDocument.create({ data: { filename: "receipt.pdf", storedName: "receipt.pdf", mimeType: "application/pdf", size: 13, productId } });
+}
+
+describe("the Items copy steps, run from the app", () => {
+  it("makes one Item from a Warranty and its Inventory item, one from an Inventory item alone, and copies their Documents", async () => {
+    const { fridge, ladder } = await household();
+    const document = await receipt(fridge.id, true);
+
+    expect(await backfillItems(db.prisma)).toEqual({ retiredOrphans: 0, mergedProducts: 1, unlinkedInventoryItems: 1, conflictingFields: 1 });
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toEqual({ removedStrayFiles: 0, copiedDocuments: 1, restoredVersionLinks: 0, removedStaleDocuments: 0, missingLegacyFiles: [] });
+
+    const item = await db.prisma.item.findUniqueOrThrow({ where: { legacyProductId: fridge.id }, include: { warranty: true, documents: true } });
+    expect(item).toMatchObject({ location: "Kitchen", warranty: { legacyProductId: fridge.id } });
+    expect(item.documents).toMatchObject([{ sourceKind: "PRODUCT", sourceDocumentId: document.id }]);
+    expect(existsSync(path.join(db.uploadsDir, "items", item.id, item.documents[0].storedName))).toBe(true);
+    expect(await db.prisma.itemLegacyInventory.count({ where: { inventoryItemId: ladder.id } })).toBe(1);
+    expect(await itemCutoverReadiness()).toMatchObject({ ready: true });
+
+    // A second run changes nothing, and the old records are as they were.
+    expect(await backfillItems(db.prisma)).toMatchObject({ retiredOrphans: 0, mergedProducts: 1, unlinkedInventoryItems: 1 });
+    expect(await db.prisma.item.count()).toBe(2);
+    expect(await db.prisma.product.count()).toBe(1);
+    expect(await db.prisma.inventoryItem.count()).toBe(2);
+  });
+
+  it("names a Document whose file is gone, and still copies its row", async () => {
+    const { fridge } = await household();
+    const document = await receipt(fridge.id, false);
+    await backfillItems(db.prisma);
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject({ copiedDocuments: 1, missingLegacyFiles: [`PRODUCT/${document.id}`] });
+    expect(await db.prisma.itemDocument.count()).toBe(1);
+  });
+});
