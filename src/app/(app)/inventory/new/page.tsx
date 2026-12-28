@@ -1,3 +1,4 @@
+import { redirectToAddItem } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getUserPreferences } from "@/lib/userPreferences";
@@ -15,6 +16,8 @@ import { inlineLinkClass } from "@/lib/ui";
 export const metadata: Metadata = { title: "Add item" };
 
 export default async function NewInventoryItemPage() {
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToAddItem("INVENTORY_ITEM");
   await requireModuleEnabled("INVENTORY");
   redirectIfReadOnly(await auth(), "/inventory");
 

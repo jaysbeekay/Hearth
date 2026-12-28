@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Home, Package } from "lucide-react";
@@ -55,6 +56,8 @@ export default async function ProductDetailPage({
   searchParams: Promise<{ docFallback?: string }>;
 }) {
   const { id } = await params;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("PRODUCT", { id });
   const session = await auth();
   const canWrite = sessionCanWrite(session);
   const { docFallback } = await searchParams;

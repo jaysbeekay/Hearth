@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -88,6 +89,9 @@ export default async function ProductsPage({
   // #384 — the Lapsed chip was `?due=overdue`; a Lapsed Warranty is never Due.
   const lapsedLink = warrantyLapsedRedirect(params);
   if (lapsedLink) redirect(lapsedLink);
+  // #380 — once Items are switched on, this page is the Item's. After the
+  // two above, so an old filter link arrives as the filter the Item list reads.
+  await redirectToItems("PRODUCT", { params });
 
   const q = first(params.q);
   const filters = parseListFilters(params);
