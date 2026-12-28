@@ -81,7 +81,7 @@ the upload step. Bump the version instead.
 The project uses automatic signing with an Apple Development certificate for
 local Xcode work. In CI the workflow switches only the App target's Release
 configuration to manual signing with an **Apple Distribution** certificate and
-an **App Store Connect** provisioning profile for `com.hearthapp.app` (team
+an **App Store Connect** provisioning profile for `com.cjak.hearth` (team
 `NANJZZ9DQR`). Swift Package targets are left alone. The certificate is
 imported into a temporary keychain that is deleted at the end of the job.
 
@@ -97,7 +97,7 @@ profile has expired, or the profile is missing an entitlement the app declares.
 | --- | --- |
 | `IOS_DIST_CERT_P12_BASE64` | Apple Distribution certificate and its private key, exported as `.p12`, base64-encoded |
 | `IOS_DIST_CERT_PASSWORD` | The password you set when exporting that `.p12` |
-| `IOS_PROVISIONING_PROFILE_BASE64` | App Store Connect distribution profile for `com.hearthapp.app`, base64-encoded |
+| `IOS_PROVISIONING_PROFILE_BASE64` | App Store Connect distribution profile for `com.cjak.hearth`, base64-encoded |
 | `ASC_API_KEY_ID` | App Store Connect API key ID (10 characters) |
 | `ASC_API_ISSUER_ID` | App Store Connect issuer ID (a UUID shown above the keys list) |
 | `ASC_API_KEY_P8_BASE64` | The downloaded `AuthKey_<KEY_ID>.p8` file, base64-encoded |
@@ -126,7 +126,7 @@ secret, so it doesn't go in the secrets list:
 1. developer.apple.com → Certificates, Identifiers & Profiles → Profiles →
    **+**.
 2. Choose **App Store Connect** (under Distribution), App ID
-   `com.hearthapp.app`, and the certificate from step 1.
+   `com.cjak.hearth`, and the certificate from step 1.
 3. Download the `.mobileprovision`, then
    `base64 -i Hearth_AppStore.mobileprovision | pbcopy` into
    `IOS_PROVISIONING_PROFILE_BASE64`.
@@ -136,8 +136,8 @@ development profile.
 
 The profile must also cover every capability in the app's entitlements. If
 `ios/App/App/App.entitlements` exists (iCloud Documents, container
-`iCloud.com.hearthapp.app`), first enable **iCloud** with that container on the
-`com.hearthapp.app` identifier (Identifiers → the App ID → Capabilities). Then
+`iCloud.com.cjak.hearth`), first enable **iCloud** with that container on the
+`com.cjak.hearth` identifier (Identifiers → the App ID → Capabilities). Then
 generate or regenerate the profile, because a profile made before a capability
 was added won't include it, and archiving will fail. A profile is tied to its
 certificate, so regenerate it whenever the certificate is renewed (yearly) and
@@ -190,7 +190,7 @@ key.
 
   Then add the workflow to `release.yml` (see "Joining the release" above).
 
-- The app record for `com.hearthapp.app` must exist in App Store Connect (My
+- The app record for `com.cjak.hearth` must exist in App Store Connect (My
   Apps → **+** → New App). Uploads to a bundle ID with no app record fail.
 - **Export compliance.** `Info.plist` has no `ITSAppUsesNonExemptEncryption`
   key, so App Store Connect asks the encryption question on every build and

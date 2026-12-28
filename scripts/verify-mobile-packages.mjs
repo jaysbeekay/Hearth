@@ -286,7 +286,7 @@ assertEqual(
     "android.permission.VIBRATE",
     "android.permission.WAKE_LOCK",
     "com.android.vending.BILLING",
-    "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
   ].join("\n"),
   "Android merged manifest permissions",
 );
@@ -323,7 +323,7 @@ if (!iosAppPath) {
     assertEqual(sha(join(root, "ios-shell/www", file)), sha(join(iosAppPath, "public", file)), `iOS App.app public/${file}`);
   }
   const iosInfo = text(join(iosAppPath, "Info.plist"));
-  assertIncludes(iosInfo, "com.hearthapp.app", "iOS Info.plist");
+  assertIncludes(iosInfo, "com.cjak.hearth", "iOS Info.plist");
   // #841: without it, iOS ends the app when it asks for Face ID.
   assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
 }
