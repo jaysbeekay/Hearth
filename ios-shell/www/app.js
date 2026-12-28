@@ -347,6 +347,38 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   deleted_at TEXT,
   version INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS items (
+  id TEXT PRIMARY KEY,
+  description TEXT NOT NULL,
+  category TEXT,
+  manufacturer TEXT,
+  model TEXT,
+  vendor TEXT,
+  serial_number TEXT,
+  barcode TEXT,
+  purchase_date TEXT,
+  price REAL,
+  currency TEXT NOT NULL DEFAULT 'AUD',
+  location TEXT,
+  notes TEXT,
+  property_id TEXT,
+  has_warranty INTEGER NOT NULL DEFAULT 0,
+  warranty_end_date TEXT,
+  reminder_days_before TEXT,
+  warranty_registered INTEGER NOT NULL DEFAULT 0,
+  warranty_extended INTEGER NOT NULL DEFAULT 0,
+  snoozed_until TEXT,
+  snoozed_for TEXT,
+  extraction_pending INTEGER NOT NULL DEFAULT 0,
+  extraction_confirmed_at TEXT,
+  legacy_product_id TEXT,
+  legacy_inventory_ids TEXT,
+  merge_conflict_fields TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS trips (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -932,6 +964,7 @@ async function ensureStandaloneSchema() {
   await ensureColumn("contracts", "last_cost_review_at", "TEXT");
   await ensureColumn("contracts", "last_cost_review_by", "TEXT");
   await run("INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('standalone_schema_version', ?)", [String(STANDALONE_SCHEMA_VERSION)]);
+  await stageItems();
 }
 
 async function ensureColumn(table, column, definition) {
@@ -2000,7 +2033,7 @@ function snoozedUntilFor(type, row, ctx = dueContext()) {
 // Inventory item added first win, the Warranty fills the gaps, every field
 // whose values differ is flagged, and the Item is in Trash from the earliest
 // day any of its sources was. Dates are compared as the strings they're
-// stored as. Nothing calls this yet: the Item migration will.
+// stored as.
 const ITEM_MERGE_FIELDS = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"];
 
 function mergeItemSources({ product, inventoryItems }) {
@@ -2016,6 +2049,123 @@ function mergeItemSources({ product, inventoryItems }) {
   const trashed = [product.deletedAt, ...sorted.map((item) => item.deletedAt)].filter(present);
   trashed.sort((a, b) => Date.parse(a) - Date.parse(b));
   return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt: trashed[0] ?? null, conflicts };
+}
+
+const ITEM_COLUMNS = [
+  "id", "description", "category", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "price",
+  "currency", "location", "notes", "property_id", "has_warranty", "warranty_end_date", "reminder_days_before",
+  "warranty_registered", "warranty_extended", "snoozed_until", "snoozed_for", "extraction_pending", "extraction_confirmed_at",
+  "legacy_product_id", "legacy_inventory_ids", "merge_conflict_fields", "created_at", "updated_at", "deleted_at", "version",
+];
+
+// The Items this device's Warranties and Inventory items become, as the
+// web stages them (src/lib/items/syncLegacyItem.ts): a Warranty and the
+// Inventory items linked to it are one Item with a Warranty, which keeps the
+// Warranty's id; an Inventory item with no Warranty is an Item without one,
+// under its own id, and its two warranty switches are dropped.
+function stagedItemRows(products, inventoryItems) {
+  const productIds = new Set(products.map((product) => product.id));
+  const mergeFields = (row, description, manufacturer, price) => ({
+    id: row.id, description, manufacturer, model: row.model, serialNumber: row.serial_number, purchaseDate: row.purchase_date,
+    price, currency: row.currency, notes: row.notes, createdAt: row.created_at, deletedAt: row.deleted_at,
+  });
+  const fromInventory = (row) => mergeFields(row, row.label, row.brand, row.purchase_price);
+  const blank = Object.fromEntries(ITEM_COLUMNS.map((column) => [column, null]));
+
+  const withWarranty = products.map((product) => {
+    const linked = inventoryItems.filter((item) => item.warranty_product_id === product.id);
+    const merged = mergeItemSources({
+      product: mergeFields(product, product.description, product.manufacturer, product.price),
+      inventoryItems: linked.map(fromInventory),
+    });
+    const first = linked.find((item) => item.id === merged.inventoryItemIds[0]);
+    return {
+      ...blank,
+      id: product.id,
+      description: merged.fields.description ?? product.description,
+      category: first?.category ?? null,
+      manufacturer: merged.fields.manufacturer ?? null,
+      model: merged.fields.model ?? null,
+      vendor: product.vendor ?? null,
+      serial_number: merged.fields.serialNumber ?? null,
+      barcode: product.barcode ?? null,
+      purchase_date: merged.fields.purchaseDate ?? null,
+      price: merged.fields.price ?? null,
+      currency: merged.fields.currency ?? product.currency ?? "AUD",
+      location: first?.location ?? null,
+      notes: merged.fields.notes ?? null,
+      property_id: product.property_id ?? null,
+      has_warranty: 1,
+      warranty_end_date: product.warranty_end_date ?? null,
+      reminder_days_before: product.reminder_days_before ?? null,
+      warranty_registered: linked.some((item) => Number(item.warranty_registered)) ? 1 : 0,
+      warranty_extended: linked.some((item) => Number(item.warranty_extended)) ? 1 : 0,
+      snoozed_until: product.snoozed_until ?? null,
+      snoozed_for: product.snoozed_for ?? null,
+      extraction_pending: Number(product.extraction_pending) ? 1 : 0,
+      extraction_confirmed_at: product.extraction_confirmed_at ?? null,
+      legacy_product_id: product.id,
+      legacy_inventory_ids: JSON.stringify(merged.inventoryItemIds),
+      merge_conflict_fields: merged.conflicts.length ? JSON.stringify(merged.conflicts) : null,
+      created_at: product.created_at,
+      updated_at: product.updated_at,
+      deleted_at: merged.deletedAt,
+      version: 1,
+    };
+  });
+
+  const withoutWarranty = inventoryItems
+    .filter((item) => !productIds.has(item.warranty_product_id))
+    .map((item) => ({
+      ...blank,
+      id: item.id,
+      description: item.label,
+      category: item.category ?? null,
+      manufacturer: item.brand ?? null,
+      model: item.model ?? null,
+      serial_number: item.serial_number ?? null,
+      purchase_date: item.purchase_date ?? null,
+      price: item.purchase_price ?? null,
+      currency: item.currency ?? "AUD",
+      location: item.location ?? null,
+      notes: item.notes ?? null,
+      has_warranty: 0,
+      warranty_registered: 0,
+      warranty_extended: 0,
+      extraction_pending: 0,
+      legacy_inventory_ids: JSON.stringify([item.id]),
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+      deleted_at: item.deleted_at ?? null,
+      version: 1,
+    }));
+
+  return [...withWarranty, ...withoutWarranty];
+}
+
+// Brings the staged Items in line with the Warranties and Inventory items,
+// in one transaction, at each launch: every Item is written again, and one
+// no record stands behind any more is removed. No screen, Reminder or
+// backup reads them yet (#380): the old records stay the ones in use, and a
+// staging that fails leaves the app as it was.
+async function stageItems() {
+  try {
+    const [products, inventoryItems, staged] = await Promise.all([
+      query("SELECT * FROM products"),
+      query("SELECT * FROM inventory_items"),
+      query("SELECT id FROM items"),
+    ]);
+    const rows = stagedItemRows(products, inventoryItems);
+    const ids = new Set(rows.map((row) => row.id));
+    const insert = `INSERT OR REPLACE INTO items (${ITEM_COLUMNS.join(", ")}) VALUES (${ITEM_COLUMNS.map(() => "?").join(", ")})`;
+    const set = [
+      ...staged.filter((row) => !ids.has(row.id)).map((row) => ({ statement: "DELETE FROM items WHERE id = ?", values: [row.id] })),
+      ...rows.map((row) => ({ statement: insert, values: ITEM_COLUMNS.map((column) => row[column]) })),
+    ];
+    if (set.length > 0) await runSet(set);
+  } catch (error) {
+    console.error("[items] staging failed:", error instanceof Error ? error.message : "unknown error");
+  }
 }
 
 // ─── Local rows as Due records ────────────────────────────────────────────────
@@ -5224,6 +5374,8 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
       failedSettings.push(BACKUP_PREFERENCE_LABELS[key] ?? key);
     }
   }
+  // The staged Items follow the restored records (#380).
+  await stageItems();
   let reloaded = true;
   try {
     await loadStandaloneModuleSettings();
