@@ -34,47 +34,42 @@ export async function createItemFromWarranty(input: ProductInput, userId: string
   return createItemCommand(itemInputFromWarranty(input), userId);
 }
 
+/**
+ * A new Inventory item linked to a Warranty is refused: the Warranty is an
+ * Item of its own now, and this would add a second Item for the same thing.
+ */
 export async function createItemFromInventory(input: InventoryItemInput, userId: string) {
+  if (input.warrantyProductId) throw new LegacyRecordsRetiredError();
   return createItemCommand(itemInputFromInventory(input), userId);
 }
 
-// The fields a Warranty and its Inventory items both hold, where the merged
-// Item may show the Inventory item's value (mergeSources.ts).
-const SHARED_FIELDS = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"] as const;
-
-const sameValue = (a: unknown, b: unknown) =>
-  (a instanceof Date ? a.getTime() : (a ?? null)) === (b instanceof Date ? b.getTime() : (b ?? null));
-
 /**
- * The Warranty edit form's fields are the Item's own; its Warranty is kept as
- * it is. The offline form sends every field, as the Warranty held it. On an
- * Item merged with Inventory items a shared field is applied only where the
- * form changed it from the Warranty's own value, so an edit of the end date
- * doesn't put the Warranty's name or blank maker over the Inventory item's.
+ * An Item made from a Warranty together with Inventory items holds a mix of
+ * their values (mergeSources.ts), so a change queued against just one of
+ * those records can't be applied to it without overwriting, or deleting, the
+ * other's side. It is refused, and the device keeps it as failed, for the
+ * person to redo on the Item.
  */
+function refuseIfShared(item: { legacyProductId: string | null; _count: { legacyInventories: number } }) {
+  if (item.legacyProductId && item._count.legacyInventories > 0) throw new LegacyRecordsRetiredError();
+}
+
+/** The Warranty edit form's fields are the Item's own; its Warranty is kept as it is. */
 export async function updateItemFromWarranty(id: string, patch: ClearablePatch<ProductInput>, userId: string, options: UpdateOptions) {
   const item = await itemFor("PRODUCT", id);
-  const was = item._count.legacyInventories > 0 ? await prisma.product.findUnique({ where: { id } }) : null;
-  if (!was) {
-    await updateItemCommand(item.id, patch, userId, options);
-    return;
-  }
-  const changed: ItemPatch = { ...patch };
-  for (const field of SHARED_FIELDS) {
-    if (sameValue(patch[field], was[field])) delete changed[field];
-  }
-  await updateItemCommand(item.id, changed, userId, options);
+  refuseIfShared(item);
+  await updateItemCommand(item.id, patch, userId, options);
 }
 
 /**
- * The Inventory edit form's fields under the Item's names. Its link to a
- * Warranty and its two warranty switches aren't carried (see
- * fromLegacyInput.ts). An Inventory item that was merged into a Warranty's
- * Item is refused: its form would overwrite what the Warranty's side holds.
+ * The Inventory edit form's fields under the Item's names. Its two warranty
+ * switches aren't carried (see fromLegacyInput.ts). An edit that links it to
+ * a Warranty is refused, as a new one is.
  */
 export async function updateItemFromInventory(id: string, patch: ClearablePatch<InventoryItemInput>, userId: string, options: UpdateOptions) {
   const item = await itemFor("INVENTORY_ITEM", id);
-  if (item.legacyProductId) throw new LegacyRecordsRetiredError();
+  refuseIfShared(item);
+  if (patch.warrantyProductId) throw new LegacyRecordsRetiredError();
   const fields: ItemPatch = {
     description: patch.label,
     category: patch.category,
@@ -90,9 +85,11 @@ export async function updateItemFromInventory(id: string, patch: ClearablePatch<
   await updateItemCommand(item.id, fields, userId, options);
 }
 
-/** To Trash, as the stage did when either record behind an Item went to Trash. */
+/** To Trash. Deleting one of several records behind an Item is refused: the others weren't deleted. */
 export async function deleteItemFromLegacy(kind: LegacyRecordKind, id: string) {
-  await deleteItemCommand((await itemFor(kind, id)).id);
+  const item = await itemFor(kind, id);
+  refuseIfShared(item);
+  await deleteItemCommand(item.id);
 }
 
 /** A file queued with a Warranty's or Inventory item's form. Only a Warranty's photo field is a photo. */
@@ -110,11 +107,19 @@ export async function addItemDocumentFromLegacy(kind: LegacyRecordKind, id: stri
 /**
  * A queued delete of a Warranty's or Inventory item's Document: true once
  * the Item's Document it became is in Trash, false when there's no such
- * Document for the caller to fall back on.
+ * Document for the caller to fall back on. As before the switch-over, the
+ * Document must be of the kind, and on the record, the delete names.
  */
-export async function deleteItemDocumentFromLegacy(documentId: string): Promise<boolean> {
+export async function deleteItemDocumentFromLegacy(
+  documentId: string,
+  scope: { kind?: LegacyRecordKind; parentId?: string } = {},
+): Promise<boolean> {
+  const kinds: LegacyRecordKind[] = scope.kind ? [scope.kind] : ["PRODUCT", "INVENTORY_ITEM"];
+  const owners = scope.parentId
+    ? { OR: [{ legacyProductId: scope.parentId }, { legacyInventories: { some: { inventoryItemId: scope.parentId } } }] }
+    : undefined;
   const doc = await prisma.itemDocument.findFirst({
-    where: { sourceDocumentId: documentId, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] } },
+    where: { sourceDocumentId: documentId, sourceKind: { in: kinds }, item: owners },
     select: { id: true },
   });
   if (!doc) return false;

@@ -515,8 +515,11 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     // in the command.
     remove: async (documentId, ctx) => {
       // #380 — a Warranty's or Inventory item's Document is the Item's now.
-      const maybeItems = ctx.kind === undefined || ctx.kind === "PRODUCT" || ctx.kind === "INVENTORY_ITEM";
-      if (maybeItems && (await itemsAreCanonical()) && (await deleteItemDocumentFromLegacy(documentId))) return;
+      const itemKind = ctx.kind === "PRODUCT" || ctx.kind === "INVENTORY_ITEM" ? ctx.kind : undefined;
+      if (itemKind || ctx.kind === undefined) {
+        const trashed = (await itemsAreCanonical()) && (await deleteItemDocumentFromLegacy(documentId, { kind: itemKind, parentId: ctx.parentId }));
+        if (trashed) return;
+      }
       const doc = isOwnedDocumentKind(ctx.kind)
         ? await findDocument(ctx.kind, documentId)
         : await findDocumentAnyKind(documentId);

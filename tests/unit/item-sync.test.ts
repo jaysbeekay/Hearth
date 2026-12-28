@@ -124,24 +124,6 @@ describe("once Items are switched on", () => {
     expect((await itemOf({ legacyProductId: product.id })).description).toBe("Dishwasher 2");
   });
 
-  it("a Warranty edit of an Item merged with an Inventory item changes only what the form changed", async () => {
-    const product = await warranty({ vendor: "Shop" });
-    await inventory({ label: "Bosch dishwasher", brand: "Bosch", notes: "In the kitchen", warrantyProductId: product.id });
-    await switchOn();
-    const before = await itemOf({ legacyProductId: product.id });
-    expect([before.description, before.manufacturer, before.notes]).toEqual(["Bosch dishwasher", "Bosch", "In the kitchen"]);
-    // The offline form sends every field as the Warranty held it; only the end date and the model were changed.
-    const edit = await replay({
-      entity: "product", operation: "update", entityId: product.id,
-      formValues: { description: "Dishwasher", manufacturer: "", notes: "", vendor: "Shop", model: "SMS4", warrantyEndDate: "2033-01-01" },
-    });
-    expect(edit).toMatchObject({ success: true });
-    const item = await itemOf({ legacyProductId: product.id });
-    expect([item.description, item.manufacturer, item.notes, item.model, item.warranty?.endDate?.getUTCFullYear()]).toEqual([
-      "Bosch dishwasher", "Bosch", "In the kitchen", "SMS4", 2033,
-    ]);
-  });
-
   it("refuses an edit of an Item in Trash, and a Warranty change that names an Item by its own id", async () => {
     const product = await warranty();
     await switchOn();
@@ -181,14 +163,36 @@ describe("once Items are switched on", () => {
     expect((await itemOf({ id: item.id })).deletedAt).not.toBeNull();
   });
 
-  it("refuses an Inventory edit of an Item it shares with a Warranty, and a record no Item was made from", async () => {
+  it("refuses a change to one of the records behind an Item made from a Warranty and an Inventory item", async () => {
     const product = await warranty();
-    const drill = await inventory({ warrantyProductId: product.id });
+    const drill = await inventory({ label: "Bosch dishwasher", brand: "Bosch", warrantyProductId: product.id });
     await switchOn();
-    const before = (await itemOf({ legacyProductId: product.id })).description;
-    const merged = await replay({ entity: "inventoryItem", operation: "update", entityId: drill.id, formValues: { label: "Renamed", category: "TOOL" } });
-    expect(merged).toMatchObject({ success: false, error: "This record has moved to your items. Open it from there." });
-    expect((await itemOf({ legacyProductId: product.id })).description).toBe(before);
+    const before = await itemOf({ legacyProductId: product.id });
+    const moved = { success: false, error: "This record has moved to your items. Open it from there." };
+    // The offline forms send every field as their own record held it: applied, either would overwrite the other's side.
+    expect(await replay({ entity: "inventoryItem", operation: "update", entityId: drill.id, formValues: { label: "Renamed", category: "TOOL" } })).toMatchObject(moved);
+    expect(
+      await replay({ entity: "product", operation: "update", entityId: product.id, formValues: { description: "Dishwasher", manufacturer: "", warrantyEndDate: "2033-01-01" } }),
+    ).toMatchObject(moved);
+    // Deleting one of them didn't delete the other.
+    expect(await replay({ entity: "inventoryItem", operation: "delete", entityId: drill.id })).toMatchObject(moved);
+    expect(await replay({ entity: "product", operation: "delete", entityId: product.id })).toMatchObject(moved);
+    const after = await itemOf({ legacyProductId: product.id });
+    expect([after.description, after.manufacturer, after.deletedAt, after.warranty?.endDate]).toEqual([
+      before.description, before.manufacturer, null, before.warranty?.endDate,
+    ]);
+  });
+
+  it("refuses an Inventory item that links itself to a Warranty, new or edited, and a record no Item was made from", async () => {
+    const product = await warranty();
+    const drill = await inventory();
+    await switchOn();
+    const moved = { success: false, error: "This record has moved to your items. Open it from there." };
+    const linked = { label: "Bosch dishwasher", category: "APPLIANCE", warrantyProductId: product.id };
+    expect(await replay({ entity: "inventoryItem", operation: "create", formValues: linked })).toMatchObject(moved);
+    expect(await replay({ entity: "inventoryItem", operation: "update", entityId: drill.id, formValues: linked })).toMatchObject(moved);
+    expect(await db.prisma.item.count()).toBe(2);
+    expect((await itemOf({ legacyInventories: { some: { inventoryItemId: drill.id } } })).description).toBe("Drill");
 
     const missing = await replay({ entity: "product", operation: "update", entityId: "nope", formValues: { description: "X" } });
     expect(missing).toMatchObject({ success: false, error: "Item not found" });
@@ -199,6 +203,7 @@ describe("once Items are switched on", () => {
     const product = await warranty();
     const legacy = await addDocumentCommand("PRODUCT", product.id, { file: pdf("invoice.pdf") });
     const orphan = await addDocumentCommand("PRODUCT", product.id, { file: pdf("orphan.pdf") });
+    const elsewhere = await warranty({ description: "Fridge" });
     await switchOn();
     await db.prisma.itemDocument.deleteMany({ where: { sourceDocumentId: orphan.id } });
 
@@ -215,6 +220,9 @@ describe("once Items are switched on", () => {
     const kept = await db.prisma.itemDocument.findFirstOrThrow({ where: { sourceDocumentId: legacy.id } });
     await db.prisma.itemDocument.update({ where: { id: kept.id }, data: { deletedAt: null } });
     await replay({ ...op, kind: "CONTRACT", entityId: legacy.id });
+    // Nor one that names another record as the Document's owner.
+    await replay({ ...op, parentId: elsewhere.id, entityId: legacy.id });
+    await replay({ ...op, kind: "INVENTORY_ITEM", entityId: legacy.id });
     expect((await db.prisma.itemDocument.findUniqueOrThrow({ where: { id: kept.id } })).deletedAt).toBeNull();
   });
 
