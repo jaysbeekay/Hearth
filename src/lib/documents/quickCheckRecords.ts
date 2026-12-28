@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getPendingExtractionReview, type PendingReviewField } from "@/lib/documents/extractionReview";
 import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemRules } from "@/lib/recordFilters";
 
 export interface QuickCheckRecord {
   kind: "CONTRACT" | "PRODUCT" | "ITEM";
@@ -40,7 +41,7 @@ export async function quickCheckRecords(): Promise<QuickCheckRecord[]> {
   const select = { id: true, description: true, manufacturer: true, updatedAt: true } as const;
   const items = await itemsAreCanonical();
   const rows = items
-    ? await prisma.item.findMany({ where: { extractionPending: true, deletedAt: null, archivedAt: null }, orderBy: NEWEST_FIRST, select })
+    ? await prisma.item.findMany({ where: itemRules.review.where, orderBy: NEWEST_FIRST, select })
     : await prisma.product.findMany({ where: { extractionPending: true, deletedAt: null }, orderBy: NEWEST_FIRST, select });
   const kind = items ? ("ITEM" as const) : ("PRODUCT" as const);
   const rowRecords = rows.map(async (row) => ({

@@ -4,22 +4,12 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { confirmAllExtractions } from "@/lib/actions/review";
 import type { ActionState } from "@/lib/actions/auth";
-import { fieldLabel, ReviewFieldInput, type ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
+import type { QuickCheckRecord } from "@/lib/documents/quickCheckRecords";
+import { fieldLabel, ReviewFieldInput } from "@/components/ExtractionReviewPanel";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-
-export interface QuickCheckRecord {
-  kind: "CONTRACT" | "PRODUCT" | "ITEM";
-  id: string;
-  title: string;
-  subtitle?: string;
-  href: string;
-  /** The record's updatedAt when this page loaded, so a newer edit isn't overwritten. */
-  version: string;
-  fields: ReviewFieldSpec[];
-}
 
 function kindLabel(kind: QuickCheckRecord["kind"]) {
   if (kind === "CONTRACT") return "Contract";

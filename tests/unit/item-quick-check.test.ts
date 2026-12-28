@@ -70,6 +70,7 @@ describe("once Items are switched on", () => {
     expect(product).toBeNull(); // the old command refuses now
     const kettle = await pendingItem("Kettle", "2031-05-01");
     const drill = await pendingItem("Drill");
+    await db.prisma.item.update({ where: { id: kettle.id }, data: { createdAt: new Date("2026-01-01") } });
     await pendingItem("In Trash").then((item) => deleteItemCommand(item.id));
     await pendingItem("Archived").then((item) => db.prisma.item.update({ where: { id: item.id }, data: { archivedAt: new Date() } }));
 
@@ -79,8 +80,35 @@ describe("once Items are switched on", () => {
       ["ITEM", "Kettle", `/items/${kettle.id}`],
     ]);
     const listed = records.find((r) => r.id === kettle.id)!;
-    expect(listed).toMatchObject({ subtitle: "Washco", version: kettle.updatedAt.toISOString() });
+    expect(listed).toMatchObject({ subtitle: "Washco" });
     expect(listed.fields).toMatchObject([{ fieldName: "warrantyEndDate", currentValue: "2031-05-01" }]);
+  });
+
+  it("doesn't ask for a warranty end date on an Item without a Warranty", async () => {
+    const drill = await pendingItem("Drill");
+    await db.prisma.extractionReviewField.createMany({
+      data: ["warrantyEndDate", "price"].map((fieldName) => ({
+        ownerType: "ITEM" as const, ownerId: drill.id, itemId: drill.id, fieldName, value: "1", source: "ocr",
+      })),
+    });
+    const [record] = await quickCheckRecords();
+    expect(record.fields.map((f) => f.fieldName)).toEqual(["price"]);
+    expect(await confirmAllExtractions(null, form([{ id: drill.id, title: "Drill" }]))).toEqual({ success: "1 record confirmed." });
+    expect(await db.prisma.warranty.count({ where: { itemId: drill.id } })).toBe(0);
+  });
+
+  it("keeps an Item whose correction doesn't validate, saying why", async () => {
+    const kettle = await pendingItem("Kettle", "2031-05-01");
+    await db.prisma.item.update({ where: { id: kettle.id }, data: { purchaseDate: new Date("2030-01-01") } });
+    const result = await confirmAllExtractions(null, form([{ id: kettle.id, title: "Kettle", warrantyEndDate: "2029-01-01" }]));
+    expect(result?.error).toContain("Kettle: Warranty end date can't be before the purchase date.");
+    expect((await db.prisma.item.findUniqueOrThrow({ where: { id: kettle.id } })).extractionPending).toBe(true);
+  });
+
+  it("tells a page loaded before the switch-over that its Warranty has moved", async () => {
+    const result = await confirmAllExtractions(null, form([{ kind: "PRODUCT", id: "old-product", title: "Dishwasher" }]));
+    expect(result?.error).toContain("Dishwasher: This record has moved to your items. Open it from there.");
+    expect(await db.prisma.item.count({ where: { extractionPending: false } })).toBe(0);
   });
 
   it("Confirm all confirms each Item with the correction typed there", async () => {
