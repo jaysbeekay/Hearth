@@ -487,6 +487,11 @@ test.beforeEach(async ({ page }, testInfo) => {
         rowsByTable[clearTable[1]] = [];
         return;
       }
+      // A staged Item no record stands behind any more (#380).
+      if (/^DELETE FROM items WHERE id = \?$/i.test(sql)) {
+        rowsByTable.items = ((rowsByTable.items ?? []) as { id?: unknown }[]).filter((row) => row.id !== values[0]);
+        return;
+      }
       const restoreRow = /^INSERT OR REPLACE INTO ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
       // A restore's commit marker (#226).
       if (restoreRow?.[1] === "schema_metadata" && /'last_restore_id'/.test(sql)) {
@@ -3926,6 +3931,86 @@ test("standalone Needs attention and Missing key details follow the shared rules
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
   await page.locator('button[data-record-filter="missing-info"]').click();
   await expect(results).toHaveText([/Old Bike/]);
+});
+
+// #380 — the Items a device's Warranties and Inventory items become are
+// staged beside them at each launch. No screen reads them yet.
+test("standalone stages Items from Warranties and Inventory items, and shows none of it (#380)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [
+      { id: "fridge", description: "Fridge", manufacturer: "Old brand", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1, property_id: "property-1", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null },
+      { id: "kettle", description: "Kettle", currency: "NZD", warranty_end_date: null, created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-01-05") },
+    ];
+    rows.inventory_items = [
+      { id: "later", label: "Fridge (garage)", category: "APPLIANCE", location: "Garage", warranty_product_id: "fridge", warranty_extended: 1, currency: "AUD", created_at: at("2098-04-01"), updated_at: at("2098-04-01"), deleted_at: at("2099-02-01") },
+      { id: "first", label: "Kitchen fridge", category: "APPLIANCE", brand: "New brand", serial_number: "S1", purchase_price: 900, location: "Kitchen", warranty_product_id: "fridge", warranty_registered: 1, currency: "AUD", created_at: at("2098-03-01"), updated_at: at("2098-03-01"), deleted_at: null },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", notes: "Blue", warranty_product_id: null, warranty_registered: 1, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+      { id: "orphan", label: "Lamp", category: "OTHER", currency: "AUD", warranty_product_id: "gone", created_at: at("2098-05-03"), updated_at: at("2098-05-03"), deleted_at: null },
+    ];
+    rows.items = [{ id: "stale", description: "Left from an earlier launch" }];
+  });
+  await reloadStandalone(page);
+
+  const staged = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    return Object.fromEntries(rows.items.map((row) => [row.id, row]));
+  });
+  expect(Object.keys(staged).sort()).toEqual(["bike", "fridge", "kettle", "orphan"]);
+  // A Warranty and its Inventory items are one Item: the Inventory item
+  // added first wins, the Warranty fills the gaps, and it keeps the Warranty's id.
+  expect(staged.fridge).toMatchObject({
+    description: "Kitchen fridge", manufacturer: "New brand", serial_number: "S1", price: 900, vendor: "Shop", barcode: "123",
+    category: "APPLIANCE", location: "Kitchen", property_id: "property-1",
+    has_warranty: 1, warranty_end_date: "2099-12-01", reminder_days_before: "30,7", warranty_registered: 1, warranty_extended: 1,
+    snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1,
+    legacy_product_id: "fridge", legacy_inventory_ids: '["first","later"]', merge_conflict_fields: '["description","manufacturer","price"]',
+    created_at: "2098-01-01T00:00:00.000Z", updated_at: "2098-06-01T00:00:00.000Z",
+    // In Trash since the first of its records was.
+    deleted_at: "2099-02-01T00:00:00.000Z",
+  });
+  expect(staged.kettle).toMatchObject({ description: "Kettle", currency: "NZD", has_warranty: 1, warranty_end_date: null, legacy_inventory_ids: "[]", merge_conflict_fields: null, deleted_at: "2099-01-05T00:00:00.000Z" });
+  // An Inventory item with no Warranty, or whose Warranty is gone, is an
+  // Item without one; its warranty switches have nowhere to go.
+  expect(staged.bike).toMatchObject({
+    description: "Bike", manufacturer: "Trek", price: 500, location: "Shed", notes: "Blue", category: "OTHER",
+    has_warranty: 0, warranty_registered: 0, warranty_end_date: null, legacy_product_id: null, legacy_inventory_ids: '["bike"]',
+    created_at: "2098-05-01T00:00:00.000Z", updated_at: "2098-05-02T00:00:00.000Z", deleted_at: null,
+  });
+  expect(staged.orphan).toMatchObject({ description: "Lamp", has_warranty: 0, legacy_inventory_ids: '["orphan"]' });
+
+  // Staging again with nothing changed writes nothing; one changed record rewrites only its Item.
+  const restaged = await page.evaluate(async () => {
+    const test = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[]; rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest;
+    const stage = (window as unknown as { stageItems: () => Promise<void> }).stageItems;
+    const itemWrites = () => test.sqliteRuns.filter((run) => /\bitems\b/.test(run.statement)).length;
+    const start = itemWrites();
+    await stage();
+    const unchanged = itemWrites() - start;
+    test.rowsByTable.inventory_items.find((row) => row.id === "bike")!.location = "Garage";
+    await stage();
+    return { unchanged, changed: test.sqliteRuns.slice(-1)[0].values[0], writes: itemWrites() - start };
+  });
+  expect(restaged).toEqual({ unchanged: 0, changed: "bike", writes: 1 });
+
+  // The old records are untouched and still the ones on screen.
+  const counts = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(counts).toEqual([2, 4]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await expect(page.locator('#mobile-view button[data-record-type="inventoryItems"]')).toBeVisible();
+  await expect(page.locator('#mobile-view button[data-record-type="items"]')).toHaveCount(0);
+});
+
+test("standalone still opens, on the old records, when staging Items fails (#380)", async ({ page }) => {
+  await reloadStandalone(page, { "hearth-test-query-error": "FROM items" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties", exact: true }).click();
+  await expect(page.locator("#record-results")).not.toBeEmpty();
+  const staged = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable.items ?? []);
+  expect(staged).toEqual([]);
 });
 
 test.describe("east of UTC+12", () => {
