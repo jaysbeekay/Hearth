@@ -2,12 +2,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { createProductCommand, updateProductCommand } from "@/lib/commands/products";
-import { ITEMS_SWITCHING_SETTING, itemsAreCanonical } from "@/lib/items/canonical";
+import { ITEMS_SWITCHING_SETTING, ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
 import { backfillItems } from "@/lib/items/backfillItems";
 import { backfillItemDocuments } from "@/lib/items/backfillItemDocuments";
 import { documentTrashMismatches, switchOverToItems, SwitchOverRefusedError } from "@/lib/items/switchOver";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+// The real copy step, wrapped so a test can look around while it runs.
+vi.mock("@/lib/items/backfillItems", async (original) => {
+  const actual = await original<typeof import("@/lib/items/backfillItems")>();
+  return { backfillItems: vi.fn(actual.backfillItems) };
+});
 
 const db = setupTestDb();
 const NOW = new Date("2026-12-28T10:00:00Z");
@@ -23,8 +28,11 @@ async function household() {
 
 describe("the switch-over to Items", () => {
   it("copies the records, hands their history across and turns the switch on", async () => {
-    const { fridge, ladder } = await household();
+    const { fridge, linked, ladder } = await household();
     await db.prisma.notificationLog.create({ data: { ownerType: "PRODUCT", ownerId: fridge.id, field: "warrantyEndDate", channel: "EMAIL", thresholdDays: 30, dueDate: new Date("2027-03-01T00:00:00Z") } });
+    await db.prisma.extractionReviewField.create({ data: { ownerType: "PRODUCT", ownerId: fridge.id, productId: fridge.id, fieldName: "warrantyEndDate", source: "scan" } });
+    const contractImport = await db.prisma.mcpImportProposal.create({ data: { kind: "CONTRACT", data: "{}", summary: "Plan", tokenLabel: "agent", status: "APPROVED", recordId: ladder.id } });
+    const trashedDocument = await db.prisma.inventoryItemDocument.create({ data: { filename: "old.pdf", storedName: "old.pdf", mimeType: "application/pdf", size: 4, inventoryItemId: linked.id } });
     const imported = await db.prisma.mcpImportProposal.create({ data: { kind: "INVENTORY_ITEM", data: "{}", summary: "Ladder", tokenLabel: "agent", status: "APPROVED", recordId: ladder.id } });
     const document = await db.prisma.inventoryItemDocument.create({ data: { filename: "manual.pdf", storedName: "manual.pdf", mimeType: "application/pdf", size: 4, inventoryItemId: ladder.id } });
     const link = await db.prisma.documentShareLink.create({ data: { tokenHash: "hash", documentId: document.id, expiresAt: new Date("2027-01-01T00:00:00Z") } });
@@ -32,7 +40,7 @@ describe("the switch-over to Items", () => {
 
     const result = await switchOverToItems(NOW);
 
-    expect(result).toMatchObject({ switched: true, items: { mergedProducts: 1, unlinkedInventoryItems: 1 }, restoredFromTrash: 1, reminderLogs: 1, imports: 1, revokedLinks: 1 });
+    expect(result).toMatchObject({ switched: true, items: { mergedProducts: 1, unlinkedInventoryItems: 1 }, restoredFromTrash: 1, trashedDocuments: 1, reminderLogs: 1, reviewFields: 1, imports: 1, revokedLinks: 1 });
     expect(await itemsAreCanonical()).toBe(true);
     // The Warranty is still in use, so its Item isn't in Trash for the deleted duplicate.
     const item = await db.prisma.item.findUniqueOrThrow({ where: { legacyProductId: fridge.id } });
@@ -41,6 +49,10 @@ describe("the switch-over to Items", () => {
     const ladderItem = await db.prisma.itemLegacyInventory.findUniqueOrThrow({ where: { inventoryItemId: ladder.id } });
     expect((await db.prisma.mcpImportProposal.findUniqueOrThrow({ where: { id: imported.id } })).recordId).toBe(ladderItem.itemId);
     expect((await db.prisma.documentShareLink.findUniqueOrThrow({ where: { id: link.id } })).revokedAt).toEqual(NOW);
+    // The deleted duplicate's Document is in Trash on the Item, and an import of another kind is left alone.
+    expect(await db.prisma.itemDocument.findFirstOrThrow({ where: { sourceDocumentId: trashedDocument.id } })).toMatchObject({ itemId: item.id, deletedAt: NOW });
+    expect(await db.prisma.extractionReviewField.findFirstOrThrow()).toMatchObject({ ownerType: "ITEM", itemId: item.id });
+    expect((await db.prisma.mcpImportProposal.findUniqueOrThrow({ where: { id: contractImport.id } })).recordId).toBe(ladder.id);
     // The old records are as they were, and the hold is lifted.
     expect(await db.prisma.product.count()).toBe(1);
     expect(await db.prisma.inventoryItem.count()).toBe(2);
@@ -85,6 +97,49 @@ describe("the switch-over to Items", () => {
     await db.prisma.itemDocument.updateMany({ where: { sourceDocumentId: document.id }, data: { deletedAt: NOW } });
     expect(await documentTrashMismatches()).toEqual([`document PRODUCT/${document.id} is in Trash on one side only`]);
     expect(new SwitchOverRefusedError(["a", "b"]).message).toBe("The move to items stopped: a (and 1 more)");
+  });
+
+  it("refuses, and leaves the old records in use, when a Warranty in Trash still has a linked record in use", async () => {
+    const { user, ladder } = await household();
+    const kettle = await db.prisma.product.create({ data: { description: "Kettle", currency: "AUD", createdById: user.id, deletedAt: new Date("2026-12-02T00:00:00Z") } });
+    await db.prisma.inventoryItem.update({ where: { id: ladder.id }, data: { warrantyProductId: kettle.id } });
+
+    const refusal = await switchOverToItems(NOW).then(() => null, (error: unknown) => error);
+    expect(refusal).toBeInstanceOf(SwitchOverRefusedError);
+    expect((refusal as SwitchOverRefusedError).problems).toEqual([expect.stringContaining('"Kettle" is in Trash while a record linked to it is still in use')]);
+    expect(await itemsAreCanonical()).toBe(false);
+    expect(await db.prisma.appSetting.count({ where: { key: ITEMS_SWITCHING_SETTING } })).toBe(0);
+  });
+
+  it("holds old-record writes for as long as the copy runs", async () => {
+    const { user, fridge } = await household();
+    let refused: unknown;
+    vi.mocked(backfillItems).mockImplementationOnce(async (client) => {
+      refused = await updateProductCommand(fridge.id, { description: "Fridge 2", currency: "AUD" }, user.id).then(() => null, (error: unknown) => error);
+      const { backfillItems: real } = await vi.importActual<typeof import("@/lib/items/backfillItems")>("@/lib/items/backfillItems");
+      return real(client);
+    });
+    await expect(switchOverToItems(NOW)).resolves.toMatchObject({ switched: true });
+    expect(refused).toBeInstanceOf(ItemsSwitchingError);
+  });
+
+  it("refuses a second run while one is going, and doesn't lift the first one's hold", async () => {
+    await household();
+    const first = new Date().toISOString();
+    await db.prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: first } });
+    await expect(switchOverToItems(NOW)).rejects.toThrow("a move to items is already running");
+    expect((await db.prisma.appSetting.findUniqueOrThrow({ where: { key: ITEMS_SWITCHING_SETTING } })).value).toBe(first);
+  });
+
+  it("stops before the last step when its hold was lifted under it", async () => {
+    await household();
+    vi.mocked(backfillItems).mockImplementationOnce(async (client) => {
+      await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING } });
+      const { backfillItems: real } = await vi.importActual<typeof import("@/lib/items/backfillItems")>("@/lib/items/backfillItems");
+      return real(client);
+    });
+    await expect(switchOverToItems(NOW)).rejects.toThrow("the hold on changes was lifted");
+    expect(await itemsAreCanonical()).toBe(false);
   });
 
   it("holds Warranty writes while it runs, and for no longer than the hold", async () => {
