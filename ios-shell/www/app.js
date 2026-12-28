@@ -136,6 +136,29 @@ const OPTIONAL_MODULES = [
   { key: "vehicles", title: "Vehicles", copy: "Cars, registration, insurance and service history.", recordType: "vehicles", countKey: "vehicles" },
   { key: "portfolios", title: "Wealth", copy: "Portfolios, holdings and local trade history.", recordType: "portfolios", countKey: "portfolios" },
 ];
+// #380 — Items: a Warranty and the Inventory items linked to it are one
+// Item, and an Inventory item with no Warranty is an Item without one. Off
+// until the switch-over; the tests turn it on through their hook.
+//
+// Once on, the record type "products" is the Item. Its rows come from the
+// `items` table, where an Item made from a Warranty keeps the Warranty's id,
+// so its Documents, Reminders and Snooze go on finding it; the "inventoryItems"
+// type and its module are gone from every screen. `itemsOn` is set at launch,
+// only after the Warranties and Inventory items were moved across in one
+// transaction: a move that fails leaves this launch on the old screens.
+const ITEMS_CANONICAL = false;
+let itemsOn = false;
+function itemsCanonical() {
+  return ITEMS_CANONICAL || window.__hearthStandaloneTest?.itemsCanonical === true;
+}
+// An Item with no Warranty: nothing to remind about, and nothing to be Due.
+function itemWithoutWarranty(type, row) {
+  return itemsOn && type === "products" && !Number(row.has_warranty);
+}
+// The table behind the "products" record type.
+function warrantyTable() {
+  return itemsOn ? "items" : "products";
+}
 const DEFAULT_STANDALONE_MODULE_KEYS = OPTIONAL_MODULES.map((module) => module.key);
 // The record types that can be Snoozed (#914), named as their tables.
 const SNOOZE_TYPES = ["contracts", "products", "vehicles"];
@@ -1065,14 +1088,14 @@ async function loadData() {
     query("SELECT * FROM local_profile WHERE id = 'local' LIMIT 1"),
     query("SELECT * FROM contracts WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM contract_terms ORDER BY created_at DESC"),
-    query("SELECT * FROM products WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
+    query(`SELECT * FROM ${warrantyTable()} WHERE deleted_at IS NULL ORDER BY updated_at DESC`),
     query("SELECT * FROM vehicles WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM vehicle_items WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM properties WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM home_items WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM rental_agreements WHERE deleted_at IS NULL ORDER BY lease_end ASC, updated_at DESC"),
     query("SELECT * FROM rental_statements WHERE deleted_at IS NULL ORDER BY statement_date DESC, updated_at DESC"),
-    query("SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
+    itemsOn ? [] : query("SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM trips WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM trip_segments WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     query("SELECT * FROM portfolios WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
@@ -1177,6 +1200,8 @@ async function saveStandaloneModuleSettings() {
 }
 
 function moduleEnabled(moduleKey) {
+  // Items are always on, and take the Inventory module's place (#380).
+  if (itemsOn && moduleKey === "inventoryItems") return false;
   return state.enabledStandaloneModules.includes(moduleKey);
 }
 
@@ -1533,7 +1558,7 @@ function typeLabel(type) {
   // that file's BASE_NAV_ITEMS labels and the glossary's nouns.
   return {
     contracts: "Contracts",
-    products: "Warranties",
+    products: itemsOn ? "Items" : "Warranties",
     vehicles: "Vehicles",
     vehicleItems: "Service records",
     properties: "Properties",
@@ -1547,7 +1572,7 @@ function typeLabel(type) {
     holdings: "Holdings",
     trades: "Trades",
     contract: "Contract",
-    product: "Warranty",
+    product: itemsOn ? "Item" : "Warranty",
     vehicle: "Vehicle",
     vehicle_item: "Service record",
     property: "Property",
@@ -2156,6 +2181,12 @@ function stagedItemRows(products, inventoryItems) {
 // staging that fails leaves the app as it was.
 async function stageItems() {
   try {
+    // Once switched on, the Items are the records: nothing is staged over them.
+    const canonical = itemsCanonical();
+    if (canonical && (await query("SELECT value FROM schema_metadata WHERE key = 'items_switched_on'")).length > 0) {
+      itemsOn = true;
+      return;
+    }
     // Read and written in one turn at the database, so an edit can't land between the two.
     await withExclusiveDb(async () => {
       const [products, inventoryItems, staged] = await Promise.all([
@@ -2163,7 +2194,11 @@ async function stageItems() {
         query("SELECT * FROM inventory_items"),
         query("SELECT * FROM items"),
       ]);
-      const rows = stagedItemRows(products, inventoryItems);
+      // At the switch-over an Item is in Trash only when every record it was
+      // made from is: a Warranty still in use isn't lost to a deleted duplicate.
+      const live = new Set([...products, ...inventoryItems].filter((row) => !row.deleted_at).map((row) => row.id));
+      const hasLiveSource = (row) => live.has(row.id) || JSON.parse(row.legacy_inventory_ids ?? "[]").some((id) => live.has(id));
+      const rows = stagedItemRows(products, inventoryItems).map((row) => (canonical && hasLiveSource(row) ? { ...row, deleted_at: null } : row));
       const ids = new Set(rows.map((row) => row.id));
       const before = new Map(staged.map((row) => [row.id, row]));
       // Only what changed is written: most launches write nothing.
@@ -2176,8 +2211,11 @@ async function stageItems() {
         ...staged.filter((row) => !ids.has(row.id)).map((row) => ({ statement: "DELETE FROM items WHERE id = ?", values: [row.id] })),
         ...rows.filter((row) => !same(row)).map((row) => ({ statement: insert, values: ITEM_COLUMNS.map((column) => row[column]) })),
       ];
+      // The marker goes in with the move: both or neither.
+      if (canonical) set.push({ statement: "INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('items_switched_on', '1')", values: [] });
       if (set.length > 0) await runSetLocked(set);
     });
+    itemsOn = canonical;
   } catch (error) {
     console.error("[items] staging failed:", error instanceof Error ? error.message : "unknown error");
   }
@@ -2273,6 +2311,7 @@ function tenancyDueRecordFor(row) {
 
 function dueRecordFor(type, row) {
   if (type === "contracts") return contractDueRecord(row);
+  // An Item without a Warranty has no end date, so it is never Due (#380).
   if (type === "products") return warrantyDueRecord(row);
   if (type === "vehicles") return vehicleDueRecordFor(row);
   if (type === "rentalAgreements") return tenancyDueRecordFor(row);
@@ -3654,6 +3693,8 @@ async function render() {
     const current = navCurrentFor(button, route);
     if (current) button.setAttribute("aria-current", current);
     else button.removeAttribute("aria-current");
+    // The Warranties entry is the Items entry once Items are on (#380).
+    if (button.dataset.recordType === "products") button.querySelector("span").textContent = typeLabel("products");
   });
 
   if (route === "dashboard") mobileView.innerHTML = renderDashboard();
@@ -4059,6 +4100,7 @@ function reminderTargets(ctx = dueContext()) {
 // A Contract's or Warranty's targets: one for its current Due entry.
 function recordReminderTargets(type, row, kind, ctx = dueContext()) {
   if (type === "contracts" && row.status === "CANCELLED") return [];
+  if (itemWithoutWarranty(type, row)) return [];
   const dateField = type === "contracts" ? row.end_date : row.warranty_end_date;
   if (Number(row.extraction_pending ?? 0) === 1) return [reminderTarget(type, row, kind, null, dateField)];
   const record = dueRecordFor(type, row);
@@ -4631,7 +4673,7 @@ function renderSettings() {
         ${moduleRows.map(([label, count]) => detailLine(label, `${count} record${count === 1 ? "" : "s"}`)).join("")}
       </div>
       <div class="list compact-list">
-        ${OPTIONAL_MODULES.map(renderModuleSetting).join("")}
+        ${OPTIONAL_MODULES.filter((module) => !(itemsOn && module.key === "inventoryItems")).map(renderModuleSetting).join("")}
       </div>
     </section>
     <section class="card form-card">
@@ -5819,7 +5861,8 @@ function missingInfo(type, row) {
 }
 
 function recordMissingParts(type, row) {
-  const kind = MISSING_DETAILS_KINDS.get(type);
+  // An Item without a Warranty is asked for what an Inventory item was (#380).
+  const kind = itemWithoutWarranty(type, row) ? "inventory" : MISSING_DETAILS_KINDS.get(type);
   if (!kind) return [];
   // Blank text is no value, as the web's forms save it.
   const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
@@ -5842,7 +5885,7 @@ function recordMissingParts(type, row) {
 
 function recordSearchText(type, row) {
   if (type === "contracts") return [row.title, row.provider, row.contract_number, row.category, row.notes].join(" ").toLowerCase();
-  if (type === "products") return [row.description, row.manufacturer, row.model, row.vendor, row.serial_number, row.barcode, row.notes].join(" ").toLowerCase();
+  if (type === "products") return [row.description, row.manufacturer, row.model, row.vendor, row.serial_number, row.barcode, row.notes, row.category, row.location].join(" ").toLowerCase();
   if (type === "vehicles") return [row.label, row.make, row.model, row.license_plate, row.vin, row.notes].join(" ").toLowerCase();
   if (type === "vehicleItems") return [row.title, row.provider, row.type, row.notes].join(" ").toLowerCase();
   if (type === "properties") return [row.label, row.street, row.suburb, row.state, row.postcode, row.country, row.notes].join(" ").toLowerCase();
@@ -5881,7 +5924,8 @@ function recordMeta(type, row) {
     return [row.provider, row.end_date ? `Ends ${readableDate(row.end_date)}` : null, costPerPeriod(money(row.cost, row.currency), row.billing_frequency), valueLabel(CONTRACT_STATUS_LABELS, row.status)].filter(Boolean).join(" · ");
   }
   if (type === "products") {
-    return [row.manufacturer, row.model, row.warranty_end_date ? `Warranty ${readableDate(row.warranty_end_date)}` : null, money(row.price, row.currency)].filter(Boolean).join(" · ");
+    const warranty = row.warranty_end_date ? `Warranty ${readableDate(row.warranty_end_date)}` : itemWithoutWarranty(type, row) ? "No warranty" : null;
+    return [row.manufacturer, row.model, row.location, warranty, money(row.price, row.currency)].filter(Boolean).join(" · ");
   }
   if (type === "vehicles") {
     return [[row.make, row.model].filter(Boolean).join(" "), row.license_plate, vehicleDerivedDate(row, "rego_expiry") ? `Registration ${readableDate(vehicleDerivedDate(row, "rego_expiry"))}` : null].filter(Boolean).join(" · ");
@@ -6059,7 +6103,7 @@ function renderTradeCsvImportSection(portfolioId) {
 }
 
 function renderDetailRows(type, row) {
-  const thresholds = ["contracts", "products", "vehicles"].includes(type) ? thresholdsLine(type, row) : null;
+  const thresholds = ["contracts", "products", "vehicles"].includes(type) && !itemWithoutWarranty(type, row) ? thresholdsLine(type, row) : null;
   const rows = {
     contracts: [
       ["Review status", Number(row.extraction_pending ?? 0) === 1 ? "Needs review" : row.extraction_confirmed_at ? `Confirmed ${readableTimestamp(row.extraction_confirmed_at)}` : null],
@@ -6085,8 +6129,12 @@ function renderDetailRows(type, row) {
       ["Vendor", row.vendor],
       ["Serial", row.serial_number],
       ["Barcode", row.barcode],
+      ["Category", row.category],
+      ["Location", row.location],
       ["Purchase", readableDate(row.purchase_date)],
       ["Warranty", readableDate(row.warranty_end_date)],
+      ["Warranty registered", Number(row.warranty_registered) ? "Yes" : null],
+      ["Extended warranty", Number(row.warranty_extended) ? "Yes" : null],
       ["Reminds you", thresholds],
       ["Price", money(row.price, row.currency)],
       // #1035: a hidden Home module's Property isn't named; the link is kept.
@@ -6761,6 +6809,12 @@ function formFields(type, row) {
         <label>Serial number<input name="serialNumber" value="${escapeAttr(row?.serial_number)}" /></label>
         <label>Barcode<input name="barcode" value="${escapeAttr(row?.barcode)}" /></label>
         <label>Purchase date<input name="purchaseDate" type="date" value="${escapeAttr(dateInputValue(row?.purchase_date))}" /></label>
+        ${itemsOn ? `
+        <label>Category<input name="category" value="${escapeAttr(row?.category)}" /></label>
+        <label>Location<input name="location" value="${escapeAttr(row?.location)}" /></label>
+        <label class="checkbox-row"><input name="hasWarranty" type="checkbox" ${!row || Number(row.has_warranty) ? "checked" : ""} /> This item has a warranty</label>
+        <label class="checkbox-row"><input name="warrantyRegistered" type="checkbox" ${Number(row?.warranty_registered) ? "checked" : ""} /> Warranty registered with manufacturer</label>
+        <label class="checkbox-row"><input name="warrantyExtended" type="checkbox" ${Number(row?.warranty_extended) ? "checked" : ""} /> Extended warranty purchased</label>` : ""}
         <label>Warranty end<input name="warrantyEndDate" type="date" value="${escapeAttr(dateInputValue(row?.warranty_end_date))}" /></label>
         <p class="muted" data-no-end-date ${row?.warranty_end_date ? "hidden" : ""}>Without an end date, Hearth can't remind you.</p>
         <label data-warranty-length ${row?.warranty_end_date ? "hidden" : ""}>Warranty length (months)<input data-warranty-months inputmode="numeric" aria-describedby="warranty-length-note" /></label>
@@ -7133,7 +7187,9 @@ async function saveProduct(form) {
     valueOrNull(fieldValue(form, "propertyId")),
     nowIso(),
   ];
-  if (exists) {
+  if (itemsOn) {
+    await saveItem(form, id, exists, values);
+  } else if (exists) {
     await run(
       "UPDATE products SET description = ?, manufacturer = ?, model = ?, vendor = ?, serial_number = ?, barcode = ?, purchase_date = ?, warranty_end_date = ?, price = ?, notes = ?, reminder_days_before = ?, extraction_pending = ?, extraction_confirmed_at = ?, property_id = ?, updated_at = ?, version = version + 1 WHERE id = ?",
       [...values, id],
@@ -7145,6 +7201,36 @@ async function saveProduct(form) {
     );
   }
   await maybeStoreFormFile(form, "product", id);
+}
+
+// #380 — the Item behind the Warranty form, once Items are on. Unticking
+// "has a warranty" removes the Warranty with its fields, as the web's Item
+// command does: its end date, thresholds, switches, Snooze and held review.
+async function saveItem(form, id, exists, values) {
+  const hasWarranty = fieldChecked(form, "hasWarranty");
+  const [description, manufacturer, model, vendor, serialNumber, barcode, purchaseDate, warrantyEndDate, price, notes, reminderDays, extractionPending, extractionConfirmedAt, propertyId, now] = values;
+  const existing = getRecord("products", id);
+  const fields = [
+    ["description", description], ["manufacturer", manufacturer], ["model", model], ["vendor", vendor], ["serial_number", serialNumber],
+    ["barcode", barcode], ["purchase_date", purchaseDate], ["price", price], ["notes", notes], ["property_id", propertyId],
+    ["category", valueOrNull(fieldValue(form, "category"))], ["location", valueOrNull(fieldValue(form, "location"))],
+    ["has_warranty", hasWarranty ? 1 : 0],
+    ["warranty_end_date", hasWarranty ? warrantyEndDate : null],
+    ["reminder_days_before", hasWarranty ? reminderDays : null],
+    ["warranty_registered", hasWarranty && fieldChecked(form, "warrantyRegistered") ? 1 : 0],
+    ["warranty_extended", hasWarranty && fieldChecked(form, "warrantyExtended") ? 1 : 0],
+    ["snoozed_until", hasWarranty ? (existing?.snoozed_until ?? null) : null],
+    ["snoozed_for", hasWarranty ? (existing?.snoozed_for ?? null) : null],
+    ["extraction_pending", hasWarranty ? extractionPending : 0],
+    ["extraction_confirmed_at", hasWarranty ? extractionConfirmedAt : null],
+    ["updated_at", now],
+  ];
+  if (exists) {
+    await run(`UPDATE items SET ${fields.map(([column]) => `${column} = ?`).join(", ")}, version = version + 1 WHERE id = ?`, [...fields.map(([, value]) => value), id]);
+    return;
+  }
+  const insert = [["id", id], ...fields, ["currency", defaultCurrency()], ["created_at", now]];
+  await run(`INSERT INTO items (${insert.map(([column]) => column).join(", ")}, version) VALUES (${insert.map(() => "?").join(", ")}, 1)`, insert.map(([, value]) => value));
 }
 
 async function saveVehicle(form) {
@@ -7825,13 +7911,21 @@ const LINKS_TO_RECORD = {
   contracts: [["rental_agreements", "contract_id"]],
 };
 
+// Once Items are on, a Property's Warranties are its Items, and no Inventory
+// item points at a Warranty any more (#380).
+function linksToRecord(type) {
+  if (!itemsOn) return LINKS_TO_RECORD[type] ?? [];
+  if (type === "products") return [];
+  return (LINKS_TO_RECORD[type] ?? []).map(([table, column]) => [table === "products" ? "items" : table, column]);
+}
+
 async function softDeleteRecord(type, id) {
   const ownerType = ownerTypeForRecordType(type);
   const docs = docsFor(ownerType, id);
   for (const doc of docs) await trashDocument(doc.id);
   const table = {
     contracts: "contracts",
-    products: "products",
+    products: warrantyTable(),
     vehicles: "vehicles",
     vehicleItems: "vehicle_items",
     properties: "properties",
@@ -7847,7 +7941,7 @@ async function softDeleteRecord(type, id) {
   }[type];
   if (!table) throw new Error("Unsupported record type.");
   await run(`UPDATE ${table} SET deleted_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [nowIso(), nowIso(), id]);
-  for (const [linkTable, column] of LINKS_TO_RECORD[type] ?? []) {
+  for (const [linkTable, column] of linksToRecord(type)) {
     await run(`UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, [id]);
   }
   if (type === "vehicles") {
@@ -8588,7 +8682,7 @@ async function writeSnooze(type, id, until) {
   const [row] = await query(`SELECT * FROM ${type} WHERE id = ? AND deleted_at IS NULL`, [id]);
   if (!row) throw new Error("That record no longer exists.");
   const key = until ? snoozeKey(dueRecordFor(type, row)) : null;
-  await run(`UPDATE ${type} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, [until, key, id]);
+  await run(`UPDATE ${type === "products" ? warrantyTable() : type} SET snoozed_until = ?, snoozed_for = ? WHERE id = ?`, [until, key, id]);
   if (!state.localRemindersEnabled) return true;
   return syncLocalReminders(false).then(() => true, (error) => {
     console.warn("Reminders not rescheduled:", error?.message);
@@ -8614,7 +8708,7 @@ async function unsnoozeRecord(type, id) {
 }
 
 async function confirmDetails(type, id) {
-  const table = type === "contracts" ? "contracts" : type === "products" ? "products" : null;
+  const table = type === "contracts" ? "contracts" : type === "products" ? warrantyTable() : null;
   if (!table) return;
   const confirmedAt = nowIso();
   await run(`UPDATE ${table} SET extraction_pending = 0, extraction_confirmed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [confirmedAt, confirmedAt, id]);
