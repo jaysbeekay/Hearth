@@ -27,7 +27,7 @@ public class ServerUrlRulesTest {
         assertNull(ServerUrlRules.validServerUrl(null));
         assertNull(ServerUrlRules.validServerUrl(""));
         assertNull(ServerUrlRules.validServerUrl("javascript:alert(1)"));
-        assertNull(ServerUrlRules.validServerUrl("file:///data/data/com.hearthapp.app"));
+        assertNull(ServerUrlRules.validServerUrl("file:///data/data/com.cjak.hearth"));
         assertNull(ServerUrlRules.validServerUrl("http://hearth.example.com"));
         assertNull(ServerUrlRules.validServerUrl("https://user:pass@hearth.example.com"));
         assertNull(ServerUrlRules.validServerUrl("hearth.example.com"));

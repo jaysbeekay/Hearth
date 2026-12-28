@@ -11,7 +11,10 @@ android {
     namespace = "com.hearthapp.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.hearthapp.app"
+        // The app's ID on the device and in Google Play. It matches the iOS
+        // bundle ID (capacitor.config.ts). `namespace` above is only the Java
+        // package of the code, so it keeps its old name.
+        applicationId "com.cjak.hearth"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

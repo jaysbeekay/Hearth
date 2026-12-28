@@ -44,7 +44,7 @@ jobs:
       # Information → Apple ID). Not a secret, so it's a repository variable.
       ASC_APP_APPLE_ID: ${{ vars.ASC_APP_APPLE_ID }}
       TEAM_ID: NANJZZ9DQR
-      BUNDLE_ID: com.hearthapp.app
+      BUNDLE_ID: com.cjak.hearth
       PBXPROJ: ios/App/App.xcodeproj/project.pbxproj
       ARCHIVE_PATH: ${{ github.workspace }}/build/Hearth.xcarchive
       EXPORT_PATH: ${{ github.workspace }}/build/export

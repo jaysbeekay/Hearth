@@ -51,11 +51,11 @@ source. If a screen doesn't match, trust the linked page.
 
 ## 1. Where things stand
 
-As of 27 December 2026, on `main`:
+As of 28 December 2026, on `main`:
 
 | Item | State |
 | --- | --- |
-| Bundle ID | `com.hearthapp.app` (`capacitor.config.ts`, Xcode project) |
+| Bundle ID | `com.cjak.hearth` (`capacitor.config.ts`, Xcode project) |
 | App name on the home screen | Hearth (`CFBundleDisplayName`) |
 | Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), iOS 16.0 or later |
 | Team ID in the project and workflow | `NANJZZ9DQR`. In November 2026 this was a free Personal Team, which can't upload to App Store Connect |
@@ -194,7 +194,7 @@ load, even in the sandbox, until the Paid Apps agreement is active.
 1. [developer.apple.com/account](https://developer.apple.com/account) →
    **Certificates, Identifiers & Profiles** → **Identifiers** → **+**.
 2. Choose **App IDs** → **Continue** → type **App** → **Continue**.
-3. Description: `Hearth`. Bundle ID: **Explicit**, `com.hearthapp.app`.
+3. Description: `Hearth`. Bundle ID: **Explicit**, `com.cjak.hearth`.
 4. Capabilities: leave the defaults. In-App Purchase is on for every App ID
    and can't be turned off. Hearth has no entitlements file, so it needs
    nothing else. Face ID, the camera, local notifications and Shortcuts need
@@ -221,7 +221,7 @@ Source: [Add a new app](https://developer.apple.com/help/app-store-connect/creat
    | Platforms | iOS |
    | Name | Hearth, or your fallback (30 characters at most) |
    | Primary Language | English (U.K.), English (Australia) or English (U.S.), whichever matches the spelling in your listing text |
-   | Bundle ID | `com.hearthapp.app` (appears in the list once section 5 is done) |
+   | Bundle ID | `com.cjak.hearth` (appears in the list once section 5 is done) |
    | SKU | Any private reference, e.g. `hearth-ios`. Never shown, can't be changed |
    | User Access | Full Access |
 
@@ -382,7 +382,7 @@ repository variable in `jaysbeekay/Hearth`:
 | --- | --- | --- |
 | `IOS_DIST_CERT_P12_BASE64` | secret | Apple Distribution certificate exported from Keychain Access |
 | `IOS_DIST_CERT_PASSWORD` | secret | The password you set on that export |
-| `IOS_PROVISIONING_PROFILE_BASE64` | secret | An **App Store Connect** distribution profile for `com.hearthapp.app` |
+| `IOS_PROVISIONING_PROFILE_BASE64` | secret | An **App Store Connect** distribution profile for `com.cjak.hearth` |
 | `ASC_API_KEY_ID` | secret | App Store Connect API team key, role App Manager |
 | `ASC_API_ISSUER_ID` | secret | Shown above the API keys list |
 | `ASC_API_KEY_P8_BASE64` | secret | The key's `.p8` file, downloadable once |
@@ -796,7 +796,7 @@ Accounts
 - [ ] DSA trader status declared
 
 App Store Connect
-- [ ] App ID `com.hearthapp.app` registered
+- [ ] App ID `com.cjak.hearth` registered
 - [ ] App record created, numeric Apple ID copied
 - [ ] `standalone_unlock` created and Ready to Submit
 - [ ] RevenueCat project, entitlement and offering set up

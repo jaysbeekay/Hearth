@@ -65,6 +65,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   in the monthly total or Spending, with an Add billing frequency button.
 
 ### Changed
+- **The phone app's ID is now `com.cjak.hearth`**, on iPhone (bundle ID) and
+  Android (application ID), replacing `com.hearthapp.app`. A test build
+  installed under the old ID, including an Android APK from a GitHub release,
+  is not updated by a new one: the new build installs beside it as a separate
+  app with its own data. To carry standalone data across, export a backup in
+  the old app, import it in the new one, then remove the old app. An app
+  connected to a server needs the server address, any client certificate and
+  the app lock set up again.
+
 - **The phone app is built on Capacitor 9** (#991), up from 8, with every
   plugin moved to its matching version. The Android app now needs Android 8.0
   or later (it was 7.0), which Capacitor 9 requires, and on Android 14 and
