@@ -2,14 +2,16 @@
 // proposals read and write Items, and its Inventory tool reads them without
 // the Inventory module.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { createProductFromAssistant, updateProductFromAssistant } from "@/lib/actions/products";
 import { setAppSetting } from "@/lib/appSettings";
 import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
 import { assistantToolModules, getAvailableTools, runTool, type ToolContext } from "@/lib/chat/tools";
 import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
+import { createInventoryItemCommand } from "@/lib/commands/inventory";
 import { createProductCommand } from "@/lib/commands/products";
 import { ITEMS_CANONICAL_SETTING } from "@/lib/items/canonical";
+import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { itemSchema } from "@/lib/validation/item";
 import { productSchema } from "@/lib/validation/product";
 import { auth } from "@/lib/auth";
@@ -72,6 +74,26 @@ describe("a Warranty proposal once Items are switched on", () => {
     // By the Item's own id, which is what the proposal card carries.
     expect((await updateProductFromAssistant(item.id, { notes: "Under the bench" })).success).toBe(true);
     expect((await itemWith(item.id)).notes).toBe("Under the bench");
+  });
+
+  it("changes an Item made from a Warranty and an Inventory item, whose dates may be out of order", async () => {
+    const product = await createProductCommand(productSchema.parse({ description: "Dishwasher", warrantyEndDate: "2024-01-01" }), userId);
+    await setModuleEnabled("INVENTORY", true);
+    await createInventoryItemCommand(
+      inventoryItemSchema.parse({ label: "Bosch dishwasher", category: "APPLIANCE", purchaseDate: "2024-06-01", location: "Kitchen", warrantyProductId: product.id }),
+      userId,
+    );
+    await switchOn();
+    const item = await db.prisma.item.findFirstOrThrow({ where: { legacyProductId: product.id } });
+    expect([item.purchaseDate?.toISOString().slice(0, 10), item.location]).toEqual(["2024-06-01", "Kitchen"]);
+
+    // A change that moves no date isn't held up by dates it didn't set.
+    expect(await propose({ productId: item.id, notes: "Serviced" })).toMatchObject({ proposed: true });
+    expect((await updateProductFromAssistant(item.id, { notes: "Serviced" })).success).toBe(true);
+    const saved = await itemWith(item.id);
+    expect([saved.notes, saved.location, saved.warranty?.endDate?.getUTCFullYear()]).toEqual(["Serviced", "Kitchen", 2024]);
+    // One that moves a date is still checked.
+    expect(await propose({ productId: item.id, purchaseDate: "2024-07-01" })).toEqual({ error: "Warranty end date can't be before the purchase date." });
   });
 
   it("refuses a Warranty's details on an Item with no Warranty, an Item in Trash and an unknown id", async () => {

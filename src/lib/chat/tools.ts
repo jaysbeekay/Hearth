@@ -461,7 +461,7 @@ const proposeCreateProductTool = defineTool({
 async function warrantyToUpdate(id: string) {
   if (!(await itemsAreCanonical())) {
     const product = await prisma.product.findFirst({ where: { id, deletedAt: null } });
-    return product && { ...product, hasWarranty: true };
+    return product && { ...product, hasWarranty: true, isItem: false };
   }
   const item = await prisma.item.findFirst({
     where: { OR: [{ id }, { legacyProductId: id }], deletedAt: null },
@@ -472,6 +472,7 @@ async function warrantyToUpdate(id: string) {
   return {
     ...fields,
     hasWarranty: Boolean(warranty),
+    isItem: true,
     warrantyEndDate: warranty?.endDate ?? null,
     reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
   };
@@ -505,7 +506,10 @@ const proposeUpdateProductTool = defineTool({
       return { error: "Add a warranty to set its details." };
     }
     const { purchaseDate = product.purchaseDate, warrantyEndDate = product.warrantyEndDate } = parsed.data;
-    if (datesOutOfOrder(purchaseDate, warrantyEndDate)) {
+    // An Item made from several records can hold dates out of order, so, as
+    // its command does, the order is checked only when the change moves one.
+    const movesDate = parsed.data.purchaseDate !== undefined || parsed.data.warrantyEndDate !== undefined;
+    if ((movesDate || !product.isItem) && datesOutOfOrder(purchaseDate, warrantyEndDate)) {
       return { error: "Warranty end date can't be before the purchase date." };
     }
     const links = await linkDisplay(parsed.data, product);
