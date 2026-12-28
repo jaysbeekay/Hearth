@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
-import { DOCUMENT_KIND_MODULE } from "@/lib/documents/kinds";
+import { DOCUMENT_KIND_MODULE, type ListedDocumentKind } from "@/lib/documents/kinds";
+import { LIVE_ITEM_DOCUMENT } from "@/lib/documents/itemDocumentRows";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { documentStoreFor, readItemDocument } from "@/lib/storage";
 import { findDocumentAnyKind, isDocumentOwnerInTrash, type DocumentRecord } from "@/lib/commands/documents";
 
 // #374 — share links: a URL that serves one Document without a session, for
@@ -16,18 +19,56 @@ export function hashShareToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** A Document whose file may be served: a record's, or an Item's (#380). */
+export type ServableDocument = Pick<DocumentRecord, "id" | "ownerId" | "filename" | "storedName" | "mimeType" | "size"> & {
+  kind: ListedDocumentKind;
+};
+
+/** The bytes of a servable Document, from its kind's store. */
+export function readServableDocument(doc: ServableDocument): Promise<Buffer> {
+  return doc.kind === "ITEM" ? readItemDocument(doc.ownerId, doc.storedName) : documentStoreFor(doc.kind).read(doc.ownerId, doc.storedName);
+}
+
 /**
  * The Document behind `id` if a member could open it right now: not in
  * Trash, its record not in Trash, and its kind's module on. Null otherwise,
  * so each case reads as not found. The file route and share links share it.
+ *
+ * Once Items are switched on (#380) an Item's Document is found by its own
+ * id, and by the id it had as a Warranty's or an Inventory item's Document,
+ * so a link saved or shared before the switch-over still opens the same
+ * file. The old copy itself is never served: it no longer follows the
+ * Item's Trash, and its Inventory module may be off.
  */
-export async function findServableDocument(id: string): Promise<DocumentRecord | null> {
+export async function findServableDocument(id: string): Promise<ServableDocument | null> {
+  if (await itemsAreCanonical()) {
+    const itemDocument = await findServableItemDocument(id);
+    if (itemDocument) return itemDocument;
+  }
   const doc = await findDocumentAnyKind(id);
   if (!doc || doc.deletedAt) return null;
+  if (isRetiredKind(doc.kind) && (await itemsAreCanonical())) return null;
   const moduleKey = DOCUMENT_KIND_MODULE[doc.kind];
   if (moduleKey && !(await isModuleEnabled(moduleKey))) return null;
   if (await isDocumentOwnerInTrash(doc)) return null;
   return doc;
+}
+
+const isRetiredKind = (kind: string) => kind === "PRODUCT" || kind === "INVENTORY_ITEM";
+
+// Its own id first: an id is unique across the Document tables, but the id a
+// Document was staged from is only unique together with its kind.
+async function findServableItemDocument(id: string): Promise<ServableDocument | null> {
+  const select = { id: true, itemId: true, filename: true, storedName: true, mimeType: true, size: true } as const;
+  const doc =
+    (await prisma.itemDocument.findFirst({ where: { id, ...LIVE_ITEM_DOCUMENT }, select })) ??
+    (await prisma.itemDocument.findFirst({
+      where: { sourceDocumentId: id, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] }, ...LIVE_ITEM_DOCUMENT },
+      select,
+    }));
+  if (!doc) return null;
+  const { itemId, ...rest } = doc;
+  return { ...rest, kind: "ITEM", ownerId: itemId };
 }
 
 /** Creates a link to a servable Document; the raw token is only ever returned here. */
@@ -54,9 +95,9 @@ export async function createShareLink(documentId: string, userId: string, now: D
  */
 export async function openShareLink(
   token: string,
-  read: (doc: DocumentRecord) => Promise<Buffer>,
+  read: (doc: ServableDocument) => Promise<Buffer>,
   now: Date = new Date(),
-): Promise<{ doc: DocumentRecord; buffer: Buffer } | null> {
+): Promise<{ doc: ServableDocument; buffer: Buffer } | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const link = await prisma.documentShareLink.findUnique({ where: { tokenHash: hashShareToken(token) } });
   if (!link || link.revokedAt || link.expiresAt <= now) return null;
@@ -70,7 +111,7 @@ export async function openShareLink(
     return null;
   }
 
-  if (!(await findServableDocument(doc.id))) return null;
+  if (!(await findServableDocument(link.documentId))) return null;
   const { count } = await prisma.documentShareLink.updateMany({
     where: { id: link.id, revokedAt: null, expiresAt: { gt: now } },
     data: { openCount: { increment: 1 }, lastOpenedAt: now },
@@ -80,7 +121,7 @@ export async function openShareLink(
   // see it. Checking once more after the open is counted means a Trash that
   // lands before this point is never served; one that lands after it came
   // after the open. The open that didn't happen is taken back off the count.
-  if (!(await findServableDocument(doc.id))) {
+  if (!(await findServableDocument(link.documentId))) {
     await prisma.documentShareLink.updateMany({
       where: { id: link.id, openCount: { gt: 0 } },
       data: { openCount: { decrement: 1 } },
@@ -97,7 +138,12 @@ export async function listActiveShareLinks(now: Date = new Date()) {
     orderBy: { createdAt: "desc" },
     include: { createdBy: { select: { name: true } } },
   });
-  const docs = await Promise.all(links.map((link) => findDocumentAnyKind(link.documentId)));
+  // A link to a Warranty's or Inventory item's Document made before the
+  // switch-over (#380) is named by the Item's Document it now opens.
+  const items = await itemsAreCanonical();
+  const docs = await Promise.all(
+    links.map(async (link) => (items ? await findServableItemDocument(link.documentId) : null) ?? findDocumentAnyKind(link.documentId)),
+  );
   return links.map((link, i) => ({
     id: link.id,
     filename: docs[i]?.filename ?? "Deleted document",
