@@ -16,6 +16,9 @@ import { INVENTORY_ITEM_CATEGORIES, inventoryItemSchema } from "@/lib/validation
 import { createContractCommand } from "@/lib/commands/contracts";
 import { createProductCommand } from "@/lib/commands/products";
 import { createInventoryItemCommand } from "@/lib/commands/inventory";
+import { createItemCommand } from "@/lib/commands/items";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemInputFromInventory, itemInputFromWarranty } from "@/lib/items/fromLegacyInput";
 
 // Data import over MCP (#529). An agent never writes a record: each
 // propose_import_* tool validates its input against the same Zod schema as
@@ -192,17 +195,28 @@ export async function approveImportCommand(id: string, actorId: string): Promise
     if (claimed.count !== 1) throw new ImportReviewError("That import has already been reviewed.");
   };
 
+  // #380: once Items are switched on, a Warranty or Inventory item proposal
+  // becomes an Item (the old commands refuse), and `recordId` is the Item's.
+  const items = await itemsAreCanonical();
   let recordId: string;
   switch (proposal.kind) {
     case "CONTRACT":
       recordId = (await createContractCommand(parsed.data as z.infer<typeof contractSchema>, actorId, undefined, claim)).id;
       break;
-    case "PRODUCT":
-      recordId = (await createProductCommand(parsed.data as z.infer<typeof productSchema>, actorId, undefined, claim)).id;
+    case "PRODUCT": {
+      const data = parsed.data as z.infer<typeof productSchema>;
+      recordId = items
+        ? (await createItemCommand(itemInputFromWarranty(data), actorId, undefined, claim)).id
+        : (await createProductCommand(data, actorId, undefined, claim)).id;
       break;
-    case "INVENTORY_ITEM":
-      recordId = (await createInventoryItemCommand(parsed.data as z.infer<typeof inventoryItemSchema>, actorId, claim)).id;
+    }
+    case "INVENTORY_ITEM": {
+      const data = parsed.data as z.infer<typeof inventoryItemSchema>;
+      recordId = items
+        ? (await createItemCommand(itemInputFromInventory(data), actorId, undefined, claim)).id
+        : (await createInventoryItemCommand(data, actorId, claim)).id;
       break;
+    }
   }
   revalidatePath("/documents/imports");
   return { recordId };
@@ -285,14 +299,30 @@ export async function findImportDuplicates(
       hint(matchKeys("CONTRACT", c), { href: `/contracts/${c.id}`, label: `${c.title} · ${c.provider}` });
     }
   }
-  if (kinds.has("PRODUCT")) {
+  const wantsWarranties = kinds.has("PRODUCT");
+  const wantsInventory = kinds.has("INVENTORY_ITEM");
+  if ((wantsWarranties || wantsInventory) && (await itemsAreCanonical())) {
+    // #380: the household's Warranties and Inventory items are Items now.
+    // Each is matched as whichever kinds are waiting, under that kind's field names.
+    const items = await prisma.item.findMany({
+      where: { deletedAt: null },
+      select: { id: true, description: true, manufacturer: true, model: true, serialNumber: true },
+    });
+    for (const i of items) {
+      const dup = { href: `/items/${i.id}`, label: i.description };
+      if (wantsWarranties) hint(matchKeys("PRODUCT", i), dup);
+      if (wantsInventory) hint(matchKeys("INVENTORY_ITEM", { label: i.description, brand: i.manufacturer, model: i.model, serialNumber: i.serialNumber }), dup);
+    }
+    return result;
+  }
+  if (wantsWarranties) {
     const products = await prisma.product.findMany({
       where: { deletedAt: null },
       select: { id: true, description: true, manufacturer: true, model: true, serialNumber: true },
     });
     for (const p of products) hint(matchKeys("PRODUCT", p), { href: `/products/${p.id}`, label: p.description });
   }
-  if (kinds.has("INVENTORY_ITEM")) {
+  if (wantsInventory) {
     const items = await prisma.inventoryItem.findMany({
       where: { deletedAt: null },
       select: { id: true, label: true, brand: true, model: true, serialNumber: true },
