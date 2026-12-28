@@ -46,7 +46,7 @@ export async function backfillItemDocuments(prisma: PrismaClient, uploadsPath: s
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const digest = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
       if (digest(await readFile(source)) !== digest(await readFile(target))) {
-        throw new Error(`Existing Item Document copy differs: ${sourceKind}/${doc.id}`);
+        throw new Error(`A copied document differs from its original: ${sourceKind}/${doc.id}`);
       }
     }
     const key = { sourceKind_sourceDocumentId: { sourceKind, sourceDocumentId: doc.id } };
