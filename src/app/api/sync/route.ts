@@ -199,9 +199,10 @@ async function processOperation(
   const config = ENTITY_SYNC_CONFIGS[op.entity];
   if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
 
-  const moduleKey = config.itemsReplaceModule && (await itemsAreCanonical()) ? undefined : config.requiresModule;
-  if (moduleKey && !(await isModuleEnabled(moduleKey))) {
-    throw new Error(`${MODULE_REGISTRY[moduleKey].label} module is disabled`);
+  // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
+  const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
+  if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
+    throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
   }
 
   const ctx = { userId, parentId: op.parentId, baseUpdatedAt: op.baseUpdatedAt, kind: op.kind };
