@@ -49,7 +49,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   can't show one inside the page before it is saved. Word files have no
   preview, as before.
 
-- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named. For a vehicle, the phone app says which date it is ("Next is Corolla — Registration expires on 15 Feb 2027."), as the web does.
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named. For a vehicle or a rented property, the phone app says which date it is too ("Next is Corolla · Registration expires on 15 Feb 2027.").
 
 - **Warranty length (months)** (#941). When a warranty has no end date yet,
   type the length printed on the receipt ("24") beside Warranty end date, on

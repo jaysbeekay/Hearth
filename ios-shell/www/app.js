@@ -3500,8 +3500,8 @@ function renderDashboard() {
   // first Due entry ahead that isn't Snoozed. Housekeeping rows aren't Due.
   const nothingDue = attention.every((item) => item.attention.tone === "neutral");
   const nextEvent = nothingDue ? calendarEvents().find((event) => event.due && !event.snoozedUntil) : null;
-  // A Vehicle's title is its label alone and it has three dates, so say which, as the web does.
-  const nextTitle = nextEvent?.type === "vehicles" ? `${nextEvent.title} — ${nextEvent.label}` : nextEvent?.title;
+  // A Vehicle's or Property's title is its label alone, so say which date it is, as the web's titles do.
+  const nextTitle = ["vehicles", "properties"].includes(nextEvent?.type) ? `${nextEvent.title} · ${nextEvent.label}` : nextEvent?.title;
   const nextLine = nextEvent ? `Next is ${nextTitle} on ${readableDate(nextEvent.date)}.` : null;
   const monthlySpend = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
   const inventoryValue = moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;

@@ -5591,10 +5591,20 @@ test.describe("standalone Snooze (#914)", () => {
     await expect(view(page)).not.toContainText("Work Ute");
   });
 
-  test("a Vehicle that comes next says which of its dates it is (#943)", async ({ page }) => {
-    // A Vehicle has three dates and its title is only its label; the web says "Work Ute — Registration".
-    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
-    await expect(view(page)).toContainText("Next is Work Ute — Registration expires on 20 Jan 2099.");
+  test("a Vehicle or a Property that comes next says which date it is (#943)", async ({ page }) => {
+    // Their titles are only a label; the web's say "Work Ute · Registration" and "Home · Lease end".
+    const rows = { products: [{ ...kettle, warranty_end_date: "2099-03-01" }] };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Work Ute · Registration expires on 20 Jan 2099.");
+
+    // With Housekeeping listed, the line above the rows says it too.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-03-01", extraction_pending: 1 }], vehicles: [{ ...ute, rego_expiry: null, next_service_due: "2099-01-25" }] });
+    await expect(view(page)).toContainText("Nothing due. Next is Work Ute · Service due on 25 Jan 2099.");
+
+    const property = { id: "home", label: "Home", is_rented: 1, updated_at };
+    const lease = { id: "lease", property_id: "home", tenant_name: "Alex Tenant", lease_start: "2098-02-10", lease_end: "2099-02-10", reminder_days_before: "7,1", updated_at };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, properties: [property], rental_agreements: [lease] });
+    await expect(view(page)).toContainText("Next is Home · Lease end on 10 Feb 2099.");
   });
 
   test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
