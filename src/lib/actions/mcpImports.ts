@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { approveImportCommand, ImportReviewError, proposalMatchKeys, rejectImportCommand } from "@/lib/mcp/imports";
 import { prisma } from "@/lib/prisma";
 import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
@@ -70,7 +71,9 @@ export async function approveMcpImports(ids: string[]): Promise<ImportReviewResu
           select: { id: true, kind: true, data: true },
         })
       : [];
-  const keysById = new Map(proposals.map((p) => [p.id, proposalMatchKeys(p.kind, p.data)]));
+  // #380: once Items are switched on, a Warranty and an Inventory item proposal match each other.
+  const items = proposals.some((p) => p.kind !== "CONTRACT") && (await itemsAreCanonical());
+  const keysById = new Map(proposals.map((p) => [p.id, proposalMatchKeys(p.kind, p.data, items)]));
   const approvedKeys = new Set<string>();
   return reviewEach(ids, async (id, actorId) => {
     const keys = keysById.get(id) ?? [];

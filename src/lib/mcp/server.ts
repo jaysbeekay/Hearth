@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { CONTRACT_CATEGORIES, CONTRACT_STATUSES } from "@/lib/validation/contract";
 import {
   DEFAULT_DUE_HORIZON_DAYS,
@@ -66,6 +67,9 @@ export interface McpServerOptions {
 
 export async function createMcpServer(options: McpServerOptions = {}) {
   const enabledModules = await getEnabledModuleKeys();
+  // #380: Items are always on (ADR 0001), so once they are switched on the
+  // tools that list and propose them no longer follow the Inventory module.
+  const inventoryTools = enabledModules.has("INVENTORY") || (await itemsAreCanonical());
   const { importLabel } = options;
 
   const server = new McpServer(
@@ -209,7 +213,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
     );
   }
 
-  if (enabledModules.has("INVENTORY")) {
+  if (inventoryTools) {
     server.registerTool(
       "list_inventory_items",
       {
@@ -243,7 +247,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       { name: "propose_import_contract", kind: "CONTRACT", title: "Propose importing a contract", what: "a Contract" },
       { name: "propose_import_product", kind: "PRODUCT", title: "Propose importing a product", what: "a Product (a purchase with its warranty)" },
     ];
-    if (enabledModules.has("INVENTORY")) {
+    if (inventoryTools) {
       importTools.push({
         name: "propose_import_inventory_item",
         kind: "INVENTORY_ITEM",
