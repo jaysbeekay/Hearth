@@ -4,6 +4,7 @@ import { readOnlyApiResponse } from "@/lib/readOnly";
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
@@ -198,7 +199,9 @@ async function processOperation(
   const config = ENTITY_SYNC_CONFIGS[op.entity];
   if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
 
-  if (config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
+  // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
+  const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
+  if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
     throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
   }
 

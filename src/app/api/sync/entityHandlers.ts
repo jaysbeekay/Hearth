@@ -91,6 +91,16 @@ import {
   findDocumentAnyKind,
 } from "@/lib/commands/documents";
 import { isOwnedDocumentKind, LEGACY_DOCUMENT_SYNC_ENTITIES } from "@/lib/documents/kinds";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import {
+  addItemDocumentFromLegacy,
+  createItemFromInventory,
+  createItemFromWarranty,
+  deleteItemDocumentFromLegacy,
+  deleteItemFromLegacy,
+  updateItemFromInventory,
+  updateItemFromWarranty,
+} from "@/lib/items/legacySync";
 
 export interface SyncContext {
   userId: string;
@@ -112,6 +122,9 @@ export interface EntitySyncConfig<T = any> {
   // "AUD", assetClass "SHARE", ...) instead of parsing raw strings (#413).
   input?: (formData: FormData) => unknown;
   requiresModule?: ModuleKey;
+  // The module no longer gates this entity once Items are switched on
+  // (#380): what it queued is applied to an Item, and Items are always on.
+  itemsReplaceModule?: true;
   // Omitted for delete-only entities — an offline "create" for one of those
   // is rejected as unsupported (there's no such flow: documents are only
   // ever attached as part of their parent record's own create/update).
@@ -189,21 +202,31 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
   product: defineEntity({
     schema: productSchema,
     input: formToProductInput,
+    // Once Items are switched on (#380) a queued Warranty change is applied
+    // to its Item (src/lib/items/legacySync.ts), here and in the next entity.
     create: async (data, { userId }) => {
+      if (await itemsAreCanonical()) return createItemFromWarranty(data, userId);
       const product = await createProductCommand(data, userId);
       return { id: product.id };
     },
     update: async (id, data, ctx) => {
-      await updateProductCommand(id, data, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      const options = { baseUpdatedAt: ctx.baseUpdatedAt };
+      if (await itemsAreCanonical()) return updateItemFromWarranty(id, data, ctx.userId, options);
+      await updateProductCommand(id, data, ctx.userId, options);
     },
     // #287 — soft-delete, matching deleteProduct in actions/products.ts.
     remove: async (id) => {
+      if (await itemsAreCanonical()) return deleteItemFromLegacy("PRODUCT", id);
       await deleteProductCommand(id);
     },
     // Products carry two independent file fields (invoiceFile / photoFile);
     // only invoices are OCR'd for search, as in the live createProduct.
     saveFile: async (productId, file, fieldName) => {
       validateFile(file);
+      if (await itemsAreCanonical()) {
+        await addItemDocumentFromLegacy("PRODUCT", productId, file, fieldName);
+        return;
+      }
       const isPhoto = fieldName === "photoFile";
       await addDocumentCommand("PRODUCT", productId, {
         file,
@@ -380,20 +403,29 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     schema: inventoryItemSchema,
     input: formToInventoryItemInput,
     requiresModule: "INVENTORY",
+    itemsReplaceModule: true,
     create: async (data, { userId }) => {
+      if (await itemsAreCanonical()) return createItemFromInventory(data, userId);
       const item = await createInventoryItemCommand(data, userId);
       return { id: item.id };
     },
     update: async (id, data, ctx) => {
-      await updateInventoryItemCommand(id, data, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      const options = { baseUpdatedAt: ctx.baseUpdatedAt };
+      if (await itemsAreCanonical()) return updateItemFromInventory(id, data, ctx.userId, options);
+      await updateInventoryItemCommand(id, data, ctx.userId, options);
     },
     // #287 — soft-delete, matching deleteInventoryItem in actions/inventory.ts.
     // A replayed delete of an item already in Trash is a no-op (#471).
     remove: async (id) => {
+      if (await itemsAreCanonical()) return deleteItemFromLegacy("INVENTORY_ITEM", id);
       await deleteInventoryItemCommand(id);
     },
-    saveFile: async (itemId, file) => {
+    saveFile: async (itemId, file, fieldName) => {
       validateFile(file);
+      if (await itemsAreCanonical()) {
+        await addItemDocumentFromLegacy("INVENTORY_ITEM", itemId, file, fieldName);
+        return;
+      }
       await addDocumentCommand("INVENTORY_ITEM", itemId, { file });
     },
   }),
@@ -482,6 +514,12 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     // it succeeds rather than failing the sync. Already in Trash is a no-op
     // in the command.
     remove: async (documentId, ctx) => {
+      // #380 — a Warranty's or Inventory item's Document is the Item's now.
+      const itemKind = ctx.kind === "PRODUCT" || ctx.kind === "INVENTORY_ITEM" ? ctx.kind : undefined;
+      if (itemKind || ctx.kind === undefined) {
+        const trashed = (await itemsAreCanonical()) && (await deleteItemDocumentFromLegacy(documentId, { kind: itemKind, parentId: ctx.parentId }));
+        if (trashed) return;
+      }
       const doc = isOwnedDocumentKind(ctx.kind)
         ? await findDocument(ctx.kind, documentId)
         : await findDocumentAnyKind(documentId);
