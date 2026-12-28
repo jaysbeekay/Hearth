@@ -155,6 +155,17 @@ function itemsCanonical() {
 function itemWithoutWarranty(type, row) {
   return itemsOn && type === "products" && !Number(row.has_warranty);
 }
+// A Document filed on an Inventory item belongs to the Item made from it.
+// The Document's own row is left as it was; this is how it is read (#380).
+let itemDocumentOwner = (doc) => doc;
+async function loadItemDocumentOwners() {
+  if (!itemsOn) return;
+  const itemIds = new Map();
+  for (const item of await query("SELECT id, legacy_inventory_ids FROM items")) {
+    for (const inventoryId of JSON.parse(item.legacy_inventory_ids ?? "[]")) itemIds.set(inventoryId, item.id);
+  }
+  itemDocumentOwner = (doc) => (doc.owner_type === "inventory_item" ? { ...doc, owner_type: "product", owner_id: itemIds.get(doc.owner_id) ?? doc.owner_id } : doc);
+}
 // The table behind the "products" record type.
 function warrantyTable() {
   return itemsOn ? "items" : "products";
@@ -1106,6 +1117,7 @@ async function loadData() {
     query("SELECT id, owner_type, owner_id, supersedes_id FROM documents WHERE deleted_at IS NOT NULL"),
     query("SELECT * FROM reminder_delivery_logs ORDER BY sent_at DESC LIMIT 200"),
   ]);
+  await loadItemDocumentOwners();
   cache = {
     profile: profileRows[0] ?? { id: "local", display_name: "Hearth standalone", default_currency: "AUD" },
     contracts,
@@ -1123,9 +1135,9 @@ async function loadData() {
     portfolios,
     holdings,
     trades,
-    documents,
+    documents: documents.map(itemDocumentOwner),
     inboxDocuments,
-    trashedDocLinks,
+    trashedDocLinks: trashedDocLinks.map(itemDocumentOwner),
     reminderLogs,
   };
 }
@@ -3660,7 +3672,7 @@ async function render() {
   dueSummaryReady = true;
   refreshDueSummary();
   const route = state.route;
-  const trashed = route === "trash" ? await query("SELECT * FROM documents WHERE deleted_at IS NOT NULL") : [];
+  const trashed = route === "trash" ? (await query("SELECT * FROM documents WHERE deleted_at IS NOT NULL")).map(itemDocumentOwner) : [];
   if (route === "settings") await loadAppLock();
   // Something that was still running when Hearth locked: draw it once unlocked.
   if (appLocked) {
@@ -3735,7 +3747,11 @@ function renderDashboard() {
   const nextTitle = ["vehicles", "properties"].includes(nextEvent?.type) ? `${nextEvent.title} · ${nextEvent.label}` : nextEvent?.title;
   const nextLine = nextEvent ? `Next is ${nextTitle} on ${readableDate(nextEvent.date)}.` : null;
   const monthlySpend = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
-  const inventoryValue = moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
+  // Once Items are on, every Item still owned counts, with or without a Warranty (#380).
+  const showItemValue = itemsOn || moduleEnabled("inventoryItems");
+  const inventoryValue = itemsOn
+    ? cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0)
+    : moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
   const propertyValue = moduleEnabled("properties") ? activeRows(cache.properties).reduce((sum, row) => sum + (Number(row.estimated_value) || 0), 0) : 0;
   const holdingsValue = moduleEnabled("portfolios") ? cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0) : 0;
   // #440: the web Wealth page lists net worth as parts — Shares, ETFs and
@@ -3750,7 +3766,7 @@ function renderDashboard() {
   const amount = (value) => money(value, currency) ?? `${currency} 0`;
   const counts = [
     countLabel(activeContracts.length, "active contract"),
-    countLabel(cache.products.length, "warranty", "warranties"),
+    itemsOn ? countLabel(cache.products.length, "item") : countLabel(cache.products.length, "warranty", "warranties"),
     moduleEnabled("vehicles") ? countLabel(activeRows(cache.vehicles).length, "vehicle") : null,
     moduleEnabled("properties") ? countLabel(activeRows(cache.properties).length, "property", "properties") : null,
     moduleEnabled("inventoryItems") ? countLabel(cache.inventoryItems.length, "item") : null,
@@ -3779,16 +3795,18 @@ function renderDashboard() {
       <p class="muted" data-dashboard-counts>${escapeHtml(counts)}</p>
       <div class="list">
         ${missingDetailsRow(contractsMissingInfo, "contract", "contracts", "No end date, or a cost with no billing frequency")}
-        ${missingDetailsRow(productsMissingInfo, "warranty", "products", "No end date, or no serial number or barcode", "warranties")}
+        ${itemsOn
+          ? missingDetailsRow(productsMissingInfo, "item", "products", "No warranty end date, or no serial number")
+          : missingDetailsRow(productsMissingInfo, "warranty", "products", "No end date, or no serial number or barcode", "warranties")}
         ${moduleEnabled("vehicles") ? missingDetailsRow(vehiclesMissingInfo, "vehicle", "vehicles", "No VIN or plate") : ""}
       </div>
       <div class="detail-grid" data-dashboard-figures>
         ${figureRow("Est. monthly cost", amount(monthlySpend))}
         ${figureRow("Documents without extracted text", String(docsNeedingReview.length))}
-        ${(moduleEnabled("portfolios") || moduleEnabled("properties") || moduleEnabled("inventoryItems")) ? figureRow("Net worth", amount(netWorthTotal)) : ""}
+        ${(moduleEnabled("portfolios") || moduleEnabled("properties") || showItemValue) ? figureRow("Net worth", amount(netWorthTotal)) : ""}
         ${moduleEnabled("portfolios") ? figureRow("Shares, ETFs and crypto", amount(holdingsValue)) : ""}
         ${moduleEnabled("properties") ? figureRow("Property", amount(propertyValue)) : ""}
-        ${moduleEnabled("inventoryItems") ? figureRow("Items", amount(inventoryValue)) : ""}
+        ${showItemValue ? figureRow("Items", amount(inventoryValue)) : ""}
       </div>
     </section>
 
@@ -3798,7 +3816,7 @@ function renderDashboard() {
       </div>
       <div class="grid-3">
         <button class="secondary" data-form-type="contracts">Contract</button>
-        <button class="secondary" data-form-type="products">Warranty</button>
+        <button class="secondary" data-form-type="products">${escapeHtml(typeLabel("product"))}</button>
         ${moduleEnabled("vehicles") ? '<button class="secondary" data-form-type="vehicles">Vehicle</button>' : ""}
         ${moduleEnabled("properties") ? '<button class="secondary" data-form-type="properties">Property</button>' : ""}
         ${moduleEnabled("inventoryItems") ? '<button class="secondary" data-form-type="inventoryItems">Inventory</button>' : ""}
@@ -6403,13 +6421,13 @@ function renderDocuments() {
       ${documentChip("inbox:POSSIBLE_DUPLICATE", "Possible duplicate")}
       ${documentChip("important", "Important")}
       ${documentChip("contract", "Contracts")}
-      ${documentChip("product", "Warranties")}
+      ${documentChip("product", typeLabel("products"))}
       ${documentChip("vehicle", "Vehicles")}
       ${documentChip("vehicle_item", "Service records")}
       ${documentChip("property", "Properties")}
       ${documentChip("rental_agreement", "Tenancies")}
       ${documentChip("rental_statement", "Rental statements")}
-      ${documentChip("inventory_item", "Inventory")}
+      ${itemsOn ? "" : documentChip("inventory_item", "Inventory")}
       ${documentChip("trip", "Travel")}
       ${documentChip("portfolio", "Wealth")}
       ${documentChip("holding", "Holdings")}
@@ -6626,7 +6644,7 @@ function renderDocumentVersionHistory(doc) {
 function filingTargets() {
   return [
     ...cache.contracts.map((row) => filingTarget("contract", row.id, "Contract", recordTitle("contracts", row))),
-    ...cache.products.map((row) => filingTarget("product", row.id, "Warranty", recordTitle("products", row))),
+    ...cache.products.map((row) => filingTarget("product", row.id, typeLabel("product"), recordTitle("products", row))),
     ...(moduleEnabled("vehicles") ? cache.vehicles.map((row) => filingTarget("vehicle", row.id, "Vehicle", archivedTitle("vehicles", row))) : []),
     ...(moduleEnabled("vehicles") ? cache.vehicleItems.map((row) => filingTarget("vehicle_item", row.id, "Service record", recordTitle("vehicleItems", row))) : []),
     ...(moduleEnabled("properties") ? cache.properties.map((row) => filingTarget("property", row.id, "Property", archivedTitle("properties", row))) : []),

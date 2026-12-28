@@ -4036,6 +4036,9 @@ test("standalone with Items switched on shows one Items list in place of Warrant
       { id: "dupe", label: "Old fridge entry", category: "APPLIANCE", warranty_product_id: "fridge", currency: "AUD", created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-02-01") },
       { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
     ];
+    // Documents filed on the Inventory items, as they were stored.
+    const doc = (id: string, ownerId: string, filename: string) => ({ id, owner_type: "inventory_item", owner_id: ownerId, filename, storage_key: filename, mime_type: "application/pdf", size: 10, kind: "RECEIPT", important: 0, is_head: 1, uploaded_at: at("2098-06-01"), deleted_at: null });
+    rows.documents = [doc("bike-receipt", "bike", "bike-receipt.pdf"), doc("dupe-manual", "dupe", "fridge-manual.pdf")];
   });
   await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
   const nav = page.locator(".bottom-nav");
@@ -4045,6 +4048,13 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   // One Items entry; Inventory is gone from More and from Settings.
   await expect(nav.getByRole("button", { name: "Items", exact: true })).toBeVisible();
   await expect(nav.getByRole("button", { name: "Warranties", exact: true })).toHaveCount(0);
+  // The dashboard counts Items, and what they cost counts toward net worth.
+  await expect(view).toContainText("2 items");
+  await expect(view).not.toContainText("1 warranty");
+  await expect(view).toContainText("1 item missing key details");
+  await expect(view.locator("[data-dashboard-figures]")).toContainText("Items$1,300.00");
+  await expect(view.getByRole("button", { name: "Item", exact: true })).toBeVisible();
+
   await nav.getByRole("button", { name: "More" }).click();
   await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
 
@@ -4061,6 +4071,13 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   await expect(view).toContainText("Location");
   await expect(view).not.toContainText("Reminds you");
   await expect(view).not.toContainText("Add a target date");
+  // A Document filed on the Inventory item is the Item's; one filed on a
+  // merged duplicate is on the Item it was merged into.
+  await expect(view).toContainText("bike-receipt.pdf");
+  await nav.getByRole("button", { name: "Documents", exact: true }).click();
+  await expect(view).toContainText("Item · Old fridge entry");
+  await expect(view.getByRole("button", { name: "Inventory", exact: true })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Items", exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "More" }).click();
   await view.getByRole("button", { name: /Reminders/ }).click();
   await expect(view).toContainText("Old fridge entry");
