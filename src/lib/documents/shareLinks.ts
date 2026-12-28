@@ -42,7 +42,7 @@ export function readServableDocument(doc: ServableDocument): Promise<Buffer> {
  */
 export async function findServableDocument(id: string): Promise<ServableDocument | null> {
   if (await itemsAreCanonical()) {
-    const itemDocument = await findServableItemDocument(id);
+    const itemDocument = await findItemDocument(id);
     if (itemDocument) return itemDocument;
   }
   const doc = await findDocumentAnyKind(id);
@@ -58,12 +58,13 @@ const isRetiredKind = (kind: string) => kind === "PRODUCT" || kind === "INVENTOR
 
 // Its own id first: an id is unique across the Document tables, but the id a
 // Document was staged from is only unique together with its kind.
-async function findServableItemDocument(id: string): Promise<ServableDocument | null> {
+// `live` leaves out a Document in Trash and one whose Item is in Trash.
+async function findItemDocument(id: string, live: object = LIVE_ITEM_DOCUMENT): Promise<ServableDocument | null> {
   const select = { id: true, itemId: true, filename: true, storedName: true, mimeType: true, size: true } as const;
   const doc =
-    (await prisma.itemDocument.findFirst({ where: { id, ...LIVE_ITEM_DOCUMENT }, select })) ??
+    (await prisma.itemDocument.findFirst({ where: { id, ...live }, select })) ??
     (await prisma.itemDocument.findFirst({
-      where: { sourceDocumentId: id, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] }, ...LIVE_ITEM_DOCUMENT },
+      where: { sourceDocumentId: id, sourceKind: { in: ["PRODUCT", "INVENTORY_ITEM"] }, ...live },
       select,
     }));
   if (!doc) return null;
@@ -111,7 +112,7 @@ export async function openShareLink(
     return null;
   }
 
-  if (!(await findServableDocument(link.documentId))) return null;
+  if (!(await isStillServable(link.documentId, doc))) return null;
   const { count } = await prisma.documentShareLink.updateMany({
     where: { id: link.id, revokedAt: null, expiresAt: { gt: now } },
     data: { openCount: { increment: 1 }, lastOpenedAt: now },
@@ -121,7 +122,7 @@ export async function openShareLink(
   // see it. Checking once more after the open is counted means a Trash that
   // lands before this point is never served; one that lands after it came
   // after the open. The open that didn't happen is taken back off the count.
-  if (!(await findServableDocument(link.documentId))) {
+  if (!(await isStillServable(link.documentId, doc))) {
     await prisma.documentShareLink.updateMany({
       where: { id: link.id, openCount: { gt: 0 } },
       data: { openCount: { decrement: 1 } },
@@ -129,6 +130,12 @@ export async function openShareLink(
     return null;
   }
   return { doc, buffer };
+}
+
+// The link still opens the Document whose file was just read.
+async function isStillServable(documentId: string, read: ServableDocument): Promise<boolean> {
+  const doc = await findServableDocument(documentId);
+  return doc?.id === read.id && doc.kind === read.kind;
 }
 
 /** Links that still work (or would, if their Document is live), newest first. */
@@ -139,10 +146,11 @@ export async function listActiveShareLinks(now: Date = new Date()) {
     include: { createdBy: { select: { name: true } } },
   });
   // A link to a Warranty's or Inventory item's Document made before the
-  // switch-over (#380) is named by the Item's Document it now opens.
+  // switch-over (#380) is named by the Item's Document it now opens, in
+  // Trash or not, as the other kinds are.
   const items = await itemsAreCanonical();
   const docs = await Promise.all(
-    links.map(async (link) => (items ? await findServableItemDocument(link.documentId) : null) ?? findDocumentAnyKind(link.documentId)),
+    links.map(async (link) => (items ? await findItemDocument(link.documentId, {}) : null) ?? findDocumentAnyKind(link.documentId)),
   );
   return links.map((link, i) => ({
     id: link.id,

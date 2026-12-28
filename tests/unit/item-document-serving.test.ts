@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { GET, HEAD } from "@/app/api/documents/[id]/route";
 import { GET as openShared } from "@/app/api/share/[token]/route";
-import { createDocumentShareLink } from "@/lib/actions/documentShare";
+import { createDocumentShareLink, revokeDocumentShareLink } from "@/lib/actions/documentShare";
 import { setAppSetting } from "@/lib/appSettings";
 import { addDocumentCommand } from "@/lib/commands/documents";
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
@@ -55,6 +55,13 @@ describe("before the switch-over", () => {
     expect(await body(await get(legacy.id))).toContain("warranty");
     expect((await get(staged.id)).status).toBe(404);
     expect(await createDocumentShareLink(staged.id)).toEqual({ error: "Document not found." });
+    // A link row that names the staged copy opens nothing either.
+    const { hashShareToken } = await import("@/lib/documents/shareLinks");
+    const token = "a".repeat(43);
+    await db.prisma.documentShareLink.create({
+      data: { tokenHash: hashShareToken(token), documentId: staged.id, createdById: userId, expiresAt: new Date(Date.now() + 3600_000) },
+    });
+    expect((await shared(`/api/share/${token}`)).status).toBe(404);
   });
 });
 
@@ -93,6 +100,38 @@ describe("once Items are switched on", () => {
     await db.prisma.itemDocument.delete({ where: { id: staged.id } });
     expect((await get(legacy.id)).status).toBe(404);
     expect((await get("missing")).status).toBe(404);
+    expect((await HEAD(new NextRequest("http://localhost/api/documents/missing"), context("missing"))).status).toBe(404);
+  });
+
+  it("a shared link stops when the Item goes to Trash or its Document is gone, and names it in Trash", async () => {
+    const { legacy, staged } = await warrantyDocument();
+    const link = await createDocumentShareLink(legacy.id);
+    if ("error" in link) throw new Error(link.error);
+    await switchOn();
+    await deleteItemCommand(staged.itemId);
+    expect((await shared(link.path)).status).toBe(404);
+    expect((await listActiveShareLinks()).map((l) => [l.filename, l.openCount])).toEqual([["invoice.pdf", 0]]);
+    await db.prisma.itemDocument.delete({ where: { id: staged.id } });
+    expect((await shared(link.path)).status).toBe(404);
+  });
+
+  it("a link made from the old id after the switch-over is for the Item's Document; revoked, expired or signed out it's refused", async () => {
+    const { legacy, staged } = await warrantyDocument();
+    await switchOn();
+    const link = await createDocumentShareLink(legacy.id);
+    if ("error" in link) throw new Error(link.error);
+    const row = await db.prisma.documentShareLink.findFirstOrThrow();
+    expect(row.documentId).toBe(staged.id);
+    expect((await shared(link.path)).status).toBe(200);
+
+    await db.prisma.documentShareLink.update({ where: { id: row.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await shared(link.path)).status).toBe(404);
+    await db.prisma.documentShareLink.update({ where: { id: row.id }, data: { expiresAt: new Date(Date.now() + 3600_000) } });
+    expect(await revokeDocumentShareLink(row.id)).toEqual({ success: "Link revoked." });
+    expect((await shared(link.path)).status).toBe(404);
+
+    session.user = null;
+    await expect(createDocumentShareLink(staged.id)).rejects.toThrow();
   });
 
   it("keeps serving a Contract's Document, and refuses a signed-out visitor", async () => {
