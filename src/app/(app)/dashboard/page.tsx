@@ -186,7 +186,7 @@ export default async function DashboardPage() {
                 Upload<span className="hidden sm:inline"> a document</span>
               </span>
             </Link>
-            <AddEntryPicker enabledModules={[...enabledModules]} />
+            <AddEntryPicker enabledModules={[...enabledModules]} itemsCanonical={itemsOn} />
           </div>
         )}
       </div>
