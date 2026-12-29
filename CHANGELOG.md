@@ -103,6 +103,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   and has no password has to set one first.
 
 ### Changed
+- **A release now includes the iPhone build.** `release.yml` starts
+  `ios-testflight.yml` for the new tag and waits for it beside Docker and
+  Android, so a release run is green only when the build was uploaded to
+  TestFlight, and a failed iPhone build fails the run with a link to it. The
+  GitHub Release, Docker image and Android files are still published by their
+  own runs. If GitHub had no macOS runner, run the iOS workflow again against
+  the tag (`docs/deployment/ios-testflight.md`).
 
 - **The phone app's ID is now `com.cjak.hearth`**, on iPhone (bundle ID) and
   Android (application ID), replacing `com.hearthapp.app`. A test build
