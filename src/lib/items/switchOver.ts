@@ -86,7 +86,16 @@ export async function switchOverToItems({ now = new Date(), acceptMissingFiles =
   if (switchingHoldIsFresh(running?.value, new Date())) throw new SwitchOverRefusedError(["a move to items is already running"]);
   const runId = randomUUID();
   const hold = holdValue(runId);
-  await prisma.appSetting.upsert({ where: { key: ITEMS_SWITCHING_SETTING }, create: { key: ITEMS_SWITCHING_SETTING, value: hold }, update: { value: hold } });
+  // Taking the hold is one insert, so of two runs started together only one gets it.
+  if (running) await prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING, value: running.value } });
+  try {
+    await prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: hold } });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      throw new SwitchOverRefusedError(["a move to items is already running"]);
+    }
+    throw error;
+  }
   // A failed renewal isn't thrown from the timer: the last step checks the hold itself.
   const renewal = setInterval(() => {
     void prisma.appSetting.updateMany({ where: ownHold(runId), data: { value: holdValue(runId) } }).catch(() => undefined);
@@ -138,6 +147,7 @@ export async function switchOverToItems({ now = new Date(), acceptMissingFiles =
   } finally {
     clearInterval(renewal);
     // Only this run's hold: a second run that was refused mustn't lift the first one's.
-    await prisma.appSetting.deleteMany({ where: ownHold(runId) });
+    // A failed clean-up mustn't turn a finished move into an error: the hold lapses on its own.
+    await prisma.appSetting.deleteMany({ where: ownHold(runId) }).catch(() => undefined);
   }
 }

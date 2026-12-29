@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { itemsAreCanonical } from "@/lib/items/canonical";
+import { ITEMS_SWITCHING_SETTING, itemsAreCanonical, switchingHoldIsFresh } from "@/lib/items/canonical";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { formatTimestamp } from "@/lib/utils";
 import { MoveToItemsForm } from "@/components/MoveToItemsForm";
@@ -20,8 +20,9 @@ export default async function ItemsMovePage() {
   const session = await auth();
   if (session?.user.role !== "ADMIN") redirect("/settings");
 
-  const [moved, warranties, inventoryItems, lastBackup, { dateFormat, displayTimeZone }] = await Promise.all([
+  const [moved, hold, warranties, inventoryItems, lastBackup, { dateFormat, displayTimeZone }] = await Promise.all([
     itemsAreCanonical(),
+    prisma.appSetting.findUnique({ where: { key: ITEMS_SWITCHING_SETTING }, select: { value: true } }),
     prisma.product.count(),
     prisma.inventoryItem.count(),
     prisma.backupLog.findFirst({ where: { status: "SUCCESS" }, orderBy: { startedAt: "desc" }, select: { startedAt: true } }),
@@ -75,7 +76,14 @@ export default async function ItemsMovePage() {
               <li>Run it while nobody else is using Hearth. Changes to warranties and inventory are refused while it runs.</li>
               <li>If anything doesn&apos;t add up, the move stops, changes nothing and tells you why.</li>
             </ul>
-            <MoveToItemsForm />
+            {switchingHoldIsFresh(hold?.value, new Date()) ? (
+              <p className="text-sm text-warning">
+                A move is running, or one stopped part-way in the last 15 minutes. Reload this page in a few minutes to see
+                whether it finished.
+              </p>
+            ) : (
+              <MoveToItemsForm />
+            )}
           </Card>
         </>
       )}

@@ -25,7 +25,10 @@ test.describe("as an admin", () => {
 test.describe("as a member", () => {
   test.use({ storageState: MEMBER_AUTH_FILE });
 
-  test("the screen sends a member back to Settings", async ({ page }) => {
+  test("a member isn't offered the move, and the screen sends them back to Settings", async ({ page }) => {
+    await page.goto("/settings/household");
+    await expect(page.getByRole("heading", { name: "Household settings", level: 1 })).toBeVisible();
+    await expect(page.getByText("Move to items")).toHaveCount(0);
     await page.goto("/settings/items-move");
     await expect(page).toHaveURL(/\/settings$/);
   });

@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { switchOverToItems, SwitchOverRefusedError } from "@/lib/items/switchOver";
+
+const MOVED = "Done. Warranties and inventory are now one list of items.";
 
 export type MoveToItemsState = {
   error?: string;
@@ -29,13 +32,18 @@ export async function moveToItems(_prevState: MoveToItemsState, formData: FormDa
   try {
     const result = await switchOverToItems({ acceptMissingFiles: accepted === "" ? 0 : Number(accepted) });
     revalidatePath("/", "layout");
-    if (!result.switched) return { success: "Your records have already moved to items." };
-    return { success: "Done. Warranties and inventory are now one list of items." };
+    return { success: result.switched ? MOVED : "Your records have already moved to items." };
   } catch (error) {
+    // "Nothing was changed" is only said once the switch has been read as still off:
+    // another run may have finished, or this one may have failed after it committed.
+    if (await itemsAreCanonical().catch(() => false)) {
+      revalidatePath("/", "layout");
+      return { success: MOVED };
+    }
     if (error instanceof SwitchOverRefusedError) {
       return { error: "Nothing was changed. The move stopped because:", problems: error.problems };
     }
     console.error("Move to items failed", error instanceof Error ? error.message : error);
-    return { error: "Nothing was changed. The move failed; check the server logs, then try again." };
+    return { error: "The move failed and your records were not moved. Check the server logs, then try again." };
   }
 }

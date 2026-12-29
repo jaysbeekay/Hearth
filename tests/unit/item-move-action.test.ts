@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { auth } from "@/lib/auth";
 import { moveToItems } from "@/lib/actions/itemsSwitchOver";
-import { itemsAreCanonical } from "@/lib/items/canonical";
+import { revalidatePath } from "next/cache";
+import { setAppSetting } from "@/lib/appSettings";
+import { ITEMS_CANONICAL_SETTING, ITEMS_SWITCHING_SETTING, itemsAreCanonical } from "@/lib/items/canonical";
 import { switchOverToItems } from "@/lib/items/switchOver";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -73,9 +75,44 @@ describe("the Move to items action", () => {
 
     const state = await moveToItems(null, form({ backupConfirmed: "on" }));
 
-    expect(state).toEqual({ error: "Nothing was changed. The move failed; check the server logs, then try again." });
+    expect(state).toEqual({ error: "The move failed and your records were not moved. Check the server logs, then try again." });
     expect(logged).toHaveBeenCalledWith("Move to items failed", "disk full");
     expect(await itemsAreCanonical()).toBe(false);
     logged.mockRestore();
+  });
+
+  it("doesn't say nothing changed when the move went through and failed afterwards", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(revalidatePath).mockClear();
+    vi.mocked(switchOverToItems).mockImplementationOnce(async () => {
+      await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
+      throw new Error("clean-up failed");
+    });
+
+    expect(await moveToItems(null, form({ backupConfirmed: "on" }))).toEqual({ success: "Done. Warranties and inventory are now one list of items." });
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it("refuses while another move is running", async () => {
+    await db.prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: `other|${new Date().toISOString()}` } });
+
+    expect(await moveToItems(null, form({ backupConfirmed: "on" }))).toEqual({
+      error: "Nothing was changed. The move stopped because:",
+      problems: ["a move to items is already running"],
+    });
+    expect(await itemsAreCanonical()).toBe(false);
+  });
+
+  it("lets only one of two moves started together run", async () => {
+    const user = await createTestUser();
+    await db.prisma.product.create({ data: { description: "Fridge", currency: "AUD", createdById: user.id } });
+
+    const states = await Promise.all([moveToItems(null, form({ backupConfirmed: "on" })), moveToItems(null, form({ backupConfirmed: "on" }))]);
+
+    // Whichever lost was refused or found the move done; neither is told it failed.
+    expect(states.every((state) => state?.success || state?.problems?.[0] === "a move to items is already running")).toBe(true);
+    expect(states.some((state) => state?.success)).toBe(true);
+    expect(await db.prisma.item.count()).toBe(1);
+    expect(await itemsAreCanonical()).toBe(true);
   });
 });

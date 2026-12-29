@@ -169,8 +169,8 @@ export default async function HouseholdSettingsPage() {
       summary: `Kept for ${TRASH_RETENTION_DAYS} days`,
       adminOnly: false,
     },
-    // #380: offered until the household's records have moved.
-    ...(itemsCanonical
+    // #380: a one-off job for an admin, offered until the household's records have moved.
+    ...(itemsCanonical || !isAdmin
       ? []
       : [{ route: SETTINGS_ROUTES.itemsMove, icon: Package, summary: "Warranties and inventory become one list", adminOnly: true }]),
   ];

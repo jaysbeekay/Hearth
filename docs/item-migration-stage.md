@@ -166,3 +166,7 @@ Before running it:
 - Avoid the minute a Reminder run is due. A run in flight at the switch can
   write a log row under the old owner, which nothing moves afterwards; the
   cost is one Reminder that may be sent a second time.
+- Keep the page open. If the request is cut off (a proxy timeout), the server
+  may still finish: reload the page to see. If the server itself died mid-run,
+  the hold lapses 15 minutes after its last renewal; until then Warranty and
+  Inventory changes, and a second run, are refused.

@@ -14,7 +14,7 @@ export function MoveToItemsForm() {
     <form action={formAction} className="space-y-4">
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {state?.problems && (
-        <ul className="list-disc space-y-1 pl-5 text-sm text-danger">
+        <ul role="status" aria-label="Why the move stopped" className="list-disc space-y-1 pl-5 text-sm text-danger">
           {state.problems.map((problem) => (
             <li key={problem}>{problem}</li>
           ))}
@@ -33,7 +33,12 @@ export function MoveToItemsForm() {
       >
         <input id="acceptMissingFiles" name="acceptMissingFiles" inputMode="numeric" className={inputClass} placeholder="0" />
       </Field>
-      <SubmitButton variant="secondary">Move to items</SubmitButton>
+      <p className="text-xs text-muted">
+        The move can take a few minutes. Keep this page open; if it closes or times out, come back here to see whether it finished.
+      </p>
+      <SubmitButton variant="secondary" pendingText="Moving…">
+        Move to items
+      </SubmitButton>
     </form>
   );
 }
