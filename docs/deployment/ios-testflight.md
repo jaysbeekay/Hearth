@@ -33,7 +33,10 @@ That job's `timeout-minutes` must stay at 90 or more, since the iOS job has a
 and cancels the run after about 15 minutes in the queue, before any step
 runs. Start it again by hand: Actions → Build iOS and upload to TestFlight →
 Run workflow, with "Use workflow from" set to the tag. The release run stays
-red, but the build reaches TestFlight.
+red, but the build reaches TestFlight. Its two "Verify" steps still ran, so
+they show whether Docker and Android were published. Don't re-run the release
+run's `artifacts` job to turn it green: on a release made from the Actions tab
+it would start all three builds again.
 
 Tag runs use the `release` GitHub environment, like the Android and Docker
 jobs. Keep the iOS secrets at repository level until the proof run from `main`

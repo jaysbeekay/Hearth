@@ -424,7 +424,7 @@ to pass a short beta review. External testing is optional for a first
 release.
 
 `ios-testflight.yml` is part of `release.yml`'s `artifacts` job, so a release
-starts the iOS build and fails if it does (`ios-testflight.md`, "Part of the
+starts the iOS build and fails if that build fails (`ios-testflight.md`, "Part of the
 release").
 
 ## 11. Test on real devices
