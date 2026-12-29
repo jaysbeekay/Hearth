@@ -900,6 +900,8 @@ test.beforeEach(async ({ page }, testInfo) => {
           },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
+            // "hearth-test-schedule" = "error": the phone refuses.
+            if (testFlag("hearth-test-schedule") === "error") throw new Error("Could not schedule");
             scheduledNotifications.push(...notifications);
             return {};
           },
@@ -2160,6 +2162,54 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(many).toContain("2099-08-19");
   expect(await total()).toBeLessThanOrEqual(60);
+  // Only the ones it added went in the history, not all 60 again.
+  expect((await logs()) - before).toBeLessThan(60);
+
+  // A build without the limit asked for all of them and kept every id, though
+  // the phone held 64: that is put right the next time the app is opened.
+  const storedIds = () =>
+    page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number);
+  await page.evaluate(() => {
+    const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+    const ids = JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[];
+    preferences.set("hearth.mobile.scheduledReminderIds", JSON.stringify([...ids, ...Array.from({ length: 20 }, (_, i) => 5000 + i)]));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(storedIds).toBeLessThanOrEqual(60);
+
+  // A top-up the phone refuses is tried once, not each time the app comes back.
+  await page.evaluate(() => localStorage.setItem("hearth-test-schedule", "error"));
+  await page.clock.setFixedTime(new Date("2099-07-30T09:00:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
+  const failed = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
+  const failedOnce = await failed();
+  expect(failedOnce).toBeGreaterThan(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  expect(await failed()).toBe(failedOnce);
+});
+
+// Android's own limit is 500 alarms, so it keeps far more.
+test("standalone schedules every reminder on Android when there are 80", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const plan = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "30,14,7,1", updated_at: "2099-01-01T00:00:00.000Z" };
+    for (let i = 0; i < 20; i += 1) {
+      rows.contracts.push({ ...plan, id: `many-${i}`, title: `Many Plan ${i}`, end_date: `2099-08-${String(i + 1).padStart(2, "0")}` });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page, { "hearth-test-platform": "android" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("reminders scheduled.");
+  const many = await page.evaluate(() =>
+    ((window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { extra?: { recordId?: string } }[] } }).__hearthStandaloneTest.scheduledNotifications).filter((n) => (n.extra?.recordId ?? "").startsWith("many-")).length,
+  );
+  expect(many).toBe(80);
 });
 
 test("tapping a standalone reminder opens its record", async ({ page }) => {
@@ -2178,6 +2228,21 @@ test("tapping a standalone reminder opens its record", async ({ page }) => {
   await tap({ source: "hearth-standalone", recordType: "nonsense", recordId: "contract-1" });
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   expect(await page.locator("#mobile-view").innerHTML()).toBe(more);
+
+  // A Lease's opens its Property, also one from a build that didn't say so.
+  await tap({ source: "hearth-standalone", recordType: "rentalAgreements", recordId: "rental-agreement-1" });
+  await expect(heading).toHaveText("Home");
+  // Back goes to the Dashboard, not a list it didn't come from.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+
+  // A half-filled form stays.
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
+  const title = page.locator('#mobile-view form[data-save-type] input[name="title"]');
+  await title.fill("Half typed");
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "contract-1" });
+  await expect(title).toHaveValue("Half typed");
 });
 
 test("standalone reminder setup states are neutral and counted once (#412)", async ({ page }) => {

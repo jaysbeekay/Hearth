@@ -93,7 +93,8 @@ const REMINDER_CHANNEL_ID = "hearth-standalone-reminders";
 const REMINDER_HOUR = 9;
 // iOS keeps only the soonest 64 pending notifications per app and drops the
 // rest without saying; leave room, as src/lib/nativeReminders.ts does.
-const STANDALONE_REMINDER_LIMIT = 60;
+// Android allows an app 500 alarms.
+const standaloneReminderLimit = () => (Capacitor.getPlatform() === "ios" ? 60 : 400);
 // Bump with every ensureStandaloneSchema change; backups record it too.
 const STANDALONE_SCHEMA_VERSION = 13;
 const MAX_IMPORTED_TRADES = 5000;
@@ -1178,10 +1179,15 @@ async function refreshNotificationsOff() {
   state.notificationsOff = display !== "granted";
   if (state.notificationsOff) {
     await prefSet(NOTIFICATIONS_OFF_KEY, "true");
-  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true" || (await remindersNeedTopUp())) {
-    // Back on: schedule what changed meanwhile. Or earlier Reminders have
-    // passed, and there's room for later ones.
+  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
+    // Back on: schedule what changed meanwhile.
     await syncLocalReminders(false);
+  } else if (await remindersNeedTopUp()) {
+    // Earlier Reminders have passed, and there's room for later ones.
+    await syncLocalReminders(false, true).catch((error) => {
+      topUpFailed = true;
+      throw error;
+    });
   }
 }
 
@@ -1189,18 +1195,25 @@ async function refreshNotificationsOff() {
 // arrives before the records are open, so it's kept until they are.
 let tappedReminder = null;
 async function openTappedReminder() {
-  if (!tappedReminder || standaloneScreen.hidden) return;
+  // The lock screen hides the records, so wait for it first.
   if (appLocked) await appUnlocked;
-  if (!tappedReminder) return;
-  const { type, id } = tappedReminder;
+  if (!tappedReminder || standaloneScreen.hidden) return;
+  let { type, id } = tappedReminder;
   tappedReminder = null;
+  // As a Siri route (handlePendingIntentRoute): a half-filled form stays.
+  if (state.route === "form" && state.formDirty) return;
   await loadData();
+  // A Lease's Reminder from a build that didn't say which screen to open.
+  if (type === "rentalAgreements") {
+    id = getRecord(type, id)?.property_id;
+    type = "properties";
+  }
   // Deleted or hidden since it was scheduled: the app just opens.
   if (!Array.isArray(cache[type]) || !recordTypeEnabled(type) || !getRecord(type, id)) return;
   state.route = "detail";
   state.detail = { type, id };
   state.detailBack = null;
-  state.backTo = "records";
+  state.backTo = "dashboard";
   await render();
 }
 LocalNotifications?.addListener?.("localNotificationActionPerformed", ({ notification }) => {
@@ -4423,20 +4436,29 @@ function reminderNotifications() {
     .filter(Boolean);
 }
 
-// The ones to put on the phone now: the soonest STANDALONE_REMINDER_LIMIT.
-// The later ones follow once these pass (remindersNeedTopUp).
+// The ones to put on the phone now: the soonest the phone will hold. The
+// later ones follow once these pass (remindersNeedTopUp).
 function soonestReminderNotifications() {
   const all = reminderNotifications();
-  if (all.length <= STANDALONE_REMINDER_LIMIT) return all;
-  const soonest = new Set([...all].sort((a, b) => a.schedule.at - b.schedule.at).slice(0, STANDALONE_REMINDER_LIMIT));
+  const limit = standaloneReminderLimit();
+  if (all.length <= limit) return all;
+  const soonest = new Set([...all].sort((a, b) => a.schedule.at - b.schedule.at).slice(0, limit));
   return all.filter((notification) => soonest.has(notification));
 }
 
+// A top-up that failed isn't tried again until the app is next started, or
+// something is saved: each try is a toast and a row per Reminder in the history.
+let topUpFailed = false;
+
 // Whether a Reminder that belongs on the phone isn't there yet: one that was
-// past the limit when they were last scheduled.
+// past the limit when they were last scheduled. Also when more were asked for
+// than the phone holds, as builds without the limit did.
 async function remindersNeedTopUp() {
+  if (topUpFailed || restoreRunning) return false;
   await loadData();
-  const scheduled = new Set(await readScheduledReminderIds());
+  const ids = await readScheduledReminderIds();
+  if (ids.length > standaloneReminderLimit()) return true;
+  const scheduled = new Set(ids);
   return soonestReminderNotifications().some((notification) => !scheduled.has(notification.id));
 }
 
@@ -4558,24 +4580,39 @@ async function cancelStoredLocalReminders() {
   state.pendingNotificationCount = 0;
 }
 
-async function syncLocalReminders(showToast = true) {
+// One at a time, in the order asked: each cancels what the last one stored,
+// so two running together would leave Reminders on the phone that nothing
+// tracks, and that a deleted record's could never be cancelled.
+let reminderSyncs = Promise.resolve();
+function syncLocalReminders(showToast = true, topUp = false) {
+  const run = reminderSyncs.then(() => runLocalReminderSync(showToast, topUp));
+  reminderSyncs = run.catch(() => undefined);
+  return run;
+}
+
+// A top-up puts back most of what was there, so only what it adds goes in
+// the history.
+async function runLocalReminderSync(showToast, topUp) {
   if (!LocalNotifications) throw new Error("Native local notifications bridge unavailable.");
   await loadData();
   await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
+  const before = new Set(topUp ? await readScheduledReminderIds() : []);
   await cancelStoredLocalReminders();
   const notifications = soonestReminderNotifications();
+  const logged = notifications.filter((notification) => !before.has(notification.id));
   try {
     if (notifications.length > 0) {
       await LocalNotifications.schedule({ notifications });
     }
   } catch (error) {
-    await recordReminderScheduleAttempt(notifications, "FAILED", error?.message || "Could not schedule local notification.");
+    await recordReminderScheduleAttempt(logged, "FAILED", error?.message || "Could not schedule local notification.");
     throw error;
   }
-  if (notifications.length > 0) {
-    await recordReminderScheduleAttempt(notifications, "SCHEDULED", null);
+  if (logged.length > 0) {
+    await recordReminderScheduleAttempt(logged, "SCHEDULED", null);
   }
+  topUpFailed = false;
   const ids = notifications.map((notification) => notification.id);
   await writeScheduledReminderIds(ids);
   await prefSet(LOCAL_REMINDERS_KEY, "true");
