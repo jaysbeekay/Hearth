@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 import { reminderDaysBeforeField } from "@/lib/validation/reminderThresholds";
 
 const emptyToUndefined = (val: unknown) =>
@@ -28,7 +29,9 @@ const productDateOrderIssue = {
   path: ["warrantyEndDate"],
 };
 
-export const productSchema = productBaseSchema.refine(productDatesInOrder, productDateOrderIssue);
+export const productSchema = productBaseSchema
+  .overwrite(capAmounts("price"))
+  .refine(productDatesInOrder, productDateOrderIssue);
 
 // A partial update: see contractPatchSchema.
 export const productPatchSchema = productBaseSchema.partial().refine(productDatesInOrder, productDateOrderIssue);

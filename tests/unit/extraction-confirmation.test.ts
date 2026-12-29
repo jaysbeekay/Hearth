@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractionFieldsFromForm, extractionReviewedOnSave } from "@/lib/documents/extractionConfirmation";
+import { extractionFieldsFromForm, extractionReviewedOnSave, scannedFieldCount } from "@/lib/documents/extractionConfirmation";
 
 function form(entries: [string, string][]) {
   const data = new FormData();
@@ -55,5 +55,21 @@ describe("extractionReviewedOnSave (#359)", () => {
   it("leaves an untouched, weakly read row for review", () => {
     expect(extractionReviewedOnSave({ edited: false, source: "heuristic", autoFilledCount: 1 })).toBe(false);
     expect(extractionReviewedOnSave({ edited: false, source: "none", autoFilledCount: 3 })).toBe(false);
+  });
+});
+
+describe("scannedFieldCount (#788)", () => {
+  it("counts the fields a scan filled in", () => {
+    expect(scannedFieldCount({ description: true, price: true, purchaseDate: false })).toBe(2);
+  });
+
+  it("leaves out model, serial number and vendor, which turn up on a badly read receipt too", () => {
+    expect(scannedFieldCount({ vendor: true, model: true, serialNumber: true, price: true })).toBe(1);
+  });
+
+  it("leaves out a contract's billing frequency, a keyword anywhere in the document (#937)", () => {
+    const count = scannedFieldCount({ cost: true, billingFrequency: true });
+    expect(count).toBe(1);
+    expect(extractionReviewedOnSave({ edited: false, source: "heuristic", autoFilledCount: count })).toBe(false);
   });
 });

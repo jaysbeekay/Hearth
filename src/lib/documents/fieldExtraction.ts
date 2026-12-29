@@ -3,13 +3,16 @@ import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 import {
   findCompanyLine,
   findCost,
+  findCostCurrency,
   findEmail,
   findLabeledDate,
   findLabeledValue,
   findPhone,
 } from "@/lib/documents/textHeuristics";
+import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, type AiOutcome, aiOutcome } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";
 import { parseJsonObject, whitelistFields } from "@/lib/ai/parseJson";
+import { CURRENCY_INSTRUCTION, countScannedFields, withAiCurrency, withAmountCurrency } from "@/lib/documents/scannedCurrency";
 import { untrustedTextPrompt } from "@/lib/ai/untrustedContent";
 import type { ByokUser } from "@/lib/ai/types";
 import {
@@ -29,6 +32,8 @@ export interface ExtractedFields {
   contactName?: string;
   contactPhone?: string;
   contactEmail?: string;
+  /** #920 — the amount's, when the document says which. */
+  currency?: string;
 }
 
 const FIELD_KEYS = [
@@ -43,15 +48,40 @@ const FIELD_KEYS = [
   "contactPhone",
   "contactEmail",
 ] as const;
+const AMOUNT_KEYS = ["cost"] as const;
 
-function findBillingFrequency(text: string): string | undefined {
+const FREQUENCY_WORDS: [string, RegExp][] = [
+  ["WEEKLY", /\bweekly\b/],
+  ["MONTHLY", /\bmonthly\b/],
+  ["QUARTERLY", /\bquarterly\b/],
+  ["ANNUALLY", /\b(annual(ly)?|yearly|per annum|p\.a\.)\b/],
+  ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
+];
+// A line that states the amount, as readCost ranks them.
+const AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
+
+function frequenciesIn(text: string): string[] {
   const lower = text.toLowerCase();
-  if (/\bweekly\b/.test(lower)) return "WEEKLY";
-  if (/\bmonthly\b/.test(lower)) return "MONTHLY";
-  if (/\bquarterly\b/.test(lower)) return "QUARTERLY";
-  if (/\b(annual(ly)?|yearly|per annum|p\.a\.)\b/.test(lower)) return "ANNUALLY";
-  if (/\bone[\s-]?(off|time)\b/.test(lower)) return "ONE_OFF";
-  return undefined;
+  return FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
+}
+
+/**
+ * The one billing frequency the document states. When it names several
+ * ("Annual premium … payable monthly"), the one on the amount's own line, and
+ * none when that doesn't settle it, so a wrong guess can't multiply the cost
+ * (#937). tests/fixtures/billing-frequency-scan-cases.json runs against this
+ * and scanBillingFrequency in ios-shell/www/app.js.
+ */
+export function findBillingFrequency(text: string): string | undefined {
+  const all = frequenciesIn(text);
+  if (all.length <= 1) return all[0];
+  const onAmountLines = frequenciesIn(
+    text
+      .split(/\r?\n/)
+      .filter((line) => AMOUNT_LINE.test(line))
+      .join("\n"),
+  );
+  return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 
 // Fills gaps left by the generic pass with lease/rental-specific heuristics
@@ -90,6 +120,7 @@ export function heuristicExtract(text: string): ExtractedFields {
       /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i,
     ),
     cost: findCost(text),
+    currency: findCostCurrency(text),
     billingFrequency: findBillingFrequency(text),
     contactPhone: findPhone(text),
     contactEmail: findEmail(text),
@@ -98,13 +129,13 @@ export function heuristicExtract(text: string): ExtractedFields {
 }
 
 export function countFound(fields: ExtractedFields): number {
-  return Object.values(fields).filter((v) => v != null && v !== "").length;
+  return countScannedFields(fields);
 }
 
 const EXTRACTION_INSTRUCTIONS =
   "Extract contract details from this document as a single JSON object " +
   "with these optional keys: title, provider, contractNumber, startDate (YYYY-MM-DD), " +
-  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), billingFrequency (one of ` +
+  `endDate (YYYY-MM-DD), cost (number only, no currency symbol), ${CURRENCY_INSTRUCTION}, billingFrequency (one of ` +
   `${BILLING_FREQUENCIES.join(", ")}), contactName, contactPhone, contactEmail. Omit keys ` +
   "you cannot determine. Respond with JSON only, no other text.";
 
@@ -124,11 +155,9 @@ async function llmExtract(text: string): Promise<ExtractedFields | null> {
     if (!res.ok) return null;
 
     const data = (await res.json()) as { response?: string };
-    if (!data.response) return null;
-    const parsed = JSON.parse(data.response);
-    if (typeof parsed !== "object" || parsed === null) return null;
-
-    return whitelistFields(parsed as Record<string, unknown>, FIELD_KEYS);
+    if (typeof data.response !== "string") return null;
+    const answer = parseJsonObject(data.response) ?? {};
+    return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
   } catch {
     return null;
   } finally {
@@ -140,43 +169,63 @@ async function byokExtract(
   byokUser: ByokUser,
   buffer: Buffer,
   mimeType: string,
-): Promise<ExtractedFields | null> {
+): Promise<ExtractedFields | null | undefined> {
   const raw = await extractWithByok(byokUser, buffer, mimeType, EXTRACTION_INSTRUCTIONS);
-  if (!raw) return null;
-  const parsed = parseJsonObject(raw);
-  if (!parsed) return null;
-  return whitelistFields(parsed, FIELD_KEYS);
+  if (raw === null || raw === undefined) return raw;
+  const answer = parseJsonObject(raw) ?? {};
+  return withAiCurrency(whitelistFields(answer, FIELD_KEYS), answer, AMOUNT_KEYS);
 }
 
-// Below this many matched fields, the regex pass is considered unreliable
-// (e.g. an unusual layout or noisy OCR) and worth retrying with an LLM.
-const LOW_CONFIDENCE_THRESHOLD = 2;
+// Next to one of these labels, the rules' value is kept over the AI's.
+const CLEAR_LABELS: ClearLabels<ExtractedFields> = {
+  contractNumber: /(account|policy|contract|reference|customer|member)\s*(no\.?|number|id)/i,
+  startDate:
+    /(start date|commencement|effective date|policy start|contract start|term start|cover start|starting\s+on|lease\s+start)/i,
+  endDate:
+    /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end|ending\s+on|lease\s+end)/i,
+  // TOTAL_LABEL, or a lease's rent.
+  cost: /(?<!sub[\s-]?)\btotal\b(?!\s*(?:gst|tax|vat|discount|savings)\b)|\b(?:amount due|balance due|amount payable|monthly fee|premium)\b|rent\s+is|weekly\s+rent|rent\s+per\s+week/i,
+  contactPhone: /\b(?:phone|tel(?:ephone)?|mobile)\b\.?(?:\s*(?:no\.?|number))?/i,
+  contactEmail: /\be-?mail\b/i,
+};
+
+// A cost kept from the rules keeps their frequency too: the AI's belongs to
+// the different cost it read (a weekly rent against a monthly one).
+function withAiFields(text: string, heuristic: ExtractedFields, ai: ExtractedFields): ExtractedFields {
+  const merged = mergeAiFields(text, heuristic, ai, CLEAR_LABELS);
+  if (ai.cost === undefined || merged.cost === ai.cost || Number(merged.cost) === Number(ai.cost)) return merged;
+  return { ...merged, billingFrequency: heuristic.billingFrequency };
+}
 
 export async function extractContractFields(
   text: string,
   options: { buffer?: Buffer; mimeType?: string; byokUser?: ByokUser | null } = {},
-): Promise<{ fields: ExtractedFields; source: "byok" | "heuristic" | "llm" | "none" }> {
+): Promise<{ fields: ExtractedFields; source: "byok" | "heuristic" | "llm" | "none"; ai?: AiOutcome }> {
   if (!text.trim() && !options.buffer) return { fields: {}, source: "none" };
 
   const heuristic = heuristicExtract(text);
-  if (countFound(heuristic) >= LOW_CONFIDENCE_THRESHOLD) {
+  if (!needsAi(heuristic, countFound(heuristic), KEY_FIELDS.CONTRACT)) {
     return { fields: heuristic, source: "heuristic" };
   }
 
+  // The cloud provider's reply decides the outcome, if it was asked.
+  let reply: object | null | undefined;
   if (options.buffer && options.mimeType && isByokConfigured(options.byokUser)) {
     const byok = await byokExtract(options.byokUser, options.buffer, options.mimeType);
+    reply = byok;
     if (byok && countFound(byok) > 0) {
-      return { fields: { ...heuristic, ...byok }, source: "byok" };
+      return { fields: withAmountCurrency(withAiFields(text, heuristic, byok), heuristic, byok, AMOUNT_KEYS), source: "byok" };
     }
   }
 
   // Ollama only sees extracted text, so skip it when stage 1 produced none.
   if (text.trim() && (await isOllamaConfigured())) {
     const llm = await llmExtract(text);
+    if (reply === undefined) reply = llm;
     if (llm && countFound(llm) > 0) {
-      return { fields: { ...heuristic, ...llm }, source: "llm" };
+      return { fields: withAmountCurrency(withAiFields(text, heuristic, llm), heuristic, llm, AMOUNT_KEYS), source: "llm" };
     }
   }
 
-  return { fields: heuristic, source: "heuristic" };
+  return { fields: heuristic, source: "heuristic", ai: aiOutcome(reply) };
 }

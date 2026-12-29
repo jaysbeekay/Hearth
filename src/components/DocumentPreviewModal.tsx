@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { getOfflineDocument } from "@/lib/offlineDocuments";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
@@ -19,6 +19,8 @@ export interface PreviewableDoc {
   typeLabel?: string | null;
   /** The record the Document belongs to, for the image's alt text (#617). */
   ownerName?: string | null;
+  /** A photo picked on Upload and not saved yet (#942): previewed from itself, with no Download. */
+  file?: Blob;
 }
 
 export { isPreviewable };
@@ -36,7 +38,10 @@ export function DocumentPreviewModal({
   const isPdf = doc.mimeType === "application/pdf";
   // Online, a PDF is framed straight from its own URL (inlineView.ts):
   // Safari won't draw one from a blob: URL under the app's CSP.
-  const framesUrl = online && isPdf;
+  const framesUrl = online && isPdf && !doc.file;
+  // A picked PDF has only a blob: URL, which Safari (and every iPhone
+  // browser) leaves blank in a frame. It opens in a tab there.
+  const blankInFrame = isPdf && Boolean(doc.file) && navigator.vendor.startsWith("Apple");
   const [frameReady, setFrameReady] = useState(false);
 
   useEffect(() => {
@@ -49,6 +54,13 @@ export function DocumentPreviewModal({
       setError(false);
       setFrameReady(false);
       setObjectUrl(null);
+
+      // A picked file is already here, with no stored copy to frame yet.
+      if (doc.file) {
+        url = URL.createObjectURL(doc.file);
+        setObjectUrl(url);
+        return;
+      }
 
       // A framed URL can't report a failure to the page, so ask first: a
       // missing file (404) or an expired session (redirect to /login, which
@@ -102,11 +114,11 @@ export function DocumentPreviewModal({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc.downloadHref, online, framesUrl]);
+  }, [doc.downloadHref, doc.file, online, framesUrl]);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 overlay-inset"
       onClick={onClose}
     >
       <div
@@ -128,10 +140,12 @@ export function DocumentPreviewModal({
               labelled
             />
           )}
-          <a href={doc.downloadHref} download={doc.filename} className={buttonClass("secondary")}>
-            <Download size={16} aria-hidden />
-            Download
-          </a>
+          {!doc.file && (
+            <a href={doc.downloadHref} download={doc.filename} className={buttonClass("secondary")}>
+              <Download size={16} aria-hidden />
+              Download
+            </a>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -152,6 +166,14 @@ export function DocumentPreviewModal({
             />
           ) : !objectUrl ? (
             <p className="text-sm text-muted">Loading preview…</p>
+          ) : blankInFrame ? (
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-muted">This browser can&apos;t show a PDF here before it&apos;s saved.</p>
+              <a href={objectUrl} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+                <ExternalLink size={16} aria-hidden />
+                Open in a new tab
+              </a>
+            </div>
           ) : isPdf ? (
             // #229 — <embed type="application/pdf"> is blocked by the app's
             // CSP (object-src 'none', deliberate). Offline, or with the

@@ -73,7 +73,7 @@ test.describe.serial("Completeness filters", () => {
     );
     await expect(page.getByRole("button", { name: "Clear all" })).toBeVisible();
     await expect(page.getByText(new RegExp(`^${dashboardCount} contracts?$`))).toBeVisible();
-    await expect(page.locator('main a[href^="/contracts/c"]')).toHaveCount(dashboardCount);
+    await expect(page.locator('main a[href^="/contracts/c"]').filter({ visible: true })).toHaveCount(dashboardCount);
 
     const body = page.locator("main");
     await expect(body).toContainText(noEndDate);
@@ -82,8 +82,9 @@ test.describe.serial("Completeness filters", () => {
     await expect(body).not.toContainText(autoRenews);
     await expect(body).not.toContainText(cancelled);
     // Each row says which part is missing.
-    await expect(page.locator("a", { hasText: noEndDate }).getByText("No end date", { exact: true }).last()).toBeVisible();
-    await expect(page.locator("a", { hasText: noFrequency }).getByText("No billing frequency")).toBeVisible();
+    // #952 — a table row on desktop: the end date has its own cell.
+    await expect(page.getByRole("row", { name: new RegExp(noEndDate) }).getByText("No end date", { exact: true }).last()).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(noFrequency) }).getByText("No billing frequency")).toBeVisible();
 
     await page.getByRole("button", { name: "Clear all" }).click();
     await page.waitForURL(/\/contracts$/);
@@ -223,6 +224,33 @@ test("chip counts follow the search and the other chips", async ({ page }) => {
   await expect(main.getByRole("button", { name: "No document · 1", pressed: false }).first()).toBeVisible();
 });
 
+// #994 — the due chips count, and open, the Contracts the Due record loader
+// marks: one read serves the list and every chip.
+test("due chip counts match the lists they open", async ({ page }) => {
+  const stamp = Date.now();
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  await createContract(page, { title: `Due Chip Soon ${stamp}`, endDate: inDays(5) });
+  await createContract(page, { title: `Due Chip Expired ${stamp}`, endDate: inDays(-5) });
+  await createContract(page, { title: `Due Chip Later ${stamp}`, endDate: "2031-01-01" });
+
+  const main = page.locator("main");
+  const shown = (title: string) => main.getByText(`${title} ${stamp}`).filter({ visible: true });
+  await page.goto(`/contracts?q=${stamp}`);
+  await expect(main.getByRole("button", { name: "Due soon · 1", pressed: false }).first()).toBeVisible();
+  await expect(main.getByRole("button", { name: "Expired · 1", pressed: false }).first()).toBeVisible();
+
+  await page.goto(`/contracts?q=${stamp}&due=soon`);
+  await expect(main.getByRole("button", { name: "Due soon · 1", pressed: true }).first()).toBeVisible();
+  await expect(shown("Due Chip Soon")).toBeVisible();
+  await expect(shown("Due Chip Expired")).toHaveCount(0);
+  await expect(shown("Due Chip Later")).toHaveCount(0);
+
+  await page.goto(`/contracts?q=${stamp}&due=overdue`);
+  await expect(main.getByRole("button", { name: "Expired · 1", pressed: true }).first()).toBeVisible();
+  await expect(shown("Due Chip Expired")).toBeVisible();
+  await expect(shown("Due Chip Soon")).toHaveCount(0);
+});
+
 // #517 review — an active chip whose list is empty can still be turned off.
 test("a zero-count active chip turns off", async ({ page }) => {
   const stamp = Date.now();
@@ -235,7 +263,7 @@ test("a zero-count active chip turns off", async ({ page }) => {
   await active.click();
   await expect(page).not.toHaveURL(/[?&]missing=details/);
   await expect(main.getByRole("button", { name: "Missing key details · 0", pressed: false }).first()).toBeVisible();
-  await expect(main.getByText(`Chip Zero Complete ${stamp}`)).toBeVisible();
+  await expect(main.getByText(`Chip Zero Complete ${stamp}`).filter({ visible: true })).toBeVisible();
 });
 
 // #517 review — a search still waiting to auto-submit must not fire after a

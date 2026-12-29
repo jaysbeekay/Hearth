@@ -5,16 +5,19 @@ import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { DocumentsExplorer, type DocRow } from "@/components/DocumentsExplorer";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
+import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { documentsEmptyMessage } from "@/lib/documents/emptyMessage";
 import { auth } from "@/lib/auth";
 import { documentFileHref } from "@/lib/documents/kinds";
 import { documentTypeLabel } from "@/lib/documents/documentList";
 import { getUserPreferences } from "@/lib/userPreferences";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { LIVE_DOCUMENT_WHERE as LIVE } from "@/lib/documents/liveDocuments";
+import { ITEM_DOCUMENTS_TYPE, countLiveItemDocuments, listedDocumentsType, liveItemDocumentRows, withItemSource } from "@/lib/documents/itemDocumentRows";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { chipClass } from "@/lib/ui";
+import { chipClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Documents" };
@@ -42,7 +45,15 @@ interface TypeSource {
 
 // #617 — `typeLabel` and `ownerName` describe a previewed image the same way
 // the record's own Document list does (DocumentList), so the alt text matches.
-function buildSources(enabledModules: Set<string>, dateFormat: string | null): TypeSource[] {
+function buildSources(enabledModules: Set<string>, dateFormat: string | null, items: boolean): TypeSource[] {
+  const sources = legacySources(enabledModules, dateFormat);
+  if (!items) return sources;
+  // #380: once Items are switched on, their Documents take the place of the
+  // Warranties' and the Inventory items', which stay behind in the old tables.
+  return withItemSource(sources, { type: ITEM_DOCUMENTS_TYPE, count: () => countLiveItemDocuments(), fetchPage: liveItemDocumentRows });
+}
+
+function legacySources(enabledModules: Set<string>, dateFormat: string | null): TypeSource[] {
   const sources: TypeSource[] = [
     {
       type: "Contracts",
@@ -395,15 +406,16 @@ export default async function DocumentsPage({
 }: {
   searchParams: Promise<{ type?: string; view?: string; page?: string }>;
 }) {
-  const { type, view, page: pageParam } = await searchParams;
+  const { type: typeParam, view, page: pageParam } = await searchParams;
   const session = await auth();
   const canWrite = sessionCanWrite(session);
   const showAll = view === "all";
   const page = Math.max(0, Number(pageParam) || 0);
 
-  const [enabledModules, { dateFormat }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
+  const [enabledModules, { dateFormat }, items] = await Promise.all([getEnabledModuleKeys(), getUserPreferences(), itemsAreCanonical()]);
+  const type = listedDocumentsType(typeParam, items);
 
-  const filedSources = buildSources(enabledModules, dateFormat);
+  const filedSources = buildSources(enabledModules, dateFormat, items);
   const activeSources = showAll ? [...filedSources, INBOX_SOURCE] : filedSources;
 
   const [filedCount, inboxCount, counts] = await Promise.all([
@@ -441,6 +453,28 @@ export default async function DocumentsPage({
 
   const importsCount = await pendingImportCount();
 
+  // #366 — which area a Document belongs to; its Document type is the
+  // explorer's select.
+  const belongsTo = (labelId: string, className?: string) => (
+    <div role="group" aria-labelledby={labelId} className={cn("flex flex-wrap items-center gap-2", className)}>
+      <span id={labelId} className="text-sm text-muted">
+        Belongs to
+      </span>
+      <Link href={showAll ? "/documents?view=all" : "/documents"} className={chipClass(!type)}>
+        All ({showAll ? totalCount : filedCount})
+      </Link>
+      {activeSources.map((s) => (
+        <Link
+          key={s.type}
+          href={`/documents?type=${encodeURIComponent(s.type)}${showAll ? "&view=all" : ""}`}
+          className={chipClass(type === s.type)}
+        >
+          {s.type} ({countsByType.get(s.type) ?? 0})
+        </Link>
+      ))}
+    </div>
+  );
+
   return (
     <PageShell width="list">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -452,7 +486,7 @@ export default async function DocumentsPage({
               : "Documents you've saved to a contract, warranty, or other record."}
           </p>
         </div>
-        {canWrite && <DocumentsUploadActions />}
+        {canWrite && <DocumentsUploadActions from={showAll ? DOCUMENTS_TABS.all.href : DOCUMENTS_TABS.filed.href} />}
       </div>
 
       <DocumentsTabs
@@ -463,31 +497,14 @@ export default async function DocumentsPage({
         importsCount={importsCount}
       />
 
-      {totalCount > 0 && (
-        // #366 — which area a Document belongs to; its Document type is the
-        // select below.
-        <div role="group" aria-labelledby="documents-belongs-to" className="flex flex-wrap items-center gap-2">
-          <span id="documents-belongs-to" className="text-sm text-muted">
-            Belongs to
-          </span>
-          <Link href={showAll ? "/documents?view=all" : "/documents"} className={chipClass(!type)}>
-            All ({showAll ? totalCount : filedCount})
-          </Link>
-          {activeSources.map((s) => (
-            <Link
-              key={s.type}
-              href={`/documents?type=${encodeURIComponent(s.type)}${showAll ? "&view=all" : ""}`}
-              className={chipClass(type === s.type)}
-            >
-              {s.type} ({countsByType.get(s.type) ?? 0})
-            </Link>
-          ))}
-        </div>
-      )}
+      {/* #944 — below `md` the chips are in the explorer's Filters sheet. */}
+      {totalCount > 0 && belongsTo("documents-belongs-to", "hidden md:flex")}
 
       <DocumentsExplorer
         docs={docs}
         emptyMessage={emptyMessage}
+        belongsTo={totalCount > 0 ? belongsTo("documents-belongs-to-sheet") : undefined}
+        belongsToActive={Boolean(type)}
       />
 
       {(page > 0 || hasMore) && (
@@ -495,7 +512,7 @@ export default async function DocumentsPage({
           {page > 0 ? (
             <Link
               href={`/documents?page=${page - 1}${type ? `&type=${encodeURIComponent(type)}` : ""}${showAll ? "&view=all" : ""}`}
-              className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+              className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
             >
               <ChevronLeft size={16} aria-hidden />
               Newer
@@ -506,7 +523,7 @@ export default async function DocumentsPage({
           {hasMore && (
             <Link
               href={`/documents?page=${page + 1}${type ? `&type=${encodeURIComponent(type)}` : ""}${showAll ? "&view=all" : ""}`}
-              className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+              className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}
             >
               Older
               <ChevronRight size={16} aria-hidden />

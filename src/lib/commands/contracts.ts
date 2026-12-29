@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { capAmount } from "@/lib/currencies";
 import { removeOwnerDocumentFiles } from "@/lib/commands/documents";
 import { clearNotificationLogs } from "@/lib/notifications/logs";
 import {
@@ -8,6 +9,7 @@ import {
   RecordNotFoundError,
   RecordValidationError,
   deleteFromTrash,
+  writeKeepingUpdatedAt,
   type PurgeOptions,
   type UpdateOptions,
 } from "@/lib/commands/shared";
@@ -17,6 +19,8 @@ import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
 import { pickTermDocument } from "@/lib/contractTerms";
+import { calendarDayOf, costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
+import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
 // Record commands for Contracts (ADR 0003). Every write to `contract` goes
 // through here: server actions (the edit form, Renew, Cancel / Reactivate,
@@ -42,7 +46,7 @@ export type ContractPatch = ClearablePatch<ContractInput> & ContractExtractionFi
 
 /** The fields a field-level extraction review can correct (#331). */
 export type ContractReviewCorrections = ClearablePatch<
-  Pick<ContractInput, "title" | "provider" | "cost" | "startDate" | "endDate">
+  Pick<ContractInput, "title" | "provider" | "cost" | "billingFrequency" | "startDate" | "endDate">
 >;
 
 type ContractClient = Pick<Prisma.TransactionClient, "contract">;
@@ -112,11 +116,14 @@ async function writeContract(id: string, actorId: string, options: UpdateOptions
     assertNotStale(existing, options.baseUpdatedAt);
     const patch = typeof write.patch === "function" ? await write.patch(tx, existing) : write.patch;
     assertDateOrder(existing, patch);
+    // An Assistant change, a review or a renewal needn't name the currency, so
+    // the saved one counts. Schemas do this for a whole record (capAmounts).
+    const amount = patch.cost == null ? {} : { cost: capAmount(patch.cost, patch.currency ?? existing.currency) };
     // In the transaction, so a move to Trash can't land between check and write (#447).
     await assertLinksLive(newLinks(patch, existing), tx);
     // A date change needs no Reminder-log reset: the log is keyed by date (ADR 0003).
     await updateUnlessStale(options.baseUpdatedAt, (guard) =>
-      tx.contract.updateMany({ where: { id, ...guard }, data: { ...patch, updatedById: actorId } }),
+      tx.contract.updateMany({ where: { id, ...guard }, data: { ...patch, ...amount, updatedById: actorId } }),
     );
     if (write.alsoInTransaction) await write.alsoInTransaction(tx);
   });
@@ -298,6 +305,88 @@ export async function renewContractCommand(
 // Files and the DB row stay intact so restoreContractCommand can bring it
 // back exactly as it was; permanentlyDeleteContractCommand (reachable only
 // from Trash) does the actual cleanup this used to do unconditionally.
+// #243 — "Still needed" answers a Contract's Cost review (ADR 0005): it
+// records the household day and who answered, and the next Cost review counts
+// from there. Like a Snooze it isn't an edit, so `updatedAt` and
+// `updatedById` stay as they are (writeKeepingUpdatedAt). Only a Contract
+// that can have a Cost review takes the answer, whatever the household's
+// setting: one that is Cancelled, doesn't auto-renew, has no cost or has a
+// notice deadline is refused.
+export async function markContractStillNeededCommand(id: string, today: CalendarDay, actorId: string): Promise<boolean> {
+  const before = await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (!costReviewApplies({ kind: "contract", ...contract })) {
+        throw new RecordValidationError("This contract has no cost review.");
+      }
+      return contract;
+    },
+    // Still needed doesn't move updatedAt, so the last review is part of the
+    // condition too: someone else's answer in between is read again.
+    ({ updatedAt, lastCostReviewAt, lastCostReviewById }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt, lastCostReviewById },
+        data: {
+          lastCostReviewAt: dayToDate(today),
+          lastCostReviewById: actorId,
+          // Answered again the same day by the same member: the review to go
+          // back to is still the one from before their first answer.
+          ...(answeredToday({ lastCostReviewAt, lastCostReviewById }, today, actorId)
+            ? {}
+            : { costReviewBeforeAt: lastCostReviewAt, costReviewBeforeById: lastCostReviewById }),
+          updatedAt,
+        },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");
+  return !answeredToday(before, today, actorId);
+}
+
+/** Whether a Contract's last Cost review is `actorId`'s own answer of today. */
+function answeredToday(
+  contract: Pick<Contract, "lastCostReviewAt" | "lastCostReviewById">,
+  today: CalendarDay,
+  actorId: string,
+): boolean {
+  return calendarDayOf(contract.lastCostReviewAt) === today && contract.lastCostReviewById === actorId;
+}
+
+/**
+ * Takes back a Still needed answer (#243): puts the Contract's last Cost
+ * review back to what it was before, as kept on the Contract when the answer
+ * was written, never from anything the browser sends. Only the member who
+ * answered can, and only on the day they did, so it can't touch an older
+ * review or someone else's answer. A reviewer who has since been removed is
+ * left out.
+ */
+export async function undoContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
+  await writeKeepingUpdatedAt(
+    async () => {
+      const contract = await findLiveContract(id);
+      if (!answeredToday(contract, today, actorId)) {
+        throw new RecordValidationError("That review can't be undone any more.");
+      }
+      const byId = contract.costReviewBeforeById;
+      const reviewer = byId ? await prisma.user.findUnique({ where: { id: byId }, select: { id: true } }) : null;
+      return { ...contract, reviewerId: reviewer?.id ?? null };
+    },
+    ({ updatedAt, costReviewBeforeAt, reviewerId }) =>
+      prisma.contract.updateMany({
+        where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
+        data: {
+          lastCostReviewAt: costReviewBeforeAt,
+          lastCostReviewById: costReviewBeforeAt ? reviewerId : null,
+          costReviewBeforeAt: null,
+          costReviewBeforeById: null,
+          updatedAt,
+        },
+      }),
+  );
+  revalidateContract(id);
+  revalidatePath("/calendar");
+}
+
 export async function deleteContractCommand(id: string) {
   await findContract(id);
   await prisma.contract.update({ where: { id }, data: { deletedAt: new Date() } });

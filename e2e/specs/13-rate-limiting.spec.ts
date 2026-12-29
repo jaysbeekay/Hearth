@@ -1,10 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type APIRequestContext } from "@playwright/test";
 
 // #155: there was no throttling anywhere, so password and TOTP guessing were
 // bounded only by how fast requests could be sent.
 //
 // Uses addresses that belong to no account, so exhausting their buckets
-// can't affect the seeded admin/member logins other specs depend on.
+// can't affect the seeded admin/member logins other specs depend on. No other
+// spec may use them either: a member added under one can't sign in for the
+// next 15 minutes (#1020). tests/unit/e2e-throttled-addresses.test.ts checks.
 //
 // The e2e server runs without TRUST_PROXY, like the plain compose file, so it
 // can't tell clients apart: sign-in is limited per account only, at 50 wrong
@@ -12,6 +14,24 @@ import { test, expect } from "@playwright/test";
 const THROTTLE_EMAIL = "throttle-probe@e2e.local";
 const WRONG_PASSWORD = "definitely-not-the-password";
 const ACCOUNT_LIMIT = 50;
+
+/** Posts wrong passwords to NextAuth's callback route until it refuses the account. */
+async function exhaustAccount(api: APIRequestContext, email: string) {
+  const callback = async () => {
+    const { csrfToken } = await (await api.get("/api/auth/csrf")).json();
+    const res = await api.post("/api/auth/callback/credentials", {
+      form: { email, password: WRONG_PASSWORD, csrfToken, callbackUrl: "/" },
+      maxRedirects: 0,
+    });
+    return res.headers()["location"] ?? "";
+  };
+
+  // Every direct guess counts toward the account limit, then the route refuses.
+  for (let attempt = 1; attempt <= ACCOUNT_LIMIT; attempt++) {
+    expect(await callback()).not.toContain("code=throttled");
+  }
+  expect(await callback()).toContain("code=throttled");
+}
 
 test("without a trusted proxy, a few wrong passwords from anyone don't lock the account", async ({ browser }) => {
   const context = await browser.newContext();
@@ -30,10 +50,14 @@ test("without a trusted proxy, a few wrong passwords from anyone don't lock the 
   await context.close();
 });
 
-test("throttling is per-account, so one attacker can't lock everyone out", async ({ browser }) => {
-  // The callback test below exhausts its own account's limit; a different
-  // account must still be able to attempt a sign-in, otherwise guessing at
-  // one account would deny service to the household.
+test("throttling is per-account, so one attacker can't lock everyone out", async ({ playwright, browser }) => {
+  // One account is locked first; a different account must still be able to
+  // attempt a sign-in, otherwise guessing at one account would deny service
+  // to the household (#744).
+  const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
+  await exhaustAccount(api, "locked-out@e2e.local");
+  await api.dispose();
+
   const context = await browser.newContext();
   const page = await context.newPage();
 
@@ -57,20 +81,7 @@ test("the credentials callback route shares the login form's throttle, and the m
 }) => {
   const email = "callback-probe@e2e.local";
   const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
-  const callback = async () => {
-    const { csrfToken } = await (await api.get("/api/auth/csrf")).json();
-    const res = await api.post("/api/auth/callback/credentials", {
-      form: { email, password: WRONG_PASSWORD, csrfToken, callbackUrl: "/" },
-      maxRedirects: 0,
-    });
-    return res.headers()["location"] ?? "";
-  };
-
-  // Every direct guess counts toward the account limit, then the route refuses.
-  for (let attempt = 1; attempt <= ACCOUNT_LIMIT; attempt++) {
-    expect(await callback()).not.toContain("code=throttled");
-  }
-  expect(await callback()).toContain("code=throttled");
+  await exhaustAccount(api, email);
 
   // The form sees the same counter and says when to try again.
   const context = await browser.newContext();

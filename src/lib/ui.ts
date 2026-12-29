@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 // Ported from #504.
 const CLASS_GROUPS: RegExp[] = [
   /^(inline-flex|flex|block|inline-block|hidden|grid)$/,
+  /^(static|relative|absolute|fixed|sticky)$/,
   /^justify-/,
   /^items-/,
   /^gap-/,
@@ -77,7 +78,7 @@ export function sectionHeadingClass(className?: string) {
  * Single-line UI text keeps Tailwind's default leading.
  */
 export function proseClass(className?: string) {
-  return mergeClasses("max-w-prose text-sm leading-6 text-foreground", className);
+  return mergeClasses("max-w-prose text-sm leading-[1.5rem] text-foreground", className);
 }
 
 // ── Card ────────────────────────────────────────────────────────────────
@@ -139,7 +140,12 @@ const PILL_TONE = new Map<PillTone, string>([
   ["plain", "text-muted"],
 ]);
 
-/** A status pill. Pills are for states; filter chips are secondary buttons. */
+/**
+ * A status pill. Pills are for states; filter chips are secondary buttons.
+ * #953 — tinted pills are for states that need action or warn. Kinds, types,
+ * places and informational states (ETF, Media, Latest, Snoozed, Current) are
+ * "plain" secondary text.
+ */
 export function pillClass(tone: PillTone = "neutral", className?: string) {
   return mergeClasses(cn(PILL_BASE, PILL_TONE.get(tone)), className);
 }
@@ -166,7 +172,7 @@ export function bannerToneClass(tone: BannerTone) {
  * lines (#558). A 16px leading icon takes mt-1 to centre on the first line.
  */
 export function bannerClass(tone: BannerTone = "neutral", className?: string) {
-  return mergeClasses(cn("rounded-lg border px-4 py-3 text-sm leading-6", BANNER_TONE.get(tone)), className);
+  return mergeClasses(cn("rounded-lg border px-4 py-3 text-sm leading-[1.5rem]", BANNER_TONE.get(tone)), className);
 }
 
 // ── Disabled ────────────────────────────────────────────────────────────
@@ -299,10 +305,12 @@ export function avatarClass(size: "md" | "lg" = "md", className?: string) {
 // ── Form controls ───────────────────────────────────────────────────────
 
 const INPUT_SHAPE =
-  "h-9 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
+  "h-9 pointer-coarse:h-11 text-scaled:h-auto text-scaled:min-h-11 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
 
 /**
- * The one input / select / textarea look: 36px tall, rounded-lg, 1px border.
+ * The one input / select / textarea look: 36px tall (44px on a touch screen,
+ * since a field can't carry a button's invisible hit area, #838), rounded-lg,
+ * 1px border.
  * The border turns danger while FormMessage marks the field invalid (#406).
  */
 export const inputClass = cn(INPUT_SHAPE, "border-border-control bg-background aria-invalid:border-danger");
@@ -341,6 +349,18 @@ export function pageShellClass(width: PageWidth, className?: string) {
   return mergeClasses(cn("w-full space-y-6", PAGE_WIDTH.get(width)), className);
 }
 
+/** A page outside the app layout (sign-in, setup, errors): centred, clear of the status bar and home indicator (#783). */
+export const centeredPageClass =
+  "flex flex-1 items-center justify-center px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))]";
+
+/**
+ * The grid of record cards on a list page (#772). Columns follow the room the
+ * grid actually has, not the window: with the Assistant panel open, a 1280px
+ * window used to fit three cards into about 600px. Cards stay at least 18rem
+ * wide (the whole row on a phone), so a 5xl page shows at most three.
+ */
+export const cardGridClass = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3";
+
 // ── Navigation ──────────────────────────────────────────────────────────
 
 // The current nav entry is marked by a bar as well as the accent colour:
@@ -365,3 +385,18 @@ export const settingsActionRowClass = "grid grid-cols-[minmax(0,1fr)_auto] items
  * close in lightness to muted text to tell it apart (WCAG 1.4.1).
  */
 export const inlineLinkClass = "text-accent underline underline-offset-2";
+
+// ── Touch ───────────────────────────────────────────────────────────────
+
+/**
+ * For a text link or toggle that stands on its own, not inside a sentence: an
+ * invisible hit area of at least 44x44px on a touch screen (#838), centred on
+ * the text, so nothing moves. It needs 12px of free room above and below, and
+ * an element that clips its overflow (`truncate`) cuts it off: use
+ * `pointer-coarse:-my-3 pointer-coarse:py-3` there.
+ */
+export const tapAreaClass =
+  "pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:inset-[min(0px,calc(50%-22px))] pointer-coarse:before:content-['']";
+
+/** The label beside a checkbox, which is pressed as part of it. */
+export const checkboxLabelClass = `text-sm ${tapAreaClass}`;

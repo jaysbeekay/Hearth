@@ -14,6 +14,7 @@ import {
 import { addDays, type DueContext, type DueEntry } from "@/lib/duePolicy";
 
 const TODAY = "2026-10-25";
+const noParts = { contracts: [], warranties: [] };
 const ctx: DueContext = { today: TODAY, defaultReminderDays: "30,14,7,1" };
 
 /** A stored calendar date `days` from the household's today. */
@@ -35,6 +36,12 @@ function contract(
     noticePeriodDays: extra.noticePeriodDays ?? null,
     status: extra.status ?? "ACTIVE",
     reminderDaysBefore: extra.reminderDaysBefore ?? null,
+    cost: null as number | null,
+    billingFrequency: null,
+    currency: "AUD",
+    startDate: null as Date | null,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    lastCostReviewAt: null as Date | null,
     snoozedUntil: null as Date | null,
     snoozedFor: null as string | null,
     _count: { documents: extra.documents ?? 0 },
@@ -83,7 +90,7 @@ describe("groupAttentionItems", () => {
 
   it("keeps undated items out of Due", () => {
     const { due } = groupAttentionItems([
-      ...buildMissingDetailsItems({ contracts: 2, warranties: 1 }),
+      ...buildMissingDetailsItems({ contracts: 2, warranties: 1 }, noParts),
       buildReminderNudgeItem(),
     ]);
     expect(due).toEqual([]);
@@ -190,8 +197,13 @@ describe("Due rows follow the Due policy (#384)", () => {
       ctx,
     );
     expect(items.map((i) => [i.entry?.field, i.entry?.state, i.action?.label])).toEqual([
-      ["regoExpiry", "overdue", "Renew registration"],
-      ["nextServiceDue", "due-soon", "Book service"],
+      ["regoExpiry", "overdue", "Update registration"],
+      ["nextServiceDue", "due-soon", "Update service date"],
+    ]);
+    // #936: each button opens Edit vehicle at the date it is about.
+    expect(items.map((i) => i.action?.href)).toEqual([
+      `/vehicles/${items[0].id.replace("-regoExpiry", "")}/edit?update=regoExpiry`,
+      `/vehicles/${items[0].id.replace("-regoExpiry", "")}/edit?update=nextServiceDue`,
     ]);
   });
 
@@ -209,7 +221,7 @@ describe("Due rows follow the Due policy (#384)", () => {
       ["lease-soon", "due"],
       ["lease-ended-ended", "housekeeping"],
     ]);
-    expect(items[1].entry?.label).toBe("Lease ended — set the new lease end");
+    expect(items[1].entry?.label).toBe("Lease ended: set the new lease end");
   });
 
   it("a Tenancy's own Reminder thresholds set its due-soon window (#388)", () => {
@@ -263,15 +275,27 @@ describe("Reminder failure rows", () => {
 });
 
 describe("housekeeping builders", () => {
+  it("names the details that are missing (#793)", () => {
+    const [contracts, warranties] = buildMissingDetailsItems(
+      { contracts: 3, warranties: 1 },
+      {
+        contracts: ["No end date", "No billing frequency", "No end date", "No end date"],
+        warranties: ["No warranty end date", "No serial number or barcode"],
+      },
+    );
+    expect(contracts.subtitle).toBe("3 with no end date, 1 with no billing frequency.");
+    expect(warranties.subtitle).toBe("No warranty end date and no serial number or barcode.");
+  });
+
   it("only adds Inbox and missing-info rows when there's something to tidy", () => {
     expect(buildInboxItem(0)).toEqual([]);
-    expect(buildMissingDetailsItems({ contracts: 0, warranties: 0, vehicles: 0 })).toEqual([]);
+    expect(buildMissingDetailsItems({ contracts: 0, warranties: 0, vehicles: 0 }, noParts)).toEqual([]);
     expect(buildInboxItem(1)[0].title).toBe("1 document waiting in your Inbox");
-    const [row] = buildMissingDetailsItems({ contracts: 3, warranties: 0 });
+    const [row] = buildMissingDetailsItems({ contracts: 3, warranties: 0 }, noParts);
     expect(row.title).toBe("3 contracts are missing key details");
     expect(row.href).toBe("/contracts?missing=details");
     expect(row.action?.href).toBe("/contracts?missing=details");
-    expect(buildMissingDetailsItems({ contracts: 0, warranties: 0, vehicles: 1 })[0].href).toBe(
+    expect(buildMissingDetailsItems({ contracts: 0, warranties: 0, vehicles: 1 }, noParts)[0].href).toBe(
       "/vehicles?missing=details",
     );
   });

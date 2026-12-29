@@ -2,9 +2,6 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Ban, RotateCcw, RotateCw, Home, Car } from "lucide-react";
-import { COVERING_CONTRACTS, coveredFieldOf, isCovering, vehicleCovers } from "@/lib/covers";
-import { coveredNotice, parseResumed, resumedNotice } from "@/lib/coverNotice";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
 import {
   deleteContract,
@@ -13,38 +10,36 @@ import {
   reviewContractExtraction,
   restoreContract,
 } from "@/lib/actions/contracts";
-import { renewalRefusal } from "@/lib/commands/contracts";
-import { getPendingExtractionReview } from "@/lib/documents/extractionReview";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { DetailStatusBanner } from "@/components/DetailStatusBanner";
-import { activeSnoozeUntil } from "@/lib/snooze";
+import { StillNeededButton } from "@/components/StillNeededButton";
 import { ExtractionReviewPanel } from "@/components/ExtractionReviewPanel";
 import { DetailField as Detail } from "@/components/DetailField";
 import { DocumentUploadForm } from "@/components/DocumentUploadForm";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { contractMissingParts } from "@/lib/recordFilters";
+import { AddBillingFrequencyCard, AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
-import { getReminderHealth } from "@/lib/notifications/health";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 import { ContractTermHistory } from "@/components/ContractTermHistory";
-import { formatTermCost, formatTermCostChange, termCostChange } from "@/lib/contractTerms";
-import { CATEGORY_LABELS, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { formatTermCost, formatTermCostChange } from "@/lib/contractTerms";
+import { cn, CATEGORY_LABELS, contractNumberLabel, RENEWAL_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
-import { getDueContext } from "@/lib/appSettings";
-import { addDays, calendarDayOf, noticeApplies } from "@/lib/duePolicy";
-import { bannerRepeatsBadge, contractDue, headlineEntry } from "@/lib/dueRecords";
+import { bannerRepeatsBadge } from "@/lib/dueRecords";
 import { getHouseholdMemberCount } from "@/lib/household";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { Card } from "@/components/ui/Card";
-import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, menuItemClass, cardClass, inlineLinkClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
 import { RememberRecentRecord } from "@/components/RememberRecentRecord";
 import { recordMetadata, detailTitle } from "@/lib/recordTitles";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
+import { contractView } from "@/lib/views/contractView";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -60,82 +55,22 @@ export default async function ContractDetailPage({
 }) {
   const { id } = await params;
   const { docFallback, resumed, covered } = await searchParams;
-  const canWrite = sessionCanWrite(await auth());
-  const [contract, { dateFormat, region }, memberCount, due] = await Promise.all([
-    prisma.contract.findUnique({
-      where: { id },
-      include: {
-        documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" } },
-        createdBy: true,
-        updatedBy: true,
-        snoozedBy: { select: { name: true } },
-        property: true,
-        vehicle: true,
-        rentalAgreement: { include: { property: true } },
-        // #353 — earlier Terms, newest first.
-        terms: {
-          orderBy: { createdAt: "desc" },
-          include: {
-            document: { select: { id: true, filename: true, mimeType: true, size: true, deletedAt: true } },
-          },
-        },
-      },
-    }),
+  const session = await auth();
+  const canWrite = sessionCanWrite(session);
+  const [view, { dateFormat, region }, memberCount] = await Promise.all([
+    contractView(id, { userId: session?.user.id, covered, resumed }),
     getUserPreferences(),
     getHouseholdMemberCount(),
-    getDueContext(),
   ]);
-  if (!contract || contract.deletedAt) notFound();
-  const trashedLinks = await getTrashedVersionLinks("CONTRACT", [contract.id]);
-
-  const pendingReview = contract.extractionPending
-    ? await getPendingExtractionReview("CONTRACT", contract.id)
-    : [];
-
-  // #384 — the badge and banner show the Due policy's entry: the notice
-  // deadline while it's ahead (#351), then the end date.
-  const dueEntries = contractDue(contract, due);
-  const snoozedUntil = activeSnoozeUntil({ kind: "contract", ...contract }, due.today);
-  const entry = headlineEntry(dueEntries);
-  // The notice deadline as a date, for the Notice period field.
-  const endDay = calendarDayOf(contract.endDate);
-  const noticeDeadline = endDay && noticeApplies(contract) ? addDays(endDay, -(contract.noticePeriodDays ?? 0)) : null;
-  const cancelled = contract.status === "CANCELLED";
+  if (!view) notFound();
+  const { contract, cancelled, entries: dueEntries, headline: entry, pendingReview, canRenew, costChange, tenancy } = view;
+  const { noticeDeadline, coveredNotice: covered_, resumedNotice: resumed_ } = view;
   const fixedTerm = contract.renewalType === "FIXED_TERM";
-  // #353 — a fixed-term Contract is meant to end, a Cancelled one is marked
-  // active first, and one with no end date has no Term to continue from, so
-  // none of them offers Renew (the same rule the command applies).
-  const canRenew = renewalRefusal(contract) === null;
   const renewHref = `/contracts/${contract.id}/renew`;
-  const costChange = termCostChange(contract, contract.terms.at(0));
   const boundUpload = addDocumentAction.bind(null, "CONTRACT", contract.id);
   const statusAction = setContractStatus.bind(null, contract.id, cancelled ? "ACTIVE" : "CANCELLED");
-  const statusLabel = cancelled ? "Mark as active" : "Mark as cancelled";
-  const statusConfirmText = cancelled
-    ? "Mark this contract as active again?"
-    : "Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents.";
-  // #456 - what this Contract does for its Vehicle: whether it Covers a date,
-  // and, once it has stopped (cancelled, or just unlinked or re-categorised),
-  // which of the Vehicle's own dates applies again.
-  const coverField = coveredFieldOf(contract.category);
-  const linkedVehicle = contract.vehicleId
-    ? await prisma.vehicle.findUnique({ where: { id: contract.vehicleId }, select: { contracts: COVERING_CONTRACTS } })
-    : null;
-  const winning = linkedVehicle ? vehicleCovers(linkedVehicle.contracts).find((c) => c.contract.id === contract.id) : null;
-  const resumedTarget =
-    cancelled && contract.vehicleId && coverField
-      ? { vehicleId: contract.vehicleId, field: coverField }
-      : parseResumed(resumed);
-  const resumed_ = resumedTarget ? await resumedNotice(resumedTarget.vehicleId, resumedTarget.field) : null;
-  // #487 review - a Contract that has just started Covering a date the Vehicle
-  // had its own value for says which date it replaced.
-  const coveredTarget = parseResumed(covered);
-  const covered_ = coveredTarget ? await coveredNotice(contract.id, coveredTarget.vehicleId, coveredTarget.field) : null;
-  const reminderHealth = await getReminderHealth({
-    ownerType: "CONTRACT",
-    ownerId: contract.id,
-    record: { kind: "contract", ...contract },
-  });
+  const statusConfirm = contractStatusConfirm(cancelled);
+  const statusLabel = statusConfirm.actionLabel;
 
   return (
     <PageShell width="detail">
@@ -190,8 +125,7 @@ export default async function ContractDetailPage({
                 )}
                 <ConfirmForm
                   action={statusAction}
-                  confirmText={statusConfirmText}
-                  actionLabel={statusLabel}
+                  {...statusConfirm}
                   className={menuItemClass()}
                 >
                   {cancelled ? <RotateCcw size={16} /> : <Ban size={16} />}
@@ -257,8 +191,7 @@ export default async function ContractDetailPage({
             fixedTerm ? undefined : (
               <ConfirmForm
                 action={statusAction}
-                confirmText={statusConfirmText}
-                actionLabel={statusLabel}
+                {...statusConfirm}
                 className={buttonClass("secondary")}
               >
                 <Ban size={16} />
@@ -266,13 +199,17 @@ export default async function ContractDetailPage({
               </ConfirmForm>
             )
           }
-          snooze={{
-            kind: "contract",
-            recordId: contract.id,
-            title: contract.title,
-            until: snoozedUntil,
-            byName: contract.snoozedBy?.name,
-          }}
+          // #243 — a Cost review's two answers (ADR 0005).
+          costReviewActions={
+            <>
+              <ConfirmForm action={statusAction} {...statusConfirm} className={buttonClass("secondary")}>
+                <Ban size={16} />
+                Mark as cancelled
+              </ConfirmForm>
+              <StillNeededButton contractId={contract.id} title={contract.title} />
+            </>
+          }
+          snooze={view.snooze ? { kind: "contract", recordId: contract.id, title: contract.title, ...view.snooze } : undefined}
           needsReview={
             contract.extractionPending && pendingReview.length === 0
               ? { onConfirm: confirmContractExtraction.bind(null, contract.id) }
@@ -287,7 +224,7 @@ export default async function ContractDetailPage({
 
       <Card>
         <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
-          <Detail label="Contract number" value={contract.contractNumber ?? "—"} copyable />
+          <Detail label={contractNumberLabel(contract.category)} value={contract.contractNumber ?? "—"} copyable />
           <Detail label="Start date" value={formatDate(contract.startDate, dateFormat)} />
           <Detail label="End date" value={formatDate(contract.endDate, dateFormat)} />
           <Detail
@@ -309,17 +246,32 @@ export default async function ContractDetailPage({
             value={formatTermCost(contract, region)}
             note={costChange != null ? formatTermCostChange(costChange) : undefined}
           />
+          {contract.lastCostReviewAt && (
+            <Detail
+              label="Cost review"
+              value={`Last reviewed ${formatDate(contract.lastCostReviewAt, dateFormat)}${
+                contract.lastCostReviewBy ? ` by ${contract.lastCostReviewBy.name}` : ""
+              }`}
+            />
+          )}
         </dl>
       </Card>
 
       <ContractTermHistory terms={contract.terms} dateFormat={dateFormat} region={region} />
 
-      {!cancelled && contract.endDate && (
+      {view.reminderCard && (
         <ReminderHealthCard
-          health={reminderHealth}
+          health={view.reminderCard.health}
           dateFormat={dateFormat}
           testTarget={{ kind: "contract", id: contract.id }}
+          noticePeriodHref={`/contracts/${contract.id}/edit#noticePeriodDays`}
         />
+      )}
+      {!cancelled && !contract.endDate && contract.renewalType !== "AUTO_RENEW" && (
+        <AddEndDateCard editHref={`/contracts/${contract.id}/edit#endDate`} canWrite={canWrite} />
+      )}
+      {contractMissingParts(contract).includes("No billing frequency") && (
+        <AddBillingFrequencyCard editHref={`/contracts/${contract.id}/edit#billingFrequency`} canWrite={canWrite} />
       )}
 
       {(contract.contactName || contract.contactPhone || contract.contactEmail) && (
@@ -365,9 +317,9 @@ export default async function ContractDetailPage({
                 <span>
                   <span className="block text-sm font-medium">{contract.vehicle.label}</span>
                   <span className="block text-xs text-muted">
-                    {winning
-                      ? `Covers its ${winning.field === "regoExpiry" ? "rego" : "insurance"} date`
-                      : isCovering(contract)
+                    {view.coversField
+                      ? `Covers its ${view.coversField === "regoExpiry" ? "registration" : "insurance"} date`
+                      : view.outrankedCover
                         ? "Vehicle · a later-ending contract sets its date"
                         : "Vehicle"}
                   </span>
@@ -378,7 +330,7 @@ export default async function ContractDetailPage({
         </Card>
       )}
 
-      {contract.category === "RENTAL" && contract.rentalAgreement && !contract.rentalAgreement.deletedAt && (
+      {tenancy && (
         <Card>
           <div className="mb-3 flex items-center gap-2">
             <Home size={16} className="text-muted" />
@@ -387,14 +339,14 @@ export default async function ContractDetailPage({
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
             <Detail
               label="Property"
-              value={contract.rentalAgreement.property.label}
+              value={tenancy.property.label}
             />
-            <Detail label="Tenant" value={contract.rentalAgreement.tenantName ?? "—"} />
+            <Detail label="Tenant" value={tenancy.tenantName ?? "—"} />
             <Detail
               label="Weekly rent"
               value={formatCurrency(
-                contract.rentalAgreement.weeklyRent,
-                contract.rentalAgreement.currency,
+                tenancy.weeklyRent,
+                tenancy.currency,
                 undefined,
                 region,
               )}
@@ -402,15 +354,15 @@ export default async function ContractDetailPage({
             <Detail
               label="Lease period"
               value={
-                contract.rentalAgreement.leaseStart || contract.rentalAgreement.leaseEnd
-                  ? `${formatDate(contract.rentalAgreement.leaseStart, dateFormat)} – ${formatDate(contract.rentalAgreement.leaseEnd, dateFormat)}`
+                tenancy.leaseStart || tenancy.leaseEnd
+                  ? `${formatDate(tenancy.leaseStart, dateFormat)} – ${formatDate(tenancy.leaseEnd, dateFormat)}`
                   : "—"
               }
             />
           </dl>
           <Link
-            href={`/home/${contract.rentalAgreement.propertyId}/rental`}
-            className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+            href={`/home/${tenancy.propertyId}/rental`}
+            className={cn("mt-3 inline-block text-sm font-medium text-accent hover:underline", tapAreaClass)}
           >
             View tenancy →
           </Link>
@@ -421,7 +373,7 @@ export default async function ContractDetailPage({
         <h2 className={sectionHeadingClass("mb-3")} data-focus-list-fallback>
           Documents
         </h2>
-        <DocumentList kind="CONTRACT" ownerId={contract.id} ownerName={contract.title} documents={contract.documents} trashedLinks={trashedLinks.get(contract.id)} />
+        <DocumentList kind="CONTRACT" ownerId={contract.id} ownerName={contract.title} documents={contract.documents} trashedLinks={view.trashedLinks} />
         {canWrite && (
           <div className="mt-4 border-t border-border pt-4">
             <DocumentUploadForm action={boundUpload} />
@@ -430,8 +382,9 @@ export default async function ContractDetailPage({
       </Card>
 
       <RecordMeta
-        createdByName={contract.createdBy.name}
-        updatedByName={contract.updatedBy?.name}
+        createdByName={view.createdByName}
+        creatorRemoved={contract.creatorRemoved}
+        updatedByName={view.updatedByName}
         createdAt={contract.createdAt}
         updatedAt={contract.updatedAt}
         memberCount={memberCount}

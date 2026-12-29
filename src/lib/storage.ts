@@ -187,6 +187,10 @@ export async function readItemDocument(itemId: string, storedName: string) {
 export async function removeItemDocumentFiles(itemId: string) {
   return itemStore.removeAll(itemId);
 }
+/** The Item Document command's store (src/lib/commands/itemDocuments.ts). */
+export function itemDocumentStore(): DocumentStore {
+  return itemStore;
+}
 export async function saveInboxDocument(file: File) {
   return inboxStore.save("", file);
 }

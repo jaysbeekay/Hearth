@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
     const doc = new PDFDocument({ margin: 40, size: "A4" });
     const stream = new ReadableStream<Uint8Array>({ start(controller) { doc.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk))); doc.on("end", () => controller.close()); doc.on("error", (error) => controller.error(error)); } });
 
-    doc.fontSize(18).text("Portfolio Trade History", { align: "center" });
+    doc.fontSize(18).text("Portfolio trade history", { align: "center" });
     doc.moveDown(0.5);
     doc.fontSize(9).fillColor("#666").text(`Generated ${new Date().toLocaleDateString("en-AU")}`, { align: "center" });
     doc.moveDown();
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
     for (const portfolio of portfolios) {
       doc.fontSize(12).fillColor("#000").text(portfolio.name);
       for (const holding of portfolio.holdings) {
-        doc.fontSize(10).fillColor("#333").text(`  ${holding.ticker}${holding.name ? ` — ${holding.name}` : ""}`);
+        doc.fontSize(10).fillColor("#333").text(`  ${holding.ticker}${holding.name ? ` (${holding.name})` : ""}`);
         for (const trade of holding.trades) {
           doc.fontSize(8).fillColor("#555")
             .text(`    ${trade.type}  ${formatDate(trade.date, dateFormat)}  ${trade.units} @ ${trade.pricePerUnit} ${trade.currency}${trade.fees ? `  fees: ${trade.fees}` : ""}`);

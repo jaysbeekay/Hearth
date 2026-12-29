@@ -1,6 +1,7 @@
 import { test, expect, request as playwrightRequest, type Browser, type Page } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, BASE_URL, DATABASE_URL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb, passwordAlreadyChosen } from "../db";
+import { ADMIN_AUTH_FILE, BASE_URL } from "../env";
 
 // #424 — signing out (or a different user signing in) must leave nothing
 // from the last session on a shared device: no cached pages, no offline
@@ -192,8 +193,7 @@ test.describe("sign-out clears offline data (#424)", () => {
   // Its own accounts: earlier specs leave the seeded admin with two-factor
   // sign-in turned on (15-security-factors), so it can't sign in by password.
   test.beforeAll(async ({ browser }) => {
-    db = createClient({ url: DATABASE_URL });
-    await db.execute("PRAGMA busy_timeout = 5000");
+    db = openTestDb();
     await db.execute({ sql: "DELETE FROM users WHERE email IN (?, ?, ?)", args: [ADMIN_424_EMAIL, RO_EMAIL, DEMOTED_EMAIL] });
 
     const context = await browser.newContext({ storageState: ADMIN_AUTH_FILE });
@@ -211,6 +211,7 @@ test.describe("sign-out clears offline data (#424)", () => {
       await page.locator("form:has(#password) button[type=submit]").click();
       await expect(page.locator("main")).toContainText(`${name} was added.`);
     }
+    await passwordAlreadyChosen(ADMIN_424_EMAIL, RO_EMAIL, DEMOTED_EMAIL);
     await context.close();
   });
 
@@ -445,11 +446,20 @@ test.describe("sign-out clears offline data (#424)", () => {
     const other = await page.context().newPage();
     await other.goto("/contracts");
     await expect(accountMenuButton(other)).toBeVisible();
+    // #927 — the sign-out can reach the other tab more than once, and a second
+    // reload aborted the first (`ERR_ABORTED` in the wait below).
+    const reloads: string[] = [];
+    other.on("request", (req) => {
+      if (req.isNavigationRequest() && req.frame() === other.mainFrame() && new URL(req.url()).pathname === "/contracts") {
+        reloads.push(req.url());
+      }
+    });
 
     await signOutButton(page).click();
     await page.waitForURL(/\/login/);
     // The other tab reloads, and with no session lands on the sign-in page.
     await other.waitForURL(/\/login/);
+    expect(reloads).toHaveLength(1);
     await page.context().close();
   });
 

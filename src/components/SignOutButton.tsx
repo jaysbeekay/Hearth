@@ -102,7 +102,7 @@ export function SignOutButton({
         showToast(
           pushKept
             ? "Couldn't reach the server to sign out. Try again when you're back online."
-            : "Couldn't reach the server to sign out. Try again when you're back online. If Reminders stop arriving here, turn them on again in Settings.",
+            : "Couldn't reach the server to sign out. Try again when you're back online. If reminders stop arriving here, turn them on again in Settings.",
           "error",
         );
         return;

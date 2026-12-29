@@ -66,8 +66,8 @@ test.describe("as an admin", () => {
   test("delivery health comes first on Reminders, and the schedule is a plain-language picker", async ({ page }) => {
     await page.goto("/settings/reminders");
     const headings = page.locator("main h2");
-    await expect(headings.first()).toHaveText("Reminder delivery health");
-    await expect(page.getByRole("heading", { name: "Reminder delivery health" })).toBeInViewport();
+    await expect(headings.first()).toHaveText("Reminders");
+    await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeInViewport();
 
     const form = page.locator("form").filter({ has: page.locator("#reminderCronKind") });
     const hidden = form.locator('input[name="reminderCron"]');

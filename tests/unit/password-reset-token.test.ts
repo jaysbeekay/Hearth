@@ -12,7 +12,11 @@ import { auth, signIn, signOut } from "@/lib/auth";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
-vi.mock("@/lib/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+// changePassword and logout read the session with authIncludingPasswordChangeDue (#939).
+vi.mock("@/lib/auth", () => {
+  const auth = vi.fn();
+  return { auth, authIncludingPasswordChangeDue: auth, signIn: vi.fn(), signOut: vi.fn() };
+});
 vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {}, CredentialsSignin: class CredentialsSignin extends Error {} }));
 
 const db = setupTestDb();
@@ -109,6 +113,22 @@ describe("password reset links", () => {
 
     expect(await resetPassword(token, null, password())).toEqual({ success: "Password updated. You can now sign in." });
     expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("refuse the member's own email address or a common password, and stay usable (#944)", async () => {
+    const { email, passwordHash } = await user();
+    const reset = await link("reset-own-email", "RESET");
+    const invite = await link("invite-own-email", "INVITE");
+    const ownEmail = { error: "Your password can't be your email address." };
+
+    expect(await resetPassword(reset, null, password(email.toUpperCase()))).toEqual(ownEmail);
+    expect(await acceptInvitation(invite, null, password(` ${email} `))).toEqual(ownEmail);
+    expect((await resetPassword(reset, null, password("Password123")))?.error).toMatch(/too common/);
+    expect((await user()).passwordHash).toBe(passwordHash);
+    expect(signIn).not.toHaveBeenCalled();
+
+    // A refusal doesn't spend the link.
+    expect((await acceptInvitation(invite, null, password()))?.success).toBeTruthy();
   });
 
   it("can't be used as an invitation, and an invitation can't be used twice", async () => {

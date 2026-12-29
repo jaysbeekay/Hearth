@@ -49,11 +49,8 @@ export default async function NewContractPage({
       <BackLink href="/contracts" label="Contracts" />
       <div>
         <h1 className="text-2xl font-medium">Add a contract</h1>
-        <p className="text-sm text-muted">
-          Capture the key details so you never miss a renewal or cancellation deadline.
-        </p>
         <p className="mt-1 text-xs text-muted">
-          Contracts have a term or a recurring cost — insurance, a phone plan, a lease, a loan.
+          Contracts have a term or a recurring cost, such as insurance, a phone plan, a lease or a loan.
           For something you bought that&apos;s under warranty, try{" "}
           <Link href="/products/new" className={inlineLinkClass}>
             add a warranty

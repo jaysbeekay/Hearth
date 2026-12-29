@@ -1,11 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { JOB_PRIORITY } from "@/lib/jobs/priority";
-import { enqueueJobUnlessPending, queueScheduledJob, type JobType } from "@/lib/jobs/runner";
+import { enqueueJobUnlessPending, lastQueuedRun, queueScheduledJob, type JobType } from "@/lib/jobs/runner";
+import { expiredDeletedEmails } from "@/lib/securityLogRetention";
 import { RECENT_SKIPPED_KEY } from "@/lib/emailIngestion/parser";
 
 /** A price refresh is owed once the last one was queued this long ago. */
 const PRICE_REFRESH_EVERY_MS = 15 * 60_000;
+
+/** A Security log scrub isn't queued again this soon, so a failing one isn't queued every minute. */
+const SCRUB_RETRY_AFTER_MS = 60 * 60_000;
 
 /**
  * #481 — one place that decides which scheduled jobs are owed right now and
@@ -31,6 +35,18 @@ export async function queueOwedScheduledJobs(now: Date = new Date()): Promise<Jo
     );
   } catch (error) {
     console.error("[jobs] couldn't queue the document text backfill:", error);
+  }
+
+  try {
+    // #836 — owed whenever a deleted member's address has passed its 90
+    // days, however long ago, so time the server was down is caught up.
+    const last = await lastQueuedRun("SECURITY_LOG_SCRUB", now);
+    const recent = last !== null && now.getTime() - last.at.getTime() < SCRUB_RETRY_AFTER_MS;
+    if (!recent && (await expiredDeletedEmails(prisma, now)).length > 0) {
+      note("SECURITY_LOG_SCRUB", await enqueueJobUnlessPending("SECURITY_LOG_SCRUB"));
+    }
+  } catch (error) {
+    console.error("[jobs] couldn't queue the Security log scrub:", error);
   }
 
   try {

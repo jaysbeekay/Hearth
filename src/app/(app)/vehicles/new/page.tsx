@@ -21,9 +21,6 @@ export default async function NewVehiclePage() {
       <BackLink href="/vehicles" label="Vehicles" />
       <div>
         <h1 className="text-2xl font-medium">Add a vehicle</h1>
-        <p className="text-sm text-muted">
-          Track registration, insurance, and service history for this vehicle.
-        </p>
       </div>
       <Card>
         <VehicleForm cancelHref="/vehicles" action={createVehicle} defaultReminderDays={defaultDays} />

@@ -54,6 +54,9 @@ test("reversed date range is rejected with a cross-field error", async ({ page }
 
   // Failing again with the same error still brings it into view (#514 review).
   const alert = page.getByRole("alert").filter({ hasText: "can't be before" });
+  // The first failure scrolls and focuses the field a frame after the message
+  // shows. Wait for that, or on a slow machine it undoes the scroll below (#861).
+  await expect(endDate).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.setViewportSize({ width: 1280, height: 400 });
   await expect(alert).not.toBeInViewport();

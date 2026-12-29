@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { capAmount } from "@/lib/currencies";
 import { removeOwnerDocumentFiles } from "@/lib/commands/documents";
 import { clearNotificationLogs } from "@/lib/notifications/logs";
 import {
@@ -16,6 +17,7 @@ import type { ClearablePatch } from "@/lib/validation/fullFormUpdate";
 import type { ProductInput } from "@/lib/validation/product";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Prisma, Product } from "@/generated/prisma/client";
+import { assertLegacyRecordsLive } from "@/lib/items/canonical";
 import { retireStagedProduct, syncLegacyProduct } from "@/lib/items/syncLegacyItem";
 
 // Record commands for Products (Items), as for Contracts in
@@ -33,7 +35,10 @@ export type ProductPatch = ClearablePatch<ProductInput> & ProductExtractionField
 
 /** The fields a field-level extraction review can correct (#331). */
 export type ProductReviewCorrections = ClearablePatch<
-  Pick<ProductInput, "description" | "manufacturer" | "price" | "purchaseDate" | "warrantyEndDate">
+  Pick<
+    ProductInput,
+    "description" | "manufacturer" | "price" | "purchaseDate" | "warrantyEndDate" | "model" | "serialNumber" | "vendor"
+  >
 >;
 
 type ProductClient = Pick<Prisma.TransactionClient, "product">;
@@ -83,6 +88,7 @@ interface ProductWrite {
 // must use `tx`, never the global `prisma` (see writeContract: a query on
 // `prisma` deadlocks against the open transaction).
 async function writeProduct(id: string, actorId: string, options: UpdateOptions, write: ProductWrite) {
+  await assertLegacyRecordsLive();
   await prisma.$transaction(async (tx) => {
     const existing = await findLiveProduct(id, tx);
     const patch = typeof write.patch === "function" ? await write.patch(tx, existing) : write.patch;
@@ -90,11 +96,14 @@ async function writeProduct(id: string, actorId: string, options: UpdateOptions,
     // than as a link it no longer means to set.
     assertNotStale(existing, options.baseUpdatedAt);
     assertDateOrder(existing, patch);
+    // An Assistant change, a review or a renewal needn't name the currency, so
+    // the saved one counts. Schemas do this for a whole record (capAmounts).
+    const amount = patch.price == null ? {} : { price: capAmount(patch.price, patch.currency ?? existing.currency) };
     // In the transaction, so a move to Trash can't land between check and write (#447).
     await assertLinksLive(newLinks(patch, existing), tx);
     // A date change needs no Reminder-log reset: the log is keyed by date (ADR 0003).
     await updateUnlessStale(options.baseUpdatedAt, (guard) =>
-      tx.product.updateMany({ where: { id, ...guard }, data: { ...patch, updatedById: actorId } }),
+      tx.product.updateMany({ where: { id, ...guard }, data: { ...patch, ...amount, updatedById: actorId } }),
     );
     if (write.alsoInTransaction) await write.alsoInTransaction(tx);
     await syncLegacyProduct(tx, id);
@@ -110,6 +119,7 @@ export async function createProductCommand(
   // proposal here, #529); throwing rolls the new record back.
   alsoInTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<unknown>,
 ) {
+  await assertLegacyRecordsLive();
   const product = await prisma.$transaction(async (tx) => {
     await assertLinksLive(input, tx);
     const created = await tx.product.create({ data: { ...input, ...extra, createdById: actorId } });
@@ -171,6 +181,7 @@ export async function confirmProductExtractionCommand(
 
 // #287 — soft-delete: see the equivalent comment on deleteContractCommand.
 export async function deleteProductCommand(id: string) {
+  await assertLegacyRecordsLive();
   await findProduct(id);
   await prisma.$transaction(async (tx) => {
     await tx.product.update({ where: { id }, data: { deletedAt: new Date() } });
@@ -182,6 +193,7 @@ export async function deleteProductCommand(id: string) {
 }
 
 export async function restoreProductCommand(id: string) {
+  await assertLegacyRecordsLive();
   await findProduct(id);
   await prisma.$transaction(async (tx) => {
     await tx.product.update({ where: { id }, data: { deletedAt: null } });
@@ -200,6 +212,7 @@ export async function permanentlyDeleteProductCommand(id: string) {
 // Trash retention (src/lib/trash.ts) can call it from a page render. Only a
 // Product in Trash is deleted (deleteFromTrash, #534).
 export async function purgeProduct(id: string, options: PurgeOptions = {}) {
+  await assertLegacyRecordsLive();
   await findProduct(id);
   const staged = await prisma.item.findUnique({ where: { legacyProductId: id }, select: { id: true } });
   const linked = await prisma.inventoryItem.findMany({ where: { warrantyProductId: id }, select: { id: true } });

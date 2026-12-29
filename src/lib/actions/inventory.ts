@@ -159,6 +159,7 @@ export async function deleteInventoryItem(itemId: string): Promise<ActionState> 
     await deleteInventoryItemCommand(itemId);
   } catch (error) {
     if (error instanceof RecordNotFoundError) return { error: "Item not found." };
+    if (error instanceof RecordValidationError) return { error: error.message };
     throw error;
   }
   redirect("/inventory");
@@ -170,6 +171,7 @@ export async function restoreInventoryItem(itemId: string): Promise<ActionState>
     await restoreInventoryItemCommand(itemId);
   } catch (error) {
     if (error instanceof RecordNotFoundError) return { error: "Item not found." };
+    if (error instanceof RecordValidationError) return { error: error.message };
     throw error;
   }
   return { success: "Restored." };

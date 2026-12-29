@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatCurrency, formatNumber, mixedCurrencyOptions } from "@/lib/utils";
 import { ASSET_CLASS_LABELS } from "@/lib/validation/wealth";
 import type { HoldingValue } from "@/lib/wealth";
 import { Pill } from "@/components/ui/Pill";
@@ -10,9 +10,10 @@ interface Props {
   holding: HoldingValue;
   portfolioId: string;
   region?: string;
+  householdCurrency: string;
 }
 
-export function HoldingCard({ holding, portfolioId, region }: Props) {
+export function HoldingCard({ holding, portfolioId, region, householdCurrency }: Props) {
   const isPositive = (holding.gainLoss ?? 0) >= 0;
   const { gainLoss } = holding;
   const hasGainLoss = gainLoss != null;
@@ -32,7 +33,7 @@ export function HoldingCard({ holding, portfolioId, region }: Props) {
             <p className="text-xs text-muted truncate">{holding.name}</p>
           )}
         </div>
-        <Pill>
+        <Pill tone="plain">
           {ASSET_CLASS_LABELS[holding.assetClass] ?? holding.assetClass}
         </Pill>
       </div>
@@ -49,7 +50,7 @@ export function HoldingCard({ holding, portfolioId, region }: Props) {
           <dt className="text-xs text-muted">Current price</dt>
           <dd className="flex flex-wrap items-center gap-1 text-sm font-medium wrap-anywhere">
             {holding.currentPrice != null
-              ? formatCurrency(holding.currentPrice, holding.currency, undefined, region, { showCode: true })
+              ? formatCurrency(holding.currentPrice, holding.currency, undefined, region, mixedCurrencyOptions(holding.currency, householdCurrency))
               : <span className="text-muted">No price</span>}
             {holding.changePct != null && (
               <span className={`text-xs ${holding.changePct >= 0 ? "text-success" : "text-danger"}`}>
@@ -61,11 +62,11 @@ export function HoldingCard({ holding, portfolioId, region }: Props) {
         <div className="min-w-0">
           <dt className="text-xs text-muted">Market value</dt>
           <dd className="text-sm font-medium wrap-anywhere">
-            {holding.currentValue != null ? formatCurrency(holding.currentValue, holding.currency, undefined, region, { showCode: true }) : "—"}
+            {holding.currentValue != null ? formatCurrency(holding.currentValue, holding.currency, undefined, region, mixedCurrencyOptions(holding.currency, householdCurrency)) : "—"}
           </dd>
           {showPortfolioValue && holding.portfolioValue != null && (
             <dd className="text-xs text-muted">
-              {formatCurrency(holding.portfolioValue, holding.costCurrency, undefined, region, { showCode: true })}
+              {formatCurrency(holding.portfolioValue, holding.costCurrency, undefined, region, mixedCurrencyOptions(holding.costCurrency, householdCurrency))}
             </dd>
           )}
         </div>
@@ -76,7 +77,7 @@ export function HoldingCard({ holding, portfolioId, region }: Props) {
               <>
                 {isPositive ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
                 {isPositive ? "+" : ""}
-                {formatCurrency(gainLoss, holding.costCurrency, undefined, region, { showCode: true })}
+                {formatCurrency(gainLoss, holding.costCurrency, undefined, region, mixedCurrencyOptions(holding.costCurrency, householdCurrency))}
                 {holding.gainLossPct != null && (
                   <span className="ml-1 text-xs">
                     ({isPositive ? "+" : ""}{holding.gainLossPct.toFixed(1)}%)

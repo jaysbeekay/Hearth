@@ -11,9 +11,8 @@ import { Field } from "@/components/FormField";
 import { SelectWrapper, inputClass, selectClass } from "@/components/SelectWrapper";
 import { TestConnectionButton } from "@/components/TestConnectionButton";
 import { BACKUP_DESTINATION_LABELS, type BackupDestinationChoice } from "@/lib/backupDestination";
-import { bannerClass, settingsActionRowClass } from "@/lib/ui";
-import { currencyLabel } from "@/components/CurrencySelect";
-import { POPULAR_CURRENCIES } from "@/lib/currencyCodes";
+import { bannerClass, settingsActionRowClass, checkboxLabelClass } from "@/lib/ui";
+import { CurrencyOptions } from "@/components/CurrencySelect";
 import { smtpFromWarning } from "@/lib/smtpFrom";
 
 const checkboxClass = "size-4 rounded border-border accent-accent";
@@ -57,10 +56,9 @@ export function SmtpForm({
       {fromWarning && <p className={bannerClass("warning")}>{fromWarning}</p>}
       {!appUrlConfigured && (
         <p className={bannerClass("warning")}>
-          APP_URL isn&apos;t set — password-reset and invitation links in emails will point to
-          http://localhost:3000 and won&apos;t work for recipients. Set APP_URL to this
-          app&apos;s real address (see .env.example). Passkeys also stay off until it&apos;s
-          set.
+          APP_URL isn&apos;t set, so password-reset emails and invitations are off, and
+          reminders leave out their links. Set APP_URL to this app&apos;s real address (see
+          .env.example). Passkeys also stay off until it&apos;s set.
         </p>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -82,14 +80,14 @@ export function SmtpForm({
         <Field label="" htmlFor="smtpSecure" hint="Enable for port 465 (implicit TLS)">
           <div className="flex items-center gap-2 pt-1">
             <input id="smtpSecure" name="smtpSecure" type="checkbox" defaultChecked={current.secure} className={checkboxClass} />
-            <label htmlFor="smtpSecure" className="text-sm">Use TLS</label>
+            <label htmlFor="smtpSecure" className={checkboxLabelClass}>Use TLS</label>
           </div>
         </Field>
       </div>
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.host && current.user && (
         <p className="text-xs text-muted">
-          Testing sends against the saved settings — save your changes first if you just edited them.
+          Testing sends against the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -152,14 +150,14 @@ export function EmailIngestForm({
         <Field label="" htmlFor="emailIngestSecure" hint="Enable for implicit TLS (typically port 993)">
           <div className="flex items-center gap-2 pt-1">
             <input id="emailIngestSecure" name="emailIngestSecure" type="checkbox" defaultChecked={current.secure} className={checkboxClass} />
-            <label htmlFor="emailIngestSecure" className="text-sm">Use TLS</label>
+            <label htmlFor="emailIngestSecure" className={checkboxLabelClass}>Use TLS</label>
           </div>
         </Field>
       </div>
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.host && current.user && (
         <p className="text-xs text-muted">
-          Testing connects against the saved settings — save your changes first if you just edited
+          Testing connects against the saved settings, so save your changes first if you just edited
           them.
         </p>
       )}
@@ -194,14 +192,14 @@ export function NtfyForm({
         <Field label="Topic" htmlFor="ntfyTopic">
           <input id="ntfyTopic" name="ntfyTopic" defaultValue={current.topic} placeholder="my-secret-topic" className={inputClass} />
         </Field>
-        <Field label="Access token" htmlFor="ntfyToken" hint="Optional — required for private topics">
+        <Field label="Access token" htmlFor="ntfyToken" hint="Optional. Needed for private topics.">
           <SensitiveField id="ntfyToken" name="ntfyToken" isSet={current.tokenIsSet} />
         </Field>
       </div>
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.url && current.topic && (
         <p className="text-xs text-muted">
-          Testing sends against the saved settings — save your changes first if you just edited them.
+          Testing sends against the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -239,7 +237,7 @@ export function OllamaForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {current.baseUrl && (
         <p className="text-xs text-muted">
-          Testing connects using the saved settings — save your changes first if you just edited them.
+          Testing connects using the saved settings, so save your changes first if you just edited them.
         </p>
       )}
       <div className={settingsActionRowClass}>
@@ -270,10 +268,10 @@ export function BarcodeForm({
         <Field label="" htmlFor="barcodeEnabled">
           <div className="flex items-center gap-2 pt-1">
             <input id="barcodeEnabled" name="barcodeEnabled" type="checkbox" defaultChecked={current.enabled} className={checkboxClass} />
-            <label htmlFor="barcodeEnabled" className="text-sm">Enable barcode lookup</label>
+            <label htmlFor="barcodeEnabled" className={checkboxLabelClass}>Enable barcode lookup</label>
           </div>
         </Field>
-        <Field label="UPCitemdb API key" htmlFor="barcodeApiKey" hint="Optional — uses rate-limited free tier if unset">
+        <Field label="UPCitemdb API key" htmlFor="barcodeApiKey" hint="Optional. Without it, the rate-limited free tier is used.">
           <SensitiveField id="barcodeApiKey" name="barcodeApiKey" isSet={current.apiKeyIsSet} />
         </Field>
       </div>
@@ -371,7 +369,7 @@ export function BackupDestinationForm({
           <Field label="" htmlFor="s3ForcePathStyle">
             <div className="flex items-center gap-2 pt-1">
               <input id="s3ForcePathStyle" name="s3ForcePathStyle" type="checkbox" defaultChecked={current.s3.forcePathStyle} className={checkboxClass} />
-              <label htmlFor="s3ForcePathStyle" className="text-sm">Force path-style URLs</label>
+              <label htmlFor="s3ForcePathStyle" className={checkboxLabelClass}>Force path-style URLs</label>
             </div>
           </Field>
         </div>
@@ -450,6 +448,45 @@ export function ReminderScheduleForm({
       <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       <div className="flex justify-end empty:hidden">
         <GroupedSubmit state={state}>Save reminder schedule</GroupedSubmit>
+      </div>
+    </form>
+  );
+}
+
+/** The intervals offered for Cost reviews; a saved one outside the list is offered too. */
+const COST_REVIEW_MONTH_CHOICES = [3, 6, 12, 24];
+
+export function CostReviewForm({
+  action,
+  current,
+}: {
+  action: (s: ActionState, f: FormData) => Promise<ActionState>;
+  /** Months between Cost reviews, or null while they are off. */
+  current: number | null;
+}) {
+  const [state, formAction] = useActionState<ActionState, FormData>(withConnectionErrors(action), null);
+  const choices = [...new Set([...COST_REVIEW_MONTH_CHOICES, ...(current == null ? [] : [current])])].sort((a, b) => a - b);
+  return (
+    <form action={formAction} data-save-group className="space-y-4">
+      <Field
+        label="Review recurring costs every"
+        htmlFor="costReviewMonths"
+        hint="Applies to contracts that renew automatically, have a cost and have no notice deadline. Each one comes up in Needs attention, with reminders, until someone marks it still needed or cancels it."
+      >
+        <SelectWrapper>
+          <select id="costReviewMonths" name="costReviewMonths" defaultValue={current == null ? "off" : String(current)} className={selectClass}>
+            <option value="off">Off</option>
+            {choices.map((months) => (
+              <option key={months} value={months}>
+                {months === 1 ? "1 month" : `${months} months`}
+              </option>
+            ))}
+          </select>
+        </SelectWrapper>
+      </Field>
+      <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
+      <div className="flex justify-end empty:hidden">
+        <GroupedSubmit state={state}>Save cost reviews</GroupedSubmit>
       </div>
     </form>
   );
@@ -544,22 +581,13 @@ export function HouseholdCurrencyForm({
   fallback: string;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(withConnectionErrors(action), null);
-  // A code saved some other way still shows as selected.
-  const codes: readonly string[] =
-    current && !(POPULAR_CURRENCIES as readonly string[]).includes(current)
-      ? [current, ...POPULAR_CURRENCIES]
-      : POPULAR_CURRENCIES;
   return (
     <form action={formAction} data-save-group className="space-y-4">
       <Field label="Currency" htmlFor="householdCurrency">
         <SelectWrapper>
           <select id="householdCurrency" name="householdCurrency" defaultValue={current} className={selectClass}>
             <option value="">First admin&apos;s currency ({fallback})</option>
-            {codes.map((code) => (
-              <option key={code} value={code}>
-                {currencyLabel(code)}
-              </option>
-            ))}
+            <CurrencyOptions current={current} />
           </select>
         </SelectWrapper>
       </Field>
@@ -586,7 +614,7 @@ export function AviationStackForm({
       <Field
         label="API key"
         htmlFor="aviationstackApiKey"
-        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month — recommended for use behind a reverse proxy."
+        hint="Free plan uses HTTP endpoints only (100 req/month). Basic plan ($9.99/mo) enables HTTPS and 1 000 req/month. Use it if Hearth is behind a reverse proxy."
       >
         <SensitiveField id="aviationstackApiKey" name="aviationstackApiKey" isSet={isKeySet} />
       </Field>

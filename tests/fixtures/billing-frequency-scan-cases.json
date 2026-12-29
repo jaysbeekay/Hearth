@@ -1,0 +1,16 @@
+{
+  "$comment": "Shared cases for the billing frequency a contract scan pre-selects (#937). Run by tests/unit/billing-frequency-scan.test.ts against findBillingFrequency in src/lib/documents/fieldExtraction.ts and scanBillingFrequency in ios-shell/www/app.js. null means none is pre-selected.",
+  "cases": [
+    { "text": "Monthly premium: R 1,245.50\nRenewal date: 1 March 2027", "expected": "MONTHLY" },
+    { "text": "Annual premium: R 14,946.00", "expected": "ANNUALLY" },
+    { "text": "Premium: R 14,946.00 per annum", "expected": "ANNUALLY" },
+    { "text": "Billed quarterly\nTotal: $120.00", "expected": "QUARTERLY" },
+    { "text": "Weekly rent: $650", "expected": "WEEKLY" },
+    { "text": "One-off fee\nTotal: $99", "expected": "ONE_OFF" },
+    { "text": "Premium: R 1,245.50", "expected": null },
+    { "text": "Annual premium: R 14,946.00\nPayable monthly by debit order", "expected": "ANNUALLY" },
+    { "text": "Monthly premium: R 1,245.50\nYour premium may change at the annual review", "expected": "MONTHLY" },
+    { "text": "Payable monthly or annually\nPremium: R 1,245.50", "expected": null },
+    { "text": "Monthly premium: R 100 or annual premium: R 1,100", "expected": null }
+  ]
+}

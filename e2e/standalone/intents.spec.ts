@@ -116,7 +116,7 @@ async function bootShell(
             open: async () => ({}),
             execute: async () => ({ changes: { changes: 0 } }),
             run: async () => ({ changes: { changes: 1 } }),
-            query: async () => ({ values: [] }),
+            query: async ({ statement }: { statement: string }) => ({ values: /FROM local_profile/.test(statement) ? [{ id: "local", default_currency: "AUD" }] : [] }),
             isSecretStored: async () => ({ result: true }),
             setEncryptionSecret: async () => ({}),
             isDatabase: async () => ({ result: true }),

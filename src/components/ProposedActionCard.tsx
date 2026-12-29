@@ -7,7 +7,7 @@ import {
   updateContractFromAssistant,
 } from "@/lib/actions/contracts";
 import { createProductFromAssistant, updateProductFromAssistant } from "@/lib/actions/products";
-import { formatDate, type DateFormat } from "@/lib/utils";
+import { contractNumberLabel, formatDate, type DateFormat } from "@/lib/utils";
 import { useDateFormat } from "@/components/DateFormatProvider";
 import { bannerClass, buttonClass, cardClass } from "@/lib/ui";
 import { FREE_TEXT_FIELDS } from "@/lib/chat/proposalReview";
@@ -20,6 +20,8 @@ export interface ProposedAction {
   // An update's record name, looked up when the proposal was made: an
   // update's data holds only the changing fields, so may have no title.
   label?: string;
+  // An updated Contract's saved category, which decides what its number is called.
+  recordCategory?: string;
   // A create's full record, or an update's changing fields only (#420).
   data: Record<string, unknown>;
   // How to show a field whose raw value is an id: a linked Property or
@@ -31,12 +33,11 @@ export interface ProposedAction {
   warnings?: Record<string, string[]>;
 }
 
-const FIELD_LABELS: Record<string, string> = {
+const FIELD_LABELS = new Map(Object.entries({
   title: "Title",
   description: "Description",
   category: "Category",
   provider: "Provider",
-  contractNumber: "Contract number",
   startDate: "Start date",
   endDate: "End date",
   renewalType: "Renewal type",
@@ -61,7 +62,7 @@ const FIELD_LABELS: Record<string, string> = {
   price: "Price",
   propertyId: "Property",
   vehicleId: "Vehicle",
-};
+}));
 
 // The SSE turns Dates into ISO strings; show these as calendar dates.
 const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
@@ -133,7 +134,7 @@ export function ProposedActionCard({
 
   function handleCancel() {
     setResolved(true);
-    onResolved({ success: false, message: "Cancelled — nothing was saved." });
+    onResolved({ success: false, message: "Cancelled. Nothing was saved." });
   }
 
   if (resolved) return null;
@@ -144,6 +145,9 @@ export function ProposedActionCard({
   const titleValue = action.operation === "update" && action.label
     ? action.label
     : ((action.data.title ?? action.data.description) as string | undefined);
+  const category = typeof action.data.category === "string" ? action.data.category : action.recordCategory;
+  const fieldLabel = (key: string) =>
+    key === "contractNumber" ? contractNumberLabel(category) : (FIELD_LABELS.get(key) ?? key);
   const noDisplayValues = new Map<string, string>();
   const warnings = action.warnings ?? {};
   const flaggedCount = entries.filter(([key]) => (warnings[key]?.length ?? 0) > 0).length;
@@ -156,7 +160,7 @@ export function ProposedActionCard({
         {titleValue ? `: ${titleValue}` : ""}
       </p>
       {flaggedCount > 0 && (
-        <p role="status" className={bannerClass("warning", "mb-2 flex items-start gap-1.5 px-3 py-2 text-xs leading-5")}>
+        <p role="status" className={bannerClass("warning", "mb-2 flex items-start gap-1.5 px-3 py-2 text-xs leading-[1.25rem]")}>
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
           {flaggedCount === 1 ? "1 field needs" : `${flaggedCount} fields need`} a closer look before you
           confirm.
@@ -174,7 +178,7 @@ export function ProposedActionCard({
           const current = action.currentValues?.[key];
           return (
             <div key={key} className={freeText ? "flex min-w-0 flex-wrap gap-x-1 sm:col-span-2" : "flex min-w-0 flex-wrap gap-x-1"}>
-              <dt className="shrink-0 font-medium">{FIELD_LABELS[key] ?? key}:</dt>
+              <dt className="shrink-0 font-medium">{fieldLabel(key)}:</dt>
               <dd
                 className={
                   freeText

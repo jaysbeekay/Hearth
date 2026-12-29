@@ -1,5 +1,6 @@
 import fs from "fs";
 import { test, expect, type Page } from "@playwright/test";
+import { openDocumentMenu } from "../documentMenu";
 import { ADMIN_AUTH_FILE, FIXTURES_FILE, type Fixtures } from "../env";
 
 // #396 — every Document kind goes to Trash with Undo, through one Document
@@ -36,7 +37,7 @@ async function uploadToSegment(page: Page, filename: string): Promise<string> {
 }
 
 async function deleteFromList(page: Page, filename: string) {
-  await page.getByRole("button", { name: `Delete ${filename}`, exact: true }).click();
+  await (await openDocumentMenu(page, filename)).getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(`Delete ${filename}?`);
   await expect(dialog).toContainText("Household settings → Recently deleted");

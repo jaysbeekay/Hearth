@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
+// #953 — Fraunces for the wordmark and page titles, bundled with the app
+// (no Google Fonts request), so it works offline and under the CSP.
+import "@fontsource-variable/fraunces";
 import "./globals.css";
+import { PhoneTextSize } from "@/components/PhoneTextSize";
 import { bannerClass } from "@/lib/ui";
 
 export const metadata: Metadata = {
@@ -20,6 +24,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // iOS only reports the safe-area insets the layout pads for with this (#783).
+  viewportFit: "cover",
   // Browser/OS chrome matches the page background in each theme (#408).
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f6f6f4" },
@@ -42,6 +48,7 @@ export default function RootLayout({
             Hearth needs JavaScript. Turn it on to save changes; buttons stay disabled until you do.
           </p>
         </noscript>
+        <PhoneTextSize />
         {children}
       </body>
     </html>

@@ -1,7 +1,9 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { Sidebar } from "@/components/Sidebar";
+import { BackLinkProvider } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
 import { BottomNav } from "@/components/BottomNav";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -18,6 +20,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { getInboxCount } from "@/lib/documents/stats";
 import { DateFormatProvider } from "@/components/DateFormatProvider";
 import { CanWriteProvider } from "@/components/CanWriteProvider";
+import { MemberIdProvider } from "@/components/OnForThisPhone";
 import { canWrite } from "@/lib/readOnly";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -30,12 +33,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // only pass the enabled module keys down and let Sidebar/BottomNav build
   // their own nav item list (with icons) on the client.
   // The Inbox badge count refreshes with this layout (after a server action, router.refresh() or a full load), not live.
-  const [enabledModulesSet, assistant, { dateFormat, displayTimeZone }, inboxCount, cookieStore] = await Promise.all([
+  const [enabledModulesSet, assistant, { dateFormat, displayTimeZone }, inboxCount, cookieStore, itemsCanonical] = await Promise.all([
     getEnabledModuleKeys(),
     getAssistantAvailability(),
     getUserPreferences(),
     getInboxCount(),
     cookies(),
+    itemsAreCanonical(),
   ]);
   const enabledModules = [...enabledModulesSet];
   // The Assistant nav item shows only when the household switched it on and
@@ -45,6 +49,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <DateFormatProvider dateFormat={dateFormat} timeZone={displayTimeZone}>
     <CanWriteProvider canWrite={canWrite(session)}>
+    <BackLinkProvider>
+    <MemberIdProvider userId={session.user.id}>
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only-focusable">
         Skip to content
@@ -54,10 +60,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         userEmail={session.user.email ?? ""}
         enabledModules={enabledModules}
         chatConfigured={chatConfigured}
+        itemsCanonical={itemsCanonical}
         inboxCount={inboxCount}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
+        {/* One sticky block on phones, so the banner sits below the header. */}
+        <div className="sticky top-0 z-20 md:contents">
+          <TopBar />
+          <OfflineBanner />
+        </div>
         <OfflineSessionGuard
           userId={session.user.id}
           canWrite={canWrite(session)}
@@ -65,8 +76,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         />
         <DeviceReminderSync userId={session.user.id} />
         <OfflineSyncManager />
-        <OfflineBanner />
-        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-8 md:pb-8">
+        <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8 md:pt-[calc(2rem+env(safe-area-inset-top))]">
           {children}
         </main>
       </div>
@@ -81,6 +91,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <BottomNav
         enabledModules={enabledModules}
         chatConfigured={chatConfigured}
+        itemsCanonical={itemsCanonical}
         inboxCount={inboxCount}
         userName={session.user.name ?? ""}
         userEmail={session.user.email ?? ""}
@@ -88,6 +99,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <GlobalSearch />
       <ToastContainer />
     </div>
+    </MemberIdProvider>
+    </BackLinkProvider>
     </CanWriteProvider>
     </DateFormatProvider>
   );

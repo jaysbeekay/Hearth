@@ -19,7 +19,7 @@ import {
 import { archiveVehicle, unarchiveVehicle } from "@/lib/actions/vehicles";
 import { archiveProperty } from "@/lib/actions/home";
 import { propertySchema, rentalAgreementSchema } from "@/lib/validation/home";
-import { getCurrentTenancies } from "@/lib/tenancies";
+import { loadDueRecords, type DueTenancy } from "@/lib/loadDueRecords";
 import { getNetWorth } from "@/lib/wealth";
 import { GET as icalFeed } from "@/app/api/ical/route";
 import type { ModuleKey } from "@/lib/modules/registry";
@@ -38,6 +38,12 @@ vi.mock("@/lib/fx", async (importOriginal) => {
 });
 
 const db = setupTestDb();
+
+// The current Tenancies, as the scheduler and roll-up load them (#674).
+async function getCurrentTenancies(): Promise<DueTenancy[]> {
+  const { records } = await loadDueRecords({ kinds: ["tenancy"] });
+  return records.flatMap((r) => (r.kind === "tenancy" ? [r.row] : []));
+}
 let actorId: string;
 
 beforeEach(async () => {
@@ -84,14 +90,14 @@ describe("the iCal feed", () => {
       return res.text();
     };
     const before = await feed();
-    for (const text of ["Daily car rego expires", "Sold car rego expires", "Kept flat lease ends", "Sold flat lease ends"]) {
+    for (const text of ["Daily car registration expires", "Sold car registration expires", "Kept flat lease ends", "Sold flat lease ends"]) {
       expect(before).toContain(text);
     }
 
     await archiveVehicleCommand(sold.id, actorId);
     await archivePropertyCommand(soldFlat.property.id, actorId);
     const after = await feed();
-    expect(after).toContain("Daily car rego expires");
+    expect(after).toContain("Daily car registration expires");
     expect(after).toContain("Kept flat lease ends");
     expect(after).not.toContain("Sold car");
     expect(after).not.toContain("Sold flat");

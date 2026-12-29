@@ -1,14 +1,14 @@
 import { Timestamp } from "@/components/Timestamp";
 import { FileText, History } from "lucide-react";
 import { setDocumentImportantAction } from "@/lib/actions/documents";
-import { DocumentDeleteButton } from "@/components/DocumentDeleteButton";
 import { DocumentLink } from "@/components/DocumentLink";
 import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
-import { DocumentShareButton } from "@/components/DocumentShareButton";
+import { DocumentRowMenu } from "@/components/DocumentRowMenu";
 import { DocumentThumbnail } from "@/components/DocumentThumbnail";
 import { DocumentTypeSelect } from "@/components/DocumentTypeSelect";
 import { ImportantToggle } from "@/components/ImportantToggle";
-import { documentFileHref, type OwnedDocumentKind } from "@/lib/documents/kinds";
+import { listedDocumentHref, type ListedDocumentKind } from "@/lib/documents/kinds";
+import { setItemDocumentImportantAction } from "@/lib/actions/items";
 import {
   documentTypeLabel,
   groupDocumentVersions,
@@ -21,19 +21,19 @@ import { humanFileSize } from "@/lib/utils";
 import { Pill } from "@/components/ui/Pill";
 
 // #397 — the one Document list, for every kind of record. Each Document
-// shows its type, a star, a preview where the browser can show the file,
-// and a delete to Trash with Undo; re-uploads are grouped under the latest
+// shows its type, a star, a preview where the browser can show the file, and
+// a ⋮ menu with Share and a delete to Trash with Undo (#795); re-uploads are grouped under the latest
 // version (#206). A server component, so the page (and its offline copy)
 // renders the list without a client fetch.
 
 type Row = DocumentListRow & {
-  /** A Warranty Document's legacy kind (PRODUCT rows only). */
+  /** A Warranty Document's legacy kind (PRODUCT rows), or an Item Document's kind (ITEM rows). */
   kind?: string;
 };
 
 function TypePill({ label }: { label: string | null }) {
   if (!label) return null;
-  return <Pill>{label}</Pill>;
+  return <Pill tone="plain">{label}</Pill>;
 }
 
 export function DocumentList({
@@ -43,7 +43,7 @@ export function DocumentList({
   documents,
   trashedLinks,
 }: {
-  kind: OwnedDocumentKind;
+  kind: ListedDocumentKind;
   /** The record every Document in the list belongs to. */
   ownerId: string;
   /** The record's name, for the preview image's alt text (#617). */
@@ -65,11 +65,19 @@ export function DocumentList({
     );
   }
 
-  const productKind = (doc: Row) => (kind === "PRODUCT" ? doc.kind : undefined);
+  // A Warranty's and an Item's Documents carry a kind (invoice, photo, …)
+  // set at upload, which stands in for a type they weren't given.
+  const typedAtUpload = kind === "PRODUCT" || kind === "ITEM";
+  const productKind = (doc: Row) => (typedAtUpload ? doc.kind : undefined);
+  const fileHref = (id: string) => listedDocumentHref(kind, id);
+  // An Item's Document has no share link yet, so its preview offers none.
+  const shareId = (id: string) => (kind === "ITEM" ? undefined : id);
   const star = (doc: Row) => (
     <ImportantToggle
       isImportant={doc.isImportant}
-      action={setDocumentImportantAction.bind(null, kind, doc.id)}
+      action={
+        kind === "ITEM" ? setItemDocumentImportantAction.bind(null, doc.id, ownerId) : setDocumentImportantAction.bind(null, kind, doc.id)
+      }
       label={doc.filename}
     />
   );
@@ -78,7 +86,7 @@ export function DocumentList({
     <div data-focus-list className="@container">
       <ul className="divide-y divide-border">
         {groupDocumentVersions(documents, trashedLinks).map(({ latest: doc, older }) => {
-          const href = documentFileHref(doc.id);
+          const href = fileHref(doc.id);
           return (
             <li key={doc.id} data-focus-row className="py-2">
               {/* #688 — when the list is narrower than 36rem (a phone, or a
@@ -108,19 +116,19 @@ export function DocumentList({
                     <span className="text-muted">
                       {humanFileSize(doc.size)} · <Timestamp value={doc.uploadedAt} />
                     </span>
-                    {kind === "PRODUCT" && <TypePill label={documentTypeLabel(doc, productKind(doc))} />}
+                    {typedAtUpload && <TypePill label={documentTypeLabel(doc, productKind(doc))} />}
                     {older.length > 0 && (
-                      <Pill>
+                      <Pill tone="plain">
                         Latest
                       </Pill>
                     )}
                   </span>
                 </DocumentLink>
-                <div className="flex flex-wrap items-center @xl:shrink-0">
+                <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                   {/* #405 — the type is set here, outside the file link, so an
-                      "Add document" upload can be typed afterwards. A Warranty
-                      Document's type is fixed at upload (it drives the hero photo). */}
-                  {kind !== "PRODUCT" && (
+                      "Add document" upload can be typed afterwards. A Warranty's
+                      or an Item's Document's type is fixed at upload (it drives the hero photo). */}
+                  {kind !== "PRODUCT" && kind !== "ITEM" && (
                     <DocumentTypeSelect
                       kind={kind}
                       documentId={doc.id}
@@ -130,16 +138,22 @@ export function DocumentList({
                     />
                   )}
                   <DocumentPreviewButton
-                    documentId={doc.id}
+                    documentId={shareId(doc.id)}
                     href={href}
                     filename={doc.filename}
                     mimeType={doc.mimeType}
                     typeLabel={documentTypeLabel(doc, productKind(doc))}
                     ownerName={ownerName}
                   />
-                  <DocumentShareButton documentId={doc.id} href={href} filename={doc.filename} mimeType={doc.mimeType} />
                   {star(doc)}
-                  <DocumentDeleteButton kind={kind} documentId={doc.id} ownerId={ownerId} filename={doc.filename} />
+                  <DocumentRowMenu
+                    kind={kind}
+                    ownerId={ownerId}
+                    documentId={doc.id}
+                    href={href}
+                    filename={doc.filename}
+                    mimeType={doc.mimeType}
+                  />
                 </div>
               </div>
 
@@ -148,7 +162,7 @@ export function DocumentList({
                   {older.map((v) => (
                     <li key={v.id} data-focus-row className="flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:justify-between @xl:gap-3">
                       <DocumentLink
-                        href={documentFileHref(v.id)}
+                        href={fileHref(v.id)}
                         filename={v.filename}
                         mimeType={v.mimeType}
                         size={v.size}
@@ -165,23 +179,24 @@ export function DocumentList({
                           <TypePill label={documentTypeLabel(v, productKind(v))} />
                         </span>
                       </DocumentLink>
-                      <div className="flex flex-wrap items-center @xl:shrink-0">
+                      <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                         <DocumentPreviewButton
-                          documentId={v.id}
-                          href={documentFileHref(v.id)}
+                          documentId={shareId(v.id)}
+                          href={fileHref(v.id)}
                           filename={v.filename}
                           mimeType={v.mimeType}
                           typeLabel={documentTypeLabel(v, productKind(v))}
                           ownerName={ownerName}
                         />
-                        <DocumentShareButton
+                        {olderVersionShowsStar(v) && star(v)}
+                        <DocumentRowMenu
+                          kind={kind}
+                          ownerId={ownerId}
                           documentId={v.id}
-                          href={documentFileHref(v.id)}
+                          href={fileHref(v.id)}
                           filename={v.filename}
                           mimeType={v.mimeType}
                         />
-                        {olderVersionShowsStar(v) && star(v)}
-                        <DocumentDeleteButton kind={kind} documentId={v.id} ownerId={ownerId} filename={v.filename} />
                       </div>
                     </li>
                   ))}

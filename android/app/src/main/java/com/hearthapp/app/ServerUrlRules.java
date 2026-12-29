@@ -26,7 +26,22 @@ final class ServerUrlRules {
     static final String IMPORT_CONFIRMATION_MESSAGE =
             "Only continue if you chose Import certificate on Hearth's setup screen.";
 
+    /**
+     * What the web app uses in the phone app (src/lib/nativeReminders.ts and
+     * useOnlineStatus.ts), and Capacitor's own console logging. The iOS copy
+     * is in MainViewController.swift.
+     */
+    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console");
+
     private ServerUrlRules() {}
+
+    /**
+     * Whether a page may call a native plugin: any for the app's own page, only
+     * the ones above for a server's. The rest reach data kept on the phone.
+     */
+    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl) {
+        return isBundledPage(pageUrl, localUrl) || SERVER_PAGE_PLUGINS.contains(pluginId);
+    }
 
     private static URL parse(String value) {
         if (value == null) return null;
@@ -138,6 +153,30 @@ final class ServerUrlRules {
         String host = parsed == null ? null : normaliseHost(parsed.getHost());
         if (host == null) return null;
         return parsed.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + ":" + portOf(url);
+    }
+
+    /**
+     * The allowNavigation entries for the saved server, or null if it isn't a
+     * URL. The host lets the WebView open it. #787: Capacitor reads a bare host
+     * as https on port 443 when deciding which pages may call native plugins,
+     * so the exact origin is listed too, for http and for other ports.
+     */
+    static String[] allowedNavigation(String serverUrl) {
+        URL url = parse(serverUrl);
+        if (url == null || url.getHost().isEmpty()) return null;
+        String host = url.getHost();
+        if (!host.startsWith("[")) {
+            try {
+                // A rule the WebView can't read makes Capacitor drop the origin
+                // check altogether, so use the xn-- form its pages report.
+                host = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        if (validServerUrl(serverUrl) == null) return new String[] {host};
+        String port = url.getPort() == -1 ? "" : ":" + url.getPort();
+        return new String[] {host, url.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + port};
     }
 
     /**

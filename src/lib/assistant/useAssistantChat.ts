@@ -124,6 +124,7 @@ export function useAssistantChat({
             operation: event.operation,
             entityId: event.entityId,
             label: event.label,
+            recordCategory: event.recordCategory,
             data: event.data,
             displayValues: event.displayValues,
             currentValues: event.currentValues,

@@ -51,7 +51,7 @@ export function PropertyForm({
       entityId: property?.id,
       baseUpdatedAt: property?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -91,7 +91,7 @@ export function PropertyForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2">
@@ -131,18 +131,17 @@ export function PropertyForm({
           {property ? (
             property.isRented ? (
               <>
-                This property already has a tenancy —{" "}
+                This property already has a tenancy.{" "}
                 <Link href={`/home/${property.id}/rental`} className={inlineLinkClass}>
-                  view it
+                  View it
                 </Link>
                 .
               </>
             ) : (
               <>
-                This property has no tenancy (rent, statements, reconciliation) yet
-                —{" "}
+                This property has no tenancy (rent, statements, reconciliation) yet.{" "}
                 <Link href={`/home/${property.id}/rental`} className={inlineLinkClass}>
-                  set it up
+                  Set it up
                 </Link>
                 .
               </>

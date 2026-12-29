@@ -5,6 +5,7 @@ import { updateNotificationPreferences, type ActionState } from "@/lib/actions/a
 import { FormMessage } from "@/components/FormMessage";
 import { GroupedSubmit } from "@/components/SaveChangesGroup";
 import { withConnectionErrors } from "@/lib/withConnectionErrors";
+import { checkboxLabelClass } from "@/lib/ui";
 
 export function NotificationPreferencesForm({ emailReminders }: { emailReminders: boolean }) {
   const [state, formAction] = useActionState<ActionState, FormData>(withConnectionErrors(updateNotificationPreferences), null);
@@ -19,7 +20,7 @@ export function NotificationPreferencesForm({ emailReminders }: { emailReminders
           defaultChecked={emailReminders}
           className="size-4 rounded border-border accent-accent"
         />
-        <label htmlFor="emailReminders" className="text-sm">
+        <label htmlFor="emailReminders" className={checkboxLabelClass}>
           Email me reminders (contracts, warranties, vehicles)
         </label>
         <span className="ml-auto empty:hidden">

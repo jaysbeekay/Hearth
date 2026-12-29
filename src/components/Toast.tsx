@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonClass } from "@/lib/ui";
@@ -78,6 +78,17 @@ function focusNewestToast(stack: HTMLElement): boolean {
   return true;
 }
 
+// #860 — in their usual corner toasts can cover the "Save changes" bar, so
+// saving again meant waiting for them to go. Lift them above it when they do.
+// Measured, because the bar isn't always at the bottom of the window.
+function clearSaveBar(stack: HTMLElement) {
+  stack.style.bottom = "";
+  const bar = document.querySelector("[data-save-bar]")?.getBoundingClientRect();
+  if (!bar) return;
+  const { top, bottom } = stack.getBoundingClientRect();
+  if (top < bar.bottom && bottom > bar.top) stack.style.bottom = `${window.innerHeight - bar.top + 8}px`;
+}
+
 export function ToastContainer() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const stackRef = useRef<HTMLDivElement>(null);
@@ -107,6 +118,20 @@ export function ToastContainer() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [hasToasts]);
 
+  useLayoutEffect(() => {
+    if (toasts.length === 0) return;
+    const place = () => {
+      if (stackRef.current) clearSaveBar(stackRef.current);
+    };
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [toasts]);
+
   if (!hasToasts) return null;
 
   return (
@@ -114,7 +139,7 @@ export function ToastContainer() {
       ref={stackRef}
       role="status"
       aria-live="polite"
-      className="toast-stack fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end md:pr-6"
+      className="toast-stack fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-4 md:bottom-6 md:items-end md:pr-6"
     >
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
@@ -219,7 +244,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         onClick={dismissByUser}
         data-toast-dismiss=""
         aria-label="Dismiss"
-        className="-mr-1 shrink-0 rounded-lg p-1 text-muted hover:text-foreground"
+        className="-mr-1 shrink-0 rounded-lg p-1 text-muted hover:text-foreground pointer-coarse:-my-2.5 pointer-coarse:-mr-2 pointer-coarse:p-3.5"
       >
         <X size={16} />
       </button>

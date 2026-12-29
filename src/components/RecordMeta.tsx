@@ -2,12 +2,15 @@ import { Timestamp } from "@/components/Timestamp";
 
 export function RecordMeta({
   createdByName,
+  creatorRemoved,
   createdAt,
   updatedAt,
   updatedByName,
   memberCount,
 }: {
   createdByName: string;
+  /** #836 — whoever added it has been removed; createdByName is only who holds it now. */
+  creatorRemoved: boolean;
   createdAt: Date;
   updatedAt: Date;
   /** #286 — who last edited the record. Null/undefined (e.g. a row edited
@@ -23,7 +26,7 @@ export function RecordMeta({
 
   return (
     <p className="text-xs text-muted">
-      Added by {createdByName} on <Timestamp value={createdAt} />
+      Added by {creatorRemoved ? "a former member" : createdByName} on <Timestamp value={createdAt} />
       {wasUpdated && (
         <>
           {updatedByName ? ` · Last changed by ${updatedByName} on ` : " · Last updated "}
@@ -31,7 +34,7 @@ export function RecordMeta({
         </>
       )}
       {memberCount != null &&
-        ` · Visible to ${memberCount === 1 ? "you" : `all ${memberCount} household members`}`}
+        ` · Visible to ${memberCount === 1 ? "your whole household" : `all ${memberCount} household members`}`}
     </p>
   );
 }

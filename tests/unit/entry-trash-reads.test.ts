@@ -63,7 +63,7 @@ describe("a Tenancy in Trash", () => {
     );
 
     const seen = async () => ({
-      due: (await whatsDue(new Set(["HOME"]))).some((item) => item.kind === "tenancy" && item.id === property.id),
+      due: (await whatsDue()).some((item) => item.kind === "tenancy" && item.id === property.id),
       upcoming: (await getCalendarEvents(new Set(["HOME"]), ctx, addDays(ctx.today, 30))).some(
         (e) => e.id === `lease-${tenancy.id}`,
       ),

@@ -14,6 +14,7 @@ import { FileDropZone } from "@/components/FileDropZone";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { moneyInputValue } from "@/lib/utils";
+import { tapAreaClass } from "@/lib/ui";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -49,7 +50,7 @@ export function TradeForm({
       parentId: trade?.holdingId ?? holdingId,
       baseUpdatedAt: trade?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -173,7 +174,7 @@ export function TradeForm({
                   <button
                     type="button"
                     onClick={applyMarketPrice}
-                    className="text-accent hover:underline"
+                    className={`text-accent hover:underline ${tapAreaClass}`}
                   >
                     Use
                   </button>
@@ -233,7 +234,7 @@ export function TradeForm({
       <div>
         <p className="block text-sm font-medium mb-1">Attach document (optional)</p>
         <FileDropZone name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" />
-        <p className="mt-1 text-xs text-muted">PDF, image, or Word — max 15MB</p>
+        <p className="mt-1 text-xs text-muted">PDF, image or Word, up to 15MB</p>
       </div>
 
       <FormActions cancelHref={cancelHref}>

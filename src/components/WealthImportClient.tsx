@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Upload, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { parseTradesCsv, importTrades } from "@/lib/actions/wealth";
+import { currencyDecimals } from "@/lib/currencies";
 import { buttonClass } from "@/lib/ui";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
@@ -94,7 +95,7 @@ export function WealthImportClient({ portfolioId }: Props) {
       {rows.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">{rows.length} trades found — review and confirm</p>
+            <p className="text-sm font-medium">{rows.length} trades found. Review and confirm them.</p>
             <button
               onClick={handleImport}
               disabled={isImporting}
@@ -105,7 +106,8 @@ export function WealthImportClient({ portfolioId }: Props) {
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-border">
+          {/* Focusable, so the arrow keys can scroll it (#837). */}
+          <div role="region" aria-label="Trades found" tabIndex={0} className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted">
@@ -126,14 +128,14 @@ export function WealthImportClient({ portfolioId }: Props) {
                       {row.assetClass === "CRYPTO" && <span className="ml-1 font-sans text-xs font-normal text-muted">Crypto</span>}
                     </td>
                     <td className="px-3 py-2">
-                      <Pill>
+                      <Pill tone="plain">
                         {row.type}
                       </Pill>
                     </td>
                     <td className="px-3 py-2">{row.date}</td>
                     <td className="px-3 py-2 text-right">{row.units.toLocaleString()}</td>
                     <td className="px-3 py-2 text-right">{row.pricePerUnit.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right">{row.fees > 0 ? row.fees.toFixed(2) : "—"}</td>
+                    <td className="px-3 py-2 text-right">{row.fees > 0 ? row.fees.toFixed(currencyDecimals(row.currency)) : "—"}</td>
                     <td className="px-3 py-2">{row.currency}</td>
                   </tr>
                 ))}

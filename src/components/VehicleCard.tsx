@@ -65,7 +65,7 @@ export function VehicleCard({
       {(vehicle.regoExpiry || vehicle.insuranceExpiry || vehicle.nextServiceDue) && (
         <div className="mt-2 flex flex-wrap gap-4">
           {vehicle.regoExpiry && (
-            <p className="text-xs text-muted">Rego: {formatDate(vehicle.regoExpiry, dateFormat)}</p>
+            <p className="text-xs text-muted">Registration: {formatDate(vehicle.regoExpiry, dateFormat)}</p>
           )}
           {vehicle.insuranceExpiry && (
             <p className="text-xs text-muted">

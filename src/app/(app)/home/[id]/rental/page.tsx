@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Plus, Link2 } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
 import {
   deleteRentalAgreement,
   restoreRentalAgreement,
@@ -18,16 +16,16 @@ import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { DetailField as Detail } from "@/components/DetailField";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { SelectWrapper, selectClass } from "@/components/SelectWrapper";
-import { formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatTimestamp } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { tenancyView } from "@/lib/views/tenancyView";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass } from "@/lib/ui";
+import { buttonClass, emptyStateClass, menuItemClass, sectionHeadingClass, proseClass, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 import { recordMetadata } from "@/lib/recordTitles";
 
@@ -87,45 +85,12 @@ export default async function RentalOverviewPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireModuleEnabled("HOME");
-
   const { id } = await params;
   const canWrite = sessionCanWrite(await auth());
-  const [property, rentalContracts, { dateFormat, displayTimeZone, region }] = await Promise.all([
-    prisma.property.findUnique({
-      where: { id },
-      include: {
-        rentalAgreements: { where: { deletedAt: null }, include: { contract: true }, orderBy: { createdAt: "desc" } },
-        rentalStatements: {
-          where: { deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-          orderBy: { periodStart: "desc" },
-        },
-      },
-    }),
-    prisma.contract.findMany({
-      // A Contract links to one Tenancy at most, and one in Trash can't be
-      // linked (linkTenancyContractCommand refuses both). One still held by
-      // a Tenancy in Trash is listed but disabled, so it's clear why it
-      // can't be picked (#427).
-      where: {
-        category: "RENTAL",
-        deletedAt: null,
-        OR: [{ rentalAgreement: null }, { rentalAgreement: { deletedAt: { not: null } } }],
-      },
-      select: { id: true, title: true, provider: true, rentalAgreement: { select: { id: true } } },
-      orderBy: { title: "asc" },
-    }),
-    getUserPreferences(),
-  ]);
-  if (!property || property.deletedAt) notFound();
-
-  const agreements = property.rentalAgreements;
-  const statements = property.rentalStatements;
-  const trashedLinks = await getTrashedVersionLinks(
-    "RENTAL_STATEMENT",
-    statements.map((s) => s.id),
-  );
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, displayTimeZone, region }] = await Promise.all([tenancyView(id), getUserPreferences()]);
+  if (!view) notFound();
+  const { property, agreements, statements, linkableContracts: rentalContracts, trashedLinks } = view;
 
   return (
     <PageShell width="detail">
@@ -144,6 +109,8 @@ export default async function RentalOverviewPage({
                 action={setPropertyRented.bind(null, property.id, false)}
                 confirmText="Stop tracking a tenancy for this property? Past tenancies and statements will be kept."
                 actionLabel="Stop tracking tenancy"
+                confirmVariant="primary"
+                successMessage="Stopped tracking tenancy."
                 className={buttonClass("secondary")}
               >
                 Stop tracking tenancy
@@ -192,7 +159,7 @@ export default async function RentalOverviewPage({
               <p className="text-sm text-muted">No tenancies recorded yet.</p>
             ) : (
               <div className="space-y-3">
-                {agreements.map((ag, i) => (
+                {agreements.map((ag) => (
                   <Card key={ag.id} data-focus-row>
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
@@ -203,8 +170,8 @@ export default async function RentalOverviewPage({
                               · {ag.managementFeePercent}% management fee
                             </span>
                           )}
-                          {i === 0 && (
-                            <Pill className="ml-2">
+                          {ag.id === view.currentTenancyId && (
+                            <Pill tone="plain" className="ml-2">
                               Current
                             </Pill>
                           )}
@@ -271,7 +238,7 @@ export default async function RentalOverviewPage({
                           <div>
                             <Link
                               href={`/contracts/${ag.contract.id}`}
-                              className="text-sm font-medium text-accent hover:underline"
+                              className={cn("text-sm font-medium text-accent hover:underline", tapAreaClass)}
                             >
                               {ag.contract.title}
                             </Link>
@@ -412,7 +379,7 @@ export default async function RentalOverviewPage({
                     </div>
 
                     {/* Actuals vs expected */}
-                    <div className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                    <dl className="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
                       <AmountCell
                         label="Gross rent"
                         actual={stmt.grossRent}
@@ -442,7 +409,7 @@ export default async function RentalOverviewPage({
                         highlight
                         region={region}
                       />
-                    </div>
+                    </dl>
 
                     {stmt.notes && (
                       <p className={proseClass("mt-3 whitespace-pre-wrap")}>{stmt.notes}</p>

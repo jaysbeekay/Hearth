@@ -5,23 +5,22 @@ import { prisma } from "@/lib/prisma";
 import { TripCard } from "@/components/TripCard";
 import { AddEntryPicker } from "@/components/AddEntryPicker";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import { getNextDueEvent } from "@/lib/calendarEvents";
 import { monthlySpend } from "@/lib/spend";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { refreshFxRates, getFxRateMap } from "@/lib/fx";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { auth } from "@/lib/auth";
-import { isSmtpConfigured, isNtfyConfigured, getDueContext } from "@/lib/appSettings";
+import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
-import { currentTenancy, LIVE_TENANCY_AGREEMENTS, tenancyDueRecord, vehicleDueRecord } from "@/lib/dueRecords";
-import { COVERING_CONTRACTS } from "@/lib/covers";
+import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { householdWarrantyRows, warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
 import { getDocumentStats } from "@/lib/documents/stats";
 import {
-  buildContractAttentionItems,
-  buildWarrantyAttentionItems,
-  buildVehicleAttentionItems,
-  buildTenancyAttentionItems,
+  attentionRows,
+  buildDueEntryItems,
   buildReminderNudgeItem,
   buildExtractionReviewItems,
   buildReminderFailureItems,
@@ -29,46 +28,48 @@ import {
   buildMissingDetailsItems,
   groupAttentionItems,
 } from "@/lib/needsAttention";
-import { contractRules, productRules, vehicleRules } from "@/lib/recordFilters";
+import {
+  contractMissingParts,
+  contractRules,
+  productMissingParts,
+  productRules,
+  VEHICLE_MISSING_SELECT,
+  vehicleRules,
+} from "@/lib/recordFilters";
 import { NeedsAttentionQueue } from "@/components/NeedsAttentionQueue";
 import { TakePhotoButton } from "@/components/TakePhotoButton";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { buttonClass, sectionHeadingClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const [enabledModules, { preferredCurrency, region }, session, smtpConfigured, ntfyConfigured, pushDevices] =
+  const [enabledModules, { preferredCurrency, region, dateFormat }, session, activeReminderChannels] =
     await Promise.all([
       getEnabledModuleKeys(),
       getUserPreferences(),
       auth(),
-      isSmtpConfigured(),
-      isNtfyConfigured(),
-      // #375 — a device with Web Push on is a delivery channel too.
-      prisma.pushSubscription.count(),
+      activeChannels(),
     ]);
-  const remindersConfigured = smtpConfigured || ntfyConfigured || pushDevices > 0;
+  // #800 — whether Reminders reach this member, as the health cards say.
+  const { state: reminderState } = await memberReach(activeReminderChannels, session?.user.id);
+  // Someone who turned their own off isn't asked to turn them on.
+  const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
-  const [contracts, products, vehicles, trips, properties, memberCount, documentStats, due] =
+  const [{ context: due, records: dueRecords }, contracts, products, productsToReview, vehiclesMissingDetails, trips, memberCount, documentStats] =
     await Promise.all([
-      prisma.contract.findMany({
-        where: { deletedAt: null },
-        orderBy: { endDate: "asc" },
-        include: { _count: { select: { documents: { where: { deletedAt: null } } } } },
-      }),
-      prisma.product.findMany({
-        where: { deletedAt: null },
-        orderBy: { warrantyEndDate: "asc" },
-        include: { _count: { select: { documents: { where: { deletedAt: null } } } } },
-      }),
+      // The household's today and every Due record, from the one module that
+      // loads them (#674): each Due row below comes from the Due policy (ADR 0002).
+      loadDueRecords(),
+      // Every live record, for the counts, Spending and Housekeeping.
+      prisma.contract.findMany({ where: { deletedAt: null }, orderBy: { endDate: "asc" } }),
+      householdWarrantyRows(),
+      // Scans to confirm: once Items are switched on, an Item with no Warranty too.
+      warrantyRowsToReview(),
       enabledModules.has("VEHICLES")
-        ? prisma.vehicle.findMany({
-            where: { deletedAt: null, archivedAt: null },
-            include: { contracts: COVERING_CONTRACTS },
-            orderBy: { createdAt: "desc" },
-          })
+        ? prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where, select: VEHICLE_MISSING_SELECT })
         : [],
       enabledModules.has("TRAVEL")
         ? prisma.trip.findMany({
@@ -77,42 +78,26 @@ export default async function DashboardPage() {
             include: { _count: { select: { segments: { where: { deletedAt: null } } } } },
           })
         : [],
-      enabledModules.has("HOME")
-        ? prisma.property.findMany({
-            where: { deletedAt: null, archivedAt: null, isRented: true },
-            select: {
-              id: true,
-              label: true,
-              isRented: true,
-              archivedAt: true,
-              rentalAgreements: LIVE_TENANCY_AGREEMENTS,
-            },
-          })
-        : [],
       prisma.user.count(),
       getDocumentStats(enabledModules),
-      // The household's today and default thresholds: every Due row below
-      // comes from the Due policy with these (ADR 0002).
-      getDueContext(),
     ]);
 
   // #387 — the Reminder log is keyed by date, so a failure for a date that
   // has since moved or passed is history, as is one a later send replaced;
   // only current ones need attention.
+  const dueRecordsOf = (ownerType: LoadedDueRecord["ownerType"]) =>
+    new Map(dueRecords.filter((r) => r.ownerType === ownerType).map((r) => [r.id, r.record]));
   const currentFailedReminderLogs = await getCurrentReminderFailures(
     {
-      CONTRACT: new Map(contracts.map((c) => [c.id, { kind: "contract" as const, ...c }])),
-      PRODUCT: new Map(products.map((p) => [p.id, { kind: "warranty" as const, ...p }])),
-      VEHICLE: new Map(vehicles.map((v) => [v.id, vehicleDueRecord(v)])),
-      TENANCY: new Map(
-        properties.flatMap((property) => {
-          const tenancy = currentTenancy(property);
-          return tenancy ? [[tenancy.id, tenancyDueRecord(tenancy)] as const] : [];
-        }),
-      ),
+      CONTRACT: dueRecordsOf("CONTRACT"),
+      PRODUCT: dueRecordsOf("PRODUCT"),
+      ITEM: dueRecordsOf("ITEM"),
+      VEHICLE: dueRecordsOf("VEHICLE"),
+      TENANCY: dueRecordsOf("TENANCY"),
     },
     due,
   );
+  const dueRows = attentionRows(dueRecords);
 
   const active = contracts.filter((c) => c.status === "ACTIVE");
 
@@ -125,7 +110,7 @@ export default async function DashboardPage() {
   const { total: monthlySpendTotal, unconvertedCurrencies } = monthlySpend(active, preferredCurrency, rateMap);
   if (unconvertedCurrencies.length > 0) {
     console.warn(
-      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")} — FX rate(s) to ${preferredCurrency} unavailable.`,
+      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")}: no FX rate to ${preferredCurrency}.`,
     );
   }
 
@@ -136,40 +121,29 @@ export default async function DashboardPage() {
   const missingDetails = {
     contracts: contracts.filter(contractRules.missingDetails.matches).length,
     warranties: products.filter(productRules.missingDetails.matches).length,
-    vehicles: enabledModules.has("VEHICLES") ? vehicles.filter(vehicleRules.missingDetails.matches).length : 0,
+    vehicles: vehiclesMissingDetails.filter(vehicleRules.missingDetails.matches).length,
   };
 
   // #356/#357 — the dashboard leads with what needs doing: dated items
   // (Due) first, then records to tidy (Housekeeping), each with its next
   // action already decided (#170). Cancelled Contracts have no Due entries.
-  const tenancies = properties.flatMap((property) => {
-    const tenancy = currentTenancy(property);
-    return tenancy
-      ? [
-          {
-            propertyId: property.id,
-            propertyLabel: property.label,
-            agreementId: tenancy.id,
-            tenantName: tenancy.tenantName,
-            leaseEnd: tenancy.leaseEnd,
-            reminderDaysBefore: tenancy.reminderDaysBefore,
-            contract: tenancy.contract,
-          },
-        ]
-      : [];
-  });
   const attention = groupAttentionItems([
-    ...buildContractAttentionItems(contracts, due),
-    ...buildWarrantyAttentionItems(products, due),
-    ...(enabledModules.has("VEHICLES") ? buildVehicleAttentionItems(vehicles, due) : []),
-    ...buildTenancyAttentionItems(tenancies, due),
-    ...buildReminderFailureItems(currentFailedReminderLogs, contracts, products, vehicles, tenancies),
-    ...buildExtractionReviewItems(contracts, products),
+    ...buildDueEntryItems(dueRows, due, region),
+    ...buildReminderFailureItems(
+      currentFailedReminderLogs,
+      dueRows.contracts,
+      dueRows.products,
+      dueRows.vehicles,
+      dueRows.tenancies,
+    ),
+    ...buildExtractionReviewItems(contracts, productsToReview),
     ...buildInboxItem(documentStats.inboxCount),
-    ...buildMissingDetailsItems(missingDetails),
-    ...(session?.user.role === "ADMIN" && !remindersConfigured
-      ? [buildReminderNudgeItem()]
-      : []),
+    ...buildMissingDetailsItems(missingDetails, {
+      contracts: contracts.flatMap(contractMissingParts),
+      warranties: products.flatMap(productMissingParts),
+    }),
+    // #793 — every member: anyone can turn on notifications for their own device.
+    ...(nudgeReminders ? [buildReminderNudgeItem({ onlyOthers: reminderState === "others-only" })] : []),
   ]);
 
   // Trips are never Due: this is the next 30 days of the household's calendar.
@@ -180,6 +154,9 @@ export default async function DashboardPage() {
   });
 
   const isEmpty = contracts.length === 0 && products.length === 0;
+  // #943 — an empty Due list names the next Due entry.
+  const nextEvent = attention.due.length === 0 ? await getNextDueEvent(enabledModules, due) : null;
+
   const canWrite = sessionCanWrite(session);
 
   return (
@@ -187,15 +164,12 @@ export default async function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium">Dashboard</h1>
-          <p className="text-sm text-muted">
-            What&apos;s due, what it costs, and what needs attention.
-          </p>
         </div>
         {/* Read-only members can't add or upload, so they get none of these (#400). */}
         {canWrite && (
           <div className="flex flex-wrap items-center gap-2">
             <TakePhotoButton />
-            <Link href="/import" className={`${buttonClass("secondary")} gap-2`}>
+            <Link href={uploadHref("/dashboard")} className={`${buttonClass("secondary")} gap-2`}>
               <Upload size={16} />
               {/* Shortened on phones so it fits beside Take photo and Add. */}
               <span>
@@ -215,7 +189,8 @@ export default async function DashboardPage() {
         <OnboardingChecklist
           enabledModules={[...enabledModules]}
           memberCount={memberCount}
-          remindersConfigured={remindersConfigured}
+          remindersConfigured={reminderState === "on"}
+          remindersOff={reminderState === "off"}
         />
       ) : (
         <p className="text-sm text-muted">
@@ -238,7 +213,18 @@ export default async function DashboardPage() {
 
       <section className="space-y-3">
         <h2 className={sectionHeadingClass()}>Needs attention</h2>
-        <NeedsAttentionQueue due={attention.due} housekeeping={attention.housekeeping} canWrite={canWrite} />
+        <NeedsAttentionQueue
+          due={attention.due}
+          housekeeping={attention.housekeeping}
+          canWrite={canWrite}
+          next={
+            nextEvent && {
+              title: nextEvent.title,
+              href: nextEvent.href,
+              date: formatDate(`${nextEvent.date}T00:00:00.000Z`, dateFormat),
+            }
+          }
+        />
       </section>
 
       {enabledModules.has("TRAVEL") && upcomingTrips.length > 0 && (

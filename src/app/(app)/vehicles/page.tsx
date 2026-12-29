@@ -6,7 +6,7 @@ import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
 import { VehicleListClient } from "@/components/VehicleListClient";
 import { COVERING_CONTRACTS } from "@/lib/covers";
-import { parseListFilters, vehicleFilterWheres, vehicleRules } from "@/lib/recordFilters";
+import { parseListFilters, VEHICLE_MISSING_SELECT, vehicleFilterWheres, vehicleRules } from "@/lib/recordFilters";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
 
@@ -27,7 +27,7 @@ export default async function VehiclesPage({
     _count: { select: { items: true, contracts: { where: { deletedAt: null } } } },
     contracts: COVERING_CONTRACTS,
   };
-  const [vehicles, archivedVehicles, missingDetailsCount, { dateFormat }, session, due] = await Promise.all([
+  const [allVehicles, archivedVehicles, missingDetailsRows, { dateFormat }, session, due] = await Promise.all([
     prisma.vehicle.findMany({
       where: { deletedAt: null, archivedAt: null, AND: vehicleFilterWheres(filters) },
       include: vehicleCounts,
@@ -39,18 +39,21 @@ export default async function VehiclesPage({
       include: vehicleCounts,
       orderBy: { archivedAt: "desc" },
     }),
-    prisma.vehicle.count({ where: vehicleRules.missingDetails.where }),
+    prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where, select: VEHICLE_MISSING_SELECT }),
     getUserPreferences(),
     auth(),
     getDueContext(),
   ]);
+  // The query only narrows; the rule decides (ADR 0007).
+  const missing = vehicleRules.missingDetails.matches;
+  const vehicles = missingDetails ? allVehicles.filter(missing) : allVehicles;
 
   return (
     <VehicleListClient
       vehicles={vehicles}
       archivedVehicles={archivedVehicles}
       filters={filters}
-      counts={{ missingDetails: missingDetailsCount }}
+      counts={{ missingDetails: missingDetailsRows.filter(missing).length }}
       due={due}
       dateFormat={dateFormat}
       canWrite={sessionCanWrite(session)}

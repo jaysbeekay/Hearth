@@ -16,6 +16,14 @@ describe("inlineViewHref", () => {
 });
 
 describe("isInlineViewRequest", () => {
+  it("matches an Item's file route too, and nothing under it", () => {
+    expect(isInlineViewRequest("/api/items/documents/abc", params("inline=1"))).toBe(true);
+    expect(isInlineViewRequest("/api/items/documents/abc", params(""))).toBe(false);
+    expect(isInlineViewRequest("/api/items/documents/abc/more", params("inline=1"))).toBe(false);
+    expect(isInlineViewRequest("/api/items/documents/inbox/abc", params("inline=1"))).toBe(false);
+    expect(isInlineViewRequest("/api/items/abc", params("inline=1"))).toBe(false);
+  });
+
   it("matches the two file routes with inline=1 only", () => {
     expect(isInlineViewRequest("/api/documents/abc", params("inline=1"))).toBe(true);
     expect(isInlineViewRequest("/api/documents/inbox/abc", params("inline=1"))).toBe(true);

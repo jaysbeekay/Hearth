@@ -24,7 +24,7 @@ export function Dialog({
   describedBy,
   role = "dialog",
   panelClassName = dialogPanelClass(),
-  backdropClassName = "fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4",
+  backdropClassName = "fixed inset-0 z-50 flex items-center justify-center bg-black/40 overlay-inset",
   disableClose,
   children,
 }: {

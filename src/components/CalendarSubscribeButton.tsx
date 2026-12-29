@@ -8,12 +8,12 @@ import { buttonClass, dialogPanelClass } from "@/lib/ui";
 // #368 — the Upcoming page's one obvious next step is getting these dates
 // into the calendar people already use. Same feed controls as Settings →
 // Calendar feed, opened in place.
-export function CalendarSubscribeButton({ hasToken, appUrl }: { hasToken: boolean; appUrl: string }) {
+export function CalendarSubscribeButton({ hasToken, appUrl }: { hasToken: boolean; appUrl: string | null }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`shrink-0 ${buttonClass("secondary")}`}>
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass("secondary", {}, "w-full whitespace-nowrap md:w-auto")}>
         Subscribe in your calendar
       </button>
       <Dialog

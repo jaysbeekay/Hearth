@@ -163,6 +163,32 @@ check_running_image() { # check_running_image <container>
   done
   echo "-- MCP tools answer: $tools"
 
+  # Account recovery (#810), as root: docker exec's default user. The server
+  # must still be able to write afterwards, so nothing may be left root-owned.
+  docker exec "$c" node -e '
+    const { DatabaseSync } = require("node:sqlite");
+    new DatabaseSync("/app/data/app.db", { timeout: 10000 }).prepare("INSERT OR IGNORE INTO users (id, name, email, passwordHash, role) VALUES (?, ?, ?, ?, ?)")
+      .run("smoke", "Smoke", "smoke@example.test", "!", "ADMIN");' || fail "couldn't add a test account"
+  local reset
+  reset="$(docker exec "$c" node scripts/reset-password.mjs smoke@example.test)" || fail "reset-password failed"
+  reset="$(grep -oE '/reset-password/[A-Za-z0-9_-]+' <<<"$reset")" || fail "reset-password printed no link"
+  local page
+  page="$(curl -sf "http://localhost:$PORT$reset")" || fail "the reset link didn't open"
+  grep -q 'id="password"' <<<"$page" || fail "the server doesn't accept the printed reset link"
+  local rootfiles
+  rootfiles="$(docker exec "$c" find /app/data -user root)" || fail "couldn't check who owns /app/data"
+  [ -z "$rootfiles" ] || fail "reset-password left root-owned files in /app/data: $rootfiles"
+  # It must act as the database's owner, not root. In a folder only root can
+  # write to, that owner can't create SQLite's journal; root could.
+  docker exec "$c" sh -c 'mkdir /tmp/rootonly && cp -p /app/data/app.db /tmp/rootonly/ && [ "$(stat -c %U /tmp/rootonly/app.db)" = node ]' \
+    || fail "couldn't set up the root-only folder"
+  if docker exec -e DATABASE_URL=file:/tmp/rootonly/app.db "$c" node scripts/reset-password.mjs smoke@example.test >/dev/null 2>&1; then
+    fail "reset-password kept root privileges"
+  fi
+  docker exec "$c" sh -c '[ "$(stat -c %U /app/scripts /app/scripts/reset-password.mjs | sort -u)" = root ]' \
+    || fail "the server's user can change reset-password.mjs, which runs as root"
+  echo "-- reset-password prints a link the server accepts"
+
   if grep -E "Cannot find module|ENOENT|MODULE_NOT_FOUND" <<<"$(docker logs "$c" 2>&1)"; then
     fail "server log shows a missing file or module"
   fi

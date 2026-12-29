@@ -21,8 +21,9 @@ import {
   type ListFilters,
 } from "@/lib/recordFilters";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
-import { emptyStateClass } from "@/lib/ui";
+import { emptyStateClass, cardGridClass, mergeClasses, tapAreaClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
+import { cn } from "@/lib/utils";
 
 type VehicleWithCount = VehicleModel & { _count: { items: number }; contracts: CoveringContractRow[] };
 
@@ -88,7 +89,7 @@ export function VehicleListClient({ vehicles, archivedVehicles = [], filters, co
             onClick={() => {
               router.push("/vehicles");
             }}
-            className="text-xs text-muted underline hover:text-foreground"
+            className={cn("text-xs text-muted underline hover:text-foreground", tapAreaClass)}
           >
             Clear all
           </button>
@@ -96,7 +97,7 @@ export function VehicleListClient({ vehicles, archivedVehicles = [], filters, co
       )}
 
       {pendingOps.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {pendingOps.map((op) => (
             <PendingRecordCard
               key={op.id}
@@ -119,7 +120,7 @@ export function VehicleListClient({ vehicles, archivedVehicles = [], filters, co
           </p>
         )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {vehicles.map((vehicle) => (
             <VehicleCard
               key={vehicle.id}
@@ -139,7 +140,7 @@ export function VehicleListClient({ vehicles, archivedVehicles = [], filters, co
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted hover:text-foreground">
             Archived ({archivedVehicles.length})
           </summary>
-          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className={mergeClasses(cardGridClass, "mt-3")}>
             {archivedVehicles.map((vehicle) => (
               <VehicleCard key={vehicle.id} vehicle={vehicle} due={due} dateFormat={dateFormat} />
             ))}

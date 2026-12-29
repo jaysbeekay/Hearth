@@ -94,6 +94,7 @@ describe("setupAdmin (#702)", () => {
     fd.set("name", "Admin");
     fd.set("email", "admin@example.test");
     fd.set("password", "a-long-enough-password-1");
+    fd.set("currency", "AUD");
     expect(await setupAdmin(null, fd)).toEqual({ success: "Setup is complete. Sign in with your new account." });
     expect(await db.prisma.user.count()).toBe(1);
   });

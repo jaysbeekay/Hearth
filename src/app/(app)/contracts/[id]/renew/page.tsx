@@ -62,6 +62,7 @@ export default async function RenewContractPage({ params }: { params: Promise<{ 
             endDate: next.endDate ?? "",
             cost: moneyInputValue(contract.cost, contract.currency),
           }}
+          currency={contract.currency}
           today={today}
           baseUpdatedAt={contract.updatedAt.toISOString()}
           costHint={frequency ? `${contract.currency}, billed ${frequency}` : contract.currency}

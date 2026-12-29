@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { confirmContractExtractionCommand } from "@/lib/commands/contracts";
+import { confirmItemExtractionCommand } from "@/lib/commands/items";
 import { confirmProductExtractionCommand } from "@/lib/commands/products";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { contractReviewCorrectionsFromForm, productReviewCorrectionsFromForm } from "@/lib/documents/extractionReview";
+import { ItemsNotCanonicalError } from "@/lib/items/canonical";
 import type { ActionState } from "@/lib/actions/auth";
 
 // #358 — "Confirm all" on the Quick check screen: confirms every listed
@@ -27,7 +29,8 @@ async function requireUser() {
   return session.user;
 }
 
-const RECORD = /^(CONTRACT|PRODUCT):([A-Za-z0-9_-]{1,64})$/;
+// ITEM is an Item, listed once Items are switched on (#380); its command refuses before that.
+const RECORD = /^(CONTRACT|PRODUCT|ITEM):([A-Za-z0-9_-]{1,64})$/;
 
 /** The review panel's own form for one record, cut out of the combined form. */
 function recordReviewForm(formData: FormData, prefix: string): FormData {
@@ -58,6 +61,8 @@ export async function confirmAllExtractions(_prev: ActionState, formData: FormDa
     try {
       if (kind === "CONTRACT") {
         await confirmContractExtractionCommand(id, contractReviewCorrectionsFromForm(sub), user.id, options);
+      } else if (kind === "ITEM") {
+        await confirmItemExtractionCommand(id, productReviewCorrectionsFromForm(sub), user.id, options);
       } else {
         await confirmProductExtractionCommand(id, productReviewCorrectionsFromForm(sub), user.id, options);
       }
@@ -67,7 +72,7 @@ export async function confirmAllExtractions(_prev: ActionState, formData: FormDa
         gone.push(name);
       } else if (error instanceof StaleEditError) {
         problems.push(`${name}: someone changed it since this page loaded, so check it again`);
-      } else if (error instanceof RecordValidationError) {
+      } else if (error instanceof RecordValidationError || error instanceof ItemsNotCanonicalError) {
         problems.push(`${name}: ${error.message}`);
       } else {
         // Keep going: the records before and after this one are independent.

@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { createItemFromWarranty, updateItemFromAssistant } from "@/lib/items/legacySync";
 import { auth } from "@/lib/auth";
 import { productSchema, productPatchSchema } from "@/lib/validation/product";
 import { parseNamedPatch } from "@/lib/validation/namedPatch";
@@ -116,7 +118,7 @@ export async function createProduct(
   } catch (error) {
     return { ...commandError(error), values: formDataToStringValues(formData, PRODUCT_FORM_FIELDS) };
   }
-  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, formData);
+  await saveExtractionReviewFieldsFromForm("PRODUCT", product.id, user.id, formData);
   await logExtractionConfirmedFromForm("PRODUCT", product.id, user.id, formData);
 
   let docFallback: "inbox" | "failed" | null = null;
@@ -171,7 +173,7 @@ export async function updateProduct(
       { ...fullFormUpdate(productSchema, parsed.data, formData), ...extractionFieldsFromForm(formData) },
       user.id,
     );
-    await saveExtractionReviewFieldsFromForm("PRODUCT", productId, formData);
+    await saveExtractionReviewFieldsFromForm("PRODUCT", productId, user.id, formData);
     await logExtractionConfirmedFromForm("PRODUCT", productId, user.id, formData);
   } catch (error) {
     // Keep what was entered, e.g. when a newly linked Property is in Trash (#447).
@@ -235,7 +237,10 @@ export async function createProductFromAssistant(
   if (!parsed.success) return { success: false, error: firstIssueMessage(parsed.error) };
 
   try {
-    const product = await createProductCommand(parsed.data, user.id);
+    // #380 — once Items are switched on, the Assistant's Warranty is an Item with one.
+    const product = (await itemsAreCanonical())
+      ? await createItemFromWarranty(parsed.data, user.id)
+      : await createProductCommand(parsed.data, user.id);
     return { success: true, productId: product.id };
   } catch (error) {
     return assistantFailure(error);
@@ -260,7 +265,8 @@ export async function updateProductFromAssistant(
   if (!parsed.success) return parsed;
 
   try {
-    await updateProductCommand(productId, parsed.data, user.id);
+    if (await itemsAreCanonical()) await updateItemFromAssistant(productId, parsed.data, user.id);
+    else await updateProductCommand(productId, parsed.data, user.id);
   } catch (error) {
     return assistantFailure(error);
   }

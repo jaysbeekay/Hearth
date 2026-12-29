@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 import { reminderDaysBeforeField } from "@/lib/validation/reminderThresholds";
 
 export const CONTRACT_CATEGORIES = [
@@ -72,7 +73,9 @@ const contractDatesInOrder = (data: { startDate?: Date; endDate?: Date }) =>
   !data.startDate || !data.endDate || data.endDate >= data.startDate;
 const contractDateOrderIssue = { message: "End date can't be before the start date.", path: ["endDate"] };
 
-export const contractSchema = contractBaseSchema.refine(contractDatesInOrder, contractDateOrderIssue);
+export const contractSchema = contractBaseSchema
+  .overwrite(capAmounts("cost"))
+  .refine(contractDatesInOrder, contractDateOrderIssue);
 
 // A partial update (the Assistant's, #420). Note .partial() still fills
 // .default()s for absent keys, so parse with parseNamedPatch()

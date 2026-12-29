@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  costReviewDay,
   dueEntries,
   householdDay,
   isDue,
+  noticeDeadline,
   renderDueLabel,
   resolveTimeZone,
   serverTimeZone,
+  type DueContext,
   type DueEntry,
   type DueRecord,
 } from "@/lib/duePolicy";
@@ -53,6 +56,36 @@ describe("Due policy shared cases", () => {
     const states = new Set(fixture.cases.flatMap((c) => c.expected.map((e) => e.state)));
     expect([...kinds].sort()).toEqual(["contract", "tenancy", "vehicle", "warranty"]);
     expect([...states].sort()).toEqual(["due-soon", "ended", "lapsed", "later", "needs-new-end-date", "overdue"]);
+  });
+});
+
+// Cost review (ADR 0005, #243): the same shape, plus the household's setting.
+const costReviewFixture = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../fixtures/cost-review-cases.json"), "utf8"),
+) as {
+  defaults: Required<Pick<DueCase, "now" | "timezone" | "defaultReminderDays">> & { costReview: DueContext["costReview"] };
+  cases: (DueCase & { costReview?: DueContext["costReview"] })[];
+};
+
+describe("Cost review shared cases", () => {
+  it.each(costReviewFixture.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    const { now, timezone, defaultReminderDays, costReview } = { ...costReviewFixture.defaults, ...c };
+    const today = householdDay(new Date(now), timezone);
+    const entries = dueEntries(c.record, { today, defaultReminderDays, costReview });
+    expect(entries.map(plain)).toEqual(c.expected);
+    for (const entry of entries) expect(renderDueLabel(entry.labelParts)).toBe(entry.label);
+  });
+
+  it("is off unless the context carries the household's setting", () => {
+    const record = costReviewFixture.cases[0].record;
+    expect(dueEntries(record, { today: "2026-10-24", defaultReminderDays: "30,14,7,1" })).toEqual([]);
+  });
+
+  it("ignores a setting that can't be used", () => {
+    const record = costReviewFixture.cases[0].record as Extract<DueRecord, { kind: "contract" }>;
+    // No usable switch-on day: it still counts from the Contract's own start.
+    expect(costReviewDay(record, { costReview: { intervalMonths: 6, since: "not a date" } })).toBe("2025-09-10");
+    expect(costReviewDay({ ...record, startDate: null, createdAt: null }, { costReview: { intervalMonths: 6, since: null } })).toBeNull();
   });
 });
 
@@ -126,5 +159,21 @@ describe("household day helpers", () => {
     for (const endDate of ["2026-10-24", "2026-10-29", "2026-10-04"]) {
       expect(dueEntries(record(endDate), ctx).some(isDue)).toBe(false);
     }
+  });
+});
+
+describe("noticeDeadline", () => {
+  const contract = { endDate: "2027-01-10", noticePeriodDays: 30, renewalType: "AUTO_RENEW" };
+
+  it("is the end date minus the notice period, across a year boundary and whether or not it has passed", () => {
+    expect(noticeDeadline(contract)).toBe("2026-12-11");
+    expect(noticeDeadline({ ...contract, endDate: new Date("2020-03-01T00:00:00Z"), noticePeriodDays: 1 })).toBe("2020-02-29");
+  });
+
+  it("is null with no end date or notice period, and for a fixed-term Contract", () => {
+    expect(noticeDeadline({ ...contract, endDate: null })).toBeNull();
+    expect(noticeDeadline({ ...contract, noticePeriodDays: null })).toBeNull();
+    expect(noticeDeadline({ ...contract, noticePeriodDays: 0 })).toBeNull();
+    expect(noticeDeadline({ ...contract, renewalType: "FIXED_TERM" })).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { authConfig, isPublicPath } from "@/lib/auth.config";
+import { CHANGE_PASSWORD_PATH, passwordChangeGate } from "@/lib/passwordChangeDue";
 import { hasMismatchedOrigin } from "@/lib/originCheck";
 import { env } from "@/lib/env";
 import { resolveMapTiles, tileImgSrc } from "@/lib/mapTiles";
@@ -146,6 +147,25 @@ export default auth((request) => {
     // accept same-origin paths back (#341, src/lib/callbackUrl.ts).
     signInUrl.searchParams.set("callbackUrl", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return withSecurityHeaders(NextResponse.redirect(signInUrl), csp, isHttps);
+  }
+
+  // #939 — a member still on a temporary password gets the change-password
+  // step and nothing else. auth() refuses them too (src/lib/auth.ts); this
+  // is what turns that into a redirect rather than the sign-in page.
+  const gate = passwordChangeGate(request.nextUrl.pathname, request.method, request.auth?.user);
+  if (gate === "refuse") {
+    return withSecurityHeaders(
+      NextResponse.json({ error: "Choose your own password first." }, { status: 403 }),
+      csp,
+      isHttps,
+    );
+  }
+  if (gate === "redirect") {
+    return withSecurityHeaders(
+      NextResponse.redirect(new URL(CHANGE_PASSWORD_PATH, request.nextUrl.origin)),
+      csp,
+      isHttps,
+    );
   }
 
   // Passing headers through `request` is what makes the nonce visible to the

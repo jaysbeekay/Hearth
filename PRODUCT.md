@@ -76,7 +76,7 @@ answers questions over the household's own data without ever writing to it.
 
 ## Brand Commitments
 
-Existing mark: a white flame on `#533afd` purple (`public/icon.svg`,
+Existing mark: a white flame on `#1e5bb6` blue (`public/icon.svg`,
 carried through the Android/iOS app icons and splash screens). Palette is a
 warm oat/stone neutral background with deep-navy text in light mode, and an
 indigo background with a lighter violet accent in dark mode (`globals.css`

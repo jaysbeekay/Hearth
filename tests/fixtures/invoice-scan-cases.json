@@ -1,0 +1,37 @@
+{
+  "$comment": "Shared receipt/invoice scan cases (#788). Run by tests/unit/invoice-scan-cases.test.ts against src/lib/documents/invoiceFieldExtraction.ts and against the standalone shell's port in ios-shell/www/app.js. `expected` lists the fields each case is about; null means the scan must leave that field empty. warrantyMonths is checked on the server only: the shell doesn't offer a calculated end date.",
+  "cases": [
+    {
+      "name": "a full receipt with a warranty length and end date",
+      "text": "Harbour Appliances\n\n12 Example Street, Sampletown\n\nTAX INVOICE\n\nInvoice number: HA-20418\nInvoice date: 14/11/2026\n\nBosch Series 6 Front Load Washing Machine\nModel: WAN28281AU\nSerial number: FD0123456789\n\nTotal: $1,149.00\n\nPaid by card\n\nManufacturer warranty: 24 months\nWarranty expires: 14/11/2028",
+      "expected": { "vendor": "Harbour Appliances", "manufacturer": null, "model": "WAN28281AU", "serialNumber": "FD0123456789", "purchaseDate": "2026-11-14", "price": "1149.00", "warrantyEndDate": "2028-11-14", "warrantyMonths": "24" }
+    },
+    { "name": "a labelled brand", "text": "Brand: Bosch", "expected": { "manufacturer": "Bosch" } },
+    { "name": "a labelled manufacturer", "text": "Manufacturer: Fisher & Paykel", "expected": { "manufacturer": "Fisher & Paykel" } },
+    { "name": "a brand name label", "text": "Brand name: Miele", "expected": { "manufacturer": "Miele" } },
+    { "name": "made by, without the label in the value", "text": "Made by Acme Tools", "expected": { "manufacturer": "Acme Tools" } },
+    { "name": "a manufacturer's warranty line is not a brand", "text": "Manufacturer's warranty: 2 years", "expected": { "manufacturer": null, "warrantyMonths": "24" } },
+    { "name": "a duration is never a brand", "text": "Warranty by manufacturer: 24 months", "expected": { "manufacturer": null, "warrantyMonths": "24" } },
+    { "name": "brand new is not a brand", "text": "Brand new washing machine", "expected": { "manufacturer": null } },
+    { "name": "a real brand after a warranty line", "text": "Manufacturer warranty: 24 months\nBrand: Bosch", "expected": { "manufacturer": "Bosch", "warrantyMonths": "24" } },
+    { "name": "warranty valid until, month name", "text": "Warranty valid until 3 March 2029", "expected": { "warrantyEndDate": "2029-03-03" } },
+    { "name": "warranty end date on the next line", "text": "Warranty end date\n2029-03-03", "expected": { "warrantyEndDate": "2029-03-03" } },
+    { "name": "guarantee expiry date", "text": "Guarantee expiry date: 03/03/2029", "expected": { "warrantyEndDate": "2029-03-03" } },
+    { "name": "another field's date on the next line is not the end date", "text": "Warranty expires 24 months after purchase\nInvoice date: 14/11/2026", "expected": { "warrantyEndDate": null, "purchaseDate": "2026-11-14", "warrantyMonths": "24" } },
+    { "name": "the end date is the one after the label", "text": "Purchased 14/11/2026, warranty expires 14/11/2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "a length in years", "text": "Warranty: 5 year", "expected": { "warrantyMonths": "60", "warrantyEndDate": null } },
+    { "name": "a hyphenated length before the word", "text": "12-month guarantee", "expected": { "warrantyMonths": "12" } },
+    { "name": "different lengths offer none", "text": "2 year warranty\n10 year motor warranty", "expected": { "warrantyMonths": null } },
+    { "name": "the same length twice", "text": "2 year warranty\nWarranty: 24 months", "expected": { "warrantyMonths": "24" } },
+    { "name": "a length with no warranty wording", "text": "Interest free for 24 months", "expected": { "warrantyMonths": null } },
+    { "name": "a nonsense length", "text": "Warranty: 0 months", "expected": { "warrantyMonths": null } },
+    { "name": "a length counted from a date is not the end date", "text": "Warranty expires 24 months from 14/11/2026", "expected": { "warrantyEndDate": null, "warrantyMonths": "24" } },
+    { "name": "a length in words counted from a date is not the end date", "text": "Warranty ends two years after 14/11/2026", "expected": { "warrantyEndDate": null } },
+    { "name": "a length counted from a date on the next line", "text": "Warranty expires:\n24 months from 14/11/2026", "expected": { "warrantyEndDate": null } },
+    { "name": "an end date with its weekday", "text": "Warranty expires: Tue, 14 Nov 2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "an end date after a format hint", "text": "Warranty expiry date (DD/MM/YYYY): 14/11/2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "a year and a half", "text": "Warranty: 1.5 years", "expected": { "warrantyMonths": "18" } },
+    { "name": "a fraction that isn't read offers none", "text": "Warranty: 1 1/2 years", "expected": { "warrantyMonths": null } },
+    { "name": "an unclear length beside a clear one offers none", "text": "1-2 year warranty\nMotor warranty: 10 years", "expected": { "warrantyMonths": null } }
+  ]
+}

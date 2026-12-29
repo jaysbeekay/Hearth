@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 import { reminderDaysBeforeField } from "@/lib/validation/reminderThresholds";
 
 export const HOME_ITEM_TYPES = ["MAINTENANCE", "IMPROVEMENT", "REPAIR", "OTHER"] as const;
@@ -36,7 +37,7 @@ export const homeItemSchema = z.object({
   currency: z.string().trim().min(1).max(10).default("AUD"),
   isTaxDeductible: z.boolean().default(false),
   notes: z.preprocess(emptyToUndefined, z.string().trim().max(5000).optional()),
-});
+}).overwrite(capAmounts("cost"));
 
 export type HomeItemInput = z.infer<typeof homeItemSchema>;
 
@@ -57,7 +58,7 @@ export const rentalAgreementSchema = z.object({
   notes: z.preprocess(emptyToUndefined, z.string().trim().max(5000).optional()),
   // #388 — blank means the household default.
   reminderDaysBefore: reminderDaysBeforeField,
-});
+}).overwrite(capAmounts("weeklyRent", "bondAmount"));
 
 export type RentalAgreementInput = z.infer<typeof rentalAgreementSchema>;
 
@@ -71,6 +72,6 @@ export const rentalStatementSchema = z.object({
   netAmount: z.preprocess(emptyToUndefined, z.coerce.number().optional()),
   currency: z.string().trim().min(1).max(10).default("AUD"),
   notes: z.preprocess(emptyToUndefined, z.string().trim().max(5000).optional()),
-});
+}).overwrite(capAmounts("grossRent", "managementFee", "otherDeductions", "netAmount"));
 
 export type RentalStatementInput = z.infer<typeof rentalStatementSchema>;

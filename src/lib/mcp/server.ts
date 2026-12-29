@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { CONTRACT_CATEGORIES, CONTRACT_STATUSES } from "@/lib/validation/contract";
 import {
   DEFAULT_DUE_HORIZON_DAYS,
@@ -66,6 +67,9 @@ export interface McpServerOptions {
 
 export async function createMcpServer(options: McpServerOptions = {}) {
   const enabledModules = await getEnabledModuleKeys();
+  // #380: Items are always on (ADR 0001), so once they are switched on the
+  // tools that list and propose them no longer follow the Inventory module.
+  const inventoryTools = enabledModules.has("INVENTORY") || (await itemsAreCanonical());
   const { importLabel } = options;
 
   const server = new McpServer(
@@ -155,7 +159,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       description: TOOL_DESCRIPTIONS.whatsDue,
       inputSchema: withinDaysInput,
     },
-    async ({ withinDays }) => textResult(await whatsDue(enabledModules, withinDays)),
+    async ({ withinDays }) => textResult(await whatsDue(withinDays)),
   );
 
   server.registerTool(
@@ -163,9 +167,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
     {
       title: "List products",
       annotations: READ_ONLY,
-      description:
-        "List tracked products/purchases and their warranty status, optionally filtered by " +
-        "a search term over description/manufacturer/model/vendor.",
+      description: TOOL_DESCRIPTIONS.listProducts,
       inputSchema: { query: z.string().min(1).optional() },
     },
     async ({ query }) => textResult(await queryProducts(query)),
@@ -190,10 +192,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       {
         title: "List vehicles",
         annotations: READ_ONLY,
-        description:
-          "List vehicles with registration/insurance expiry, optionally only ones needing " +
-          "attention (expiring within 30 days or already expired). Archived vehicles (no longer owned) " +
-          "are left out.",
+        description: TOOL_DESCRIPTIONS.listVehicles,
         inputSchema: { attentionOnly: z.boolean().optional() },
       },
       async ({ attentionOnly }) => textResult(await queryVehicles(attentionOnly)),
@@ -214,7 +213,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
     );
   }
 
-  if (enabledModules.has("INVENTORY")) {
+  if (inventoryTools) {
     server.registerTool(
       "list_inventory_items",
       {
@@ -248,7 +247,7 @@ export async function createMcpServer(options: McpServerOptions = {}) {
       { name: "propose_import_contract", kind: "CONTRACT", title: "Propose importing a contract", what: "a Contract" },
       { name: "propose_import_product", kind: "PRODUCT", title: "Propose importing a product", what: "a Product (a purchase with its warranty)" },
     ];
-    if (enabledModules.has("INVENTORY")) {
+    if (inventoryTools) {
       importTools.push({
         name: "propose_import_inventory_item",
         kind: "INVENTORY_ITEM",

@@ -65,6 +65,9 @@ enum NotificationOwnerType {
   VEHICLE
   // #388 — a Tenancy (RentalAgreement), for its lease end.
   TENANCY
+  // #380 — an Item, for its Warranty's end. Nothing writes it until the
+  // switch-over moves each Product's rows across (warrantyHistory.ts).
+  ITEM
 }
 
 enum NotificationStatus {
@@ -79,6 +82,8 @@ enum SecurityEventType {
   PASSWORD_RESET_REQUESTED
   PASSWORD_RESET_EMAIL_FAILED
   PASSWORD_RESET_COMPLETED
+  // #810 — written by scripts/reset-password.mjs, not the app.
+  PASSWORD_RESET_LINK_CREATED
   TOTP_DISABLED
   ROLE_CHANGED
   USER_DELETED
@@ -206,6 +211,10 @@ model User {
   // role change. Every JWT carries the value it was minted with; a mismatch
   // invalidates the token (see the jwt callback in src/lib/auth.ts).
   sessionVersion        Int                  @default(0)
+  // #939 — set when an admin chose this member's password (a "Temporary
+  // password"). While true the member can only reach /change-password
+  // (src/lib/passwordChangeDue.ts); setting their own password clears it.
+  mustChangePassword    Boolean              @default(false)
   // SHA-256 of the iCal feed token, never the token itself. Kept on the
   // original column name so no data migration is needed for the rename.
   icalTokenHash         String?              @unique @map("icalToken")
@@ -221,6 +230,7 @@ model User {
   properties            Property[]
   passkeys              PasskeyCredential[]
   pushSubscriptions     PushSubscription[]
+  revokedSessions       RevokedSession[]
   vehicles              Vehicle[]
   inventoryItems        InventoryItem[]
   portfolios            Portfolio[]
@@ -232,7 +242,10 @@ model User {
   updatedVehicles       Vehicle[]            @relation("VehicleUpdatedBy")
   updatedInventoryItems InventoryItem[]      @relation("InventoryItemUpdatedBy")
   snoozedContracts      Contract[]           @relation("ContractSnoozedBy")
+  costReviewedContracts Contract[]           @relation("ContractCostReviewedBy")
   snoozedProducts       Product[]            @relation("ProductSnoozedBy")
+  updatedItems          Item[]               @relation("ItemUpdatedBy")
+  snoozedWarranties     Warranty[]           @relation("WarrantySnoozedBy")
   snoozedVehicles       Vehicle[]            @relation("VehicleSnoozedBy")
   inboxDocuments        InboxDocument[]
   chatThreads           ChatThread[]
@@ -246,6 +259,20 @@ model User {
   totpRecoveryCodes     String?
 
   @@map("users")
+}
+
+// #1013 — a session that was signed out. Every JWT carries the id of the
+// sign-in it came from (`sid`); once that id is here the token is refused
+// (src/lib/sessionRevocation.ts), while the member's other sessions go on.
+// Rows are kept: a signed-out token that is still being presented keeps
+// getting its cookie renewed by the proxy, so it never ages out by itself.
+model RevokedSession {
+  sid       String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revokedAt DateTime @default(now())
+
+  @@map("revoked_sessions")
 }
 
 enum PasswordResetTokenPurpose {
@@ -313,6 +340,7 @@ model PasskeyChallenge {
   expiresAt DateTime
   createdAt DateTime @default(now())
 
+  @@index([expiresAt])
   @@map("passkey_challenges")
 }
 
@@ -345,6 +373,9 @@ model Contract {
   extractionConfirmedAt DateTime?
 
   createdById String
+  // #836 — the member who added it has been removed; createdById now names
+  // whichever admin their records passed to (src/lib/removeMember.ts).
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -359,6 +390,15 @@ model Contract {
   snoozedFor   String?
   snoozedById  String?
   snoozedBy    User?     @relation("ContractSnoozedBy", fields: [snoozedById], references: [id], onDelete: SetNull)
+  // #243 — the last Cost review (ADR 0005): the household day someone marked
+  // the Contract Still needed, and who. The next Cost review counts from it.
+  lastCostReviewAt   DateTime?
+  lastCostReviewById String?
+  lastCostReviewBy   User?     @relation("ContractCostReviewedBy", fields: [lastCostReviewById], references: [id], onDelete: SetNull)
+  // What the two above were before the latest Still needed answer, for its
+  // Undo. The id is only ever copied back, after checking the user still exists.
+  costReviewBeforeAt   DateTime?
+  costReviewBeforeById String?
 
   propertyId String?
   property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
@@ -413,7 +453,8 @@ model ContractTerm {
 // document_search_fts integrity check fails CI. Copy each table's latest
 // definition, not necessarily the #314 one: the trip segment, rental
 // statement, home item, vehicle item and trade `_au` triggers were replaced
-// in 20261107120000_document_text_all_kinds (#398) to carry extractedText.
+// in 20261107120000_document_text_all_kinds (#398) to carry extractedText,
+// and their `_ai` triggers in 20261226120000_document_text_on_insert (#581).
 model Document {
   id               String         @id @default(cuid())
   contractId       String
@@ -481,6 +522,11 @@ model InboxDocument {
   // document table — never recomputed afterward, so a status set here stays
   // stable even if e.g. the matched duplicate is later deleted.
   status      InboxDocumentStatus @default(NEEDS_CLASSIFICATION)
+
+  // #798: each type's finished scan as JSON (src/lib/documents/inboxScan.ts),
+  // so opening the Inbox again doesn't send the file to the AI again. Private
+  // like extractedText: only the extract route reads it.
+  scanResults String?
 
   uploadedAt DateTime @default(now())
 
@@ -567,6 +613,7 @@ model Product {
   extractionConfirmedAt DateTime?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -616,6 +663,7 @@ model Item {
   propertyId      String?
   notes           String?
   createdById     String
+  creatorRemoved Boolean @default(false)
   deletedAt       DateTime?
   // #355/#380 — Archived: the household no longer has it (sold, given away).
   // Set deliberately, never by a date passing, as on Property and Vehicle.
@@ -627,8 +675,16 @@ model Item {
   updatedAt       DateTime @updatedAt
   legacyProductId String?  @unique
   mergeConflictFields String?
+  // #380 — carried over from the legacy record so the switch-over loses
+  // nothing: who last edited it, and the Product's scan-review state (see
+  // the equivalent Contract fields, #200).
+  updatedById           String?
+  updatedBy             User?     @relation("ItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  extractionPending     Boolean   @default(false)
+  extractionConfirmedAt DateTime?
 
   warranty         Warranty?
+  extractionReviewFields ExtractionReviewField[]
   legacyInventories ItemLegacyInventory[]
   documents        ItemDocument[]
 
@@ -644,6 +700,12 @@ model Warranty {
   registered         Boolean  @default(false)
   extended           Boolean  @default(false)
   legacyProductId    String?  @unique
+  // #354/#380 — the Product's Snooze, carried over. Same meaning as on
+  // Product: it runs only while the end date is still the one in snoozedFor.
+  snoozedUntil       DateTime?
+  snoozedFor         String?
+  snoozedById        String?
+  snoozedBy          User?    @relation("WarrantySnoozedBy", fields: [snoozedById], references: [id], onDelete: SetNull)
 
   @@map("warranties")
 }
@@ -725,6 +787,9 @@ model ExtractionReviewField {
   contract     Contract?                 @relation(fields: [contractId], references: [id], onDelete: Cascade)
   productId    String?
   product      Product?                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // #380 — set when the switch-over moves a Product's rows to its Item.
+  itemId       String?
+  item         Item?                     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   fieldName    String
   value        String?
   source       String
@@ -737,6 +802,7 @@ model ExtractionReviewField {
   @@unique([ownerType, ownerId, fieldName])
   @@index([contractId])
   @@index([productId])
+  @@index([itemId])
   @@index([ownerType, ownerId])
   @@map("extraction_review_fields")
 }
@@ -744,6 +810,7 @@ model ExtractionReviewField {
 enum ExtractionReviewOwnerType {
   CONTRACT
   PRODUCT
+  ITEM
 }
 
 model AppSetting {
@@ -859,6 +926,7 @@ model Trip {
   notes       String?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -990,6 +1058,7 @@ model Property {
   occupancyStatus OccupancyStatus @default(OWNER_OCCUPIED)
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -1114,6 +1183,7 @@ model HomeItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("home_items")
 }
 
@@ -1167,6 +1237,7 @@ model Vehicle {
   notes              String?
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record
@@ -1211,6 +1282,7 @@ model VehicleItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("vehicle_items")
 }
 
@@ -1267,6 +1339,7 @@ model InventoryItem {
   warrantyProduct   Product?                @relation("InventoryItemWarrantyProduct", fields: [warrantyProductId], references: [id], onDelete: SetNull)
 
   createdById String
+  creatorRemoved Boolean @default(false)
   createdBy   User      @relation(fields: [createdById], references: [id])
   updatedById String?
   // #287 — soft-delete: set instead of removing the row so the record

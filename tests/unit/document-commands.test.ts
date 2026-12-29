@@ -588,10 +588,10 @@ describe("Document actions", () => {
     });
     expect((await db.prisma.document.findUnique({ where: { id: row.id } }))?.category).toBe("MANUAL");
     expect(await setDocumentCategoryAction("CONTRACT", row.id, ownerId, "NOPE")).toEqual({
-      error: "Choose a Document type.",
+      error: "Choose a document type.",
     });
     expect(await setDocumentCategoryAction("PRODUCT", row.id, ownerId, "MANUAL")).toEqual({
-      error: "A Warranty Document's type is set when it's uploaded.",
+      error: "A warranty document's type is set when it's uploaded.",
     });
     expect(await setDocumentCategoryAction("CONTRACT", row.id, "elsewhere", "MANUAL")).toEqual({
       error: "Document not found.",

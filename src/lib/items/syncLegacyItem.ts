@@ -1,7 +1,8 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Prisma } from "@/generated/prisma/client";
-import { mergeItemSources } from "@/lib/items/mergeSources";
+import { carriedInventoryState, carriedProductState, mergeItemSources } from "@/lib/items/mergeSources";
 import { prisma } from "@/lib/prisma";
 import { removeItemDocumentFiles } from "@/lib/storage";
 import { removeStagedLegacyDocument, syncLegacyDocument } from "@/lib/items/syncLegacyDocument";
@@ -51,7 +52,9 @@ export async function syncLegacyProduct(tx: Tx, productId: string) {
   // Every nullable field is coalesced to null: Prisma skips an undefined
   // field on update, so clearing the last legacy value would otherwise leave
   // the staged Item stale (#445 review).
+  const carried = carriedProductState(product);
   const data = {
+    ...carried.item,
     description: merged.fields.description ?? product.description,
     manufacturer: merged.fields.manufacturer ?? null, model: merged.fields.model ?? null,
     vendor: product.vendor, serialNumber: merged.fields.serialNumber ?? null,
@@ -59,7 +62,7 @@ export async function syncLegacyProduct(tx: Tx, productId: string) {
     price: merged.fields.price ?? null, currency: merged.fields.currency ?? product.currency,
     category: preferred?.category ?? null, location: preferred?.location ?? null,
     propertyId: product.propertyId, notes: merged.fields.notes ?? null,
-    createdById: product.createdById, deletedAt: merged.deletedAt,
+    createdById: product.createdById, creatorRemoved: product.creatorRemoved, deletedAt: merged.deletedAt,
     mergeConflictFields: merged.conflicts.length ? JSON.stringify(merged.conflicts) : null,
   };
   const item = await tx.item.upsert({ where: { legacyProductId: productId }, create: { id: randomUUID(), legacyProductId: productId, ...data }, update: data });
@@ -68,10 +71,12 @@ export async function syncLegacyProduct(tx: Tx, productId: string) {
     endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore,
     registered: inventory.some((source) => source.warrantyRegistered),
     extended: inventory.some((source) => source.warrantyExtended),
+    ...carried.warranty,
   }, update: {
     endDate: product.warrantyEndDate, reminderDaysBefore: product.reminderDaysBefore,
     registered: inventory.some((source) => source.warrantyRegistered),
     extended: inventory.some((source) => source.warrantyExtended),
+    ...carried.warranty,
   } });
   for (const source of inventory) {
     await tx.itemLegacyInventory.upsert({ where: { inventoryItemId: source.id }, create: { inventoryItemId: source.id, itemId: item.id }, update: { itemId: item.id } });
@@ -91,11 +96,12 @@ export async function syncLegacyInventory(tx: Tx, inventoryItemId: string, previ
     return;
   }
   const data = {
+    ...carriedInventoryState(source),
     description: source.label, manufacturer: source.brand, model: source.model,
     serialNumber: source.serialNumber, purchaseDate: source.purchaseDate,
     price: source.purchasePrice, currency: source.currency,
     category: source.category, location: source.location, notes: source.notes,
-    createdById: source.createdById, deletedAt: source.deletedAt,
+    createdById: source.createdById, creatorRemoved: source.creatorRemoved, deletedAt: source.deletedAt,
   };
   const mapping = await tx.itemLegacyInventory.findUnique({ where: { inventoryItemId } });
   const mappedItem = mapping ? await tx.item.findUnique({ where: { id: mapping.itemId } }) : null;
@@ -149,6 +155,8 @@ export async function retireStagedProduct(productId: string, stagedItemId: strin
  * retired the same way the purge would have.
  */
 export async function retireOrphanedStages() {
+  // Once Items are switched on they aren't staged copies any more: an Item whose Product has gone is kept.
+  if (await itemsAreCanonical()) return;
   const productItems = await prisma.item.findMany({ where: { legacyProductId: { not: null } }, select: { id: true, legacyProductId: true } });
   const liveProducts = new Set((await prisma.product.findMany({
     where: { id: { in: productItems.map((item) => item.legacyProductId!) } }, select: { id: true },

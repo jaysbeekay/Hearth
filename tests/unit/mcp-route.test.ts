@@ -145,9 +145,23 @@ describe("/api/mcp", () => {
       expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
     }
     expect((await POST(request("token-a"))).status).toBe(200);
-    for (let i = AUTH_LIMIT; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) await POST(request("wrong"));
+    // A client can put any address in the header, and none of them may count as
+    // its own: only a cap shared by all of them can refuse the next one (#744).
+    for (let i = AUTH_LIMIT; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) {
+      expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
+    }
     const refused = await POST(request("token-a"));
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBeTruthy();
+    expect((await POST(request("token-a", "203.0.113.7"))).status).toBe(429);
+  });
+
+  // The other side of it: behind the proxy the addresses are real, so the
+  // shared cap must not apply (#744).
+  it("with TRUST_PROXY, wrong tokens from many addresses don't refuse anyone else", async () => {
+    for (let i = 0; i < RATE_LIMITS.mcpAuthShared.limit; i += 1) {
+      expect((await POST(request("wrong", `198.51.100.${i}`))).status).toBe(401);
+    }
+    expect((await POST(request("token-a", "203.0.113.7"))).status).toBe(200);
   });
 });

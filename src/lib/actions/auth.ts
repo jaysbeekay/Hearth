@@ -6,14 +6,16 @@ import { AuthError, CredentialsSignin } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { auth, signIn, signOut } from "@/lib/auth";
+import { auth, authIncludingPasswordChangeDue, signIn, signOut } from "@/lib/auth";
 import {
   changePasswordSchema,
   createUserSchema,
   createUserWithPasswordSchema,
+  deleteOwnAccountSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
+  setMemberPasswordSchema,
   setupSchema,
   updateMemberRoleSchema,
 } from "@/lib/validation/auth";
@@ -23,7 +25,8 @@ import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { DATE_FORMAT_OPTIONS, REGION_OPTIONS } from "@/lib/utils";
 import { isUserTimeZoneOption } from "@/lib/timezones";
-import { POPULAR_CURRENCIES } from "@/lib/currencyCodes";
+import { OWN_EMAIL_PASSWORD_MESSAGE, isOwnEmail } from "@/lib/commonPasswords";
+import { isOfferedCurrency } from "@/lib/currencyCodes";
 import { env, isAppUrlConfigured, isSetupTokenRequired } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { buildConfiguredAppUrl, isUsableOneTimeToken } from "@/lib/authTokens";
@@ -38,10 +41,13 @@ import { getHouseholdCurrency, isSmtpConfigured } from "@/lib/appSettings";
 import { sendInvitationEmail, sendPasswordResetEmail } from "@/lib/notifications/email";
 import { logSecurityEvent } from "@/lib/securityEventLog";
 import { confirmCurrentPassword } from "@/lib/confirmPassword";
+import { findOtherAdmin, LastAdminError, removeMember } from "@/lib/removeMember";
 import { safeCallbackPath } from "@/lib/callbackUrl";
 import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
+import { CHANGE_PASSWORD_PATH } from "@/lib/passwordChangeDue";
+import { endSession } from "@/lib/sessionRevocation";
 
 export type ActionState = {
   error?: string;
@@ -79,12 +85,15 @@ export async function setupAdmin(
     return { error: "Setup has already been completed." };
   }
 
+  // Shown again after a refusal, so the form doesn't go back to the suggestion.
+  const values = formDataToStringValues(formData, ["currency"]);
+
   // A server exposed to the network before anyone has registered is claimable
   // by whoever reaches /setup first. Setting SETUP_TOKEN closes that window.
   if (isSetupTokenRequired()) {
     const provided = formData.get("setupToken");
     if (typeof provided !== "string" || !secretsMatch(provided, env.setupToken)) {
-      return { error: "Invalid setup token." };
+      return { error: "Invalid setup token.", values };
     }
   }
 
@@ -92,9 +101,10 @@ export async function setupAdmin(
     name: formData.get("name"),
     email: formData.get("email"),
     password: formData.get("password"),
+    currency: formData.get("currency"),
   });
   if (!parsed.success) {
-    return { ...issueState(parsed.error) };
+    return { ...issueState(parsed.error), values };
   }
 
   const selectedModules = formData
@@ -120,7 +130,12 @@ export async function setupAdmin(
           email: parsed.data.email,
           passwordHash,
           role: "ADMIN",
+          preferredCurrency: parsed.data.currency,
         },
+      });
+
+      await tx.appSetting.create({
+        data: { key: "household.currency", value: parsed.data.currency },
       });
 
       if (selectedModules.length > 0) {
@@ -143,7 +158,7 @@ export async function setupAdmin(
   }
 
   console.log(
-    `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
+    `[security] first-run setup completed, admin account created for ${parsed.data.email}`,
   );
 
   try {
@@ -207,6 +222,15 @@ export async function login(
     };
   }
 
+  // #939 — straight to the change-password step, so that page has its own
+  // address: the proxy's redirect alone would show it under `redirectTo`'s.
+  // Only followed after a successful sign-in, so it says nothing to a
+  // guesser, and read below the throttle so a refused attempt costs no query.
+  const passwordChangeDue = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+    select: { mustChangePassword: true },
+  });
+  const landing = passwordChangeDue?.mustChangePassword ? CHANGE_PASSWORD_PATH : redirectTo;
   try {
     await signIn("credentials", {
       email: parsed.data.email,
@@ -217,7 +241,7 @@ export async function login(
       // try (and fail) to verify as a real code instead of treating it as
       // absent.
       ...(totpCode ? { totpCode } : {}),
-      redirectTo,
+      redirectTo: landing,
     });
   } catch (error) {
     // authorizeCredentials() has already counted and logged the failure.
@@ -251,7 +275,7 @@ export async function login(
 // preferences select offers it (otherwise the schema default applies).
 async function newMemberCurrency(): Promise<string | undefined> {
   const currency = await getHouseholdCurrency();
-  return (POPULAR_CURRENCIES as readonly string[]).includes(currency) ? currency : undefined;
+  return isOfferedCurrency(currency) ? currency : undefined;
 }
 
 export async function createUser(
@@ -293,13 +317,19 @@ export async function createUser(
         name: parsed.data.name,
         email: parsed.data.email,
         passwordHash,
+        // #939 — the admin knows this password, so the member has to
+        // replace it at first sign-in.
+        mustChangePassword: true,
         role: parsed.data.role,
         preferredCurrency: await newMemberCurrency(),
       },
     });
 
     revalidatePath("/settings/users");
-    return { success: `${parsed.data.name} was added.` };
+    // #944 — no email goes out on this path, so say what to pass on.
+    return {
+      success: `${parsed.data.name} was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.`,
+    };
   }
 
   const parsed = createUserSchema.safeParse({
@@ -317,7 +347,7 @@ export async function createUser(
   if (!isAppUrlConfigured()) {
     return {
       error:
-        "APP_URL isn't set — the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
+        "APP_URL isn't set, so the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
       values: formDataToStringValues(formData, CREATE_USER_FORM_FIELDS),
     };
   }
@@ -366,7 +396,7 @@ export async function createUser(
     };
   }
 
-  return { success: `${parsed.data.name} was invited — an email was sent to set up their account.` };
+  return { success: `${parsed.data.name} was invited. An email was sent so they can set up their account.` };
 }
 
 export async function deleteUser(userId: string): Promise<ActionState> {
@@ -378,25 +408,52 @@ export async function deleteUser(userId: string): Promise<ActionState> {
     return { error: "You can't remove your own account." };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
-      return { error: "At least one admin must remain." };
-    }
+  try {
+    if (!(await removeMember(userId, `deleted by ${session.user.id}`))) return { error: "User not found." };
+  } catch (error) {
+    if (error instanceof LastAdminError) return { error: "At least one admin must remain." };
+    throw error;
   }
-
-  await prisma.user.delete({ where: { id: userId } });
-  await logSecurityEvent({
-    type: "USER_DELETED",
-    userId,
-    email: target.email,
-    detail: `deleted by ${session.user.id}`,
-  });
   revalidatePath("/settings/users");
   return { success: "User removed." };
+}
+
+/**
+ * #836 — a member deletes their own account. Open to every role, READONLY
+ * included: it changes the member's own account, not the household's records.
+ */
+export async function deleteOwnAccount(
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Not signed in." };
+
+  const parsed = deleteOwnAccountSchema.safeParse({ password: formData.get("password") });
+  if (!parsed.success) return { ...issueState(parsed.error) };
+
+  const userId = session.user.id;
+  const confirmation = await confirmCurrentPassword(
+    userId,
+    parsed.data.password,
+    await headers(),
+    "delete your account",
+  );
+  if (!confirmation.ok) return { error: confirmation.error };
+
+  try {
+    await removeMember(userId, "deleted their own account");
+  } catch (error) {
+    if (error instanceof LastAdminError) {
+      return { error: "You're the only admin. Make someone else an admin first, then delete your account." };
+    }
+    throw error;
+  }
+
+  // Every other device is signed out by the row being gone (the jwt callback
+  // in src/lib/auth.ts); this one also drops its cookie.
+  await signOut({ redirect: false });
+  return { success: "Your account was deleted." };
 }
 
 export async function updateMemberRole(
@@ -417,30 +474,113 @@ export async function updateMemberRole(
     return { ...issueState(parsed.error) };
   }
 
-  const target = await prisma.user.findUnique({ where: { id: userId } });
-  if (!target) return { error: "User not found." };
-
-  if (target.role === "ADMIN" && parsed.data.role !== "ADMIN") {
-    const adminCount = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (adminCount <= 1) {
+  // One transaction, so an admin deleting their own account at the same
+  // moment can't be the one this check counts on (#836).
+  const { role } = parsed.data;
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN" && role !== "ADMIN" && !(await findOtherAdmin(tx, userId))) {
       return { error: "At least one admin must remain." };
     }
-  }
-
-  // A demotion has to take effect immediately, not whenever the target's JWT
-  // happens to expire — their token carries the old role until reissued.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { role: parsed.data.role, sessionVersion: { increment: 1 } },
+    // A demotion has to take effect immediately, not whenever the target's JWT
+    // happens to expire — their token carries the old role until reissued.
+    await tx.user.update({
+      where: { id: userId },
+      data: { role, sessionVersion: { increment: 1 } },
+    });
+    return { email: target.email };
   });
+  if (result.error !== undefined) return { error: result.error };
   await logSecurityEvent({
     type: "ROLE_CHANGED",
     userId,
-    email: target.email,
-    detail: `role → ${parsed.data.role} (by ${session.user.id})`,
+    email: result.email,
+    detail: `role → ${role} (by ${session.user.id})`,
   });
   revalidatePath("/settings/users");
   return { success: "Role updated." };
+}
+
+/**
+ * #939 — an admin sets a new temporary password for a member or read-only
+ * user who can't sign in. The member is signed out everywhere and has to
+ * choose their own password at next sign-in; their passkeys and two-factor
+ * stay, and their open reset and invitation links stop working. The admin
+ * confirms with their own password. Another admin's password is never set here: that is the server's
+ * reset-password command (#810).
+ */
+export async function setMemberPassword(
+  userId: string,
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await auth();
+  if (session?.user.role !== "ADMIN") {
+    return { error: "Only admins can set a member's password." };
+  }
+  if (typeof userId !== "string" || !userId) return { error: "User not found." };
+  if (session.user.id === userId) {
+    return { error: "Change your own password in Settings." };
+  }
+
+  const parsed = setMemberPasswordSchema.safeParse({
+    password: formData.get("password"),
+    adminPassword: formData.get("adminPassword"),
+  });
+  if (!parsed.success) {
+    return { ...issueState(parsed.error) };
+  }
+
+  // A session alone mustn't be enough to take over a member's account
+  // (an unlocked device, a stolen cookie): the same check, throttle and
+  // wording as adding a passkey or turning on two-factor.
+  const confirmation = await confirmCurrentPassword(
+    session.user.id,
+    parsed.data.adminPassword,
+    await headers(),
+    "set a member's password",
+  );
+  if (!confirmation.ok) return { error: confirmation.error, field: "adminPassword" };
+
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  // One transaction, so a role change at the same moment can't turn the
+  // target into an admin between the check and the write.
+  const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId } });
+    if (!target) return { error: "User not found." };
+    if (target.role === "ADMIN") {
+      return { error: "An admin's password can't be set here. Use the server's reset-password command." };
+    }
+    if (isOwnEmail(parsed.data.password, target.email)) {
+      return { error: "A password can't be the account's email address." };
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+    });
+    // #375 — signed out everywhere, so push stops on every device too.
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    // An open reset or invitation link would otherwise still set a password
+    // and clear the marker, undoing this. Only the temporary password works.
+    await tx.passwordResetToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return { email: target.email, name: target.name };
+  });
+  if (result.error !== undefined) return { error: result.error };
+
+  await logSecurityEvent({
+    type: "PASSWORD_CHANGED",
+    userId,
+    email: result.email,
+    detail: `temporary password set by an admin (${session.user.id})`,
+  });
+  revalidatePath("/settings/users");
+  return {
+    success: `${result.name} has a new temporary password. They'll choose their own when they next sign in.`,
+  };
 }
 
 export async function updateNotificationPreferences(
@@ -476,10 +616,7 @@ export async function updateUserPreferences(
   ) {
     return { error: "Invalid date format." };
   }
-  if (
-    typeof preferredCurrency !== "string" ||
-    !POPULAR_CURRENCIES.includes(preferredCurrency as (typeof POPULAR_CURRENCIES)[number])
-  ) {
+  if (!isOfferedCurrency(preferredCurrency)) {
     return { error: "Invalid currency." };
   }
   if (!isUserTimeZoneOption(timezone)) {
@@ -505,7 +642,8 @@ export async function changePassword(
   _prevState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const session = await auth();
+  // #939 — the one action a member on a temporary password may use.
+  const session = await authIncludingPasswordChangeDue();
   if (!session?.user) return { error: "Not signed in." };
 
   const parsed = changePasswordSchema.safeParse({
@@ -530,6 +668,15 @@ export async function changePassword(
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
   }
 
+  if (isOwnEmail(parsed.data.newPassword, user.email)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE, field: "newPassword" };
+  }
+
+  // #939 — the admin who chose the temporary password still knows it.
+  if (user.mustChangePassword && parsed.data.newPassword === parsed.data.currentPassword) {
+    return { error: "Choose a password that's different from the temporary one.", field: "newPassword" };
+  }
+
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   // Bumping sessionVersion invalidates every JWT issued for this account —
   // the point being that a password change kicks out anyone who had the old
@@ -542,7 +689,7 @@ export async function changePassword(
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     }),
     prisma.pushSubscription.deleteMany({ where: { userId: user.id } }),
   ]);
@@ -665,6 +812,13 @@ export async function requestPasswordReset(
     await logResetRequest(user.email, address, "SMTP is not configured; nothing sent", user.id);
     return { success: GENERIC_RESET_MESSAGE };
   }
+  // Without APP_URL the link would point at http://localhost:3000, which
+  // opens nothing on the user's own device (#227, #773). The page hides its
+  // form then too.
+  if (!isAppUrlConfigured()) {
+    await logResetRequest(user.email, address, "APP_URL is not set; nothing sent", user.id);
+    return { success: GENERIC_RESET_MESSAGE };
+  }
 
   const token = generateToken();
   await prisma.passwordResetToken.create({
@@ -674,20 +828,11 @@ export async function requestPasswordReset(
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     },
   });
-  // env.appUrl falls back to http://localhost:3000, so this always builds.
+  // APP_URL is set (checked above), so this always builds.
   const resetUrl = buildConfiguredAppUrl(env.appUrl, `/reset-password/${token}`)!;
   try {
     await sendPasswordResetEmail(user.email, resetUrl);
-    await logResetRequest(
-      user.email,
-      address,
-      // #227: without APP_URL the link falls back to http://localhost:3000,
-      // which is broken for anyone not on the server itself.
-      isAppUrlConfigured()
-        ? "Reset email handed to the SMTP server"
-        : "Reset email sent, but APP_URL is not set so its link points at localhost",
-      user.id,
-    );
+    await logResetRequest(user.email, address, "Reset email handed to the SMTP server", user.id);
   } catch (error) {
     // The response stays identical whether or not the account exists, so the
     // failure is only visible to admins: in Settings > Security and the
@@ -726,7 +871,8 @@ async function setPasswordWithToken(
     if (claimed.count !== 1) return false;
     await tx.user.update({
       where: { id: token.userId },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      // #939 — a password set by link is the member's own.
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
     });
     // #375 — a reset is for a lost or stolen password: stop push on every
     // device that was signed in with it. Invitations share this path; a new
@@ -742,6 +888,12 @@ async function setPasswordWithToken(
     });
     return true;
   });
+}
+
+// #944 — a link's holder choosing their own email address as the password.
+async function isOwnEmailPassword(userId: string, password: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return user ? isOwnEmail(password, user.email) : false;
 }
 
 export async function resetPassword(
@@ -767,6 +919,9 @@ export async function resetPassword(
     })
   ) {
     return { error: "This reset link is invalid or has expired." };
+  }
+  if (await isOwnEmailPassword(resetToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
   }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -838,6 +993,9 @@ export async function acceptInvitation(
   ) {
     return { error: "This invitation link is invalid or has expired." };
   }
+  if (await isOwnEmailPassword(inviteToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
+  }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   if (!(await setPasswordWithToken(inviteToken, passwordHash))) {
@@ -852,19 +1010,22 @@ export async function acceptInvitation(
 // The caller (SignOutButton) does a full page load to /login afterwards, so
 // no client-side router cache of the signed-out user's pages survives.
 export async function logout(pushEndpoint?: string) {
+  const session = await authIncludingPasswordChangeDue();
   // #375 — drop this device's push subscription with the session, so the
   // next person on it doesn't get this member's Reminders. Best effort: it
   // must never stop the sign-out itself.
   const parsed = pushEndpointSchema.safeParse({ endpoint: pushEndpoint });
-  if (parsed.success) {
+  if (parsed.success && session?.user?.id) {
     try {
-      const session = await auth();
-      if (session?.user?.id) {
-        await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
-      }
+      await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
     } catch (error) {
       console.error("[logout] couldn't drop this device's push subscription:", error);
     }
   }
+  // #1013 — end the session on the server before the cookie goes, so a copy
+  // of the cookie, or one put back by an answer that arrives late, is
+  // refused. Not best effort: if this fails the member is still signed in,
+  // and SignOutButton tells them so.
+  if (session?.user?.id) await endSession(session.user.id, session.sessionId);
   await signOut({ redirect: false });
 }

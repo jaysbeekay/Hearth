@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { test, expect, type Browser } from "@playwright/test";
-import { createClient } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -21,7 +21,10 @@ test.describe("password reset and invitation flows", () => {
     await page.locator("#password").fill("TestPassword123!");
     await page.locator('form:has(#password) button[type=submit]').click();
 
-    await expect(page.locator("body")).toContainText("Auth Flow Test User was added.");
+    // #944 — and says how they get in.
+    await expect(page.locator("body")).toContainText(
+      "Auth Flow Test User was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.",
+    );
     await expect(page.locator("body")).toContainText("auth-flow-test@e2e.local");
   });
 
@@ -42,6 +45,13 @@ test.describe("password reset and invitation flows", () => {
       "Password reset emails aren't set up for this household yet.",
     );
     await expect(page.locator("#email")).toHaveCount(0);
+    // #810 — a sole admin has nobody to ask, so the page points at recovery.
+    const recovery = page.getByRole("link", { name: "see how to reset it" });
+    await expect(recovery).toHaveAttribute("href", /#locked-out-of-your-own-hearth$/);
+
+    await page.context().clearCookies();
+    await page.goto("/login");
+    await expect(recovery).toHaveAttribute("href", /#locked-out-of-your-own-hearth$/);
 
     await page.goto("/reset-password/not-a-real-token");
     await expect(page.locator("body")).toContainText(
@@ -53,8 +63,7 @@ test.describe("password reset and invitation flows", () => {
   // seed the one-time token straight into the database (hashed, as the app
   // stores it) and follow the link a member would get.
   async function seedTokenFor(purpose: "INVITE" | "RESET", email: string, name: string, totpEnabled = false) {
-    const db = createClient({ url: DATABASE_URL });
-    await db.execute("PRAGMA busy_timeout = 5000");
+    const db = openTestDb();
     await db.execute({ sql: "DELETE FROM users WHERE email = ?", args: [email] });
     const userId = randomUUID();
     const now = new Date().toISOString().replace("Z", "+00:00");

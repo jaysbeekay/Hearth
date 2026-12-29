@@ -6,7 +6,7 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { saveHouseholdCurrency } from "@/lib/actions/app-settings";
-import { createUser } from "@/lib/actions/auth";
+import { createUser, updateUserPreferences } from "@/lib/actions/auth";
 import { getHouseholdCurrency } from "@/lib/appSettings";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -50,8 +50,13 @@ describe("household currency", () => {
     expect(await getHouseholdCurrency()).toBe("ZAR");
   });
 
+  it("saves any currency the selects offer, not only the common ones", async () => {
+    expect(await saveHouseholdCurrency(null, form({ householdCurrency: "KWD" }))).toMatchObject({ success: expect.any(String) });
+    expect(await getHouseholdCurrency()).toBe("KWD");
+  });
+
   it("refuses an ISO code the currency selects don't offer", async () => {
-    expect(await saveHouseholdCurrency(null, form({ householdCurrency: "ISK" }))).toMatchObject({ error: expect.any(String) });
+    expect(await saveHouseholdCurrency(null, form({ householdCurrency: "HRK" }))).toMatchObject({ error: expect.any(String) });
     expect(await getHouseholdCurrency()).toBe("NZD");
   });
 
@@ -63,13 +68,24 @@ describe("household currency", () => {
   });
 
   it("gives a new member the household currency as their preferred currency", async () => {
-    await saveHouseholdCurrency(null, form({ householdCurrency: "ZAR" }));
+    await saveHouseholdCurrency(null, form({ householdCurrency: "ISK" }));
     const result = await createUser(
       null,
       form({ name: "New member", email: "new-member@example.test", password: "a-long-password", role: "MEMBER" }),
     );
     expect(result).toMatchObject({ success: expect.any(String) });
     const user = await prisma.user.findUnique({ where: { email: "new-member@example.test" } });
-    expect(user?.preferredCurrency).toBe("ZAR");
+    expect(user?.preferredCurrency).toBe("ISK");
+  });
+
+  it("lets a member prefer any offered currency, and refuses the rest", async () => {
+    const preferences = (preferredCurrency: string) =>
+      updateUserPreferences(null, form({ dateFormat: "DD/MM/YYYY", preferredCurrency, timezone: "Australia/Sydney", region: "en-AU" }));
+    const saved = async () => (await prisma.user.findFirst({ where: { role: "ADMIN" } }))?.preferredCurrency;
+
+    expect(await preferences("KWD")).not.toHaveProperty("error");
+    expect(await saved()).toBe("KWD");
+    for (const code of ["XYZ", "HRK", "XAU", ""]) expect(await preferences(code)).toEqual({ error: "Invalid currency." });
+    expect(await saved()).toBe("KWD");
   });
 });

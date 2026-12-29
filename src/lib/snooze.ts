@@ -33,8 +33,12 @@ type SnoozableRecord = Extract<DueRecord, { kind: SnoozeKind }>;
 export function snoozeKey(record: SnoozableRecord): string {
   const day = (value: DateInput) => calendarDayOf(value) ?? "";
   switch (record.kind) {
-    case "contract":
-      return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}`;
+    case "contract": {
+      // #243 — a Still needed answer ends the Snooze too. Only added once
+      // there is one, so a Snooze set before then keeps its key.
+      const reviewed = day(record.lastCostReviewAt);
+      return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}${reviewed && `:${reviewed}`}`;
+    }
     case "warranty":
       return `warranty:${day(record.warrantyEndDate)}`;
     case "vehicle":

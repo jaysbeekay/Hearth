@@ -7,8 +7,9 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 import { buttonClass, overlayClass, sheetClass } from "@/lib/ui";
 
 // #355 — an item that acts in place (Archive) rather than navigating away
-// calls this to close the menu; one that is a link or opens a dialog already
-// leaves it.
+// calls this to close the menu; a link already leaves it. #996: an item that
+// opens a confirm dialog doesn't (the dialog is portaled and the menu stays
+// open under it), so ConfirmForm calls this once its action has succeeded.
 const CloseMenuContext = createContext<() => void>(() => undefined);
 export function useCloseOverflowMenu() {
   return useContext(CloseMenuContext);
@@ -100,7 +101,7 @@ export function DetailOverflowMenu({
             open={open}
             onClose={() => setOpen(false)}
             label={label}
-            backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden"
+            backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 sheet-inset md:hidden"
             panelClassName={sheetClass("p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]")}
           >
             <>

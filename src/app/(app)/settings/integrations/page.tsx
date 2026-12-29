@@ -43,7 +43,6 @@ export default async function IntegrationsSettingsPage() {
       <div>
         <BackLink {...settingsBackLink(SETTINGS_ROUTES.integrations)} />
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.integrations.label}</h1>
-        <p className="mt-1 text-sm text-muted">Outside services Hearth can look things up in or notify.</p>
       </div>
 
       <SaveChangesGroup>
@@ -94,7 +93,7 @@ export default async function IntegrationsSettingsPage() {
           ) : (
             <ul className="divide-y divide-border">
               {endpoints.map((endpoint) => (
-                <li key={endpoint.id} data-focus-row className="flex items-start justify-between gap-3 py-3">
+                <li key={endpoint.id} data-focus-row className="flex items-start justify-between gap-3 py-3 text-scaled:flex-wrap">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {endpoint.name}{" "}

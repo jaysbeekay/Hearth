@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 
 export const TRIP_SEGMENT_TYPES = ["FLIGHT", "LODGING", "ACTIVITY"] as const;
 
@@ -37,6 +38,7 @@ export const tripSegmentSchema = z
     departureIata: z.preprocess(emptyToUndefined, z.string().trim().toUpperCase().max(4).optional()),
     arrivalIata: z.preprocess(emptyToUndefined, z.string().trim().toUpperCase().max(4).optional()),
   })
+  .overwrite(capAmounts("cost"))
   .refine((data) => !data.startDate || !data.endDate || data.endDate >= data.startDate, {
     message: "End date can't be before the start date.",
     path: ["endDate"],

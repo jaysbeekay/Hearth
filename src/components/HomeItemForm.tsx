@@ -13,17 +13,20 @@ import { HOME_ITEM_TYPE_LABELS, moneyInputValue } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
-import { applyIfEmpty, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { makeOfflineAwareAction } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
+import { checkboxLabelClass } from "@/lib/ui";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
   return new Date(date).toISOString().slice(0, 10);
 }
 
-type ExtractedFields = Partial<Record<"type" | "title" | "provider" | "date" | "cost", string>>;
+type ExtractedFields = Partial<Record<"type" | "title" | "provider" | "date" | "cost" | "currency", string>>;
 
 export function HomeItemForm({
   action,
@@ -49,7 +52,7 @@ export function HomeItemForm({
       parentId: item?.propertyId ?? propertyId,
       baseUpdatedAt: item?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -72,6 +75,7 @@ export function HomeItemForm({
     applyIfEmpty(titleRef.current, fields.title);
     applyIfEmpty(providerRef.current, fields.provider);
     applyIfEmpty(dateRef.current, fields.date);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency);
     applyIfEmpty(costRef.current, fields.cost);
   }
 
@@ -91,7 +95,7 @@ export function HomeItemForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) applyExtractedFields(fields);
       setScanMessage(extractionMessage(source, filledCount, textUnavailable));
     } catch {
@@ -107,7 +111,7 @@ export function HomeItemForm({
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: upload a receipt or invoice and Hearth fills in the details
+            Upload a receipt or invoice to fill in the details
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (
@@ -177,13 +181,12 @@ export function HomeItemForm({
         </Field>
 
         <Field label="Cost" htmlFor="cost">
-          <input
+          <AmountInput
             ref={costRef}
             id="cost"
             name="cost"
-            type="number"
             min={0}
-            step="0.01"
+            currency={state?.values?.currency ?? item?.currency ?? defaultCurrency}
             defaultValue={state?.values?.cost ?? moneyInputValue(item?.cost, item?.currency)}
             className={inputClass}
           />
@@ -209,7 +212,7 @@ export function HomeItemForm({
           }
           className="size-4 rounded border-border accent-accent"
         />
-        <label htmlFor="isTaxDeductible" className="text-sm">
+        <label htmlFor="isTaxDeductible" className={checkboxLabelClass}>
           Tax deductible
         </label>
       </div>

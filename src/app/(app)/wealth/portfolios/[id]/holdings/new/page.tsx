@@ -10,7 +10,7 @@ import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 
-export const metadata: Metadata = { title: "Add Holding" };
+export const metadata: Metadata = { title: "Add holding" };
 
 export default async function NewHoldingPage({
   params,

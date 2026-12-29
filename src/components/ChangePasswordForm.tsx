@@ -6,14 +6,19 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { FormMessage } from "@/components/FormMessage";
 import { inputClass } from "@/components/SelectWrapper";
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({
+  currentPasswordLabel = "Current password",
+}: {
+  // #939 — "Temporary password" on the first sign-in step.
+  currentPasswordLabel?: string;
+}) {
   const [state, formAction] = useActionState<ActionState, FormData>(changePassword, null);
 
   return (
     <form action={formAction} className="space-y-3">
       <div className="space-y-1">
         <label htmlFor="currentPassword" className="text-sm font-medium">
-          Current password
+          {currentPasswordLabel}
         </label>
         <input
           id="currentPassword"

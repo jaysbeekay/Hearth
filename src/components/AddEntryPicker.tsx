@@ -7,6 +7,7 @@ import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { buttonClass, dialogPanelClass, cardClass, sectionHeadingClass } from "@/lib/ui";
+import { uploadHref } from "@/lib/uploadOrigin";
 
 interface Option {
   label: string;
@@ -22,8 +23,8 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
   const options: Option[] = [
     {
       label: "Not sure? Just upload it",
-      description: "Drop in a document — Hearth scans it and you confirm what it is.",
-      href: "/import",
+      description: "Add a photo or PDF. Hearth scans it and you confirm what it is.",
+      href: uploadHref("/dashboard"),
       icon: Files,
     },
     {
@@ -43,7 +44,7 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
   if (enabledModules.includes("INVENTORY")) {
     options.push({
       label: "An item you own",
-      description: "Catalogue what you own — no warranty tracking needed.",
+      description: "Catalogue what you own, without warranty tracking.",
       href: "/inventory/new",
       icon: MODULE_REGISTRY.INVENTORY.icon,
     });

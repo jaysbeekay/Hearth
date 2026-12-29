@@ -22,9 +22,11 @@ import { guessContractCategory } from "@/lib/contractCategoryGuess";
 import {
   BILLING_LABELS,
   CATEGORY_LABELS,
+  contractNumberLabel,
   RENEWAL_LABELS,
 } from "@/lib/utils";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
+import { EndDateNote, lacksNoticePeriod, NO_BILLING_FREQUENCY_NOTE, NoticePeriodNote } from "@/components/EndDateNote";
 import { LinkedToField } from "@/components/LinkedToField";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { FileDropZone } from "@/components/FileDropZone";
@@ -35,10 +37,12 @@ import {
   serializeFormData,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
-import { applyIfEmpty, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { applyIfEmpty, applyScannedCurrency, extractionMessage, isAiExtractionSource } from "@/lib/autoFillHighlight";
+import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import { DateInput } from "@/components/DateInput";
-import { bannerClass } from "@/lib/ui";
+import { bannerClass, checkboxLabelClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
+import { AmountInput } from "@/components/AmountInput";
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -56,7 +60,8 @@ type ExtractedFields = Partial<
     | "billingFrequency"
     | "contactName"
     | "contactPhone"
-    | "contactEmail",
+    | "contactEmail"
+    | "currency",
     string
   >
 >;
@@ -102,7 +107,7 @@ export function ContractForm({
       entityId: contract?.id,
       baseUpdatedAt: contract?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -156,6 +161,12 @@ export function ContractForm({
   const costRef = useRef<HTMLInputElement>(null);
   const billingFrequencyRef = useRef<HTMLSelectElement>(null);
   const categoryRef = useRef<HTMLSelectElement>(null);
+  // #820 — the number's label follows the Category, live; until one is
+  // chosen, the value the field starts with decides.
+  const [chosenCategory, setChosenCategory] = useState<string>();
+  const numberLabel = contractNumberLabel(
+    chosenCategory ?? effectiveValues?.category ?? contract?.category ?? defaultCategory,
+  );
   // #361 — a cost entered with no frequency chosen defaults to Monthly, the
   // common case; once the person picks a frequency themselves it's theirs.
   const frequencyChosen = useRef(!!contract?.billingFrequency);
@@ -168,11 +179,36 @@ export function ContractForm({
   }
   function handleFrequencyChange() {
     frequencyChosen.current = true;
+    // #958 — one chosen by hand is no longer the scan's, so it isn't sent
+    // for review as a scanned field.
+    setAutoFilled((fields) => fields.filter((field) => field.fieldName !== "billingFrequency"));
     checkCostMissingFrequency();
   }
   const contactNameRef = useRef<HTMLInputElement>(null);
   const contactPhoneRef = useRef<HTMLInputElement>(null);
   const contactEmailRef = useRef<HTMLInputElement>(null);
+
+  // #789, #806 — what's missing for Reminders: an end date, and, on an
+  // auto-renewing Contract, a notice period too. Before anything changes, the
+  // values the fields start with decide.
+  const renewalTypeRef = useRef<HTMLSelectElement>(null);
+  const noticePeriodRef = useRef<HTMLInputElement>(null);
+  const [missing, setMissing] = useState<{ endDate: boolean; noticePeriod: boolean }>();
+  function checkReminderFields() {
+    setMissing({
+      endDate: !endDateRef.current?.value,
+      noticePeriod: lacksNoticePeriod(renewalTypeRef.current?.value, noticePeriodRef.current?.value),
+    });
+  }
+  const needsEndDate = missing?.endDate ?? !(effectiveValues?.endDate ?? toDateInputValue(contract?.endDate));
+  const showNoticePeriodNote =
+    missing?.noticePeriod ??
+    lacksNoticePeriod(
+      effectiveValues?.renewalType ?? contract?.renewalType,
+      effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays,
+    );
+  // With both missing, the notice period's note asks for both.
+  const showEndDateNote = needsEndDate && !showNoticePeriodNote;
 
   function applyExtractedFields(fields: ExtractedFields, source: "byok" | "heuristic" | "llm" | "none") {
     const highlight = isAiExtractionSource(source) ? "ai" : "heuristic";
@@ -181,6 +217,7 @@ export function ContractForm({
     applyIfEmpty(contractNumberRef.current, fields.contractNumber, highlight);
     applyIfEmpty(startDateRef.current, fields.startDate, highlight);
     applyIfEmpty(endDateRef.current, fields.endDate, highlight);
+    applyScannedCurrency([costRef.current], fields.currency, defaultCurrency, highlight);
     applyIfEmpty(costRef.current, fields.cost, highlight);
     applyIfEmpty(billingFrequencyRef.current, fields.billingFrequency, highlight);
     applyIfEmpty(contactNameRef.current, fields.contactName, highlight);
@@ -191,7 +228,9 @@ export function ContractForm({
       guessContractCategory(providerRef.current?.value, titleRef.current?.value),
       "heuristic",
     );
+    setChosenCategory(categoryRef.current?.value);
     checkCostMissingFrequency();
+    checkReminderFields();
   }
 
   async function handleFileChange(file: File | null) {
@@ -210,7 +249,7 @@ export function ContractForm({
         source: "byok" | "heuristic" | "llm" | "none";
         textUnavailable?: boolean;
       };
-      const filledCount = Object.keys(fields).length;
+      const filledCount = countScannedFields(fields);
       if (filledCount > 0) {
         applyExtractedFields(fields, source);
         setExtractionUsed(true);
@@ -235,14 +274,14 @@ export function ContractForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       {!contract && (
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: drop in the contract PDF and Hearth fills the form for you
+            Upload the contract to fill in the form
           </p>
           <FileDropZone name="file" onFileSelected={handleFileChange} />
           {scanning && (
@@ -286,6 +325,9 @@ export function ContractForm({
                 required
                 defaultValue={effectiveValues?.category ?? contract?.category ?? defaultCategory ?? ""}
                 ref={categoryRef}
+                onChange={(e) => {
+                  setChosenCategory(e.target.value);
+                }}
                 className={selectClass}
               >
                 <option value="" disabled>
@@ -318,18 +360,20 @@ export function ContractForm({
               id="endDate"
               name="endDate"
               defaultValue={effectiveValues?.endDate ?? toDateInputValue(contract?.endDate)}
+              onChange={checkReminderFields}
+              aria-describedby={showEndDateNote ? "endDate-note" : undefined}
               className={inputClass}
             />
+            {showEndDateNote && <EndDateNote id="endDate-note" />}
           </Field>
 
           <Field label="Cost" htmlFor="cost">
-            <input
+            <AmountInput
               ref={costRef}
               id="cost"
               name="cost"
-              type="number"
               min={0}
-              step="0.01"
+              currency={effectiveValues?.currency ?? contract?.currency ?? defaultCurrency}
               defaultValue={effectiveValues?.cost ?? moneyInputValue(contract?.cost, contract?.currency)}
               onChange={handleCostChange}
               className={inputClass}
@@ -348,7 +392,7 @@ export function ContractForm({
             htmlFor="billingFrequency"
             hint={
               costMissingFrequency
-                ? "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."
+                ? NO_BILLING_FREQUENCY_NOTE
                 : undefined
             }
           >
@@ -410,7 +454,7 @@ export function ContractForm({
         ])}
       >
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Contract number" htmlFor="contractNumber">
+          <Field label={numberLabel} htmlFor="contractNumber">
             <input
               ref={contractNumberRef}
               id="contractNumber"
@@ -434,6 +478,8 @@ export function ContractForm({
             <SelectWrapper>
               <select
                 key={effectiveValues?.renewalType ?? ""}
+                ref={renewalTypeRef}
+                onChange={checkReminderFields}
                 id="renewalType"
                 name="renewalType"
                 defaultValue={effectiveValues?.renewalType ?? contract?.renewalType ?? "MANUAL_RENEWAL"}
@@ -450,14 +496,18 @@ export function ContractForm({
 
           <Field label="Notice period (days)" htmlFor="noticePeriodDays">
             <input
+              ref={noticePeriodRef}
               id="noticePeriodDays"
               name="noticePeriodDays"
               type="number"
               min={0}
               defaultValue={effectiveValues?.noticePeriodDays ?? contract?.noticePeriodDays ?? ""}
               placeholder="e.g. 30"
+              onChange={checkReminderFields}
+              aria-describedby={showNoticePeriodNote ? "noticePeriodDays-note" : undefined}
               className={inputClass}
             />
+            {showNoticePeriodNote && <NoticePeriodNote id="noticePeriodDays-note" needsEndDate={needsEndDate} />}
           </Field>
 
           <LinkedToField
@@ -528,7 +578,7 @@ export function ContractForm({
             }
             className="size-4 rounded border-border accent-accent"
           />
-          <label htmlFor="isTaxDeductible" className="text-sm">
+          <label htmlFor="isTaxDeductible" className={checkboxLabelClass}>
             Tax deductible
           </label>
         </div>

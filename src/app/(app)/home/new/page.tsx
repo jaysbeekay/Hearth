@@ -19,9 +19,6 @@ export default async function NewPropertyPage() {
       <BackLink href="/home" label="Properties" />
       <div>
         <h1 className="text-2xl font-medium">Add a property</h1>
-        <p className="text-sm text-muted">
-          Track maintenance, improvements, and repairs for this property.
-        </p>
       </div>
       <Card>
         <PropertyForm cancelHref="/home" action={createProperty} />

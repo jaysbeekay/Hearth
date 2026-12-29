@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -11,16 +12,18 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { inTrashLabel } from "@/lib/trashWording";
 
-export const metadata: Metadata = { title: "Edit Item" };
+export const metadata: Metadata = { title: "Edit item" };
 
 export default async function EditInventoryItemPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("INVENTORY_ITEM", { id, suffix: "/edit" });
   await requireModuleEnabled("INVENTORY");
 
-  const { id } = await params;
   redirectIfReadOnly(await auth(), `/inventory/${id}`);
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item || item.deletedAt) notFound();

@@ -206,6 +206,22 @@ describe("extraction review", () => {
     expect(saved.extractionPending).toBe(false);
     expect((await reviewFields(product.id))[0].reviewedById).toBe(actorId);
 
+    // #788 — the model, serial number and vendor a scan fills are reviewable too.
+    const scanned = await newProduct();
+    await addPendingFields("PRODUCT", scanned.id, ["model", "serialNumber", "vendor"]);
+    expect(
+      await reviewProductExtraction(
+        scanned.id,
+        null,
+        formData({ "reviewField:model": "WAN28281AU", "reviewField:serialNumber": "FD0123456789", "reviewField:vendor": "" }),
+      ),
+    ).toEqual({ success: "Details confirmed." });
+    expect(await db.prisma.product.findUniqueOrThrow({ where: { id: scanned.id } })).toMatchObject({
+      model: "WAN28281AU",
+      serialNumber: "FD0123456789",
+      vendor: null,
+    });
+
     const other = await newProduct();
     expect(await confirmProductExtraction(other.id)).toEqual({ success: "Details confirmed." });
     expect((await db.prisma.product.findUniqueOrThrow({ where: { id: other.id } })).extractionPending).toBe(false);

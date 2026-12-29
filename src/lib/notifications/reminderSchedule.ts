@@ -18,6 +18,7 @@ import {
   daysBetween,
   dueEntries,
   formatDueDate,
+  noticeApplies,
   type CalendarDay,
   type DueContext,
   type DueEntry,
@@ -91,6 +92,29 @@ export function reminderEntries(record: ReminderRecord, ctx: DueContext): DueEnt
       remindableState(entry) &&
       !(record.kind === "contract" && record.renewalType === "AUTO_RENEW" && entry.field === "endDate"),
   );
+}
+
+/** Why a dated record has nothing left to be reminded of (#806). */
+export type NoReminderReason =
+  | { kind: "no-notice-period" }
+  | { kind: "notice-deadline-passed"; renewsOn: CalendarDay }
+  | { kind: "date-passed" };
+
+/**
+ * Why none of a record's dates gets Reminders, or null when one does or it
+ * has no date. `field` narrows a Vehicle to one of its dates.
+ */
+export function noReminderReason(record: ReminderRecord, ctx: DueContext, field?: string): NoReminderReason | null {
+  const ofField = (entry: DueEntry) => !field || entry.field === field;
+  const entries = dueEntries(record, ctx).filter(ofField);
+  // The reason is about the record's own date. A Cost review (#243) that is
+  // Overdue only speaks for a Contract with no other date.
+  const entry = entries.find((e) => e.field !== "costReview") ?? entries[0];
+  if (!entry || reminderEntries(record, ctx).some(ofField)) return null;
+  if (entry.daysLeft < 0) return { kind: "date-passed" };
+  if (record.kind !== "contract") return null;
+  // Only an auto-renewing Contract is quiet about a date still ahead.
+  return noticeApplies(record) ? { kind: "notice-deadline-passed", renewsOn: entry.date } : { kind: "no-notice-period" };
 }
 
 /**
@@ -254,7 +278,9 @@ export function isCurrentLogRow(row: Pick<SentLogRow, "field" | "dueDate">, entr
 }
 
 /** A household's records by log owner type and id. */
-export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>>;
+// ITEM: a Warranty's owner once Items are switched on (#380); none before then.
+export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>> &
+  Partial<Record<"ITEM", Map<string, ReminderRecord>>>;
 
 /** The parts of a log row that decide whether a failure is still live. */
 export interface FailureLogRow {

@@ -13,7 +13,7 @@ import { usePendingCreates } from "@/lib/usePendingCreates";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { Card } from "@/components/ui/Card";
-import { emptyStateClass, sectionHeadingClass } from "@/lib/ui";
+import { emptyStateClass, sectionHeadingClass, cardGridClass, mergeClasses } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 type PropertyWithCount = PropertyModel & { _count: { items: number } };
@@ -75,7 +75,7 @@ export function HomeListClient({ properties, archivedProperties = [], taxDeducti
       )}
 
       {pendingOps.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {pendingOps.map((op) => (
             <PendingRecordCard
               key={op.id}
@@ -96,7 +96,7 @@ export function HomeListClient({ properties, archivedProperties = [], taxDeducti
           </p>
         )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className={cardGridClass}>
           {properties.map((property) => (
             <PropertyCard key={property.id} property={property} />
           ))}
@@ -108,7 +108,7 @@ export function HomeListClient({ properties, archivedProperties = [], taxDeducti
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted hover:text-foreground">
             Archived ({archivedProperties.length})
           </summary>
-          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className={mergeClasses(cardGridClass, "mt-3")}>
             {archivedProperties.map((property) => (
               <PropertyCard key={property.id} property={property} />
             ))}

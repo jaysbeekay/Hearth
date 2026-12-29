@@ -82,7 +82,8 @@ security notes.
   auto-fills fields like provider, dates, and cost via AI/heuristic extraction
 - Configurable reminder thresholds per contract/product (e.g. 30/14/7/1 days before expiry)
 - Reminders via email (SMTP), push notifications ([ntfy](https://ntfy.sh)), and/or Web Push to each member's own browsers and phones
-- Reminder health status per record — enabled, next reminder date, thresholds, delivery
+- Cost reviews: a contract that renews automatically, has a cost and has no notice deadline comes up in Needs attention every six months, with what it costs a year, until someone marks it **Still needed** or cancels it. Reminders go out for it like any other date. An admin sets how often, or switches them off, under **Household settings → Reminders → Cost reviews**
+- Reminders card per record — enabled, next reminder date, thresholds, delivery
   channel/status, last sent, last failure — plus a one-off "Send test reminder" action
 - Auto-filled fields from a scanned document require an explicit confirmation before
   reminders go live, so an incorrect extracted date or cost can't silently slip through
@@ -91,6 +92,8 @@ security notes.
 - A Documents inbox holds uploads that couldn't be immediately filed — unclassified, needs
   review, extraction failed, or a possible duplicate of something already saved — with
   options to attach a duplicate as a new version, keep it separate, or discard it
+- An inbox document can also be added to a Service record, Maintenance record, Rental
+  statement, Trip segment or Trade that already exists
 - Forward or email documents to a configured IMAP mailbox — Hearth polls it, guesses the
   document type, and drops it in the inbox pre-classified for review
 - Global search across every module supports the same filters, plus finding documents
@@ -119,7 +122,7 @@ security notes.
 - Track cars with make, model, year, licence plate, VIN, and registration/insurance expiry dates
 - Log service history, repairs, registration, roadworthy checks, and modifications against each vehicle
 - Attach receipts/invoices to any record
-- Configurable reminders before rego or insurance lapses — same threshold/channel system as contracts
+- Configurable reminders before registration or insurance lapses — same threshold/channel system as contracts
 - AI extraction pre-fills service record details when you upload a receipt or invoice
 
 **Passkeys**
@@ -183,9 +186,9 @@ _The property detail screenshot was captured without network access, so it doesn
 | --- | --- |
 | ![Settings — Reminders & channels](docs/screenshots/settings-reminders.png) | ![Settings — reminder schedule](docs/screenshots/settings-reminders-schedule.png) |
 
-| Turn on reminders | |
+| Turn on reminders | Sign in |
 | --- | --- |
-| ![Turn on reminders](docs/screenshots/turn-on-reminders.png) | |
+| ![Turn on reminders](docs/screenshots/turn-on-reminders.png) | ![Sign in](docs/screenshots/sign-in.png) |
 
 | Settings — Members | Settings — AI & privacy |
 | --- | --- |
@@ -319,7 +322,7 @@ services:
       DATABASE_URL: file:./data/app.db
       UPLOADS_DIR: ./data/uploads
       AUTH_SECRET: ${AUTH_SECRET}
-      APP_URL: ${APP_URL:-http://localhost:3000}
+      APP_URL: ${APP_URL:-}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       # Set to true only behind a reverse proxy that sets X-Forwarded-For.
       # Port 3000 here is reached directly, so leave it unset. See .env.example.
@@ -429,6 +432,34 @@ That same workflow also pushes this README to Docker Hub as the
 repository's overview, so the two stay in sync. To build from source
 instead of pulling, run `docker build -t jaysbeekay/hearth:local .` and
 change `image:` in `docker-compose.yml` to that tag.
+
+### Locked out of your own Hearth?
+
+If nobody can sign in as an admin and email isn't set up, make a password
+reset link on the server itself. With Docker Compose, from the folder that
+holds `docker-compose.yml`:
+
+```bash
+docker compose exec app node scripts/reset-password.mjs                  # lists the admin accounts
+docker compose exec app node scripts/reset-password.mjs you@example.com  # prints a reset link
+```
+
+Without Compose, use `docker exec <container> node scripts/reset-password.mjs …`.
+Without Docker, or in a host's own shell such as Render's, run
+`node scripts/reset-password.mjs …` from the app's folder. It works for any
+account, while Hearth is running.
+
+- The link works once, for 30 minutes, and cancels earlier reset links for
+  that account. If `APP_URL` is unset or points at localhost, only the path is
+  printed: add it to the address you open Hearth at.
+- Using the link signs out every device and removes the account's passkeys.
+- Two-factor authentication stays on. If you've lost your authenticator and
+  recovery codes too, add `--disable-2fa` to turn it off straight away.
+- Each use is recorded in Household settings → Security. Versions of Hearth
+  before this command can't read that entry, so if you go back to one after
+  using it, that page won't load until you update again.
+- Anyone who can run the command already has full control of the server and
+  its data.
 
 ## Why not serverless (Vercel, Netlify, Workers)?
 
@@ -554,9 +585,9 @@ its tool disappears on the next connection.
 | `upcoming_renewals` | Contracts with a Due entry (notice deadline, then end date) within N days (default 30), soonest first. |
 | `spend_summary` | Estimated monthly spend across active contracts, total and per category, converted to one currency like the dashboard. Takes an optional ISO 4217 `currency`; over MCP it defaults to the household currency (Household settings), or the first admin's preferred currency until one is set. May fetch current exchange rates (Yahoo Finance) to convert. |
 | `whats_due` | Everything Due within N days (default 30): contracts, warranties and, when enabled, vehicle dates and tenancy lease ends. |
-| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. |
+| `list_products` | List tracked products/purchases and warranty status, optionally filtered by search text. Each carries its Due entries (`due`) and `state`. |
 | `list_trips` *(Travel)* | List trips with segment count, optionally only ones that haven't ended yet. |
-| `list_vehicles` *(Vehicles)* | List vehicles with rego/insurance expiry, optionally only ones needing attention. |
+| `list_vehicles` *(Vehicles)* | List vehicles with registration, insurance and service dates, optionally only ones needing attention. Each carries its Due entries (`due`) and `state`. |
 | `list_properties` *(Home)* | List properties with rental status, current tenant, and latest valuation. |
 | `list_inventory_items` *(Inventory)* | List catalogued household items, optionally filtered by search text. |
 | `net_worth` *(Wealth)* | Household net worth: share/crypto, property, and inventory value, with per-holding gain/loss. |
@@ -758,10 +789,11 @@ Extraction runs entirely locally, in two stages:
    formats the same way.
 2. **Field extraction**: regex/label heuristics try to pick out dates,
    amounts, account/policy numbers, and contact details from the extracted
-   text. If too few fields are found — e.g. a messy scan or unusual layout —
-   and `OLLAMA_BASE_URL`/`OLLAMA_MODEL` are set, the text is sent to your
-   Ollama server with a prompt asking it to return the same fields as JSON,
-   and any fields it finds fill in the gaps.
+   text. If they miss something important (see "When a document is sent"
+   below) and `OLLAMA_BASE_URL`/`OLLAMA_MODEL` are set, the text is sent to
+   your Ollama server with a prompt asking it to return the same fields as
+   JSON. Its answers fill the gaps and replace the rules' guesses, but not a
+   value the rules read next to a clear label.
 
 The Ollama fallback is optional and off by default (heuristics-only). If
 your app container can't resolve `localhost` to your host machine's Ollama
@@ -805,13 +837,28 @@ a trigger uses.
 An admin can optionally connect the household's own API key for a cloud AI provider —
 Anthropic Claude, Google Gemini, or OpenAI — from **Household settings → AI &
 privacy** (admin only). When configured, it's used as a third extraction stage: if the
-local heuristics can't confidently parse an uploaded document, the document's
+local heuristics miss something important in an uploaded document, the document's
 raw bytes (PDF or photo, not the OCR'd text) are sent directly to your chosen
 provider's API using your key, which generally extracts fields far more
 accurately than local OCR + heuristics, especially for unusual layouts. This
 takes priority over the Ollama fallback when both are configured. As with the
 existing auto-fill flow, extracted fields are only suggestions — you still
 review and correct them before saving.
+
+**When a document is sent.** Each scan is sent if any of these is true:
+
+- the built-in rules found fewer than two details
+- a contract, warranty or lease has no end date
+- a warranty has no description
+
+A missing title, or an item's missing name, is filled in when a document is
+sent, but doesn't send it by itself: the built-in rules can't read those.
+
+Opening the Inbox scans the documents waiting there. Hearth saves each answer
+in its database until the document is filed or discarded, so it's sent at most
+once for each type you try. It's sent again only if the request failed, or if
+you choose **Repeat scan**. Your provider may charge each time. Nothing is sent
+when no provider is configured.
 
 This requires the server to have `ENCRYPTION_KEY` set (see below); each user's
 key is encrypted at rest (AES-256-GCM) and is never displayed back after
@@ -835,7 +882,9 @@ Set `AI_EGRESS_PROXY_URL` to an HTTP forward proxy, e.g.
 firewall, and every provider call (Anthropic, Gemini, OpenAI, OpenRouter and
 Ollama, for extraction and the Assistant) goes out through it. Nothing else
 Hearth sends uses it. Leave it unset to call providers directly; this is off
-by default.
+by default. Direct calls ignore `HTTP_PROXY`, `HTTPS_PROXY` and
+`NODE_USE_ENV_PROXY`, so if Hearth can only reach the internet through a proxy,
+set that proxy here.
 
 How much the proxy sees depends on TLS interception:
 
@@ -1003,7 +1052,7 @@ Each delivery is a `POST` with a JSON body and these headers:
 | `X-Webhook-Signature` | `sha256=<hex>`, an HMAC-SHA256 of the raw request body using the endpoint's signing secret. Only sent if a secret is configured. |
 
 Verify it by recomputing the HMAC over the exact request body with your
-secret and comparing to the header. Five events exist:
+secret and comparing to the header. Six events exist:
 
 - **`contract.expiring`** / **`warranty.expiring`** / **`vehicle.expiring`** —
   sent once per record per threshold crossed (same dedup behavior as
@@ -1029,6 +1078,25 @@ secret and comparing to the header. Five events exist:
     "endDate": "2026-07-03",
     "cancelBy": "2026-06-03",
     "noticePeriodDays": 30,
+    "url": "https://<your APP_URL>/contracts/..."
+  }
+  ```
+
+- **`contract.cost_review`** — a contract's Cost review is coming up (see
+  Cost reviews above). Nothing is expiring and the contract often has no end
+  date, so the review's day goes out as `costReviewOn`, and `daysRemaining`
+  counts down to it. There is no `endDate`, `cancelBy` or
+  `noticePeriodDays`. Sent once per threshold crossed, like the others. Body:
+
+  ```json
+  {
+    "event": "contract.cost_review",
+    "kind": "contract",
+    "id": "...",
+    "title": "...",
+    "detail": "...",
+    "daysRemaining": 7,
+    "costReviewOn": "2026-11-08",
     "url": "https://<your APP_URL>/contracts/..."
   }
   ```
@@ -1079,7 +1147,7 @@ for the full list with defaults. Notable ones:
 | Variable | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Required. Signs session JWTs. Generate with `openssl rand -base64 32`. |
-| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. |
+| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. Unset by default: until you set it, links are left out of reminder emails and pushes, invitations and calendar feeds are refused, and passkeys stay off. |
 | `DATABASE_URL` | SQLite file path, e.g. `file:./data/app.db`. |
 | `SQLITE_JOURNAL_MODE` | Optional. `DELETE` (default) or `WAL`. WAL lets pages keep loading while a large write commits. Only turn it on when `./data` is on a local disk: on a NAS share (NFS/SMB) or a Windows folder under WSL2 (`/mnt/c`) it can corrupt the database or stop the app starting. Under WAL the database also keeps `app.db-wal` and `app.db-shm` files; see the backup notes above. Setting `DELETE` again switches an existing database back on the next start. |
 | `SMTP_HOST` / `SMTP_USER` | Set both to enable email reminders. |
@@ -1105,10 +1173,10 @@ for the full list with defaults. Notable ones:
 | `SETUP_TOKEN` | Optional. Generate with `openssl rand -hex 16`. If set, the first-run setup screen also asks for this value, so a server that's reachable before you've created your account can't be claimed by someone else — see "Security notes" below. Ignored once setup is complete. |
 | `BACKUP_CRON_SCHEDULE` / `BACKUP_RETENTION_COUNT` | Optional. Schedule (cron syntax, default daily at 03:00) and how many backups to keep per destination (default 7). |
 | `BACKUP_S3_*` | Optional. Pre-populates the S3-compatible backup fields (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, plus `BACKUP_S3_ENDPOINT`/`BACKUP_S3_REGION`/`BACKUP_S3_FORCE_PATH_STYLE` for non-AWS providers) — still requires picking "S3-compatible storage" in the backup destination dropdown under Household settings → Backups to activate it. See "Database backups" above. |
-| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
+| `BACKUP_SFTP_*` | Optional. Pre-populates the SFTP backup fields (`BACKUP_SFTP_HOST`, `BACKUP_SFTP_USERNAME`, plus `BACKUP_SFTP_PASSWORD` or `BACKUP_SFTP_PRIVATE_KEY`). Set `BACKUP_SFTP_HOST_KEY_FINGERPRINT` (the server's `SHA256:...` fingerprints, comma separated, read on the server with `for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done`; list every key type) so backups only go to that server; without it any host key is accepted — still requires picking "SFTP" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `BACKUP_LOCAL_PATH` | Optional. Pre-populates the local-filesystem backup path — still requires picking "Local filesystem" in the backup destination dropdown to activate it. See "Database backups" above. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional. Set both to show a "Sign in with GitHub" button on the login page. Sign-up stays invite-only — GitHub sign-in only works for an email that already has an admin-invited Hearth account. |
-| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) skips mail from anyone else. |
+| `EMAIL_INGEST_HOST` | Optional. Set to enable an IMAP mailbox household members can email or forward documents to — Hearth polls it on `EMAIL_INGEST_CRON_SCHEDULE` and drops attachments in the Documents inbox pre-classified for review. See `EMAIL_INGEST_PORT`/`EMAIL_INGEST_SECURE`/`EMAIL_INGEST_USER`/`EMAIL_INGEST_PASSWORD`/`EMAIL_INGEST_MAILBOX` in `.env.example` for the rest. `EMAIL_INGEST_ALLOWED_SENDERS` (addresses or `@domains`, comma separated) limits who can send: mail from anyone else is marked read and skipped, so use a mailbox kept for Hearth. From addresses can be forged, so this keeps out strangers, not a determined attacker. A list saved in Settings → Document ingestion is used instead; if that field is empty, this variable applies, and if both are empty any sender is accepted. |
 
 If neither email nor ntfy is configured, the scheduler runs but sends nothing
 (no errors).
@@ -1179,7 +1247,8 @@ curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://hearth.example.com/ap
 One call queues every job that is due, using the same schedules as the
 built-in scheduler (`REMINDER_CRON_SCHEDULE`, `BACKUP_CRON_SCHEDULE`,
 `EMAIL_INGEST_CRON_SCHEDULE`, and Settings), then runs them. Backups and email
-ingestion are only queued when they're set up; a price refresh is queued when
+ingestion are only queued when they're set up; replacing a deleted member's
+email address in the Security log is queued 90 days after the deletion; a price refresh is queued when
 the Wealth module is on and the last one was at least 15 minutes ago. The
 reminder check runs on every call, and sends only what hasn't been sent. Call
 it as often as the shortest schedule you want kept, every 5 to 15 minutes
@@ -1261,7 +1330,8 @@ queued: no reminders, no backups.
   app's connect screen.
 
 See [`PRIVACY.md`](PRIVACY.md) for what data the app handles and where it
-goes for each optional integration.
+goes for each optional integration. Help and the phone app link to the copy on
+`main`, so keep it up to date and don't move it.
 
 ## Mobile app: standalone unlock
 
@@ -1295,23 +1365,58 @@ To set up a new phone in standalone mode:
 The backup file restores on either iPhone or Android. Store-listing copy is drafted in
 [`docs/mobile/store-listing.md`](docs/mobile/store-listing.md).
 
+## Mobile app: app lock
+
+Standalone mode has an optional app lock (Settings → App lock, off by
+default). Hearth then asks for Face ID, a fingerprint or the phone's passcode
+when it opens and after a minute in the background, and the app switcher shows
+a plain cover. On Android 12 and older this also blocks screenshots of Hearth.
+
+- It hides the screens. It doesn't add encryption: records are encrypted on
+  the phone with or without it.
+- Reminder notifications still name the record; how much of them shows on the
+  phone's lock screen is set in the phone's own settings.
+- "What's due in Hearth" only says that Hearth is locked, even just after you
+  unlocked it (see below).
+- If the phone's passcode is removed, Hearth opens without asking and says so,
+  and locks again once a passcode is set.
+- Connected mode isn't covered.
+
+The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
+`ios-shell/www/app.js`.
+
 ## Mobile app: Siri and Shortcuts (iOS)
 
-The iOS app (iOS 16 or later) offers three App Shortcuts. They show up in the
+The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the
 Shortcuts app and work from Siri as soon as the app is installed:
 
 | Say | Connected mode opens | Standalone mode opens |
 |---|---|---|
 | "Add a contract in Hearth" | `/contracts/new` | the add-contract form |
 | "Add a product in Hearth" | `/products/new` | the add-warranty form |
-| "What's due in Hearth" / "Show what's due in Hearth" | `/dashboard` | the dashboard |
+| "Show what's due in Hearth" | `/dashboard` | the dashboard |
 
-English only. A shortcut only opens a screen: it never reads, says or saves
-household data. If the app isn't ready for it (still on the mode picker,
+**"What's due in Hearth"** answers without opening the app, in standalone
+mode: what's overdue, then what's due in the next 30 days, up to five by name.
+The phone has to be unlocked. In connected mode it says to ask for "Show
+what's due in Hearth" instead. While app lock is on it only says "Hearth is
+locked. Open Hearth to see what's due.", and the file below isn't kept.
+
+The answer comes from a small file the app writes whenever it opens or a
+record changes, with one answer per day for the next month. A day or more
+after that, the answer says when it was last updated; after a month it asks
+you to open Hearth. The file holds record titles and dates outside the
+encrypted database, so iOS keeps it encrypted while the phone is locked, it is
+left out of iPhone backups, and it is deleted when you leave standalone mode,
+restore a backup or turn on app lock. It stays in the app's own storage: no App Group is needed.
+
+English only. The other shortcuts only open a screen: they never read, say or
+save household data. If the app isn't ready for it (still on the mode picker,
 standalone not purchased, the server can't be reached, or a form with unsaved
 input is open), it just opens the app. They need no SiriKit entitlement, so
 they also work in builds signed with a free Apple Personal Team. The code is
-in `ios/App/App/HearthIntents.swift` and `IntentsPlugin.swift`.
+in `ios/App/App/HearthIntents.swift`, `IntentsPlugin.swift` and
+`DueSummary.swift`.
 
 ## Releasing
 
@@ -1348,18 +1453,23 @@ real release. A tag created via `release.yml`'s manual dispatch (rather
 than a `git push` of the tag) doesn't trigger tag-push workflows by itself —
 GitHub Actions doesn't fire push-triggered workflows for refs created by its
 own token (this is why v0.19.2 had no Docker image or Android build). So in
-that case `release.yml` dispatches `docker-publish.yml` and
-`android-build.yml` against the new tag itself (it has `actions: write` for
+that case `release.yml` dispatches `docker-publish.yml`,
+`android-build.yml` and `ios-testflight.yml` against the new tag itself (it has `actions: write` for
 this). Pushing the tag locally needs no extra step.
 
-Either way, `release.yml`'s `artifacts` job then waits for both builds to
+Either way, `release.yml`'s `artifacts` job then waits for the three builds to
 finish and checks that the signed `app-release.apk`/`app-release.aab` are
 attached to the Release and that `jaysbeekay/hearth:vx.y.z` is on Docker Hub.
 A green release run means the artifacts were published; if a build fails, the
 release run fails too and its summary links the failed run.
 
 `release.yml` only runs from `main` (manual dispatch) or a pushed `v*` tag,
-and validates the version as `x.y.z` (optionally `-suffix`).
+and validates the version as `x.y.z` or, for a test release, `x.y.z-rc.N`
+(N from 1 to 98). A test release is marked as a pre-release on GitHub, so it is
+never shown as the latest one, and Docker `latest` doesn't move. Its Android
+version code is lower than the final version's, so Google Play accepts both
+(`scripts/release-version.sh` works the code out). Any other `v*` tag stops all
+four tag workflows before they publish anything.
 
 `android-build.yml` signs **only tag runs** (`refs/tags/v*`) and only if the
 signing secrets exist; it then attaches the signed APK/AAB to the release. A
@@ -1399,13 +1509,14 @@ Docker Hub; run it against a tag.
 on every pushed `v*` tag, pre-releases included, with the version taken from
 the tag (an `-rc.N` suffix is dropped); a green run
 means App Store Connect accepted the upload (processing then takes a few
-minutes). It is **not yet** part of `release.yml`'s `artifacts` job, so a
-failed or unconfigured iOS build doesn't fail the release, and a tag created by
-`release.yml`'s dispatch needs the iOS workflow run manually against it. It
-joins the `artifacts` job only after a signed proof run has reached
-TestFlight.
+minutes). It is part of `release.yml`'s `artifacts` job, so a failed iOS
+build fails the release run, and a tag created by `release.yml`'s dispatch
+gets its iOS build started for it.
 See [`docs/deployment/ios-testflight.md`](./docs/deployment/ios-testflight.md)
 for the signing and App Store Connect secrets it needs.
+For everything else between here and a live App Store listing (enrolment,
+the app record, the listing, review and release), see
+[`docs/deployment/app-store.md`](./docs/deployment/app-store.md).
 
 ## License
 

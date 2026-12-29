@@ -26,11 +26,5 @@ export async function loadAssistantThreads(): Promise<ThreadSummary[]> {
 export async function loadAssistantThread(threadId: string): Promise<DisplayMessage[] | null> {
   const userId = await requireAssistantUser();
   if (!userId || typeof threadId !== "string") return null;
-  const rows = await getChatThreadMessages(userId, threadId);
-  if (!rows) return null;
-  return rows.map((m) => ({
-    id: m.id,
-    role: m.role as "USER" | "ASSISTANT",
-    content: m.content,
-  }));
+  return getChatThreadMessages(userId, threadId);
 }

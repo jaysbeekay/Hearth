@@ -9,6 +9,7 @@ import {
   HelpCircle,
   House,
   UserRound,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 import { MODULE_REGISTRY, type ModuleKey } from "@/lib/modules/registry";
@@ -103,18 +104,26 @@ export function footerNavCurrent(entry: FooterNavEntry, pathname: string): "page
   return pathname === entry.href ? "page" : "true";
 }
 
-export function getNavItems(enabledModules: Set<ModuleKey>, chatConfigured: boolean): NavItem[] {
+// #380 — once Items are switched on, Items take the Warranties entry's
+// place, and the Inventory module's entry goes: its records are Items too.
+export const WARRANTIES_HREF = "/products";
+export const ITEMS_NAV_ITEM: NavItem = { href: "/items", label: "Items", icon: Package, group: "modules" };
+
+export function getNavItems(enabledModules: Set<ModuleKey>, chatConfigured: boolean, itemsCanonical = false): NavItem[] {
+  const baseItems = itemsCanonical
+    ? BASE_NAV_ITEMS.map((item) => (item.href === WARRANTIES_HREF ? ITEMS_NAV_ITEM : item))
+    : BASE_NAV_ITEMS;
   const optionalModuleItems = Object.values(MODULE_REGISTRY)
-    .filter((module) => enabledModules.has(module.key))
+    .filter((module) => enabledModules.has(module.key) && !(itemsCanonical && module.key === "INVENTORY"))
     .map(({ href, label, icon }): NavItem => ({ href, label, icon, group: "modules" }));
-  const moduleItems = [...BASE_NAV_ITEMS.filter((item) => item.group === "modules"), ...optionalModuleItems].sort((a, b) =>
+  const moduleItems = [...baseItems.filter((item) => item.group === "modules"), ...optionalModuleItems].sort((a, b) =>
     compareLabels(a.label, b.label),
   );
 
   return [
-    ...BASE_NAV_ITEMS.filter((item) => item.group === "dashboard"),
+    ...baseItems.filter((item) => item.group === "dashboard"),
     ...moduleItems,
-    ...BASE_NAV_ITEMS.filter((item) => item.group === "tools"),
+    ...baseItems.filter((item) => item.group === "tools"),
   ].filter(
     (item) => item.href !== "/assistant" || chatConfigured,
   );

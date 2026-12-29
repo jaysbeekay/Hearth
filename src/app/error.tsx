@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { buttonClass } from "@/lib/ui";
+import { buttonClass, centeredPageClass } from "@/lib/ui";
 import { PageShell } from "@/components/ui/PageShell";
 
 export default function RootError({
@@ -12,7 +12,7 @@ export default function RootError({
   reset: () => void;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center px-4 py-8">
+    <main className={centeredPageClass}>
       <PageShell width="auth" className="text-center">
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-medium">Something went wrong</h1>
@@ -36,6 +36,6 @@ export default function RootError({
           </Link>
         </div>
       </PageShell>
-    </div>
+    </main>
   );
 }

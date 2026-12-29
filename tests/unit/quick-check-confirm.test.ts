@@ -4,6 +4,7 @@ import { createContractCommand } from "@/lib/commands/contracts";
 import * as contractCommands from "@/lib/commands/contracts";
 import { contractSchema } from "@/lib/validation/contract";
 import { confirmAllExtractions } from "@/lib/actions/review";
+import { getPendingExtractionReview } from "@/lib/documents/extractionReview";
 import { auth } from "@/lib/auth";
 
 // #358 — "Confirm all" on the Quick check screen against a real database:
@@ -135,5 +136,93 @@ describe("Confirm all", () => {
     expect(await pending(a.id)).toBe(true);
     expect(await pending(b.id)).toBe(false);
     confirm.mockRestore();
+  });
+});
+
+// #920 — the review screens show the currency beside the amount.
+it("gives the record's currency with its amount, and with nothing else", async () => {
+  const contract = await pendingContract("Power", "2026-06-01");
+  await db.prisma.contract.update({ where: { id: contract.id }, data: { cost: 45, currency: "EUR" } });
+  await db.prisma.extractionReviewField.create({
+    data: { ownerType: "CONTRACT", ownerId: contract.id, contractId: contract.id, fieldName: "cost", value: "45", source: "heuristic" },
+  });
+  const pending = await getPendingExtractionReview("CONTRACT", contract.id);
+  expect(new Map(pending.map((field) => [field.fieldName, field.currency]))).toEqual(
+    new Map([["cost", "EUR"], ["endDate", undefined]]),
+  );
+});
+
+// #958 — a billing frequency read by the scan is checked here too.
+describe("a scanned billing frequency", () => {
+  async function pendingWithFrequency(scanned: boolean) {
+    const contract = await createContractCommand(
+      contractSchema.parse({
+        title: "Gym",
+        category: "OTHER",
+        provider: "Provider",
+        renewalType: "MANUAL_RENEWAL",
+        endDate: "2027-06-01",
+        cost: "45",
+        billingFrequency: "MONTHLY",
+      }),
+      actorId,
+      { extractionPending: true },
+    );
+    await db.prisma.extractionReviewField.create({
+      data: {
+        ownerType: "CONTRACT",
+        ownerId: contract.id,
+        contractId: contract.id,
+        fieldName: scanned ? "billingFrequency" : "endDate",
+        value: scanned ? "MONTHLY" : "2027-06-01",
+        source: "heuristic",
+      },
+    });
+    return contract;
+  }
+
+  function frequencyForm(contract: { id: string; updatedAt: Date }, frequency: string) {
+    const fd = new FormData();
+    fd.append("record", `CONTRACT:${contract.id}`);
+    fd.set(`CONTRACT:${contract.id}:label`, "Gym");
+    fd.set(`CONTRACT:${contract.id}:version`, contract.updatedAt.toISOString());
+    fd.set(`CONTRACT:${contract.id}:reviewField:billingFrequency`, frequency);
+    return fd;
+  }
+
+  const saved = (id: string) => db.prisma.contract.findUniqueOrThrow({ where: { id } });
+
+  it("is listed with the record's value, and a change is saved and confirmed", async () => {
+    const contract = await pendingWithFrequency(true);
+    expect(await getPendingExtractionReview("CONTRACT", contract.id)).toMatchObject([
+      { fieldName: "billingFrequency", currentValue: "MONTHLY" },
+    ]);
+
+    expect(await confirmAllExtractions(null, frequencyForm(contract, "ANNUALLY"))).toEqual({ success: "1 record confirmed." });
+
+    expect(await saved(contract.id)).toMatchObject({ billingFrequency: "ANNUALLY", extractionPending: false });
+    expect(await getPendingExtractionReview("CONTRACT", contract.id)).toEqual([]);
+  });
+
+  it("is cleared by Not set", async () => {
+    const contract = await pendingWithFrequency(true);
+    await confirmAllExtractions(null, frequencyForm(contract, ""));
+    expect(await saved(contract.id)).toMatchObject({ billingFrequency: null, extractionPending: false });
+  });
+
+  it("refuses a value that isn't a frequency, leaving the record waiting", async () => {
+    const contract = await pendingWithFrequency(true);
+    const result = await confirmAllExtractions(null, frequencyForm(contract, "FORTNIGHTLY"));
+    expect(result?.error).toBe("0 confirmed. Fix this one and confirm again: Gym: Choose a billing frequency from the list");
+    expect(await saved(contract.id)).toMatchObject({ billingFrequency: "MONTHLY", extractionPending: true });
+  });
+
+  it("isn't listed or written when it was typed by hand", async () => {
+    const contract = await pendingWithFrequency(false);
+    expect((await getPendingExtractionReview("CONTRACT", contract.id)).map((f) => f.fieldName)).toEqual(["endDate"]);
+
+    // A crafted form can't change a field that isn't waiting for review.
+    await confirmAllExtractions(null, frequencyForm(contract, "ANNUALLY"));
+    expect(await saved(contract.id)).toMatchObject({ billingFrequency: "MONTHLY", extractionPending: false });
   });
 });

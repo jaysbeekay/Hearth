@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { COVERING_CONTRACTS, coveredDateMessage, resumedDateMessage, withVehicleCovers } from "@/lib/covers";
-import { gainedCover, vehicleCoverSnapshot } from "@/lib/coverNotice";
+import { gainedCover, vehicleCoverSnapshot } from "@/lib/views/contractView";
 import { contractDue, vehicleDue, vehicleDueRecord } from "@/lib/dueRecords";
 import { renewContractCommand } from "@/lib/commands/contracts";
 import { updateVehicleCommand } from "@/lib/commands/vehicles";
@@ -182,7 +182,7 @@ describe("when a Contract stops Covering", () => {
       "The vehicle's own insurance date, 24 Nov 2026, will apply again. Update it if it's out of date.",
     );
     expect(resumedDateMessage("insuranceExpiry", day("2024-03-01"), "2026-10-24", "1 Mar 2024")).toContain("already passed");
-    expect(resumedDateMessage("regoExpiry", null, "2026-10-24", null)).toContain("no rego date of its own");
+    expect(resumedDateMessage("regoExpiry", null, "2026-10-24", null)).toContain("no registration date of its own");
   });
 
   it("shows a resumed past date as overdue instead of hiding it", async () => {
@@ -200,7 +200,7 @@ describe("when a Contract stops Covering", () => {
 describe("when a Contract starts Covering", () => {
   it("names both dates, and flags an own date earlier than the Contract's end", () => {
     expect(coveredDateMessage("regoExpiry", day("2027-06-01"), day("2027-03-01"), "1 Jun 2027", "1 Mar 2027")).toBe(
-      "This contract now sets the vehicle's rego date: 1 Mar 2027. The vehicle's own date, 1 Jun 2027, no longer sends reminders.",
+      "This contract now sets the vehicle's registration date: 1 Mar 2027. The vehicle's own date, 1 Jun 2027, no longer sends reminders.",
     );
     // The reviewer's case: rego really ends 5 Nov 2026, the policy was entered as 1 Jun 2027.
     expect(coveredDateMessage("regoExpiry", day("2026-11-05"), day("2027-06-01"), "5 Nov 2026", "1 Jun 2027")).toContain(
@@ -250,7 +250,7 @@ describe("queryVehicles(attentionOnly) and whatsDue", () => {
     const plain = await db.prisma.vehicle.create({ data: { label: "Van", createdById, insuranceExpiry: day("2026-10-28") } });
 
     const attention = (await queryVehicles(true)).map((v) => v.id);
-    const due = ((await whatsDue(new Set(["VEHICLES"]), 30)) as { kind: string; id: string }[])
+    const due = (await whatsDue(30))
       .filter((d) => d.kind === "vehicle")
       .map((d) => d.id);
     expect(new Set(attention)).toEqual(new Set(due));

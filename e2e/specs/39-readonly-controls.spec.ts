@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto";
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, DATABASE_URL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb, passwordAlreadyChosen } from "../db";
+import { ADMIN_AUTH_FILE } from "../env";
 import { stubPushManager } from "../pushStub";
 
 // #400 — role gates actions, not visibility. A READONLY member sees every
@@ -63,12 +64,13 @@ let db: Client;
 // Buttons that write. Names are matched whole, so a record whose title
 // happens to start with "Delete" (a link, not a button) can't trip this.
 const WRITE_BUTTON =
-  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
+  /^(Edit|Delete.*|Remove.*|More actions.*|Upload|Save.*|Discard.*|Confirm.*|Send test reminder|Unlink|Link|Restore.*|Mark .*|Unmark .*|Cancel.*|Not renewing\? Mark as cancelled|Stop tracking tenancy|Take photo|Keep as separate document|Attach as new version|Refresh|Add.*|New .*|Import.*)$/;
 // Links that lead to a write: by name for the actions whose target is the
-// record itself, and by href for every create, edit and import page.
+// record itself, and by href for every create, edit and import page. "Turn on
+// reminders" isn't one: any member can turn on push for their own device (#809).
 const WRITE_LINK =
-  /^(Edit|Renew|Renew or cancel|Set the new end date|Set the new lease end|Update tenancy|Upload document|Upload a document|Upload|Fill in|Confirm details|Review|Turn on reminders|Add.*|New .*|Import CSV)$/;
-const WRITE_HREF = 'a[href$="/new"], a[href*="/new?"], a[href$="/edit"], a[href$="/import"], a[href="/import"]';
+  /^(Edit|Renew|Renew or cancel|Set the new end date|Set the new lease end|Update tenancy|Upload document|Upload a document|Upload|Fill in|Confirm details|Review|Add.*|New .*|Import CSV)$/;
+const WRITE_HREF = 'a[href$="/new"], a[href*="/new?"], a[href$="/edit"], a[href$="/import"], a[href^="/import"]';
 // A form bound to a server action carries Next's $ACTION_ hidden inputs.
 // Plain GET forms (search, export, list filters) are the only forms a
 // read-only member should be offered, and none of them post to an action.
@@ -116,10 +118,7 @@ test.describe("read-only member (#400)", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
-    db = createClient({ url: DATABASE_URL });
-    // The app server writes to the same file; wait out its locks instead of
-    // failing with SQLITE_BUSY (seen in CI on #429).
-    await db.execute("PRAGMA busy_timeout = 5000");
+    db = openTestDb();
     await db.execute("PRAGMA foreign_keys = ON");
     // A leftover account from an aborted run would make the create below
     // fail; clear it so that create can be held to succeeding.
@@ -311,6 +310,7 @@ test.describe("read-only member (#400)", () => {
     await page.locator("#role").selectOption("READONLY");
     await page.locator("form:has(#password) button[type=submit]").click();
     await expect(page.locator("main")).toContainText(`${RO_NAME} was added.`);
+    await passwordAlreadyChosen(RO_EMAIL);
     const created = await db.execute({ sql: "SELECT role FROM users WHERE email = ?", args: [RO_EMAIL] });
     expect(created.rows.map((r) => r.role)).toEqual(["READONLY"]);
 
@@ -344,9 +344,9 @@ test.describe("read-only member (#400)", () => {
     }
 
     await expectNoWriteControls(page, `/contracts/${ids.contract}`);
-    // Due status, Reminder health, unconfirmed details and the Document
+    // Due status, the Reminders card, unconfirmed details and the Document
     // all still show.
-    await expect(main).toContainText("Reminder health");
+    await expect(main.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
     await expect(main).toContainText("Needs review");
     await expect(main).toContainText("Reminders are on hold until a household member confirms them.");
     await expect(main.getByRole("link", { name: new RegExp(`ro-contract-${stamp}`) })).toBeVisible();
@@ -421,6 +421,8 @@ test.describe("read-only member (#400)", () => {
       const main = page.locator("main");
       await expect(main.getByRole("heading", { name: "Turn on reminders", level: 1 })).toBeVisible();
       if (seeded) await expect(main).toContainText(topic);
+      // #793 — email isn't set up here, and this member can't do it.
+      await expect(main).toContainText("Email isn't set up for the household. An admin can set it up.");
       await expect(main.getByRole("button", { name: /^Send test/ })).toHaveCount(0);
 
       const device = page.getByTestId("push-device");

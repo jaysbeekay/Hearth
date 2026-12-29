@@ -1,6 +1,6 @@
-import { createClient } from "@libsql/client";
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import { openTestDb, passwordAlreadyChosen } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 import { openFormSections } from "../formSections";
 
 test.use({ storageState: ADMIN_AUTH_FILE, viewport: { width: 375, height: 812 }, hasTouch: true });
@@ -71,7 +71,7 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
   const latestId = await upload(filename);
   // File the first upload as an older version of the second, the column
   // supersedeDocumentCommand writes, so the indented version row shows too.
-  const db = createClient({ url: DATABASE_URL });
+  const db = openTestDb();
   await db.execute({ sql: "UPDATE documents SET supersedesId = ? WHERE id = ?", args: [olderId, latestId] });
   db.close();
   const link = page.locator('a[href^="/api/documents/"]', { hasText: filename });
@@ -97,10 +97,10 @@ test("contract detail page with a Document doesn't overflow on a mobile viewport
     await expectNoHorizontalOverflow(page);
     // The filename gets room to show, not one or two letters.
     expect((await link.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(150);
-    await expect(page.getByRole("button", { name: `Delete ${filename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${filename}`, exact: true })).toBeInViewport();
     // The older version's row is indented, so it's the narrowest one.
     expect((await olderLink.locator("span.truncate").boundingBox())!.width).toBeGreaterThan(120);
-    await expect(page.getByRole("button", { name: `Delete ${olderFilename}`, exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: `More actions for ${olderFilename}`, exact: true })).toBeInViewport();
   }
 
   // The same long filename on a phone-width Documents page card.
@@ -213,7 +213,7 @@ test("swiping a contract card left reveals a delete action, which still uses the
   await page.waitForURL(/\/contracts\/(?!new$)[^/]+$/);
 
   await page.goto("/contracts");
-  const card = page.locator("a", { hasText: "Swipe Test Contract" }).first();
+  const card = page.locator("a", { hasText: "Swipe Test Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
 
@@ -255,7 +255,7 @@ test("swipe rows have no transition under reduced motion", async ({ page }) => {
   expect(await row.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("none");
 
   // The swipe still works, the row just doesn't animate into place.
-  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).first();
+  const card = page.locator("a", { hasText: "Reduced Motion Contract" }).filter({ visible: true }).first();
   const box = await card.boundingBox();
   if (!box) throw new Error("Contract card not found");
   const startX = box.x + box.width - 10;
@@ -363,7 +363,7 @@ test("phones have one navigation: no menu drawer, and each destination is in the
   expect(barHrefs).toEqual(PHONE_DESTINATIONS.bar);
   expect(new Set(hrefs)).toEqual(new Set(Object.values(PHONE_DESTINATIONS).flat()));
   expect(hrefs).not.toContain("/assistant");
-  expect(hrefs).not.toContain("/import");
+  expect(hrefs.filter((href) => href?.startsWith("/import"))).toEqual([]);
   expect(hrefs).not.toContain("/documents/inbox");
 
   await expect(moreSheet(page).getByText("E2E Admin", { exact: true })).toBeVisible();
@@ -684,6 +684,7 @@ test.describe("fixed mobile UI never covers controls (#401)", () => {
     await adminPage.locator("form:has(#password) select#role").selectOption("READONLY");
     await adminPage.locator("form:has(#password) button[type=submit]").click();
     await expect(adminPage.locator("body")).toContainText(email);
+    await passwordAlreadyChosen(email);
 
     // Empty storage state: this file's test.use() would otherwise hand the
     // new context the admin session too.
@@ -710,7 +711,7 @@ test.describe("fixed mobile UI never covers controls (#401)", () => {
     await openMoreSheet(viewer);
     for (const nav of [bottomBar(viewer), moreSheet(viewer)]) {
       await expect(nav.getByRole("link", { name: /upload/i })).toHaveCount(0);
-      await expect(nav.locator('a[href="/import"]')).toHaveCount(0);
+      await expect(nav.locator('a[href^="/import"]')).toHaveCount(0);
     }
     await viewer.keyboard.press("Escape");
 
@@ -753,19 +754,19 @@ test("the Inbox count badge matches the Inbox tab in the More sheet and the side
   // The photo button refreshes the page, layout included, so the badge
   // already shows the new count.
   const badgeText = count > 99 ? "99+" : String(count);
-  const moreTab = bottomBar(page).getByRole("button", { name: `More navigation options, Documents, ${count} in Inbox` });
+  const moreTab = bottomBar(page).getByRole("button", { name: `More navigation options, ${count} in Inbox` });
   await expect(moreTab).toBeVisible();
   await expect(moreTab.locator("span[aria-hidden=true]")).toHaveText(badgeText);
   await expectOneLine(moreTab, "More tab with its badge");
 
   await openMoreSheet(page);
-  const documentsLink = moreSheet(page).getByRole("link", { name: `Documents, ${count} in Inbox` });
+  const documentsLink = moreSheet(page).getByRole("link", { name: `Documents ${count} in Inbox` });
   await expect(documentsLink.locator("span[aria-hidden=true]")).toHaveText(badgeText);
   await expect(documentsLink).toHaveAttribute("href", "/documents");
   await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  const sidebarDocuments = page.locator("aside").getByRole("link", { name: `Documents, ${count} in Inbox` });
+  const sidebarDocuments = page.locator("aside").getByRole("link", { name: `Documents ${count} in Inbox` });
   await expect(sidebarDocuments).toBeVisible();
   await expect(sidebarDocuments.locator("span[aria-hidden=true]")).toHaveText(count > 99 ? "99+" : String(count));
 });
@@ -789,7 +790,7 @@ test("#365 — on a 390×844 phone the first contract is on screen, and filters 
   await expect(main.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
   await expect(main.getByLabel("Filter by category")).toBeHidden();
   await expect(main.getByRole("button", { name: /^Due soon/ })).toBeHidden();
-  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/ }).first();
+  const firstCard = main.locator("a[href^='/contracts/']").filter({ hasNotText: /^Add contract$/, visible: true }).first();
   await expect(firstCard).toBeInViewport();
 
   await main.getByRole("button", { name: "Filters", exact: true }).click();

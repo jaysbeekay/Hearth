@@ -62,6 +62,14 @@ export function documentFileHref(id: string) {
   return `/api/documents/${id}`;
 }
 
+/** What the Document list can show: a record's Documents, or an Item's (#380), which have their own table and file route. */
+export type ListedDocumentKind = OwnedDocumentKind | "ITEM";
+
+/** Where a listed Document's file is served from. */
+export function listedDocumentHref(kind: ListedDocumentKind, id: string) {
+  return kind === "ITEM" ? `/api/items/documents/${id}` : documentFileHref(id);
+}
+
 // The sync entity names used before #396, one per kind. Ops queued offline
 // before the upgrade still carry these and are mapped onto the `document`
 // entity. For tradeDocument the queued parentId was the Holding, not the

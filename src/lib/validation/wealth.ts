@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capAmounts } from "@/lib/validation/amounts";
 
 const emptyToUndefined = (val: unknown) =>
   val == null || (typeof val === "string" && val.trim() === "") ? undefined : val;
@@ -66,7 +67,7 @@ export const propertyValuationSchema = z.object({
   currency: z.string().trim().min(1).max(10).default("AUD"),
   source: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   notes: z.preprocess(emptyToUndefined, z.string().trim().max(2000).optional()),
-});
+}).overwrite(capAmounts("value"));
 
 export type PortfolioInput = z.infer<typeof portfolioSchema>;
 export type HoldingInput = z.infer<typeof holdingSchema>;

@@ -55,6 +55,15 @@ afterEach(() => {
 });
 
 describe("POST /api/cron", () => {
+  it("replaces a deleted member's address in the Security log once its 90 days are up (#836)", async () => {
+    await db.prisma.securityEventLog.create({
+      data: { type: "USER_DELETED", email: "gone@example.test", createdAt: new Date(Date.now() - 91 * 24 * 60 * 60_000) },
+    });
+    const body = await (await POST(request("s3cret"))).json();
+    expect(body.enqueued).toContain("SECURITY_LOG_SCRUB");
+    expect((await db.prisma.securityEventLog.findFirstOrThrow()).email).toBe("Deleted member");
+  });
+
   it("404s when CRON_SECRET is unset, whatever is sent", async () => {
     vi.stubEnv("CRON_SECRET", "");
     expect((await POST(request("s3cret"))).status).toBe(404);

@@ -2,9 +2,60 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+const DUE_LOADER_MESSAGE =
+  "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Covers or Tenancy query (#674).";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // #674 — Due records load through one module (src/lib/loadDueRecords.ts).
+  // The Covers and Tenancy query fragments are how a hand-built Due query
+  // starts, so only the files below may import them. (The pure Covers
+  // helpers, like isCovering and withVehicleCovers, stay open: list cards use
+  // them to show Covered dates.) This checks import names only: the record
+  // adapters (#675), require() and import() aren't covered, so a clean lint
+  // doesn't prove there is no hand-built Due query.
+  {
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "@/lib/covers", importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
+            {
+              name: "@/lib/dueRecords",
+              importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
+              message: DUE_LOADER_MESSAGE,
+            },
+          ],
+          patterns: [
+            { group: ["**/covers"], importNames: ["COVERING_CONTRACTS"], message: DUE_LOADER_MESSAGE },
+            {
+              group: ["**/dueRecords"],
+              importNames: ["LIVE_TENANCY_AGREEMENTS", "TENANCY_AGREEMENT_SELECT"],
+              message: DUE_LOADER_MESSAGE,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // This turns the whole rule off here, so a later restriction added above
+    // won't apply to these files either.
+    files: [
+      // The loader itself.
+      "src/lib/loadDueRecords.ts",
+      // The Vehicle edit page, which shows the dates its Contracts Cover.
+      "src/app/\\(app\\)/vehicles/\\[id\\]/edit/page.tsx",
+      // Not Due queries: the Vehicles list and export showing Covered dates.
+      "src/app/\\(app\\)/vehicles/page.tsx",
+      "src/app/api/export/vehicles/route.ts",
+      // Tests build fixture rows with them.
+      "tests/**",
+    ],
+    rules: { "no-restricted-imports": "off" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

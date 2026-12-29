@@ -18,7 +18,7 @@ These hold whatever the model does.
 | Assistant | Confirming re-validates the card's data against the same Zod schemas as the forms. Keys the forms don't have (ids, `createdById`, `deletedAt`) are dropped, and a link to a record in Trash or in a disabled module is refused. | `createContractFromAssistant` and friends in `src/lib/actions/` | same |
 | Assistant | Tool results are built with `JSON.stringify`, so record text reaches the model and the chat route only as string values. A note can't forge a proposal card. | `runTool`, `src/app/api/chat/route.ts` | same |
 | Extraction | A model's answer only pre-fills a review form a member saves from. It never writes a record by itself. | `src/lib/documents/*Extraction.ts` | `tests/unit/prompt-injection-extraction.test.ts` |
-| Extraction | Every answer goes through `whitelistFields`: only the domain's own keys are kept, objects, arrays, booleans and blank strings are dropped, numbers are turned into strings, and any string over 300 characters is dropped. | `src/lib/ai/parseJson.ts` | same |
+| Extraction | Every answer goes through `whitelistFields`: only the domain's own keys are kept, objects, arrays, booleans and blank strings are dropped, numbers are turned into strings, and any string over 300 characters is dropped. The answer's `currency` is kept only when it is a code the app offers and an amount came with it (`withAiCurrency`). | `src/lib/ai/parseJson.ts` | same |
 | MCP | Read tools are read-only. The import scope only adds proposals to a review queue that a member approves. | `src/lib/mcp/server.ts` | `tests/unit/mcp-read-only.test.ts`, `tests/unit/mcp-imports.test.ts` |
 
 ## Review aids on the card
@@ -101,10 +101,11 @@ side and changes nothing in Hearth.
 ## Known gaps
 
 - There is no eval against a real provider in CI, because it needs a key.
-- `assertSafeOutboundUrl` resolves the host, then the request resolves it
-  again, so DNS rebinding between the two isn't caught (see
-  `src/lib/net/outbound.ts`). With Pipelock in front, its own SSRF and
-  rebinding checks apply to the connection it actually makes.
+- Without a proxy, the connection itself goes only to an address the outbound
+  policy allows (`pinnedFetch` in `src/lib/net/outbound.ts`, #769). With
+  `AI_EGRESS_PROXY_URL` set, Hearth checks the host's addresses but the proxy
+  looks the name up again and makes the connection, so DNS rebinding there is
+  the proxy's to catch. Pipelock applies its own SSRF and rebinding checks.
 
 ## Adding a new AI feature
 

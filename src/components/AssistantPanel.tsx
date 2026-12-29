@@ -116,7 +116,7 @@ export function AssistantPanel({ initialOpen }: { initialOpen: boolean }) {
   // button, so it never covers page actions or toasts.
   if (!open) {
     return (
-      <div className="sticky top-0 hidden h-screen w-12 shrink-0 self-start flex-col items-center border-l border-border bg-surface py-4 xl:flex">
+      <div className="sticky top-0 hidden h-screen w-12 shrink-0 self-start flex-col items-center border-l border-border bg-surface pb-4 pt-[calc(1rem+env(safe-area-inset-top))] xl:flex">
         <button
           ref={openButtonRef}
           type="button"
@@ -134,7 +134,7 @@ export function AssistantPanel({ initialOpen }: { initialOpen: boolean }) {
   return (
     <aside
       aria-label="Assistant"
-      className="sticky top-0 hidden h-screen self-start w-[380px] shrink-0 flex-col border-l border-border bg-surface xl:flex"
+      className="sticky top-0 hidden h-screen self-start w-[380px] shrink-0 flex-col border-l border-border bg-surface pt-[env(safe-area-inset-top)] xl:flex"
     >
       <div className="flex items-center gap-1 border-b border-border px-3 py-2">
         <Bot size={16} className="shrink-0 text-accent" />

@@ -12,7 +12,7 @@ import {
 } from "@/lib/commands/documents";
 import { documentCommandError as commandError } from "@/lib/documents/commandErrors";
 import { isOwnedDocumentKind, type OwnedDocumentKind } from "@/lib/documents/kinds";
-import { parseDocumentCategory, type DocumentCategory } from "@/lib/documents/categories";
+import { productKindFromCategory, parseDocumentCategory } from "@/lib/documents/categories";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 
 // The Document actions for every kind (#396), replacing the per-owner
@@ -33,24 +33,6 @@ async function requireWriter() {
 function requireKind(kind: unknown): OwnedDocumentKind {
   if (!isOwnedDocumentKind(kind)) throw new Error("Unknown document kind");
   return kind;
-}
-
-
-// #350 — the upload form offers one "Document type" select; a Product
-// Document's legacy kind is derived from it, so a "Photo" upload still
-// becomes the warranty's hero image and an invoice/receipt is OCR'd.
-function productKindFromCategory(category: DocumentCategory | null): ProductDocumentKind {
-  switch (category) {
-    case "INVOICE":
-    case "RECEIPT":
-      return ProductDocumentKind.INVOICE;
-    case "PHOTO":
-      return ProductDocumentKind.PHOTO;
-    case "MANUAL":
-      return ProductDocumentKind.MANUAL;
-    default:
-      return ProductDocumentKind.OTHER;
-  }
 }
 
 function parseProductKind(value: FormDataEntryValue | null): ProductDocumentKind | null {
@@ -153,9 +135,9 @@ export async function setDocumentCategoryAction(
 ): Promise<ActionState> {
   await requireWriter();
   const documentKind = requireKind(kind);
-  if (documentKind === "PRODUCT") return { error: "A Warranty Document's type is set when it's uploaded." };
+  if (documentKind === "PRODUCT") return { error: "A warranty document's type is set when it's uploaded." };
   const parsed = parseDocumentCategory(category);
-  if (!parsed) return { error: "Choose a Document type." };
+  if (!parsed) return { error: "Choose a document type." };
   try {
     await setDocumentCategoryCommand(documentKind, documentId, parsed, { ownerId });
   } catch (error) {

@@ -93,6 +93,13 @@ async function barWidth(locator: Locator) {
   return locator.evaluate((el) => getComputedStyle(el, "::after").width);
 }
 
+test("Help links to the privacy policy", async ({ page }) => {
+  await page.goto("/help");
+  const link = page.getByRole("main").getByRole("link", { name: "Read the privacy policy" });
+  await expect(link).toHaveAttribute("href", "https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md");
+  await expect(link).toHaveAttribute("target", "_blank");
+});
+
 test("account footer: the current entry has aria-current and a bar, not just colour", async ({ page }) => {
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   const account = sidebar.getByRole("button", { name: /account menu$/ });

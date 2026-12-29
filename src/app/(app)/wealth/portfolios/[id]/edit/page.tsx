@@ -10,7 +10,7 @@ import { BackLink } from "@/components/BackLink";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 
-export const metadata: Metadata = { title: "Edit Portfolio" };
+export const metadata: Metadata = { title: "Edit portfolio" };
 
 export default async function EditPortfolioPage({
   params,

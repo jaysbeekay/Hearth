@@ -1,12 +1,14 @@
+import { createClient } from "@libsql/client";
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { colourLook, filledPrimaryButtons } from "./buttons";
+import { axeViolations } from "../axe";
+import { colourLook, filledPrimaryButtons, switchMode } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
@@ -45,6 +47,8 @@ test.beforeEach(async ({ page }) => {
     const backupExclusions: string[][] = [];
     // Folder removals, backup exclusions and staged-file writes, in order (#492).
     const folderEvents: { op: string; path?: string; paths?: string[]; ifExists?: boolean }[] = [];
+    // Every Dialog, Action Sheet and Haptics call (#950).
+    const nativeCalls: { plugin: string; options: unknown }[] = [];
     let renames = 0;
     const fileKey = (args: { directory?: string; path?: string }) => `${args.directory ?? ""}:${args.path ?? ""}`;
     // See Filesystem.stat in the mock.
@@ -433,6 +437,11 @@ test.beforeEach(async ({ page }) => {
       const rows = rowsByTable[table] ?? [];
       const metadataKey = table === "schema_metadata" ? /key = '([a-z_]+)'/.exec(statement)?.[1] : undefined;
       if (metadataKey) return (rows as { key?: unknown }[]).filter((row) => row.key === metadataKey);
+      // The Items' switch-over marker, and the Items in use (#380).
+      if (table === "items" && /deleted_at IS NULL/i.test(statement)) {
+        const byId = /WHERE id = \?/i.test(statement);
+        return (rows as { id?: unknown; deleted_at?: string | null }[]).filter((row) => !row.deleted_at && (!byId || row.id === values[0]));
+      }
       if (table === "documents") {
         // Each clause narrows the rows, like the WHERE it mirrors.
         let documents = rows as { id?: string; deleted_at?: string | null; storage_key?: string; uploaded_at?: string }[];
@@ -493,7 +502,17 @@ test.beforeEach(async ({ page }) => {
         rowsByTable[clearTable[1]] = [];
         return;
       }
+      // A staged Item no record stands behind any more (#380).
+      if (/^DELETE FROM items WHERE id = \?$/i.test(sql)) {
+        rowsByTable.items = ((rowsByTable.items ?? []) as { id?: unknown }[]).filter((row) => row.id !== values[0]);
+        return;
+      }
       const restoreRow = /^INSERT OR REPLACE INTO ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
+      // The Items' switch-over marker (#380).
+      if (restoreRow?.[1] === "schema_metadata" && /'items_switched_on'/.test(sql)) {
+        rowsByTable.schema_metadata = [...(rowsByTable.schema_metadata ?? []), { key: "items_switched_on", value: "1" }];
+        return;
+      }
       // schema_metadata rows by key: a restore's commit marker (#226), the
       // new-phone offer's "Start fresh" (#491).
       const metadataKey = restoreRow?.[1] === "schema_metadata" ? /VALUES \('([a-z_]+)', \?\)/.exec(sql)?.[1] : undefined;
@@ -510,8 +529,8 @@ test.beforeEach(async ({ page }) => {
       // Tenancy edits and deletes land in the rows, so a resync of local
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
-      const rowUpdate = /^UPDATE (rental_agreements|contracts|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (rowUpdate[1] !== "contracts" || /deleted_at = \?|vehicle_id = \?/.test(rowUpdate[2]))) {
+      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties|items) SET (.+) WHERE id = \?$/i.exec(sql);
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -521,31 +540,40 @@ test.beforeEach(async ({ page }) => {
           columns.forEach((column, index) => {
             row[column] = values[index];
           });
+          // #243 - a Cost review answer's Undo checks the version it wrote.
+          if (/last_cost_review_at = \?, last_cost_review_by = \?, updated_at = \?, version = version \+ 1/.test(rowUpdate[2])) row.version = Number(row.version) + 1;
           if (row.deleted_at) rowsByTable[table] = rows.filter((candidate) => candidate !== row);
         }
       }
       // A saved contract lands in the rows, so the next render reads back what the form wrote (#456).
-      const contractInsert = /^INSERT INTO contracts \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
+      // So does a saved Item (#380).
+      const contractInsert = /^INSERT INTO (contracts|items) \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
       if (contractInsert) {
-        const columns = contractInsert[1].split(",").map((column) => column.trim());
-        const placeholders = contractInsert[2].split(",").map((placeholder) => placeholder.trim());
+        const columns = contractInsert[2].split(",").map((column) => column.trim());
+        const placeholders = contractInsert[3].split(",").map((placeholder) => placeholder.trim());
         let next = 0;
         const row: Record<string, unknown> = {};
         columns.forEach((column, index) => {
           row[column] = placeholders[index] === "?" ? values[next++] : Number(placeholders[index]);
         });
-        (rowsByTable.contracts as Record<string, unknown>[]).push(row);
+        rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
-      if (/INSERT OR REPLACE INTO local_profile/i.test(statement)) {
+      if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
+        const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
+        // Settings bumps the version and keeps created_at; a first launch or a
+        // restore writes the columns it names.
+        const saved = /COALESCE/i.test(statement);
+        const columns = /\(([^)]+)\)/.exec(statement)?.[1].split(",").map((column) => column.trim()) ?? [];
+        const named = Object.fromEntries(columns.map((column, index) => [column, values[index]]));
         rowsByTable.local_profile = [
           {
             id: String(values[0] ?? "local"),
             display_name: String(values[1] ?? "Hearth standalone"),
             default_currency: String(values[2] ?? "AUD"),
-            created_at: "2099-01-01T00:00:00.000Z",
-            updated_at: "2099-01-02T00:00:00.000Z",
-            version: 2,
+            created_at: saved ? (previous?.created_at ?? values[4]) : named.created_at,
+            updated_at: saved ? values[5] : named.updated_at,
+            version: saved ? (previous?.version ?? 0) + 1 : (named.version ?? 1),
           },
         ];
       }
@@ -605,6 +633,8 @@ test.beforeEach(async ({ page }) => {
       throw new Error(`Mock: unhandled documents statement: ${sql}`);
     }
 
+    // "hearth-test-new-install": nothing has ever been saved on this phone.
+    if (testFlag("hearth-test-new-install") === "1") for (const table of Object.keys(rowsByTable)) rowsByTable[table] = [];
     // The seed's preferences, files and rows (an interrupted restore).
     try {
       for (const [key, value] of Object.entries(seed?.preferences ?? {})) preferences.set(key, value);
@@ -634,11 +664,14 @@ test.beforeEach(async ({ page }) => {
       shares,
       backupExclusions,
       folderEvents,
+      nativeCalls,
       preferences,
       get renames() {
         return renames;
       },
       rowsByTable,
+      // "hearth-test-items-canonical" = "1" runs the shell with Items switched on (#380).
+      itemsCanonical: testFlag("hearth-test-items-canonical") === "1",
     };
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).Capacitor = {
       // "hearth-test-platform" = "android" runs the shell as on Android.
@@ -657,7 +690,10 @@ test.beforeEach(async ({ page }) => {
             // "hearth-test-query-error" names text whose queries fail.
             const failing = testFlag("hearth-test-query-error");
             if (failing && statement.includes(failing)) throw new Error("Bridge timed out");
-            return { values: rowsFor(statement, values) };
+            const rows = rowsFor(statement, values) as Record<string, unknown>[];
+            // The iOS plugin puts a row of column names before any results (#782).
+            const ios = (testFlag("hearth-test-platform") ?? "ios") === "ios";
+            return { values: ios && rows.length > 0 ? [{ ios_columns: Object.keys(rows[0]) }, ...rows] : rows };
           },
           // Recorded like run(), one entry per statement, tagged so a test
           // can tell the statements went in together.
@@ -829,6 +865,44 @@ test.beforeEach(async ({ page }) => {
             return {};
           },
         },
+        // #950: "hearth-test-native-confirm" = "accept" or "cancel" gives the
+        // shell the native Dialog and Action Sheet plugins, which answer every
+        // confirmation that way. "hold" leaves the sheet open until the test
+        // calls window.__hearthAnswerConfirm(index), and "error" fails it.
+        // Without the flag the shell has neither plugin, as outside the apps,
+        // and asks with the browser's confirm.
+        ...(testFlag("hearth-test-native-confirm")
+          ? {
+              Dialog: {
+                confirm: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "Dialog", options });
+                  return { value: testFlag("hearth-test-native-confirm") === "accept" };
+                },
+              },
+              ActionSheet: {
+                showActions: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "ActionSheet", options });
+                  const outcome = testFlag("hearth-test-native-confirm");
+                  if (outcome === "error") throw new Error("The sheet could not open");
+                  if (outcome === "hold") {
+                    const index = await new Promise<number>((resolve) => {
+                      (window as Window & { __hearthAnswerConfirm?: (index: number) => void }).__hearthAnswerConfirm = resolve;
+                    });
+                    return { index, canceled: false };
+                  }
+                  // A tap outside the sheet answers with the Cancel button's index.
+                  return { index: testFlag("hearth-test-native-confirm") === "accept" ? 0 : 1, canceled: false };
+                },
+              },
+            }
+          : {}),
+        // "hearth-test-haptics" = "error": the phone can't play it.
+        Haptics: {
+          notification: async (options: unknown) => {
+            nativeCalls.push({ plugin: "Haptics", options });
+            if (testFlag("hearth-test-haptics") === "error") throw new Error("Haptics unavailable");
+          },
+        },
         // "hearth-test-share" = "cancel" (the user closes the share sheet) or
         // "error" (it fails); otherwise sharing succeeds.
         Share: {
@@ -845,8 +919,16 @@ test.beforeEach(async ({ page }) => {
           },
         },
         LocalNotifications: {
-          checkPermissions: async () => ({ display: "granted" }),
-          requestPermissions: async () => ({ display: "granted" }),
+          // "hearth-test-notifications" is what the phone's Settings say.
+          checkPermissions: async () => {
+            const display = testFlag("hearth-test-notifications") ?? "granted";
+            if (display === "error") throw new Error("No answer");
+            return { display };
+          },
+          requestPermissions: async () => {
+            localStorage.setItem("hearth-test-asked", "true");
+            return { display: testFlag("hearth-test-notifications") ?? "granted" };
+          },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
             scheduledNotifications.push(...notifications);
@@ -865,8 +947,8 @@ test.beforeEach(async ({ page }) => {
         // "no-scanner" mimics a device without a document camera (or, on
         // Android, without Play services): text recognition only.
         // "slow-ocr" holds recognizeText until the test calls
-        // window.__hearthReleaseOcr().
-        ...(!["1", "no-scanner", "slow-ocr"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
+        // window.__hearthReleaseOcr(). "euros" scans an amount in EUR.
+        ...(!["1", "no-scanner", "slow-ocr", "euros"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
           HearthScan: {
             isAvailable: async () => ({
               scanner: testFlag("hearth-test-hearth-scan") !== "no-scanner",
@@ -881,7 +963,7 @@ test.beforeEach(async ({ page }) => {
                 "Policy number: POL-12345",
                 "Start date: 01/07/2099",
                 "Expiry date: 30/06/2100",
-                "Annual premium $1234.50",
+                testFlag("hearth-test-hearth-scan") === "euros" ? "Annual premium EUR 1234.50" : "Annual premium $1234.50",
                 "claims@acme.example",
               ].join("\n"),
             }),
@@ -913,10 +995,13 @@ test.beforeEach(async ({ page }) => {
     };
   });
 
-  await page.goto(shellUrl);
+  // #951: the standalone-android project runs its tests as on Android.
+  await page.goto(testInfo.project.name.endsWith("android") ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
   await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
+  // So a renamed project can't quietly run its tests as on iOS.
+  await expect(page.locator("html")).toHaveAttribute("data-platform", testInfo.project.name.endsWith("android") ? "android" : "ios");
   expect(pageErrors).toEqual([]);
 });
 
@@ -937,7 +1022,226 @@ test("standalone shell follows the 0.16 mobile navigation shape", async ({ page 
   await expect(page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true })).toBeVisible();
 });
 
-test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
+test("standalone screens have no kicker above their titles and speak to the person (#947)", async ({ page }) => {
+  const upperCased = () =>
+    page.locator("#standalone-screen").evaluate((root) =>
+      [...root.querySelectorAll("*")]
+        .filter((el) => getComputedStyle(el).textTransform === "uppercase" && (el.textContent ?? "").trim() !== "")
+        .map((el) => (el.textContent ?? "").trim()),
+    );
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+  await expect(page.locator("#view-kicker")).toHaveCount(0);
+  await expect(page.locator(".mobile-header p")).toHaveCount(0);
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+  expect(await upperCased()).toEqual([]);
+
+  // A record's own screen has none either.
+  await page.locator("#mobile-view [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(page.locator("#mobile-view .hero-card h2")).toBeVisible();
+  await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.locator("#view-title")).toHaveText("More");
+  await expect(page.getByRole("heading", { name: "More Hearth" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).not.toContainText("baseline");
+  for (const nav of ["spend", "calendar", "reminders", "import", "assistant", "settings", "help"]) {
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await expect(page.locator("#view-title")).not.toHaveText("More");
+    await expect(page.locator("#mobile-view .hero-card h2").first()).toBeVisible();
+    await expect(page.locator("#mobile-view .kicker")).toHaveCount(0);
+    await expect(page.locator("#mobile-view")).not.toContainText(/baseline|0\.16|phone-first shell/);
+    expect(await upperCased()).toEqual([]);
+    await page.locator(".bottom-nav").getByRole("button", { name: "More", exact: true }).click();
+  }
+
+  // The attention line agrees with its count.
+  const summary = (count: number) => page.evaluate((n) => (window as unknown as { attentionSummary: (n: number) => string }).attentionSummary(n), count);
+  expect(await summary(0)).toBe("Nothing needs attention.");
+  expect(await summary(1)).toBe("1 thing needs a look.");
+  expect(await summary(2)).toBe("2 things need a look.");
+});
+
+test("standalone tabs show an icon above a label that fits at 320px (#814)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    let previousLabelEnd = -Infinity;
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      // The exact name also shows that the icon adds nothing to it.
+      const tab = page.locator(".bottom-nav").getByRole("button", { name, exact: true });
+      const icon = tab.locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      const { button, svg, label, holder, stroke, color } = await tab.evaluate((el) => {
+        const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const drawing = el.querySelector("svg")!;
+        return {
+          button: box(el.getBoundingClientRect()),
+          svg: box(drawing.getBoundingClientRect()),
+          label: box(range.getBoundingClientRect()),
+          holder: box(text.parentElement!.getBoundingClientRect()),
+          stroke: getComputedStyle(drawing).stroke,
+          color: getComputedStyle(el).color,
+        };
+      });
+      expect(svg.bottom, name).toBeLessThanOrEqual(label.top);
+      expect(stroke, name).toBe(color);
+      expect(label.left, name).toBeGreaterThanOrEqual(button.left);
+      expect(label.right, name).toBeLessThanOrEqual(button.right);
+      expect(label.bottom, name).toBeLessThanOrEqual(button.bottom);
+      // The whole label shows, none of it cut short.
+      expect(label.right - label.left, name).toBeLessThanOrEqual(holder.right - holder.left + 0.1);
+      expect(label.left - previousLabelEnd, `${name} runs into the tab before it`).toBeGreaterThanOrEqual(4);
+      previousLabelEnd = label.right;
+      expect(button.right - button.left, name).toBeGreaterThanOrEqual(44);
+      expect(button.bottom - button.top, name).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  // The page leaves room for the bar, so its last card isn't covered.
+  const [barHeight, room] = await page.evaluate(() => [
+    document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+    parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+  ]);
+  expect(barHeight).toBeLessThanOrEqual(room);
+});
+
+// Android's font size setting multiplies the WebView's text after the page has
+// chosen a size, and after a minimum of 8px, so the page can't undo it. No
+// browser setting does that here, so the test forces the enlarged size.
+for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
+  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, { tag: "@android" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    const nav = page.locator(".bottom-nav");
+    await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: ${12 * scale}px; }` });
+    // Two frames, for anything that reacts to the new size.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+    const tabs = await nav.locator(".nav-item").evaluateAll((items) =>
+      items.map((el) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const [tab, label, holder] = [el.getBoundingClientRect(), range.getBoundingClientRect(), text.parentElement!.getBoundingClientRect()];
+        // What shows of the label, which may be cut short.
+        return { tab: { left: tab.left, right: tab.right, top: tab.top, height: tab.height }, left: Math.max(label.left, holder.left), right: Math.min(label.right, holder.right) };
+      }),
+    );
+    let previousRight = 0;
+    for (const { tab, left, right } of tabs) {
+      expect(tab.right).toBeLessThanOrEqual(width + 0.5);
+      expect(tab.right - tab.left).toBeGreaterThanOrEqual(43.9);
+      expect(tab.height).toBeGreaterThanOrEqual(44);
+      expect(left - previousRight).toBeGreaterThanOrEqual(previousRight === 0 ? 2 : 4);
+      previousRight = right;
+    }
+    expect(previousRight).toBeLessThanOrEqual(width);
+    // A label that is cut short is still the tab's whole name.
+    for (const name of ["Dashboard", "Contracts", "Warranties", "Documents", "More"]) {
+      await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    // A real click, near More's outer edge.
+    await page.mouse.click(tabs[4].tab.right - 4, tabs[4].tab.top + 24);
+    await expect(page.locator("#view-title")).toHaveText("More");
+  });
+}
+
+// How a tab is drawn: its colours, its icon's fill, and what is drawn around it.
+function tabLook(tab: import("@playwright/test").Locator) {
+  return tab.evaluate((el) => {
+    const shape = el.querySelector("svg > :first-child")!;
+    const pseudo = (which: string) => {
+      const style = getComputedStyle(el, which);
+      return style.content === "none" ? "none" : { width: style.width, height: style.height, radius: style.borderTopLeftRadius };
+    };
+    return {
+      colour: getComputedStyle(el).color,
+      iconColour: getComputedStyle(el.querySelector("svg")!).color,
+      fill: getComputedStyle(shape).fill,
+      before: pseudo("::before"),
+      after: pseudo("::after"),
+    };
+  });
+}
+
+test("standalone tab bar on Android marks the current tab with a pill behind a filled icon (#951)", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+  const nav = page.locator(".bottom-nav");
+  const [accent, foreground] = await page.evaluate(() =>
+    ["--accent", "--foreground"].map((token) => {
+      const probe = document.createElement("div");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    }),
+  );
+  for (const name of ["Dashboard", "Contracts", "More"]) {
+    await nav.getByRole("button", { name }).click();
+    await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", /.+/);
+    expect(await tabLook(nav.getByRole("button", { name })), name).toEqual({
+      colour: foreground,
+      iconColour: accent,
+      fill: accent,
+      before: { width: "56px", height: "32px", radius: "999px" },
+      after: "none",
+    });
+    // The pill sits behind the icon, centred on it.
+    const [pill, icon] = await nav.getByRole("button", { name }).evaluate((el) => {
+      const [tab, svg, before] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(el, "::before")];
+      return [
+        { x: tab.left + tab.width / 2, y: tab.top + parseFloat(before.top) + parseFloat(before.height) / 2 },
+        { x: svg.left + svg.width / 2, y: svg.top + svg.height / 2 },
+      ];
+    });
+    expect(Math.abs(pill.x - icon.x), name).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(pill.y - icon.y), name).toBeLessThanOrEqual(0.5);
+  }
+  expect(await tabLook(nav.getByRole("button", { name: "Documents" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  // The label has one weight, so the tabs don't move when the current one changes.
+  const weights = await nav.locator(".nav-item").evaluateAll((items) => items.map((el) => getComputedStyle(el).fontWeight));
+  expect(new Set(weights)).toEqual(new Set(["500"]));
+  // The last record screen clears the taller bar.
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const [lastBottom, barTop] = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const rows = document.querySelectorAll("#mobile-view > *");
+    return [rows[rows.length - 1].getBoundingClientRect().bottom, document.querySelector(".bottom-nav")!.getBoundingClientRect().top];
+  });
+  expect(lastBottom).toBeLessThanOrEqual(barTop);
+
+  // The title starts where the Back arrow ends, at the start of the bar.
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  const [back, title] = [await page.locator("#back-button").boundingBox(), await page.locator("#view-title").boundingBox()];
+  expect(title!.x - (back!.x + back!.width)).toBeLessThanOrEqual(8.5);
+
+  // On a narrow phone the taller bar still fits: no label is cut, the page
+  // clears the bar, and the pill narrows to stay inside More's tab.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await nav.getByRole("button", { name: "More" }).click();
+  const narrow = await page.evaluate(() => {
+    const more = document.querySelector('.nav-item[data-nav="more"]')!;
+    return {
+      cut: [...document.querySelectorAll(".nav-item span")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      bar: document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+      padding: parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+      tab: more.getBoundingClientRect().width,
+      pill: parseFloat(getComputedStyle(more, "::before").width),
+    };
+  });
+  expect(narrow.cut).toEqual([]);
+  expect(narrow.bar).toBeLessThanOrEqual(narrow.padding);
+  expect(narrow.pill).toBeLessThan(56);
+  expect(narrow.pill).toBeLessThanOrEqual(narrow.tab);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+});
+
+test("standalone nav and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.
     const probe = document.createElement("div");
@@ -947,11 +1251,6 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
     probe.remove();
     return colour;
   });
-  const bar = (locator: import("@playwright/test").Locator) =>
-    locator.evaluate((el) => {
-      const after = getComputedStyle(el, "::after");
-      return { content: after.content, height: after.height, background: after.backgroundColor };
-    });
 
   const nav = page.locator(".bottom-nav");
   await expect(nav.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
@@ -960,16 +1259,21 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
   await nav.getByRole("button", { name: "Contracts" }).click();
   await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Dashboard" })).not.toHaveAttribute("aria-current", /.*/);
-  // The current nav entry carries an accent bar, not just the accent colour;
-  // the others have none.
-  expect(await bar(nav.getByRole("button", { name: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(nav.getByRole("button", { name: "Dashboard" }))).content).toBe("none");
+  // #951: the current tab has a filled icon, not just the accent colour, and
+  // no line along its top edge; the others are outlines.
+  expect(await tabLook(nav.getByRole("button", { name: "Contracts" }))).toEqual({ colour: accent, iconColour: accent, fill: accent, before: "none", after: "none" });
+  expect(await tabLook(nav.getByRole("button", { name: "Dashboard" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  expect((await tabLook(nav.getByRole("button", { name: "Dashboard" }))).colour).not.toBe(accent);
+  // More has only dots, which are drawn heavier when it is current.
+  const dots = () => nav.locator('[data-nav="more"] circle').first().evaluate((el) => getComputedStyle(el).strokeWidth);
+  expect(await dots()).toBe("2px");
+  await nav.getByRole("button", { name: "More" }).click();
+  expect(await dots()).toBe("3px");
+  await nav.getByRole("button", { name: "Contracts" }).click();
 
-  const tabs = page.locator(".tabs .tab");
-  await expect(tabs.filter({ hasText: "Contracts" })).toHaveAttribute("aria-current", "true");
-  await expect(page.locator(".tabs [aria-current]")).toHaveCount(1);
-  expect(await bar(tabs.filter({ hasText: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(tabs.filter({ hasText: "Warranties" }))).content).toBe("none");
+  // #949: the bottom bar is the only navigation here; the list has no row of
+  // record-type tabs repeating it.
+  await expect(page.locator("#mobile-view [aria-current]")).toHaveCount(0);
 
   const chips = page.locator('.chips[aria-label="Filters"] .chip');
   const chip = (name: string) => chips.and(page.getByRole("button", { name, exact: true }));
@@ -998,7 +1302,8 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
   await expect(docChips.and(page.getByRole("button", { name: "All", exact: true }))).toHaveAttribute("aria-pressed", "false");
 });
 
-test("standalone interactive elements have a 44px hit area (#616)", async ({ page }) => {
+// Also run by the standalone-android project, where the least is 48px (#951).
+test("standalone interactive elements have a 44px hit area, 48px on Android (#616, #951)", { tag: "@android" }, async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
   const title = page.locator("#view-title");
@@ -1030,6 +1335,7 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     ["search", "Search"],
     ["reminders", "Reminders"],
     ["settings", "Settings"],
+    ["help", "Help"],
   ] as const) {
     await nav.getByRole("button", { name: "More" }).click();
     await check("More");
@@ -1037,6 +1343,12 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
     await expect(title).toHaveText(screen);
     await check(screen);
   }
+  // #834: checked above with the rest of Help.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="help"]').click();
+  const policy = view.getByRole("link", { name: "Privacy policy" });
+  await expect(policy).toHaveAttribute("href", "https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md");
+  await expect(policy).toHaveAttribute("target", "_blank");
 
   // A module screen and its detail.
   await nav.getByRole("button", { name: "More" }).click();
@@ -1049,6 +1361,101 @@ test("standalone interactive elements have a 44px hit area (#616)", async ({ pag
   await view.getByRole("button", { name: "Add", exact: true }).click();
   await expect(title).toHaveText("Add record");
   await check("Add warranty");
+});
+
+test("axe finds nothing on the standalone screens (#837)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const title = page.locator("#view-title");
+  const check = async (screen: string) => {
+    expect.soft(await axeViolations(page), screen).toEqual([]);
+  };
+  await expect.soft(page.getByRole("main")).toHaveCount(1);
+  await check("Dashboard");
+
+  for (const [tab, record, form] of [
+    ["Contracts", /Broadband Plan/, "contracts"],
+    ["Warranties", /Laptop/, "products"],
+  ] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await check(tab);
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(title).toHaveText("Add record");
+    await check(`${tab}, add`);
+    await nav.getByRole("button", { name: tab }).click();
+    await page.getByRole("button", { name: record }).click();
+    await check(`${tab}, detail`);
+    await view.locator(`button[data-form-type="${form}"][data-id]`).first().click();
+    await check(`${tab}, edit`);
+  }
+
+  await nav.getByRole("button", { name: "Documents" }).click();
+  await check("Documents");
+  await view.getByRole("button", { name: "Recently deleted documents" }).click();
+  await expect(title).toHaveText("Recently deleted documents");
+  await check("Recently deleted documents");
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await check("More");
+  for (const screen of ["Search", "Calendar", "Spend", "Reminders", "Import", "Assistant", "Settings", "Help"]) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${screen.toLowerCase()}"]`).click();
+    await check(screen);
+  }
+
+  for (const [recordType, record] of [
+    ["vehicles", /Family Car/],
+    ["properties", /Home.*1 Hearth Street/],
+    ["inventoryItems", /Camera/],
+    ["trips", /Japan Holiday/],
+    ["portfolios", /Family Portfolio/],
+  ] as const) {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-record-type="${recordType}"]`).click();
+    await check(recordType);
+    await page.getByRole("button", { name: record }).first().click();
+    await check(`${recordType}, detail`);
+  }
+});
+
+// iOS's own date field sticks out of its card. Chromium's doesn't, so the fit
+// passes here either way: what this pins is `appearance: none`, the rule that
+// fixes it on iOS. The fit itself has to be checked on a simulator or phone.
+test("standalone date fields give up the browser's own look, on every form", async ({ page }) => {
+  const dateFields = (form: string) =>
+    page.locator('#mobile-view .form-card input[type="date"]').evaluateAll(
+      (inputs, form) =>
+        inputs.map((input) => {
+          const { appearance } = getComputedStyle(input);
+          const fits = input.getBoundingClientRect().right <= input.closest(".form-card")!.getBoundingClientRect().right;
+          return { field: `${form} ${(input as HTMLInputElement).name}`, appearance, fits };
+        }),
+      form,
+    );
+
+  const found: Awaited<ReturnType<typeof dateFields>> = [];
+  for (const form of [
+    "contracts", "products", "vehicles", "vehicleItems", "homeItems", "rentalAgreements",
+    "rentalStatements", "inventoryItems", "trips", "tripSegments", "trades",
+  ]) {
+    // The shell is a classic script, so its functions are globals.
+    await page.evaluate(`openForm("${form}")`);
+    await expect(page.locator(`form[data-save-type="${form}"]`)).toBeVisible();
+    found.push(...(await dateFields(form)));
+  }
+  await openBroadbandRenewal(page);
+  found.push(...(await dateFields("contractRenewal")));
+  await page.evaluate('openSnoozeForm("contracts", "contract-1")');
+  await expect(page.locator("form[data-snooze-form]")).toBeVisible();
+  found.push(...(await dateFields("snooze")));
+
+  // Every date field in the shell's source, so a new form can't be missed.
+  const written = readFileSync(`${process.cwd()}/ios-shell/www/app.js`, "utf8").match(/type="date"/g)!.length;
+  // The Vehicle form uses the one in vehicleDateField() twice.
+  expect(found).toHaveLength(written + 1);
+
+  expect(found.filter(({ appearance, fits }) => appearance !== "none" || !fits)).toEqual([]);
 });
 
 test("standalone Contract detail that needs review has one filled primary button, Confirm details (#630)", async ({ page }) => {
@@ -1105,6 +1512,207 @@ test("standalone a disabled button is dimmed and not-allowed (#630)", async ({ p
   });
   const look = await add.evaluate((el) => ({ opacity: getComputedStyle(el).opacity, cursor: getComputedStyle(el).cursor }));
   expect(look).toEqual({ opacity: "0.5", cursor: "not-allowed" });
+});
+
+test("the warranty form and page say Brand, as the server does (#792)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(view.getByLabel("Brand")).toBeVisible();
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: /Laptop/ }).first().click();
+  await expect(view.getByText("Brand", { exact: true })).toBeVisible();
+  await expect(view.getByText("Manufacturer")).toHaveCount(0);
+});
+
+test("contract and warranty forms say what a blank end date costs (#789)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const note = view.getByText("Without an end date, Hearth can't remind you.");
+  for (const [tab, field] of [["Contracts", "endDate"], ["Warranties", "warrantyEndDate"]] as const) {
+    await nav.getByRole("button", { name: tab }).click();
+    await view.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(note, tab).toBeVisible();
+    await view.locator(`[name="${field}"]`).fill("2030-01-31");
+    await expect(note, tab).toBeHidden();
+    await view.locator(`[name="${field}"]`).fill("");
+    await expect(note, tab).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+  }
+});
+
+test("a warranty length offers the end date it gives, and isn't saved (#941)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const length = view.getByLabel("Warranty length (months)");
+  const end = view.locator('[name="warrantyEndDate"]');
+  const savedWarranties = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter(
+        (run) => run.statement.includes("INSERT INTO products") && run.values.includes("Length Kettle"),
+      ),
+    );
+
+  // Without a purchase date there's nothing to count from.
+  await length.fill("24");
+  await expect(view.getByText("Add a purchase date to work out the end date.")).toBeVisible();
+  await expect(view.getByRole("button", { name: /^Use / })).toBeHidden();
+  await length.fill("two years");
+  await expect(view.getByText("Enter a whole number of months, up to 600.")).toBeVisible();
+  // Typing a length alone is nothing to lose: the form isn't marked as changed.
+  expect(await page.evaluate("state.formDirty")).toBe(false);
+
+  await view.locator('[name="purchaseDate"]').fill("2026-08-31");
+  await length.fill("18");
+  const offer = view.getByRole("button", { name: /^Use .*\b2028\b.* \(18 months from purchase\)$/ });
+  await expect(offer).toBeVisible();
+  // The date is only offered: nothing is filled in until it's taken.
+  await expect(end).toHaveValue("");
+  // Enter in the calculator doesn't save the form, though it is complete.
+  await view.getByLabel("Description").fill("Length Kettle");
+  await length.press("Enter");
+  await expect(length).toBeVisible();
+  expect(await savedWarranties()).toEqual([]);
+
+  await offer.click();
+  await expect(end).toHaveValue("2028-02-29");
+  await expect(length).toBeHidden();
+  await expect(view.getByText("Without an end date, Hearth can't remind you.")).toBeHidden();
+
+  // Clearing the end date brings the calculator back.
+  await end.fill("");
+  await expect(length).toBeVisible();
+  await expect(length).toHaveValue("18");
+  await view.getByRole("button", { name: /^Use .*\b2028\b.* \(18 months from purchase\)$/ }).click();
+
+  // Saved: the end date, and nothing about the length.
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await savedWarranties()).length).toBe(1);
+  const [saved] = await savedWarranties();
+  expect(saved.values).toContain("2028-02-29");
+  expect(saved.statement).not.toMatch(/month|length/i);
+  expect(saved.values.filter((value) => value === "18" || value === 18)).toEqual([]);
+});
+
+// #789, #806 — a Contract that renews by itself needs a notice period to be
+// reminded of, not an end date.
+test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2099-09-06T12:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const endNote = view.getByText("Without an end date, Hearth can't remind you.");
+  const noticeNote = view.getByText(
+    "This contract renews automatically, so Hearth reminds you before the notice deadline, not the end date. Add a notice period to get reminders.",
+  );
+  const bothNote = view.getByText("Add an end date and a notice period to get reminders.");
+  const renewal = view.getByLabel("Renewal type");
+  const notice = view.getByLabel("Notice period (days)");
+  const endDate = view.locator('input[name="endDate"]');
+  await expect(endNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await renewal.selectOption({ label: "Auto-renews" });
+  // Both are missing, so the note names both; then only the one that is.
+  await expect(endNote).toBeHidden();
+  await expect(bothNote).toBeVisible();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("30");
+  await expect(bothNote).toBeHidden();
+  await expect(endNote).toBeVisible();
+  await endDate.fill("2099-10-16");
+  await expect(endNote).toBeHidden();
+  await expect(noticeNote).toBeHidden();
+  await notice.fill("0");
+  await expect(noticeNote).toBeVisible();
+  await renewal.selectOption({ label: "Manual renewal" });
+  await expect(noticeNote).toBeHidden();
+  await endDate.fill("");
+  await expect(endNote).toBeVisible();
+  await renewal.selectOption({ label: "Auto-renews" });
+  await expect(bothNote).toBeVisible();
+
+  // It still saves, and the record gives the reason with a way to fix it.
+  await view.locator('input[name="title"]').fill("Quiet Cover");
+  await view.locator('input[name="provider"]').fill("Insurer");
+  await endDate.fill("2099-10-16");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("No reminders: this contract renews automatically and has no notice period.");
+  await expect(view).not.toContainText("Reminds you");
+
+  await view.getByRole("button", { name: "Add notice period" }).click();
+  await expect(renewal).toHaveValue("AUTO_RENEW");
+  await notice.fill("30");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view).toContainText("Cancel by");
+  await expect(view).toContainText("30, 14, 7 and 1 days before (default)");
+  await expect(view).not.toContainText("No reminders:");
+
+  // Past the notice deadline it says when the contract renews, then that its date has gone.
+  await page.clock.setFixedTime(new Date("2099-09-17T12:00:00"));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: /Quiet Cover/ }).click();
+  await expect(view).toContainText("The notice deadline has passed. This contract renews on 16 Oct 2099.");
+  await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
+});
+
+// #957 — as on the web (#937): a cost with no billing frequency isn't counted
+// in the monthly total or Spending, and the form and the record say so.
+test("the contract form says when a cost has no billing frequency (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const note = view.getByText(
+    "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set.",
+  );
+  const cost = view.locator('input[name="cost"]');
+  const billing = view.getByLabel("Billing");
+  await expect(note).toBeHidden();
+  await cost.fill("0");
+  await expect(note).toBeVisible();
+  await cost.fill("49.95");
+  await expect(note).toBeVisible();
+  await billing.selectOption("MONTHLY");
+  await expect(note).toBeHidden();
+  await billing.selectOption("");
+  await expect(note).toBeVisible();
+  await cost.fill("");
+  await expect(note).toBeHidden();
+});
+
+test("a contract with a cost but no billing frequency offers to add one (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  const nav = page.locator(".bottom-nav");
+  const missing = "There's no billing frequency, so this cost isn't counted in the monthly total or Spending.";
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.locator('input[name="title"]').fill("Uncounted Gym");
+  await view.locator('input[name="provider"]').fill("Gym Co");
+  await view.locator('input[name="cost"]').fill("49.95");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Uncounted Gym/ }).click();
+  await expect(view).toContainText(missing);
+
+  // The form opens with its note showing, since the saved cost has no frequency.
+  await view.getByRole("button", { name: "Add billing frequency" }).click();
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeVisible();
+  await view.getByLabel("Billing").selectOption("MONTHLY");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view.locator(".hero-card")).toContainText("Uncounted Gym");
+  await expect(view).toContainText("a month");
+  await expect(view).not.toContainText(missing);
+  await expect(view.getByRole("button", { name: "Add billing frequency" })).toHaveCount(0);
+
+  // With both saved, the edit form opens with no note.
+  await view.getByRole("button", { name: "Edit" }).click();
+  await expect(view.locator('input[name="cost"]')).toHaveValue("49.95");
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeHidden();
 });
 
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
@@ -1175,7 +1783,7 @@ test("standalone screens have at most one filled primary button (#630)", async (
   await openModule("portfolios", /Family Portfolio/, "Wealth");
 });
 
-test("standalone warranty form's inline \"add one\" link has a 44px hit area inside its hint (#616)", async ({ page }) => {
+test("standalone warranty form's inline \"add one\" link has its hit area inside its hint (#616)", { tag: "@android" }, async ({ page }) => {
   await reloadWithTestFlags(page, { "hearth-test-no-properties": "1" });
   await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
   await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
@@ -1198,15 +1806,15 @@ test("standalone warranty form's inline \"add one\" link has a 44px hit area ins
 
 test("standalone dashboard header and stats remain readable on mobile", async ({ page }) => {
   const titleBox = await page.locator("#view-title").boundingBox();
-  const switchBox = await page.locator("#switch-mode-button").boundingBox();
   expect(titleBox).not.toBeNull();
-  expect(switchBox).not.toBeNull();
-  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(switchBox!.x);
+  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // #950: Switch mode is in Settings and Help, not in every screen's header.
+  await expect(page.locator(".mobile-header button:visible")).toHaveCount(0);
 
   await expect(page.locator("#back-button")).not.toHaveAttribute("hidden", "");
   await expect(page.locator("#back-button")).toHaveAttribute("aria-hidden", "true");
 
-  const statValueColor = await page.locator(".stat-card strong").first().evaluate((node) => {
+  const statValueColor = await page.locator("[data-dashboard-figures] .detail-value").first().evaluate((node) => {
     return window.getComputedStyle(node).color;
   });
   expect(statValueColor).not.toBe("rgb(255, 255, 255)");
@@ -1266,6 +1874,69 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
+test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+  const box = page.locator("#assistant-query");
+  const results = page.locator("#assistant-results");
+  // Read from the page, so a reworded suggestion is checked too.
+  const placeholder = (await box.getAttribute("placeholder")) ?? "";
+  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
+  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
+  expect(suggested.length).toBeGreaterThanOrEqual(7);
+
+  const finds: [RegExp, RegExp][] = [
+    [/^warranty$/, /Laptop/],
+    [/^(rego|registration)$/, /Family Car/],
+    [/^insurance$/, /Family Car/],
+    [/^contract$/, /Broadband Plan/],
+    [/^portfolio$/, /Family Portfolio/],
+  ];
+  // Both words for a registration work, whichever one is suggested.
+  for (const word of new Set([...suggested, "rego", "registration"])) {
+    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
+    expect(record, `no expected record for "${word}"`).toBeDefined();
+    await box.fill(word);
+    await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+
+  // Other kinds, and Search, which shares the lookup.
+  await page.locator("#back-button").click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  for (const [word, record] of [["vehicles", /Family Car/], ["Trip", /Japan Holiday/], ["tenancy", /Alex Tenant/], ["trades", /BUY VAS/]] as const) {
+    await page.locator("#global-search").fill(word);
+    await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+});
+
+test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const laptop = rows.products[0] as Record<string, unknown>;
+    // More Warranties than the 60 results Search shows.
+    for (let i = 0; i < 70; i += 1) rows.products.push({ ...laptop, id: `bulk-${i}`, description: `Gadget ${i}` });
+    (rows.trips[0] as Record<string, unknown>).notes = "Bring the warranty card";
+    Object.assign(rows.vehicles[0] as Record<string, unknown>, { rego_expiry: null, insurance_expiry: null });
+    rows.vehicles.unshift({ id: "vehicle-sold", label: "Sold Van", archived_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-02-01T00:00:00.000Z" });
+  });
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  const cards = page.locator("#search-results .record-card");
+  await page.locator("#global-search").fill("warranty");
+  await expect(cards.first()).toContainText("Japan Holiday");
+  await expect(cards).toHaveCount(60);
+  // Two letters are too few to mean a kind of record.
+  await page.locator("#global-search").fill("wa");
+  await expect(cards.filter({ hasText: "Gadget" })).toHaveCount(0);
+  // A Vehicle with neither date isn't found by them.
+  await page.locator("#global-search").fill("rego");
+  await expect(cards.filter({ hasText: "Family Car" })).toHaveCount(0);
+  // Archived ones come after the household's current ones.
+  await page.locator("#global-search").fill("vehicle");
+  await expect(page.locator('#search-results [data-open-record="vehicles"] h3')).toHaveText(["Family Car", "Sold Van"]);
+});
+
 test("standalone property screens expose 0.16 tenancies and statements", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: /Properties/ }).click();
@@ -1276,11 +1947,11 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
   await expect(page.getByRole("heading", { name: "Tenancies" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Tenancy · Alex Tenant/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rental statements" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Statement · 2099-02-01/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Statement · 1 Feb 2099/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Tenancy · Alex Tenant/ }).click();
   await expect(page.getByText("Weekly rent")).toBeVisible();
-  await expect(page.getByText("AUD 650", { exact: true })).toBeVisible();
+  await expect(page.getByText("$650.00", { exact: true })).toBeVisible();
   await page.locator("#back-button").click();
 
   await page.locator('button[data-form-type="rentalStatements"]').click();
@@ -1296,6 +1967,25 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
     return (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest?.sqliteRuns ?? [];
   });
   expect(runs.some((run) => run.statement.includes("INSERT INTO rental_statements") && run.values.includes("property-1") && run.values.includes(2375))).toBe(true);
+
+  // Amounts take as many decimals as the currency picked, and an amount worked
+  // out from them is rounded to the same (#912 review).
+  await page.locator('button[data-form-type="rentalStatements"]').click();
+  await page.locator('input[name="statementDate"]').fill("2099-04-01");
+  const gross = page.locator('input[name="grossRent"]');
+  await gross.fill("12.345");
+  const refused = () => gross.evaluate((input: HTMLInputElement) => input.validity.stepMismatch);
+  expect(await refused()).toBe(true);
+  await page.locator('select[name="currency"]').selectOption("KWD");
+  expect(await refused()).toBe(false);
+  await page.locator('input[name="managementFee"]').fill("0.1");
+  await page.locator('form[data-save-type="rentalStatements"]').getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Saved");
+  const saved = await page.evaluate(() =>
+    (window as Window & { __hearthStandaloneTest?: { sqliteRuns: { statement: string; values: unknown[] }[] } })
+      .__hearthStandaloneTest?.sqliteRuns.findLast((run) => run.statement.includes("INSERT INTO rental_statements"))?.values,
+  );
+  expect(saved).toEqual(expect.arrayContaining([12.345, 0.1, 12.245, "KWD"]));
 });
 
 test("standalone shell exposes 0.16 document parity actions", async ({ page }) => {
@@ -1318,6 +2008,20 @@ test("standalone shell exposes 0.16 document parity actions", async ({ page }) =
   expect(runs.some((run) => run.statement.includes("INSERT INTO documents") && run.values.includes("document-1"))).toBe(true);
 });
 
+// #820 — as on the web, the label follows the Category, live.
+test("standalone a contract's number is called Policy number for insurance", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const form = page.locator('form[data-save-type="contracts"]');
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
+  await form.locator('select[name="category"]').selectOption("CAR_INSURANCE");
+  await expect(form.getByLabel("Policy number")).toHaveValue("BB-123");
+  await expect(form.getByLabel("Contract number")).toHaveCount(0);
+  await form.locator('select[name="category"]').selectOption("LOAN");
+  await expect(form.getByLabel("Contract number")).toHaveValue("BB-123");
+});
+
 test("standalone detail screens expose copyable baseline identifiers", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
@@ -1336,19 +2040,103 @@ test("standalone detail screens expose copyable baseline identifiers", async ({ 
 test("standalone reminders hold unconfirmed records and record local schedule history", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
-  await expect(page.getByText("Last scheduled 2099-02-13 (30d)")).toBeVisible();
+  await expect(page.getByText("Last scheduled 13 Feb 2099 (30d)")).toBeVisible();
   await page.getByRole("button", { name: "Enable reminders" }).click();
 
   const snapshot = await page.evaluate(() => {
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
   expect(snapshot?.scheduledNotifications.some((notification) => notification.extra?.recordId === "contract-1")).toBe(false);
+  // #787: an exact alarm would send Android people to its settings page.
+  expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
+});
+
+test("standalone says when notifications are off in the phone's Settings, and reschedules once they're back (#898)", async ({ page }) => {
+  const setPermission = (display: string) =>
+    page.evaluate((value) => {
+      localStorage.setItem("hearth-test-notifications", value);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, display);
+  const openReminders = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  };
+  const scheduled = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length);
+  const card = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Phone reminders", exact: true }) });
+  const off = card.getByText("Notifications are off for Hearth. Turn them on in the phone's Settings.", { exact: true });
+  const badge = card.locator(".section-title .badge");
+
+  await openReminders();
+  await expect(badge).toHaveText("Off");
+  await expect(off).toHaveCount(0);
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(badge).toHaveText("On");
+  const before = await scheduled();
+  expect(before).toBeGreaterThan(0);
+
+  for (const display of ["denied", "prompt"]) {
+    await setPermission(display);
+    await expect(off).toBeVisible();
+    await expect(badge).toHaveText("Off");
+    await setPermission("granted");
+    await expect(badge).toHaveText("On");
+    await expect(off).toHaveCount(0);
+  }
+  // A check that fails changes nothing, whichever it said before.
+  await setPermission("error");
+  await expect(badge).toHaveText("On");
+  await setPermission("prompt");
+  await expect(off).toBeVisible();
+  await setPermission("error");
+  await expect(badge).toHaveText("Off");
+
+  // Saving something doesn't make the phone ask; Resync reminders does.
+  const asked = () => page.evaluate(() => localStorage.getItem("hearth-test-asked"));
+  await setPermission("prompt");
+  await page.getByRole("button", { name: "Save default" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Notifications are off for Hearth.");
+  expect(await asked()).toBeNull();
+  await page.getByRole("button", { name: "Resync reminders" }).click();
+  await expect.poll(asked).toBe("true");
+  await expect(off).toBeVisible();
+
+  // Turned back on while the app was closed: opening it schedules them again.
+  await setPermission("denied");
+  await expect(off).toBeVisible();
+  // The saved settings outlive the app; the mock's are gone with the page.
+  await page.addInitScript(() => {
+    const saved = JSON.parse(localStorage.getItem("hearth-test-saved-settings") ?? "[]") as [string, string][];
+    const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+    for (const [key, value] of saved) preferences.set(key, value);
+  });
+  const restart = async () => {
+    await page.evaluate(() => {
+      const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+      const kept = [...preferences].filter(([key]) => key !== "hearth.mobile.runtimeMode");
+      localStorage.setItem("hearth-test-saved-settings", JSON.stringify(kept));
+    });
+    await reloadStandalone(page);
+  };
+  await restart();
+  await openReminders();
+  await expect(off).toBeVisible();
+  expect(await scheduled()).toBe(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await expect(page.locator(".detail-row").filter({ has: page.getByText("Phone reminders", { exact: true }) })).toContainText("Off in the phone's Settings");
+  await page.evaluate(() => localStorage.setItem("hearth-test-notifications", "granted"));
+  await restart();
+  await expect.poll(scheduled).toBe(before);
+  await openReminders();
+  await expect(badge).toHaveText("On");
 });
 
 test("standalone reminder setup states are neutral and counted once (#412)", async ({ page }) => {
@@ -1766,6 +2554,51 @@ test("standalone restore keeps only allowed document types", async ({ page }) =>
   expect(inserted("document-png")?.values).toContain("image/png");
 });
 
+// #734 — the other half of #712: opening a restored document never uses a type
+// uploads don't allow, even on a row restored before Restore checked types.
+test("standalone opens a restored text/html document as a plain download type", async ({ page }) => {
+  await openBackupSettings(page);
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const rows: Record<string, unknown>[] = harness.rowsByTable.documents;
+    rows.push({ ...rows[0], id: "document-html", owner_type: "contract", owner_id: "contract-1", filename: "crafted.html", mime_type: "text/html", version: 1 });
+  });
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+
+  const opened = await page.evaluateHandle(() => {
+    const blobTypes = new Map<string, string>();
+    const types: (string | undefined)[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      const url = createObjectURL(blob);
+      blobTypes.set(url, blob.type);
+      return url;
+    };
+    window.open = (url) => {
+      types.push(blobTypes.get(String(url)));
+      return null;
+    };
+    return types;
+  });
+  const openButton = documentCard(page, "crafted.html").getByRole("button", { name: "Open", exact: true });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream"]);
+
+  // The same document as an older restore left it, with the backup's type.
+  await page.evaluate(() => {
+    const harness: BackupHarness = Reflect.get(window, "__hearthStandaloneTest");
+    const row = (harness.rowsByTable.documents as Record<string, unknown>[]).find((candidate) => candidate.id === "document-html");
+    if (!row) throw new Error("document-html was not restored");
+    row.mime_type = "text/html";
+  });
+  await openBroadbandPlan(page);
+  await openButton.click();
+  await expect.poll(() => opened.jsonValue()).toEqual(["application/octet-stream", "application/octet-stream"]);
+});
+
 test("standalone Merge keeps a local edit that ties on version unless the backup's is later", async ({ page }) => {
   await openBackupSettings(page);
   const { text } = await exportBackup(page);
@@ -1909,6 +2742,54 @@ test("standalone still merges an older unencrypted JSON backup", async ({ page }
   // Merge keeps what was already on the phone.
   expect(rowsByTable.contracts.map((row) => row.title)).toContain("Broadband Plan");
   expect(sqliteRuns.some((run) => run.statement.startsWith("DELETE FROM"))).toBe(false);
+});
+
+for (const mode of ["merge", "replace"] as const) {
+  test(`standalone restores a backup an iPhone made with the column-name row in it, by ${mode} (#782)`, async ({ page }) => {
+    await openBackupSettings(page);
+    const contract = {
+      id: "contract-from-iphone",
+      title: "From An iPhone",
+      category: "OTHER",
+      status: "ACTIVE",
+      currency: "AUD",
+      created_at: "2099-01-01T00:00:00.000Z",
+      updated_at: "2099-01-01T00:00:00.000Z",
+      version: 1,
+    };
+    const backup = {
+      kind: "hearth-standalone-backup",
+      version: 1,
+      schemaVersion: 7,
+      tables: { contracts: [{ ios_columns: Object.keys(contract) }, contract] },
+    };
+    await restoreFile(page, JSON.stringify(backup), { mode, name: "hearth-backup.json" });
+    await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+    const { rowsByTable } = await backupHarness(page);
+    expect(rowsByTable.contracts.map((row) => row.title)).toContain("From An iPhone");
+  });
+}
+
+test("standalone drops the iOS plugin's column-name row from every query (#782)", async ({ page }) => {
+  await page.locator('.bottom-nav [data-record-type="contracts"]').click();
+  await expect(page.locator('[data-open-record="contracts"]')).toHaveCount(1);
+  await expect(page.locator('[data-open-record="contracts"]')).toContainText("Broadband Plan");
+
+  const { mock, backup } = await page.evaluate(async () => {
+    const shell = window as unknown as {
+      Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } };
+      readBackupTables: () => Promise<{ tables: Record<string, Record<string, unknown>[]> }>;
+    };
+    return {
+      mock: (await shell.Capacitor.Plugins.CapacitorSQLite.query({ statement: "SELECT * FROM contracts" })).values,
+      backup: (await shell.readBackupTables()).tables,
+    };
+  });
+  // The mock does return the row, as the iOS plugin does.
+  expect(mock[0]).toHaveProperty("ios_columns");
+  const rows = Object.values(backup).flat();
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter((row) => "ios_columns" in row)).toEqual([]);
 });
 
 test("standalone dashboard asks for a backup until one is made", async ({ page }) => {
@@ -2209,7 +3090,7 @@ test("standalone restore whose settings fail to save after the commit says the r
   await restoreFile(page, text, { password: "correct horse battery" });
   const status = page.locator("#standalone-status");
   await expect(status).toContainText("Restored");
-  await expect(status).toContainText("could not be saved: device reminders on or off");
+  await expect(status).toContainText("could not be saved: phone reminders on or off");
   await expect(status).toContainText("no need to restore again");
   await expect(status).not.toContainText("left as it was");
   const state = await page.evaluate(async () => {
@@ -2566,7 +3447,7 @@ test("standalone launch retries a restore recovery that failed, instead of reusi
 
   // Entering standalone mode again in the same session runs recovery again.
   await page.evaluate(() => localStorage.removeItem("hearth-test-query-error"));
-  await page.locator("#switch-mode-button").click();
+  await switchMode(page);
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
   await expect.poll(journalKept).toBe(false);
@@ -2583,10 +3464,13 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator('#mobile-view button[data-nav="settings"]').click();
   await expect(page.getByRole("heading", { name: "Local profile" })).toBeVisible();
   await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("Travel Hearth");
-  await page.locator('form[data-save-local-profile] input[name="defaultCurrency"]').fill("usd");
+  await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
   await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
-  await expect(page.locator('form[data-save-local-profile] input[name="defaultCurrency"]')).toHaveValue("USD");
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"]')).toHaveValue("USD");
+  // #905 — the same list as the web app's selects.
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] option')).toHaveCount(154);
+  await expect(page.locator('form[data-save-local-profile] select[name="defaultCurrency"] optgroup')).toHaveCount(2);
 
   await expect(page.getByRole("heading", { name: "Modules on this phone" })).toBeVisible();
   await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
@@ -2595,7 +3479,7 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("button", { name: /Wealth/ })).toHaveCount(0);
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs")).not.toContainText("Wealth");
+  await expect(page.locator("#mobile-view")).not.toContainText("Wealth");
   await page.locator(".search-row").getByRole("button", { name: "Add" }).click();
   await page.locator('input[name="title"]').fill("USD Contract");
   await page.locator('input[name="provider"]').fill("Provider");
@@ -2629,15 +3513,15 @@ test("standalone wealth portfolio imports generic CSV trades locally", async ({ 
 });
 
 test("standalone dashboard lists net-worth parts separately and they sum to the total (#440)", async ({ page }) => {
-  const cards = page.locator(".mini-card");
+  const cards = page.locator("[data-dashboard-figures] .detail-row");
   // Fixture: property 900,000 + items 1,800 + holdings (10 × 100) = 902,800.
-  await expect(cards.filter({ hasText: "Net worth" }).locator("strong")).toHaveText("AUD 902,800");
-  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator("strong")).toHaveText("AUD 1,000");
-  await expect(cards.filter({ hasText: "Property" }).locator("strong")).toHaveText("AUD 900,000");
-  await expect(cards.filter({ hasText: "Items" }).locator("strong")).toHaveText("AUD 1,800");
+  await expect(cards.filter({ hasText: "Net worth" }).locator(".detail-value")).toHaveText("$902,800.00");
+  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator(".detail-value")).toHaveText("$1,000.00");
+  await expect(cards.filter({ hasText: /^Property/ }).locator(".detail-value")).toHaveText("$900,000.00");
+  await expect(cards.filter({ hasText: /^Items/ }).locator(".detail-value")).toHaveText("$1,800.00");
   // The old combined tile is gone, and the listed parts add up to the total.
   await expect(cards.filter({ hasText: "Home + inventory" })).toHaveCount(0);
-  const parts = await cards.filter({ hasText: /Shares, ETFs and crypto|Property|Items/ }).locator("strong").allTextContents();
+  const parts = await cards.filter({ hasText: /^(Shares, ETFs and crypto|Property|Items)/ }).locator(".detail-value").allTextContents();
   const total = parts.reduce((sum, text) => sum + Number(text.replace(/[^0-9.]/g, "")), 0);
   expect(total).toBe(902800);
 });
@@ -2706,8 +3590,9 @@ test("standalone document import accepts content-sniffed files with generic mobi
 
 test("standalone records view uses the policies/warranties terminology", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Contracts" })).toBeVisible();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toBeVisible();
+  await expect(page.locator("#view-title")).toHaveText("Contracts");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
 });
 
 test("standalone warranty form links a warranty to a property", async ({ page }) => {
@@ -2726,6 +3611,214 @@ test("standalone warranty form links a warranty to a property", async ({ page })
       (run) => run.statement.includes("UPDATE products SET") && run.statement.includes("property_id = ?") && run.values.includes("property-1"),
     ),
   ).toBe(true);
+});
+
+test("standalone warranty names its property only while the Home module is shown, and keeps the link (#1035)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.properties[0].label = "Beach House";
+    rows.products[0].property_id = "property-1";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const openLaptop = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+    await page.getByRole("button", { name: /Laptop/ }).click();
+    await expect(view.getByRole("button", { name: "Edit" })).toBeVisible();
+  };
+  const setHome = async (action: "Hide module" | "Show module") => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: action }).click();
+    await expect(page.locator("#standalone-status")).toContainText(action === "Hide module" ? "hidden" : "shown");
+  };
+  const picker = page.locator('select[name="propertyId"]');
+
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+
+  await setHome("Hide module");
+  await openLaptop();
+  await expect(view).not.toContainText("Beach House");
+  await view.getByRole("button", { name: "Edit" }).click();
+  // The form keeps the link without naming the Property, as the web's does (#413).
+  await expect(picker.locator("option")).toHaveText(["Not linked", "Current property"]);
+  await expect(picker).toHaveValue("property-1");
+  await expect(view).not.toContainText("Beach House");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const updates = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns
+        .filter((run) => run.statement.includes("UPDATE products SET description"))
+        .map((run) => run.values.includes("property-1")),
+    );
+  await expect.poll(updates).toEqual([true]);
+
+  await setHome("Show module");
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+});
+
+test("standalone warranty with no property shows no picker while the Home module is hidden (#1035)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("hidden");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).toContainText("Enable the Home module");
+});
+
+test("standalone Upcoming and Trash leave out a hidden module's records (#1035)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.properties[0].label = "Beach House";
+    rows.documents.push({
+      id: "trashed-deed", owner_type: "property", owner_id: "property-1", filename: "deed.pdf", storage_key: "deed.pdf", mime_type: "application/pdf",
+      size: 1024, important: 0, supersedes_id: null, is_head: 1, uploaded_at: "2099-01-05T00:00:00.000Z", deleted_at: "2099-01-20T00:00:00.000Z",
+    });
+  });
+  await page.clock.setFixedTime(new Date("2099-01-21T12:00:00Z"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const goTo = async (screen: string) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${screen}"]`).click();
+  };
+  const setModule = async (title: string, action: "Hide module" | "Show module") => {
+    await goTo("settings");
+    await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: title }) }).getByRole("button", { name: action }).click();
+    await expect(page.locator("#standalone-status")).toContainText(action === "Hide module" ? "hidden" : "shown");
+  };
+  const openTrash = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
+    await view.getByRole("button", { name: "Recently deleted documents" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Recently deleted documents");
+  };
+  const openUpcoming = async () => {
+    await goTo("calendar");
+    await expect(view).toContainText("Laptop");
+  };
+
+  await openUpcoming();
+  await expect(view).toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).toContainText("Beach House");
+
+  await setModule("Travel", "Hide module");
+  await setModule("Properties", "Hide module");
+  await openUpcoming();
+  await expect(view).not.toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).not.toContainText("deed.pdf");
+  await expect(view).not.toContainText("Beach House");
+
+  await setModule("Travel", "Show module");
+  await setModule("Properties", "Show module");
+  await openUpcoming();
+  await expect(view).toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).toContainText("Beach House");
+});
+
+// #1038: the links the web clears when a record is deleted for good (onDelete: SetNull).
+for (const [title, open, unlink] of [
+  ["Property", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.getByRole("button", { name: /Properties/ }).click(); await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click(); }, [["products", "property_id", "property-1"], ["contracts", "property_id", "property-1"]]],
+  ["Vehicle", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.locator('#mobile-view button[data-record-type="vehicles"]').click(); await page.getByRole("button", { name: /Family Car/ }).click(); }, [["contracts", "vehicle_id", "vehicle-1"]]],
+  ["Warranty", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click(); await page.getByRole("button", { name: /Laptop/ }).click(); }, [["inventory_items", "warranty_product_id", "product-1"]]],
+  ["Contract", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click(); await page.getByRole("button", { name: /Broadband Plan/ }).click(); }, [["rental_agreements", "contract_id", "contract-1"]]],
+] as const) {
+  test(`standalone deleting a ${title} clears the links to it (#1038)`, async ({ page }) => {
+    page.on("dialog", (dialog) => void dialog.accept());
+    await open(page);
+    await page.locator("#mobile-view button[data-delete-record]").click();
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    const cleared = await page.evaluate(
+      (unlink) => {
+        const runs = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns;
+        return unlink.map(([table, column, id]) => runs.some((run) => run.statement.startsWith(`UPDATE ${table} SET ${column} = NULL`) && run.statement.endsWith(`WHERE ${column} = ?`) && run.values.length === 1 && run.values[0] === id));
+      },
+      unlink.map((entry) => [...entry]),
+    );
+    expect(cleared).toEqual(unlink.map(() => true));
+  });
+}
+
+test("standalone shows no row for a link whose record is gone (#1038)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].property_id = "property-gone";
+    rows.inventory_items[0].warranty_product_id = "product-gone";
+    rows.rental_agreements[0].contract_id = "contract-gone";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const more = async () => page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(view).toContainText("Tech Store");
+  const label = (text: string) => view.locator(".detail-label").filter({ hasText: new RegExp(`^${text}$`) });
+  await expect(label("Vendor")).toHaveCount(1);
+  await expect(label("Property")).toHaveCount(0);
+
+  await more();
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(label("Category")).toHaveCount(1);
+  await expect(label("Warranty")).toHaveCount(0);
+
+  await more();
+  await page.getByRole("button", { name: /Properties/ }).click();
+  await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  await page.getByRole("button", { name: /Tenancy/ }).first().click();
+  await expect(label("Weekly rent")).toHaveCount(1);
+  await expect(label("Linked contract")).toHaveCount(0);
+
+  // Hidden module: no "Current property" for a Property that is gone.
+  await more();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("hidden");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+});
+
+test("standalone deleting a trade works out its holding again (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("trades");
+  await page.locator("#search-results").getByRole("button", { name: /BUY VAS/ }).first().click();
+  await page.locator("#mobile-view button[data-delete-record]").click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const runs = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns,
+  );
+  expect(runs.some((run) => run.statement.startsWith("UPDATE trades SET deleted_at") && run.values.at(-1) === "trade-1")).toBe(true);
+  expect(runs.some((run) => run.statement.startsWith("UPDATE holdings SET units") && run.values.at(-1) === "holding-1")).toBe(true);
+});
+
+test("standalone deleting a portfolio deletes its holdings and trades with it (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-record-type="portfolios"]').click();
+  await page.locator("#mobile-view .list button[data-open-record]").first().click();
+  await page.locator('#mobile-view button[data-delete-record="portfolios"]').click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns
+      .filter((run) => / SET deleted_at = \?, updated_at/.test(run.statement))
+      .map((run) => run.statement.split(" ")[1]),
+  );
+  // Each once: the Trade goes with its Holding, not a second time with the Portfolio.
+  expect(deleted.sort()).toEqual(["holdings", "portfolios", "trades"]);
 });
 
 test("standalone inventory item links to a warranty, and the warranty lists it back", async ({ page }) => {
@@ -2749,7 +3842,8 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
     rows.contracts.push(
       { ...contract, id: "contract-2", title: "Gym Membership", renewal_type: "MANUAL_RENEWAL" },
       { ...contract, id: "contract-3", title: "Fixed Hire", renewal_type: "FIXED_TERM" },
-      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW" },
+      // No cost, so it has no Cost review to list either (#243).
+      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW", cost: null },
     );
     rows.products.push({ id: "product-2", description: "Old Kettle", warranty_end_date: "2099-09-01", currency: "AUD", reminder_days_before: "30,14,7,1", updated_at });
     rows.vehicles.push({ id: "vehicle-2", label: "Old Ute", rego_expiry: "2099-09-01", reminder_days_before: "30,14,7,1", updated_at });
@@ -2789,7 +3883,7 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   // at today but says In progress and keeps its real start date. Neutral.
   const stay = card("Tokyo Hotel");
   await expect(stay).toContainText("In progress");
-  await expect(stay).toContainText("Since 2099-09-05");
+  await expect(stay).toContainText("Since 5 Sep 2099");
   await expect(stay).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Kyoto Car")).toContainText("In progress");
   await expect(card("Sumo Tickets")).toHaveCount(0);
@@ -2803,9 +3897,12 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   await expect(card("Due Insurance")).toHaveClass(/warning-card/);
   await expect(card("Cancelled Phone")).toHaveCount(0);
   for (const neutral of ["Renewing Music", "Short Window Plan", "Unreviewed Scan"]) {
-    await expect(card(neutral)).toContainText("In 10d");
-    await expect(card(neutral)).not.toHaveClass(/warning-card|danger-card/);
+    const ends = card(neutral).filter({ hasText: "Contract ends" });
+    await expect(ends).toContainText("In 10d");
+    await expect(ends).not.toHaveClass(/warning-card|danger-card/);
   }
+  // #243 - it auto-renews and has a cost, so its Cost review is listed too, six months on.
+  await expect(card("Renewing Music").filter({ hasText: "Cost review" })).toContainText("In 181d");
 
   // A segment starting in 3 days is a neutral date, not Due soon.
   const soon = card("Flight to Bali");
@@ -2932,7 +4029,7 @@ test("standalone Add insurance opens the contract form linked to the vehicle, an
     page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Insurance" }),
   ).toHaveCount(0);
   await expect(
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Rego" }),
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: "Registration" }),
   ).toHaveCount(1);
 });
 
@@ -3001,21 +4098,21 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await expect(card("Active policy")).toHaveCount(1);
   await expect(card("Active policy")).toContainText("Contract ends");
   await expect(card("Active policy")).toHaveClass(/warning-card/);
-  await expect(vehicleEvent("Active Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Active Ute", "Insurance expires")).toHaveCount(0);
   // Rego has no Covering Contract, so the Vehicle's own date stays.
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toHaveCount(1);
-  await expect(vehicleEvent("Active Ute", "Rego expiry")).toContainText("In 6d");
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toHaveCount(1);
+  await expect(vehicleEvent("Active Ute", "Registration expires")).toContainText("In 6d");
 
   // Cancelled, under review or unlinked: no Cover, so the Vehicle's own date is listed.
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveCount(1);
-    await expect(vehicleEvent(label, "Insurance expiry")).toHaveClass(/warning-card/);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveCount(1);
+    await expect(vehicleEvent(label, "Insurance expires")).toHaveClass(/warning-card/);
   }
   await expect(card("Cancelled policy")).toHaveCount(0);
   await expect(card("Review policy")).not.toHaveClass(/warning-card|danger-card/);
 
   // Ended fixed-term cover: the lapse is Overdue, so it is in Needs attention, not Upcoming.
-  await expect(vehicleEvent("Ended Ute", "Insurance expiry")).toHaveCount(0);
+  await expect(vehicleEvent("Ended Ute", "Insurance expires")).toHaveCount(0);
   await expect(card("Ended policy")).toHaveCount(0);
 
   // An in-progress Trip segment sits alongside, neutral.
@@ -3033,35 +4130,406 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   await expect(card("Active Ute").filter({ hasText: "Insurance" })).toHaveCount(0);
-  await expect(card("Active Ute").filter({ hasText: "Rego" })).toHaveCount(1);
+  await expect(card("Active Ute").filter({ hasText: "Registration" })).toHaveCount(1);
   for (const label of ["Cancelled Ute", "Review Ute", "Unlinked Ute"]) {
     await expect(card(label).filter({ hasText: "Insurance" })).toHaveCount(1);
   }
 });
 
-// #386 — the shell's hand-ported Due policy runs the same shared cases as
-// the web's (tests/unit/duePolicy.test.ts), so a rule changed on one side
-// only fails one of the two suites.
-test("standalone Due policy port gives every shared case's entries (#386)", async ({ page }) => {
-  const fixture = JSON.parse(readFileSync(`${process.cwd()}/tests/fixtures/due-policy-cases.json`, "utf8")) as {
-    defaults: { now: string; timezone: string; defaultReminderDays: string };
-    cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; record: Record<string, unknown>; expected: unknown[] }[];
-  };
-  expect(fixture.cases.length).toBeGreaterThan(0);
-  const results = await page.evaluate((input) => {
-    const shell = window as unknown as {
-      dueHouseholdDay: (now: Date, timeZone: string) => string;
-      dueEntries: (record: unknown, ctx: { today: string; defaultReminderDays: string }) => { field: string; date: string; daysLeft: number; state: string; label: string }[];
-    };
-    return input.cases.map((c) => {
-      const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
-      const today = shell.dueHouseholdDay(new Date(now), timezone);
-      const entries = shell.dueEntries(c.record, { today, defaultReminderDays });
-      return { name: c.name, entries: entries.map(({ field, date, daysLeft, state, label }) => ({ field, date, daysLeft, state, label })) };
+// #386, #676 — the shell's hand-ported rules run the same case files as the
+// web's (tests/unit), so a rule changed on one side only fails one of the two
+// suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
+// function, called with (input, { today, defaultReminderDays, costReview }).
+type RuleCases = {
+  shell: string;
+  defaults: { now: string; timezone: string; defaultReminderDays: string; costReview?: unknown };
+  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
+};
+const fixturesDir = `${process.cwd()}/tests/fixtures`;
+// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+const RUN_ELSEWHERE = [
+  "invoice-scan-cases.json",
+  "amount-scan-cases.json",
+  "currency-scan-cases.json",
+  "billing-frequency-scan-cases.json",
+];
+for (const file of readdirSync(fixturesDir).filter(
+  (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name),
+)) {
+  test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
+    const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    const results = await page.evaluate((input) => {
+      const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return input.cases.map((c) => {
+        const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
+        const today = shell.dueHouseholdDay(new Date(now), timezone);
+        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays, costReview }) };
+      });
+    }, fixture);
+    expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
+  });
+}
+
+// #676 — where the shared cases showed the shell's screens differed from the web.
+test("standalone Needs attention and Missing key details follow the shared rules (#676)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    rows.contracts = [{ id: "held-due", title: "Held Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-06-05", extraction_pending: 1, updated_at }];
+    rows.products = [];
+    rows.vehicles = [
+      { id: "blank", label: "Blank Ute", vin: "", license_plate: "", updated_at },
+      { id: "plated", label: "Plated Ute", vin: "", license_plate: "ABC123", updated_at },
+    ];
+    rows.inventory_items = [
+      { id: "no-serial", label: "Old Bike", serial_number: null, updated_at },
+      { id: "serial", label: "New Bike", serial_number: "S1", updated_at },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+
+  // A record that Needs review and is Due has a row for each, Due first.
+  const rows = page.locator("#mobile-view .record-card").filter({ hasText: "Held Plan" });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Due soon");
+  await expect(rows.nth(1)).toContainText("Needs review");
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const results = page.locator("#record-results .record-card");
+  // Its own card still has the one badge.
+  await expect(results).toContainText(["Needs review"]);
+  await expect(results).not.toContainText(["Due soon"]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Blank Ute/]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.locator('button[data-record-filter="missing-info"]').click();
+  await expect(results).toHaveText([/Old Bike/]);
+});
+
+// #380 — the Items a device's Warranties and Inventory items become are
+// staged beside them at each launch. No screen reads them yet.
+test("standalone stages Items from Warranties and Inventory items, and shows none of it (#380)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [
+      { id: "fridge", description: "Fridge", manufacturer: "Old brand", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1, property_id: "property-1", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null },
+      { id: "kettle", description: "Kettle", currency: "NZD", warranty_end_date: null, created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-01-05") },
+    ];
+    rows.inventory_items = [
+      { id: "later", label: "Fridge (garage)", category: "APPLIANCE", location: "Garage", warranty_product_id: "fridge", warranty_extended: 1, currency: "AUD", created_at: at("2098-04-01"), updated_at: at("2098-04-01"), deleted_at: at("2099-02-01") },
+      { id: "first", label: "Kitchen fridge", category: "APPLIANCE", brand: "New brand", serial_number: "S1", purchase_price: 900, location: "Kitchen", warranty_product_id: "fridge", warranty_registered: 1, currency: "AUD", created_at: at("2098-03-01"), updated_at: at("2098-03-01"), deleted_at: null },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", notes: "Blue", warranty_product_id: null, warranty_registered: 1, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+      { id: "orphan", label: "Lamp", category: "OTHER", currency: "AUD", warranty_product_id: "gone", created_at: at("2098-05-03"), updated_at: at("2098-05-03"), deleted_at: null },
+    ];
+    rows.items = [{ id: "stale", description: "Left from an earlier launch" }];
+  });
+  await reloadStandalone(page);
+
+  const staged = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    return Object.fromEntries(rows.items.map((row) => [row.id, row]));
+  });
+  expect(Object.keys(staged).sort()).toEqual(["bike", "fridge", "kettle", "orphan"]);
+  // A Warranty and its Inventory items are one Item: the Inventory item
+  // added first wins, the Warranty fills the gaps, and it keeps the Warranty's id.
+  expect(staged.fridge).toMatchObject({
+    description: "Kitchen fridge", manufacturer: "New brand", serial_number: "S1", price: 900, vendor: "Shop", barcode: "123",
+    category: "APPLIANCE", location: "Kitchen", property_id: "property-1",
+    has_warranty: 1, warranty_end_date: "2099-12-01", reminder_days_before: "30,7", warranty_registered: 1, warranty_extended: 1,
+    snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1,
+    legacy_product_id: "fridge", legacy_inventory_ids: '["first","later"]', merge_conflict_fields: '["description","manufacturer","price"]',
+    created_at: "2098-01-01T00:00:00.000Z", updated_at: "2098-06-01T00:00:00.000Z",
+    // In Trash since the first of its records was.
+    deleted_at: "2099-02-01T00:00:00.000Z",
+  });
+  expect(staged.kettle).toMatchObject({ description: "Kettle", currency: "NZD", has_warranty: 1, warranty_end_date: null, legacy_inventory_ids: "[]", merge_conflict_fields: null, deleted_at: "2099-01-05T00:00:00.000Z" });
+  // An Inventory item with no Warranty, or whose Warranty is gone, is an
+  // Item without one; its warranty switches have nowhere to go.
+  expect(staged.bike).toMatchObject({
+    description: "Bike", manufacturer: "Trek", price: 500, location: "Shed", notes: "Blue", category: "OTHER",
+    has_warranty: 0, warranty_registered: 0, warranty_end_date: null, legacy_product_id: null, legacy_inventory_ids: '["bike"]',
+    created_at: "2098-05-01T00:00:00.000Z", updated_at: "2098-05-02T00:00:00.000Z", deleted_at: null,
+  });
+  expect(staged.orphan).toMatchObject({ description: "Lamp", has_warranty: 0, legacy_inventory_ids: '["orphan"]' });
+
+  // Staging again with nothing changed writes nothing; one changed record rewrites only its Item.
+  const restaged = await page.evaluate(async () => {
+    const test = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[]; rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest;
+    const stage = (window as unknown as { stageItems: () => Promise<void> }).stageItems;
+    const itemWrites = () => test.sqliteRuns.filter((run) => /\bitems\b/.test(run.statement)).length;
+    const start = itemWrites();
+    await stage();
+    const unchanged = itemWrites() - start;
+    test.rowsByTable.inventory_items.find((row) => row.id === "bike")!.location = "Garage";
+    await stage();
+    return { unchanged, changed: test.sqliteRuns.slice(-1)[0].values[0], writes: itemWrites() - start };
+  });
+  expect(restaged).toEqual({ unchanged: 0, changed: "bike", writes: 1 });
+
+  // The old records are untouched and still the ones on screen.
+  const counts = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(counts).toEqual([2, 4]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await expect(page.locator('#mobile-view button[data-record-type="inventoryItems"]')).toBeVisible();
+  await expect(page.locator('#mobile-view button[data-record-type="items"]')).toHaveCount(0);
+});
+
+test("standalone still opens, on the old records, when staging Items fails (#380)", async ({ page }) => {
+  await reloadStandalone(page, { "hearth-test-query-error": "FROM items" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties", exact: true }).click();
+  await expect(page.locator("#record-results")).not.toBeEmpty();
+  const staged = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable.items ?? []);
+  expect(staged).toEqual([]);
+});
+
+test("standalone with Items switched on shows one Items list in place of Warranties and Inventory (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    if ((rows.schema_metadata ?? []).length > 0 || (rows.items ?? []).length > 0) return;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null }];
+    rows.inventory_items = [
+      // A deleted duplicate doesn't take the Warranty's Item to Trash at the switch-over.
+      { id: "dupe", label: "Old fridge entry", category: "APPLIANCE", warranty_product_id: "fridge", currency: "AUD", created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-02-01") },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+    ];
+    // Documents filed on the Inventory items, as they were stored.
+    const doc = (id: string, ownerId: string, filename: string) => ({ id, owner_type: "inventory_item", owner_id: ownerId, filename, storage_key: filename, mime_type: "application/pdf", size: 10, kind: "RECEIPT", important: 0, is_head: 1, uploaded_at: at("2098-06-01"), deleted_at: null });
+    rows.documents = [doc("bike-receipt", "bike", "bike-receipt.pdf"), doc("dupe-manual", "dupe", "fridge-manual.pdf")];
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const items = (): Promise<Record<string, Record<string, unknown>>> => page.evaluate(() => Object.fromEntries((window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => [row.id, row])));
+
+  // One Items entry; Inventory is gone from More and from Settings.
+  await expect(nav.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Warranties", exact: true })).toHaveCount(0);
+  // The dashboard counts Items, and what they cost counts toward net worth.
+  await expect(view).toContainText("2 items");
+  await expect(view).not.toContainText("1 warranty");
+  await expect(view).toContainText("1 item missing key details");
+  // An Item without a Warranty is missing only a way to identify it, as on the web.
+  const missing = await page.evaluate(() => {
+    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    return [parts("products", { has_warranty: 0 }), parts("products", { has_warranty: 0, barcode: "123" }), parts("products", { has_warranty: 0, deleted_at: "2099-01-01" })];
+  });
+  expect(missing).toEqual([["No serial number or barcode"], [], []]);
+  await expect(view.locator("[data-dashboard-figures]")).toContainText("Items$1,300.00");
+  await expect(view.getByRole("button", { name: "Item", exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
+  // Search still finds an Item by what it used to be called: "warranty" only those with one.
+  await view.locator('button[data-nav="search"]').click();
+  const found = view.locator("#search-results");
+  await page.locator("#global-search").fill("inventory");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).toContainText("Bike");
+  await page.locator("#global-search").fill("warranty");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="settings"]').click();
+  await expect(view).toContainText("Items");
+  await expect(view).not.toContainText("Warranties");
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.getByPlaceholder("Search items…")).toBeVisible();
+  await expect(view.locator("#record-results")).toContainText("Old fridge entry");
+  await expect(view.locator("#record-results")).toContainText("Warranty 1 Dec 2099");
+  await expect(view.locator("#record-results")).toContainText("Bike");
+  await expect(view.locator("#record-results")).toContainText("No warranty");
+  expect((await items()).fridge).toMatchObject({ has_warranty: 1, deleted_at: null, legacy_inventory_ids: '["dupe"]' });
+
+  // An Item without a Warranty has no Reminder card and no thresholds, and isn't on the Reminders screen.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await expect(view).toContainText("Location");
+  await expect(view).not.toContainText("Reminds you");
+  await expect(view).not.toContainText("Add a target date");
+  // A Document filed on the Inventory item is the Item's; one filed on a
+  // merged duplicate is on the Item it was merged into.
+  await expect(view).toContainText("bike-receipt.pdf");
+  await nav.getByRole("button", { name: "Documents", exact: true }).click();
+  await expect(view).toContainText("Item · Old fridge entry");
+  await expect(view.getByRole("button", { name: "Inventory", exact: true })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.getByRole("button", { name: /Reminders/ }).click();
+  await expect(view).toContainText("Old fridge entry");
+  await expect(view).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // An Item without a Warranty is saved as one: unticking drops the Warranty's fields.
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.getByLabel("Description").fill("Ladder");
+  await view.getByLabel("Location").fill("Garage");
+  await view.getByLabel("Warranty end").fill("2099-03-01");
+  await view.getByLabel("This item has a warranty").uncheck();
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const saved = Object.values(await items()).find((row) => row.description === "Ladder");
+  expect(saved).toMatchObject({ location: "Garage", has_warranty: 0, warranty_end_date: null, reminder_days_before: null, extraction_pending: 0 });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+
+  // An end date typed on an Item that had no Warranty gives it one.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await view.getByRole("button", { name: "Edit", exact: true }).click();
+  await view.getByLabel("Warranty end").fill("2099-09-01");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  expect((await items()).bike).toMatchObject({ has_warranty: 1, warranty_end_date: "2099-09-01", location: "Shed" });
+  // Snooze reads and writes the Item: this one was never a Warranty.
+  await page.evaluate(() => (window as unknown as { writeSnooze: (type: string, id: string, until: string | null) => Promise<boolean> }).writeSnooze("products", "bike", "2099-02-01"));
+  expect((await items()).bike).toMatchObject({ snoozed_until: "2099-02-01", snoozed_for: "warranty:2099-09-01" });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // The old records are left as they were, and a later launch stages nothing over the Items.
+  const old = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].description = "Changed behind the Items";
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(old).toEqual([1, 2]);
+  const left = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    return { products: rows.products, inventory_items: rows.inventory_items, items: rows.items, schema_metadata: rows.schema_metadata };
+  });
+  await page.evaluate((rows) => {
+    window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-items-canonical": "1" }, rows })}`;
+  }, left);
+  await page.reload();
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+  await expect(view.locator("#record-results")).not.toContainText("Changed behind the Items");
+});
+
+test("standalone with Items switched on restores an older backup as Items, and backs the Items up (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", currency: "AUD", warranty_end_date: "2099-12-01", snoozed_until: null, snoozed_for: null, created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null, version: 4 }];
+    rows.inventory_items = [{ id: "bike", label: "Bike", category: "OTHER", currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null, version: 1 }];
+  });
+  const itemIds = () => page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => `${row.id}:${row.description}:${row.has_warranty}`).sort());
+
+  // A backup made before Items: it holds the Warranty and the Inventory item.
+  await reloadStandalone(page);
+  await openBackupSettings(page);
+  const older = (await exportBackup(page)).text;
+
+  // On a phone with Items on, it is restored as the Items those two make.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "only-here", description: "Only on this phone", has_warranty: 0, legacy_inventory_ids: "[]", version: 1 }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+  const { sqliteRuns } = await backupHarness(page);
+  expect(sqliteRuns.filter((run) => run.transaction === true && /^DELETE FROM (products|inventory_items)$/.test(run.statement))).toEqual([]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.locator("#record-results")).toContainText("Bike");
+  await expect(page.locator("#record-results")).not.toContainText("Only on this phone");
+
+  // A backup made now holds the Items, and brings them back.
+  await openBackupSettings(page);
+  const newer = (await exportBackup(page)).text;
+  await page.evaluate(() => {
+    (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items = [];
+  });
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+
+  // Merging a backup of what is already here keeps both, Snooze and all.
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+
+  // Merging the older backup: the Warranty's own version decides, and an
+  // Inventory item already inside an Item here isn't added a second time.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 2, updated_at: "2098-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["fridge:Fridge:1"]);
+
+  // A damaged list of Warranties is refused, not read as none.
+  const damaged = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> }).buildRestoreStatements({ products: {} }, "replace").then(
+      () => "restored",
+      (error: Error) => error.message,
+    ),
+  );
+  expect(damaged).toBe("The backup contains a record Hearth cannot read.");
+
+  // A phone still on the old records refuses a backup that holds Items, and deletes nothing.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "0" });
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("made by a newer version of Hearth");
+  const after = await backupHarness(page);
+  expect(after.sqliteRuns.filter((run) => /^DELETE FROM/.test(run.statement))).toEqual([]);
+  expect(after.rowsByTable.products.map((row) => row.id)).toEqual(["fridge"]);
+});
+
+test.describe("east of UTC+12", () => {
+  test.use({ timezoneId: "Pacific/Auckland" });
+  test("standalone Reminders go out on the threshold's own day (#676)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+      rows.contracts = [{ id: "nz", title: "NZ Plan", category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-01-20", reminder_days_before: "7", updated_at: "2099-01-01T00:00:00.000Z" }];
     });
-  }, fixture);
-  for (const [index, c] of fixture.cases.entries()) {
-    expect(results[index], c.name).toEqual({ name: c.name, entries: c.expected });
+    await page.clock.setFixedTime(new Date("2099-01-01T00:00:00.000Z"));
+    await reloadStandalone(page);
+    const days = await page.evaluate(() => {
+      const shell = window as unknown as { reminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
+      return shell.reminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
+    });
+    expect(days).toEqual([13]);
+  });
+});
+
+// #793 — the same words as the web's describeThresholds (reminder-presets.test.ts).
+test("a record's reminder days are in words, and marked when they're the default (#793)", async ({ page }) => {
+  const cases: [string | null, string][] = [
+    ["1", "1 day before"],
+    ["7", "7 days before"],
+    ["1,60,30", "60, 30 and 1 days before"],
+    [null, "30, 14, 7 and 1 days before (default)"],
+    // Nothing usable in it, so the default applies.
+    ["soon", "30, 14, 7 and 1 days before (default)"],
+  ];
+  await page.addInitScript((days) => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    days.forEach((reminder_days_before, i) =>
+      rows.contracts.push({ id: `days-${i}`, title: `Days Plan ${i}`, category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-12-01", reminder_days_before, updated_at: "2099-01-01T00:00:00.000Z" }),
+    );
+  }, cases.map(([days]) => days));
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  for (const [i, [, words]] of cases.entries()) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await view.getByRole("button", { name: new RegExp(`Days Plan ${i}`) }).click();
+    await expect(view.getByText(words, { exact: true })).toBeVisible();
   }
 });
 
@@ -3092,7 +4560,7 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
     );
 
   // The built-in default, 30,14,7,1: 10 days out is Due soon.
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
   await expect(card("Ten Day Plan")).toHaveClass(/warning-card/);
   await page.getByRole("button", { name: "Enable reminders" }).click();
   await expect.poll(scheduled).toEqual(["default-ten:1", "default-ten:7", "default-twenty:1", "default-twenty:14", "default-twenty:7"]);
@@ -3107,14 +4575,14 @@ test("standalone default Reminder thresholds drive Due soon and reschedule remin
   await page.locator('input[name="defaultReminderDays"]').fill("7,".concat("9".repeat(400)));
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds must be whole numbers of days, comma-separated.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30,14,7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("30, 14, 7 and 1 days before");
 
   // 7,1 (typed out of order, with a repeat): 10 days out is no longer Due
   // soon, and the device reminders are rescheduled to match.
   await page.locator('input[name="defaultReminderDays"]').fill("1, 7, 7");
   await page.getByRole("button", { name: "Save default" }).click();
   await expect(page.getByText("Default reminder thresholds saved.")).toBeVisible();
-  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7,1");
+  await expect(page.locator(".mini-card").filter({ hasText: "Default thresholds" }).locator("strong")).toHaveText("7 and 1 days before");
   await expect(card("Ten Day Plan")).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Ten Day Plan")).toContainText("Planned");
   // A record with its own thresholds keeps them.
@@ -3227,7 +4695,7 @@ test("standalone a Tenancy's lease end comes back when its Contract stops Coveri
     review: ["due-soon: Lease ends 20 Sep"],
     otherDay: ["due-soon: Lease ends 20 Sep"],
     unlinked: ["due-soon: Lease ends 20 Sep"],
-    fixedEnded: ["needs-new-end-date: Lease ended — set the new lease end"],
+    fixedEnded: ["needs-new-end-date: Lease ended: set the new lease end"],
   });
 });
 
@@ -3271,8 +4739,102 @@ test("standalone notice deadlines feed Upcoming and Reminders; an auto-renew end
   const power = scheduled.filter((n) => n.extra?.recordId === "contract-notice");
   // 2099-09-16 is 10 days out: the 7- and 1-day Reminders are still ahead.
   expect(power.map((n) => n.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7]);
-  expect(power.every((n) => n.body?.includes("Cancel by 2099-09-16"))).toBe(true);
+  expect(power.every((n) => n.body?.includes("Cancel by 16 Sep 2099"))).toBe(true);
   expect(scheduled.filter((n) => n.extra?.recordId === "contract-renews")).toEqual([]);
+});
+
+// #933 — nothing on the phone schedules more once the notice deadline has
+// passed, so the end date's Reminders after it are scheduled with it.
+test("standalone schedules a Contract's end date Reminders along with its notice deadline's (#933)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const updated_at = "2099-01-01T00:00:00.000Z";
+    const contract = { category: "OTHER", provider: "Gym", status: "ACTIVE", currency: "AUD", notice_period_days: 30, end_date: "2100-01-10", reminder_days_before: "30,14,7,1", created_at: updated_at, updated_at };
+    const snoozed = { snoozed_for: "contract:2100-01-10:30" };
+    rows.contracts.push(
+      { ...contract, id: "manual", title: "Manual gym", renewal_type: "MANUAL_RENEWAL" },
+      { ...contract, id: "auto", title: "Auto gym", renewal_type: "AUTO_RENEW" },
+      { ...contract, ...snoozed, id: "snoozed", title: "Snoozed gym", renewal_type: "MANUAL_RENEWAL", snoozed_until: "2100-01-01" },
+    );
+  });
+  await page.clock.setFixedTime(new Date("2099-11-20T12:00:00"));
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("scheduled");
+  const bodies = (id: string) =>
+    page.evaluate((recordId) => {
+      const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
+      return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
+    }, id);
+  const cancelBy = [1, 7, 14].map((days) => `Cancel by 11 Dec 2099 or it renews (${days} days to go).`);
+  const ends = [1, 7, 14].map((days) => `Contract is due 10 Jan 2100 (${days} days to go).`);
+  expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
+  expect(await bodies("auto")).toEqual(cancelBy);
+  // Back on 1 January: only the end date's last two are still ahead.
+  expect(await bodies("snoozed")).toEqual(ends.slice(0, 2));
+});
+
+test("standalone schedules no Vehicle Reminders while the Vehicles module is hidden (#674)", async ({ page }) => {
+  const vehicleReminders = () =>
+    page.evaluate(() => {
+      const scheduled = (window as Window & {
+        __hearthStandaloneTest?: { scheduledNotifications: { extra?: { ownerType?: string } }[] };
+      }).__hearthStandaloneTest?.scheduledNotifications ?? [];
+      return scheduled.filter((n) => n.extra?.ownerType === "VEHICLE").length;
+    });
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect.poll(vehicleReminders).toBeGreaterThan(0);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Vehicles" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Vehicles hidden");
+  await expect.poll(vehicleReminders).toBe(0);
+});
+
+test("standalone property page names the current tenancy, not the lease that ended first (#880)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.rental_agreements.unshift({
+      ...(rows.rental_agreements[0] as Record<string, unknown>),
+      id: "rental-agreement-past",
+      tenant_name: "Past Tenant",
+      weekly_rent: 400,
+      lease_start: "2097-01-01",
+      lease_end: "2098-12-31",
+    });
+    if (localStorage.getItem("hearth-test-not-rented")) (rows.properties[0] as Record<string, unknown>).is_rented = 0;
+    if (localStorage.getItem("hearth-test-archived")) Object.assign(rows.properties[0] as Record<string, unknown>, { is_rented: 1, archived_at: "2100-01-01T00:00:00.000Z" });
+  });
+  const openHome = async (archived = false) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.getByRole("button", { name: /Properties/ }).click();
+    if (archived) await page.locator('[data-record-filter="archived"]').click();
+    await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  };
+  const summary = page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: "Tenancy", exact: true }) });
+  // While Alex's lease runs and Past Tenant's has ended, then once both have:
+  // the latest lease stays the current one until it's replaced, as on the web.
+  for (const now of ["2099-06-01T12:00:00", "2100-03-01T12:00:00"]) {
+    await page.clock.setFixedTime(new Date(now));
+    await reloadStandalone(page);
+    await openHome();
+    await expect(summary).toContainText("Alex Tenant");
+    await expect(summary).not.toContainText("Past Tenant");
+  }
+
+  await reloadStandalone(page, { "hearth-test-not-rented": "1" });
+  await openHome();
+  await expect(summary).toContainText("No current lease");
+
+  await reloadStandalone(page, { "hearth-test-archived": "1" });
+  await openHome(true);
+  await expect(summary).toContainText("No current lease");
 });
 
 test("standalone schedules a local Reminder for a tenancy's lease end (#388)", async ({ page }) => {
@@ -3280,7 +4842,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   const card = page.locator(".record-card").filter({ hasText: "Lease" }).filter({ hasText: "Home" });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText("2099-12-31");
+  await expect(card).toContainText("31 Dec 2099");
 
   await page.getByRole("button", { name: "Enable reminders" }).click();
   const scheduled = await page.evaluate(() => {
@@ -3293,7 +4855,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   const lease = scheduled.filter((notification) => notification.extra?.recordId === "rental-agreement-1");
   expect(lease.map((notification) => notification.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7, 14, 30]);
   expect(lease.every((notification) => notification.extra?.ownerType === "TENANCY" && notification.extra?.field === "leaseEnd")).toBe(true);
-  expect(lease[0].body).toContain("Lease for Home ends 2099-12-31");
+  expect(lease[0].body).toContain("Lease for Home ends 31 Dec 2099");
 
   // A Tenancy has no page of its own: the card opens its Property.
   await card.click();
@@ -3318,7 +4880,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('form[data-save-type="rentalAgreements"]').getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Saved");
   await expect.poll(leaseBodies).toHaveLength(4);
-  expect((await leaseBodies()).every((body) => body.includes("ends 2099-11-30"))).toBe(true);
+  expect((await leaseBodies()).every((body) => body.includes("ends 30 Nov 2099"))).toBe(true);
 
   // Deleting the Tenancy cancels them.
   page.once("dialog", (dialog) => dialog.accept());
@@ -3329,7 +4891,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
 
 test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Restore brings it back (#355)", async ({ page }) => {
   const reminderCards = () =>
-    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Rego|Insurance|Service/ });
+    page.locator(".record-card").filter({ hasText: "Family Car" }).filter({ hasText: /Registration|Insurance|Service/ });
   const open = async (nav: string) => {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
@@ -3337,6 +4899,9 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(3);
+  // #796 — the glossary's words, as on the web.
+  await expect(page.getByRole("heading", { name: "Phone reminders", exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/device reminder|reminder health/i);
 
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
@@ -3344,7 +4909,7 @@ test("standalone Archive takes a Vehicle out of Upcoming and Reminders, and Rest
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(page.locator("#standalone-status")).toContainText("Archived");
   await expect(page.getByText(/Archived on/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reminder health" })).toHaveCount(0);
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Reminders", exact: true })).toHaveCount(0);
 
   await open("reminders");
   await expect(reminderCards()).toHaveCount(0);
@@ -3383,12 +4948,95 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
   await expect(leaseCard()).toHaveCount(0);
 });
 
-test("standalone dashboard's missing-info stat card deep-links into a pre-filtered warranty list", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toBeVisible();
-  await page.getByRole("button", { name: /Warranties missing key details/ }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "true");
+test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /warrant(y|ies) missing key details/ })).toContainText("No end date, or no serial number or barcode");
+  await page.getByRole("button", { name: /warrant(y|ies) missing key details/ }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
+  await expect(page.locator(".bottom-nav").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator('.chip[aria-pressed="true"]')).toHaveAccessibleName("Missing key details");
   await expect(page.locator(".list").getByRole("button", { name: /Laptop/ })).toBeVisible();
+});
+
+// #949
+test("standalone dashboard leads with what is due, with the counts on one line", { tag: "@android" }, async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  // The Due list is the first thing on the screen, inside the first screenful.
+  const first = view.locator(":scope > *").first();
+  await expect(first.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  const firstDue = first.locator(".list [data-open-record]").first();
+  await expect(firstDue).toBeVisible();
+  const box = (await firstDue.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  // No grid of count tiles: one line of counts, below the Due list.
+  await expect(view.locator(".stat-card, .mini-card")).toHaveCount(0);
+  const counts = view.locator("[data-dashboard-counts]");
+  await expect(counts).toHaveCount(1);
+  await expect(counts).toContainText(/\d+ active contracts? · \d+ warrant(y|ies)/);
+  await expect(counts).toContainText(/\d+ documents?$/);
+  expect((await counts.boundingBox())!.y).toBeGreaterThan(box.y);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+});
+
+test("standalone lists are rows with dividers, with one row of filter chips (#949)", { tag: "@android" }, async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const view = page.locator("#mobile-view");
+  // One row of chips, the filters: no record-type tabs repeating the tab bar.
+  await expect(view.locator(".tabs, .tab")).toHaveCount(0);
+  await expect(view.locator(".chips")).toHaveCount(1);
+  // A filter chip is a pill with no fill, unlike the bottom bar's entries.
+  const chipLook = await view.locator('.chip[aria-pressed="false"]').first().evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(chipLook).toEqual({ radius: "999px", background: "rgba(0, 0, 0, 0)" });
+  // A row that isn't Due has a divider under it and no card around it.
+  const row = view.locator("#record-results .record-card:not(.warning-card):not(.danger-card)").first();
+  const rowLook = await row.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { top: style.borderTopWidth, bottom: style.borderBottomWidth, left: style.borderLeftWidth, radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(rowLook).toEqual({ top: "0px", bottom: "1px", left: "0px", radius: "0px", background: "rgba(0, 0, 0, 0)" });
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+
+  // A module's list is reached from More, which stays marked as where you are.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-record-type="vehicles"]').click();
+  await expect(page.locator("#view-title")).toHaveText("Vehicles");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  await expect(view.locator(".chips")).toHaveCount(1);
+  // A record sits under its own type's entry, not the list last visited: a
+  // vehicle under More, then a contract opened from the dashboard under Contracts.
+  await view.locator("#record-results [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await nav.getByRole("button", { name: "Dashboard" }).click();
+  await view.locator('[data-open-record="contracts"]').first().click();
+  await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+});
+
+test("standalone list keeps the card for a row that is due (#949)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.contracts = [
+      { id: "late", title: "Late Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2099-01-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+      { id: "far", title: "Far Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2100-06-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-02-01T12:00:00"));
+  await reloadStandalone(page);
+  // Every contract has its key details, so the dashboard has no row for them.
+  await expect(page.locator('#mobile-view [data-record-filter="missing-info"][data-record-type="contracts"]')).toHaveCount(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const look = (title: string) =>
+    page.locator("#record-results .record-card").filter({ hasText: title }).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { danger: el.classList.contains("danger-card"), top: style.borderTopWidth, left: style.borderLeftWidth, filled: style.backgroundColor !== "rgba(0, 0, 0, 0)" };
+    });
+  expect(await look("Late Plan")).toEqual({ danger: true, top: "1px", left: "1px", filled: true });
+  expect(await look("Far Plan")).toEqual({ danger: false, top: "0px", left: "0px", filled: false });
 });
 
 type SqliteRun = { statement: string; values: unknown[]; transaction?: boolean };
@@ -3419,13 +5067,29 @@ async function openBroadbandRenewal(page: import("@playwright/test").Page) {
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
 }
 
+// #948 — cards and record screens write dates, money and status as the web does, not as stored.
+test("standalone cards and records show readable dates, money and status (#948)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const card = page.getByRole("button", { name: /Broadband Plan/ });
+  await expect(card.locator(".card-meta")).toHaveText("Fibre Co · Ends 30 Jun 2099 · $89.00 a month · Active");
+  await card.click();
+  const detail = (label: string) =>
+    page.locator(".detail-row").filter({ has: page.locator(".detail-label", { hasText: new RegExp(`^${label}$`) }) }).locator(".detail-value");
+  await expect(detail("Status")).toHaveText("Active");
+  await expect(detail("Billing")).toHaveText("Monthly");
+  await expect(detail("End")).toHaveText("30 Jun 2099");
+  await expect(detail("Cost")).toContainText("$89.00 a month · +11% vs prior term");
+  await expect(page.getByText("$80.00 a month", { exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/\b(ACTIVE|MONTHLY|AUD \d|\d{4}-\d{2}-\d{2})\b/);
+});
+
 test("standalone Renew keeps the current Term as history and pre-fills the next one (#353)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
   await expect(page.getByRole("heading", { name: "Previous terms" })).toBeVisible();
-  await expect(page.getByText("2097-07-01 – 2098-06-30")).toBeVisible();
+  await expect(page.getByText("1 Jul 2097 – 30 Jun 2098")).toBeVisible();
   // $89 a month now against $80 the Term before.
-  await expect(page.getByText(/AUD 89 · \+11% vs prior term/)).toBeVisible();
+  await expect(page.getByText(/\$89\.00 a month · \+11% vs prior term/)).toBeVisible();
 
   await page.getByRole("button", { name: "Renew" }).click();
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
@@ -3559,7 +5223,7 @@ const deletedDocuments = (runs: Run[]) => runs.filter((run) => run.statement ===
 async function savedDocuments(page: ShellPage) {
   return page.evaluate(async () => {
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: { query: (args: { statement: string }) => Promise<{ values: Record<string, unknown>[] }> } } } }).Capacitor.Plugins.CapacitorSQLite;
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values;
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row));
   });
 }
 
@@ -3784,7 +5448,7 @@ test("standalone purge keeps the row when the file can't be deleted, and retries
   await expect.poll(async () => deletedDocuments((await shellTestState(page)).runs)).toEqual(["version-3", "version-2"]);
 });
 
-async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" = "1") {
+async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" | "euros" = "1") {
   await reloadWithTestFlags(page, { "hearth-test-hearth-scan": mode });
 }
 
@@ -3833,6 +5497,34 @@ test("standalone scan fills an empty contract form, holds it for review, and sto
     run.values.some((value) => typeof value === "string" && value.startsWith("Scan ") && value.endsWith(".pdf")) &&
     run.values.some((value) => typeof value === "string" && value.includes("Policy number: POL-12345")),
   )).toBe(true);
+});
+
+// #920 — these forms save in the default currency, so a different one is named.
+for (const { type, button, field } of [
+  { type: "contracts", button: "Contract", field: "cost" },
+  { type: "products", button: "Warranty", field: "price" },
+]) {
+  test(`standalone scan says when the document's ${field} is in another currency`, async ({ page }) => {
+    await withHearthScan(page, "euros");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    const form = page.locator(`form[data-save-type='${type}']`);
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+
+    await expect(form.locator(`input[name='${field}']`)).toHaveValue("1234.50");
+    await expect(form.locator("[data-scan-summary]")).toContainText(`The document's ${field} is in EUR, but Hearth will save it in AUD.`);
+  });
+}
+
+test("standalone scan doesn't mention the currency of an amount it didn't fill in", async ({ page }) => {
+  await withHearthScan(page, "euros");
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  const form = page.locator("form[data-save-type='contracts']");
+  await form.locator("input[name='cost']").fill("99");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(form.locator("input[name='provider']")).toHaveValue("Acme Insurance Ltd");
+  await expect(form.locator("input[name='cost']")).toHaveValue("99");
+  await expect(form.locator("[data-scan-summary]")).not.toContainText("EUR");
 });
 
 test("standalone scan never overwrites what the person already typed", async ({ page }) => {
@@ -3926,7 +5618,7 @@ test("standalone Recently deleted lists Trash and restores a Document (#488)", a
   const rows = trashRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("30 days left");
-  await expect(rows.first()).toContainText(/Deleted \d{4}-\d{2}-\d{2}/);
+  await expect(rows.first()).toContainText(/Deleted \d{1,2} [A-Z][a-z]{2} \d{4}/);
   expect((await rows.getByRole("heading").allTextContents()).sort()).toEqual(["insurance.pdf", "lease-v3.pdf"]);
   await expect(rows.filter({ hasText: "lease-v3.pdf" })).toContainText("Contract · Broadband Plan");
   await expect(page.getByRole("button", { name: "Delete permanently, lease-v3.pdf" })).toBeVisible();
@@ -3948,7 +5640,7 @@ test("standalone Recently deleted orders newest first and counts days left (#488
   const rows = trashRows(page);
   await expect(rows).toHaveCount(25);
   await expect(rows.first().getByRole("heading")).toHaveText("trash-24.pdf");
-  await expect(rows.first()).toContainText("Deleted 2099-01-25");
+  await expect(rows.first()).toContainText("Deleted 25 Jan 2099");
   await expect(rows.first()).toContainText("26 days left");
   await expect(rows.last().getByRole("heading")).toHaveText("trash-0.pdf");
   await expect(rows.last()).toContainText("2 days left");
@@ -4168,7 +5860,7 @@ test("standalone the purge statements leave a row that is no longer in Trash alo
     const sqlite = (window as unknown as { Capacitor: { Plugins: { CapacitorSQLite: Sqlite } } }).Capacitor.Plugins.CapacitorSQLite;
     await sqlite.run({ statement: "UPDATE documents SET deleted_at = NULL, version = version + 1 WHERE id = ?", values: ["version-2"] });
     await (window as unknown as { purgeDocument: (id: string) => Promise<unknown> }).purgeDocument("version-2");
-    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.map((row) => [row.id, row.supersedes_id]);
+    return (await sqlite.query({ statement: "SELECT * FROM documents" })).values.filter((row) => !("ios_columns" in row)).map((row) => [row.id, row.supersedes_id]);
   });
   // purgeDocument re-reads the row, finds it live and does nothing.
   expect(result).toContainEqual(["version-2", "version-1"]);
@@ -4216,13 +5908,1001 @@ test("standalone Recently deleted says Will be deleted soon at zero days left (#
   await expect(row).not.toContainText("Expires today");
 });
 
-test("standalone Recently deleted buttons are 44px targets (#488)", async ({ page }) => {
+test("standalone Recently deleted buttons are 44px targets, 48px on Android (#488, #951)", { tag: "@android" }, async ({ page }) => {
   await withDocumentVersions(page, "middle");
   await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
   const entry = page.getByRole("button", { name: "Recently deleted documents" });
-  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const least = (await page.locator("html").getAttribute("data-platform")) === "android" ? 48 : 44;
+  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   await entry.click();
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
-    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   }
+});
+
+// #818: a new install asks for the currency. One that already has a profile
+// never does.
+async function openNewInstall(page: ShellPage) {
+  await reloadToCurrencyQuestion(page, { "hearth-test-new-install": "1" });
+}
+
+async function reloadToCurrencyQuestion(page: ShellPage, flags: Record<string, string>) {
+  const url = new URL(page.url());
+  for (const [key, value] of Object.entries(flags)) url.searchParams.set(key, value);
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await expect(page.locator("#standalone-screen")).toBeHidden();
+}
+
+const savedCurrency = async (page: ShellPage) => {
+  const { rowsByTable } = await backupHarness(page);
+  return (rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency);
+};
+
+test.describe("standalone first launch on a South African phone (#818)", () => {
+  test.use({ locale: "en-ZA" });
+
+  test("suggests the region's currency, and saves nothing until it is confirmed", async ({ page }) => {
+    await openNewInstall(page);
+    await expect(page.getByLabel("Currency")).toHaveValue("ZAR");
+    expect(await savedCurrency(page)).toEqual([]);
+    // Closing the app without answering asks again.
+    await openNewInstall(page);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+    await expect(page.locator("#mobile-view")).toContainText("R 0,00");
+    await expect(page.locator("#mobile-view")).not.toContainText("AUD");
+  });
+
+  test("an existing install isn't asked and keeps its currency, even one that isn't listed", async ({ page }) => {
+    await page.evaluate(() => {
+      window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-new-install": "1" }, rows: { local_profile: [{ id: "local", display_name: "Us", default_currency: "PLN", version: 1 }] } })}`;
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    await openBackupSettings(page);
+    const select = page.locator('form[data-save-local-profile] select[name="defaultCurrency"]');
+    await expect(select).toHaveValue("PLN");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    expect(await savedCurrency(page)).toEqual(["PLN"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    test(`a backup restored on a new phone by ${mode} brings its own currency`, async ({ page }) => {
+      await openNewInstall(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await openBackupSettings(page);
+      const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+      await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode, name: "hearth-backup.json" });
+      await expect(page.locator("#standalone-status")).toContainText("Restored 1 record");
+      expect(await savedCurrency(page)).toEqual(["NZD"]);
+    });
+  }
+
+  // Merge takes the backup's profile only on a phone that has never been used.
+  const oldProfile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  const mergeOldProfile = (page: ShellPage) => restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [oldProfile] } }), { mode: "merge", name: "hearth-backup.json" });
+
+  test("Merge keeps the currency of a phone whose only record is in Recently deleted", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      (rowsByTable.documents as unknown[]).push({ id: "deleted-1", filename: "old.pdf", uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z", version: 1 });
+    });
+    await openBackupSettings(page);
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["ZAR"]);
+  });
+
+  test("Merge keeps a currency saved in Settings, even before the first record", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    await page.locator('form[data-save-local-profile] select[name="defaultCurrency"]').selectOption("USD");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  test("Merge reads whether the profile was saved from the database, not from what is on screen", async ({ page }) => {
+    await openNewInstall(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await openBackupSettings(page);
+    // As when a save in Settings has landed and the screen hasn't caught up.
+    await page.evaluate(() => {
+      const { rowsByTable } = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+      rowsByTable.local_profile = [{ ...rowsByTable.local_profile[0], default_currency: "USD", version: 2 } as { id?: string }];
+    });
+    await mergeOldProfile(page);
+    await expect(page.locator("#standalone-status")).toContainText("kept");
+    expect(await savedCurrency(page)).toEqual(["USD"]);
+  });
+
+  for (const mode of ["replace", "merge"] as const) {
+    for (const [without, tables] of [
+      ["no profile table", { contracts: [] }],
+      ["an empty profile table", { profile: [] }],
+      ["only an iPhone's column-name row", { profile: [{ ios_columns: ["id", "display_name"] }] }],
+    ] as const) {
+      test(`${mode} from a backup with ${without} leaves the saved profile exactly as it was`, async ({ page }) => {
+        await openNewInstall(page);
+        await page.getByRole("button", { name: "Continue" }).click();
+        await openBackupSettings(page);
+        await page.locator('form[data-save-local-profile] input[name="displayName"]').fill("The Beach House");
+        await page.getByRole("button", { name: "Save profile" }).click();
+        await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+        const before = (await backupHarness(page)).rowsByTable.local_profile;
+        expect(before).toMatchObject([{ display_name: "The Beach House", default_currency: "ZAR", version: 2 }]);
+
+        await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables }), { mode, name: "hearth-backup.json" });
+        await expect(page.locator("#standalone-status")).toContainText("Restored 0 records");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+
+        // So a later Merge still knows the profile was saved here.
+        await mergeOldProfile(page);
+        await expect(page.locator("#standalone-status")).toContainText("kept");
+        expect((await backupHarness(page)).rowsByTable.local_profile).toEqual(before);
+      });
+    }
+  }
+});
+
+test("standalone Merge on a phone with records keeps the currency saved there (#818)", async ({ page }) => {
+  await openBackupSettings(page);
+  const [before] = await savedCurrency(page);
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 1 };
+  await restoreFile(page, JSON.stringify({ kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, tables: { profile: [profile] } }), { mode: "merge", name: "hearth-backup.json" });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+  expect(await savedCurrency(page)).toEqual([before]);
+});
+
+test.describe("standalone first launch in a region with no suggested currency (#818)", () => {
+  test.use({ locale: "pl-PL" });
+
+  test("asks for a choice and won't continue without one", async ({ page }) => {
+    await openNewInstall(page);
+    const select = page.getByLabel("Currency");
+    await expect(select).toHaveValue("");
+    await expect(select.locator("option:checked")).toHaveText("Choose a currency");
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+    expect(await savedCurrency(page)).toEqual([]);
+
+    await select.selectOption("EUR");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    expect(await savedCurrency(page)).toEqual(["EUR"]);
+  });
+});
+
+// #914 — Snooze, as on the web (src/lib/snooze.ts, src/components/SnoozeButton.tsx).
+test.describe("standalone Snooze (#914)", () => {
+  // Ahead of UTC, so the phone's day and UTC's differ until 10:00.
+  test.use({ timezoneId: "Australia/Brisbane" });
+
+  type Row = Record<string, unknown>;
+  type SnoozeHarness = { rowsByTable: Record<string, Row[]>; scheduledNotifications: { extra: { recordId: string; threshold: number }; schedule: { at: string } }[] };
+  const updated_at = "2099-01-01T00:00:00.000Z";
+  const plan = { id: "plan", title: "Phone Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2099-06-20", reminder_days_before: "14,7,1", extraction_pending: 0, updated_at, version: 3 };
+  const kettle = { id: "kettle", description: "Kettle", warranty_end_date: "2099-06-15", reminder_days_before: "7,1", updated_at };
+  const ute = { id: "ute", label: "Work Ute", rego_expiry: "2099-06-10", insurance_expiry: null, next_service_due: null, reminder_days_before: "7,1", updated_at };
+
+  // Opens the app at `now` (the phone's clock) with only these records.
+  async function open(page: ShellPage, now: string, rows: Record<string, Row[]>) {
+    await page.addInitScript((rows) => {
+      Object.assign((window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable, { contracts: [], products: [], vehicles: [], contract_terms: [], properties: [], rental_agreements: [], ...rows });
+    }, rows);
+    await page.clock.setFixedTime(new Date(now));
+    await reloadStandalone(page);
+  }
+  const snoozeButton = (page: ShellPage, title: string) => page.getByRole("button", { name: `Snooze ${title}`, exact: true });
+  const view = (page: ShellPage) => page.locator("#mobile-view");
+  const status = (page: ShellPage) => page.locator("#standalone-status");
+  const stored = (page: ShellPage, table: string, id: string) =>
+    page.evaluate(([table, id]) => (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable[table].find((row) => row.id === id), [table, id]);
+  const reminderDays = (page: ShellPage, id: string) =>
+    page.evaluate((id) => {
+      const local = (at: string) => new Date(at).toLocaleDateString("en-CA");
+      return (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.scheduledNotifications.filter((n) => n.extra.recordId === id).map((n) => local(n.schedule.at)).sort();
+    }, id);
+  const goTo = async (page: ShellPage, screen: string) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await view(page).locator(`button[data-nav="${screen}"]`).click();
+  };
+
+  // #943 — as the web dashboard: an empty Needs attention names what comes next.
+  test("an empty Needs attention names the next dated entry, across the new year (#943)", async ({ page }) => {
+    // 08:00 on 31 December in Brisbane is still 30 December in UTC.
+    // The Ute is nearer, but Snoozed: Snoozing is asking not to hear about it yet.
+    const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
+    await expect(view(page)).not.toContainText("coming due will appear here");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("with only Housekeeping in Needs attention, it still names what comes next (#943)", async ({ page }) => {
+    // Needs review is Housekeeping, not Due.
+    await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
+    await expect(view(page)).toContainText("Needs review");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 1 Feb 2099.");
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test("a turned-off module's record is not what comes next, on the dashboard or in Upcoming (#943)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const prefs = (window as unknown as { Capacitor: { Plugins: { Preferences: { set(a: { key: string; value: string }): Promise<void> } } } }).Capacitor.Plugins.Preferences;
+      void prefs.set({ key: "hearth.mobile.enabledStandaloneModules", value: JSON.stringify([]) });
+    });
+    // The Ute is nearer than the Kettle, but Vehicles is off.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
+    await goTo(page, "calendar");
+    await expect(view(page)).toContainText("Kettle");
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("a Vehicle or a Property that comes next says which date it is (#943)", async ({ page }) => {
+    // Their titles are only a label; the web's say "Work Ute · Registration" and "Home · Lease end".
+    const rows = { products: [{ ...kettle, warranty_end_date: "2099-03-01" }] };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Work Ute · Registration expires on 20 Jan 2099.");
+
+    // With Housekeeping listed, the line above the rows says it too.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-03-01", extraction_pending: 1 }], vehicles: [{ ...ute, rego_expiry: null, next_service_due: "2099-01-25" }] });
+    await expect(view(page)).toContainText("Nothing due. Next is Work Ute · Service due on 25 Jan 2099.");
+
+    const property = { id: "home", label: "Home", is_rented: 1, updated_at };
+    const lease = { id: "lease", property_id: "home", tenant_name: "Alex Tenant", lease_start: "2098-02-10", lease_end: "2099-02-10", reminder_days_before: "7,1", updated_at };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, properties: [property], rental_agreements: [lease] });
+    await expect(view(page)).toContainText("Next is Home · Lease end on 10 Feb 2099.");
+  });
+
+  test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
+    // The harness has a Trip ahead, but a Trip is never Due.
+    await open(page, "2098-12-31T08:00:00+10:00", {});
+    await expect(view(page)).toContainText("Nothing due");
+    await expect(view(page)).toContainText("Contracts, warranties, registration and insurance coming due will appear here.");
+    await expect(view(page)).not.toContainText("Next is");
+  });
+
+  test("the presets take a record out of Needs attention until their day", { tag: "@android" }, async ({ page }) => {
+    // 08:00 on 10 June in Brisbane is still 9 June in UTC.
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan], products: [kettle], vehicles: [ute] });
+    await snoozeButton(page, "Phone Plan").click();
+    await expect(page.getByRole("heading", { name: "Snooze Phone Plan" })).toBeVisible();
+    await expect(view(page)).toContainText("It leaves Needs attention and its reminders pause until then. Renewing it or changing its dates ends the snooze.");
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+    expect(await axeViolations(page)).toEqual([]);
+    expect(await filledPrimaryButtons(page)).toEqual(["Snooze until date"]);
+    await page.getByRole("button", { name: "1 week", exact: true }).click();
+    await expect(status(page)).toHaveText("Snoozed until 17 Jun 2099.");
+    await expect(view(page)).not.toContainText("Phone Plan");
+    // Not an edit: only the Snooze is written.
+    expect(await stored(page, "contracts", "plan")).toEqual({ ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
+
+    for (const [title, table, id, key] of [
+      ["Kettle", "products", "kettle", "warranty:2099-06-15"],
+      ["Work Ute", "vehicles", "ute", "vehicle:2099-06-10::"],
+    ]) {
+      await snoozeButton(page, title).click();
+      await page.getByRole("button", { name: "30 days", exact: true }).click();
+      await expect(snoozeButton(page, title)).toHaveCount(0);
+      expect(await stored(page, table, id)).toMatchObject({ snoozed_until: "2099-07-10", snoozed_for: key });
+    }
+  });
+
+  test("a chosen date has to be after today and within a year", async ({ page }) => {
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan] });
+    await snoozeButton(page, "Phone Plan").click();
+    const submit = page.getByRole("button", { name: "Snooze until date" });
+    for (const [date, message] of [
+      ["", "Choose a date."],
+      ["2099-06-10", "Choose a day after today."],
+      ["2099-06-09", "Choose a day after today."],
+      ["2100-06-12", "A snooze can run for a year at most (until 11 Jun 2100)."],
+    ]) {
+      await page.getByLabel("Or until a date").fill(date);
+      await submit.click();
+      await expect(status(page)).toHaveText(message);
+    }
+    expect(await stored(page, "contracts", "plan")).toEqual(plan);
+    await page.getByLabel("Or until a date").fill("2100-06-11");
+    await submit.click();
+    await expect(status(page)).toHaveText("Snoozed until 11 Jun 2100.");
+  });
+
+  test("a write that fails says so and leaves the record where it was", async ({ page }) => {
+    await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan] });
+    await snoozeButton(page, "Phone Plan").click();
+    await page.evaluate(() => {
+      (window as unknown as { run: unknown }).run = async () => {
+        throw new Error("disk full");
+      };
+    });
+    await page.getByRole("button", { name: "1 week", exact: true }).click();
+    await expect(status(page)).toHaveText("disk full");
+    await expect(page.getByRole("heading", { name: "Snooze Phone Plan" })).toBeVisible();
+    expect(await stored(page, "contracts", "plan")).toEqual(plan);
+  });
+
+  const snoozedPlan = { ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" };
+  for (const [name, now, record, back] of [
+    ["the minute before its day", "2099-06-16T23:59:00+10:00", snoozedPlan, false],
+    ["midnight on its day", "2099-06-17T00:00:00+10:00", snoozedPlan, true],
+    ["a moved end date", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, end_date: "2099-06-21" }, true],
+    ["a changed notice period", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, notice_period_days: 5 }, true],
+    ["an edit that keeps the dates", "2099-06-12T09:00:00+10:00", { ...snoozedPlan, title: "Phone Plan 2", cost: 5 }, false],
+  ] as const) {
+    test(`a Snoozed record is ${back ? "back" : "still away"} at ${name}`, async ({ page }) => {
+      await open(page, now, { contracts: [record] });
+      await expect(snoozeButton(page, record.title)).toHaveCount(back ? 1 : 0);
+    });
+  }
+
+  test("Needs review stays while Snoozed, and a passed end date doesn't", async ({ page }) => {
+    const passed = { ...snoozedPlan, id: "passed", title: "Old Plan", end_date: "2099-06-01", snoozed_for: "contract:2099-06-01:" };
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [{ ...snoozedPlan, extraction_pending: 1 }, passed] });
+    const cards = view(page).locator(".record-card").filter({ hasText: /Phone Plan|Old Plan/ });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Needs review");
+  });
+
+  test("a Contract that starts Covering a Vehicle doesn't end its Snooze", async ({ page }) => {
+    const vehicle = { ...ute, next_service_due: "2099-06-14", snoozed_until: "2099-06-17", snoozed_for: "vehicle:2099-06-10::2099-06-14" };
+    const rego = { ...plan, id: "rego", title: "Rego", category: "REGISTRATION", vehicle_id: "ute", end_date: "2100-06-10" };
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [rego], vehicles: [vehicle] });
+    await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("the record says it's Snoozed, stays on Upcoming, and can be Unsnoozed", async ({ page }) => {
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [snoozedPlan] });
+    // Siri's ready-made answer for each day (#542) leaves it out until its day.
+    const siri = (day: string) => page.evaluate(`dueSummaryText("${day}", "2099-06-12")`);
+    expect(await siri("2099-06-16")).toContain("Nothing is due");
+    expect(await siri("2099-06-17")).toContain("Phone Plan");
+    await goTo(page, "calendar");
+    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 17 Jun 2099");
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Phone Plan/ }).click();
+    await expect(view(page)).toContainText("Snoozed until 17 Jun 2099. Its reminders resume then.");
+    await expect(snoozeButton(page, "Phone Plan")).toHaveCount(0);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Unsnooze" }).click();
+    await expect(status(page)).toHaveText("Snooze ended.");
+    await expect(snoozeButton(page, "Phone Plan")).toBeVisible();
+    expect(await stored(page, "contracts", "plan")).toMatchObject({ snoozed_until: null, snoozed_for: null });
+  });
+
+  test("reminders before the Snooze's day are dropped, and come back on Unsnooze", async ({ page }) => {
+    await open(page, "2099-06-06T08:00:00+10:00", { contracts: [plan] });
+    await goTo(page, "reminders");
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect.poll(() => reminderDays(page, "plan")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+
+    await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+    await snoozeButton(page, "Phone Plan").click();
+    await page.getByLabel("Or until a date").fill("2099-06-13");
+    await page.getByRole("button", { name: "Snooze until date" }).click();
+    await expect(status(page)).toHaveText("Snoozed until 13 Jun 2099.");
+    // The one on the day it ends is kept.
+    expect(await reminderDays(page, "plan")).toEqual(["2099-06-13", "2099-06-19"]);
+
+    await goTo(page, "reminders");
+    await expect(view(page)).toContainText("Snoozed: reminders resume on 13 Jun 2099.");
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Phone Plan/ }).click();
+    await page.getByRole("button", { name: "Unsnooze" }).click();
+    await expect.poll(() => reminderDays(page, "plan")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+  });
+
+  test("a backup brings Snoozes back, and one from before Snooze still restores", async ({ page }) => {
+    await open(page, "2099-06-12T09:00:00+10:00", { contracts: [snoozedPlan], products: [kettle] });
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.evaluate(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable;
+      rows.contracts = [];
+      rows.products = [];
+    });
+    await restoreFile(page, text, { password: "correct horse battery" });
+    await expect.poll(() => stored(page, "contracts", "plan")).toMatchObject({ snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
+    // Its row had no such columns, as in a backup made before Snooze.
+    const older = await stored(page, "products", "kettle");
+    expect(older).toMatchObject({ description: "Kettle" });
+    expect(older?.snoozed_until ?? null).toBeNull();
+  });
+
+  // Snoozing changes neither version nor updated_at, so Merge keeps the phone's
+  // row on a tie: the backup's Snooze has to be carried over on its own.
+  test("a Merge restore brings back a Snooze the phone's own record lost", async ({ page }) => {
+    const now = "2099-06-12T09:00:00+10:00";
+    const until = "2099-06-17";
+    const snoozed = (id: string, extra: Row = {}): Row => ({ ...snoozedPlan, id, title: id, ...extra });
+    await open(page, now, {
+      contracts: [
+        snoozed("lost"), snoozed("phone-has-one"), snoozed("ended", { snoozed_until: "2099-06-12" }), snoozed("dates-moved"),
+        snoozed("edited-since"), snoozed("deleted-since"), { ...plan, id: "backup-newer", title: "backup-newer", version: 9 },
+      ],
+      products: [{ ...kettle, version: 1, snoozed_until: until, snoozed_for: "warranty:2099-06-15" }],
+      vehicles: [{ ...ute, version: 1, snoozed_until: until, snoozed_for: "vehicle:2099-06-10::" }],
+    });
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.evaluate(() => {
+      const rows = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable;
+      const all = [...rows.contracts, ...rows.products, ...rows.vehicles];
+      for (const row of all) Object.assign(row, { snoozed_until: null, snoozed_for: null });
+      const row = (id: string) => all.find((candidate) => candidate.id === id)!;
+      Object.assign(row("phone-has-one"), { snoozed_until: "2099-06-14", snoozed_for: "contract:2099-06-20:" });
+      Object.assign(row("dates-moved"), { end_date: "2099-06-21" });
+      Object.assign(row("edited-since"), { version: 4 });
+      Object.assign(row("deleted-since"), { deleted_at: "2099-06-11T00:00:00.000Z" });
+      Object.assign(row("backup-newer"), { version: 2, snoozed_until: "2099-06-15", snoozed_for: "contract:2099-06-20:" });
+    });
+    await restoreFile(page, text, { password: "correct horse battery", mode: "merge", confirm: false });
+    await expect(status(page)).toContainText("Restored");
+    const { contracts, products, vehicles } = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable);
+    expect(Object.fromEntries([...contracts, ...products, ...vehicles].map((row) => [row.id, row.snoozed_until ?? null]))).toEqual({
+      lost: until,
+      kettle: until,
+      ute: until,
+      "phone-has-one": "2099-06-14",
+      ended: null,
+      "dates-moved": null,
+      "edited-since": null,
+      "deleted-since": null,
+      "backup-newer": "2099-06-15",
+    });
+    // Still the phone's own row, not an edit.
+    expect(contracts.find((row) => row.id === "lost")).toEqual(snoozed("lost"));
+  });
+
+  // The real SQL on a real database: this suite's SQLite is a stand-in.
+  test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
+    const db = createClient({ url: ":memory:" });
+    const schema = await page.evaluate("schema") as string;
+    const before = schema.replace(/^ {2}(snoozed_(until|for)|last_cost_review_(at|by)) TEXT,\n/gm, "");
+    expect(before.length).toBeLessThan(schema.length);
+    await db.executeMultiple(before);
+    await db.execute("INSERT INTO contracts (id, title, category, provider, end_date, created_at, updated_at) VALUES ('old', 'Old Plan', 'OTHER', 'Telco', '2099-06-20', 'x', 'x')");
+
+    const statements: string[] = [];
+    await page.exposeFunction("realSql", async (sql: string, values: string[]) => {
+      statements.push(sql);
+      return (await db.execute({ sql, args: values })).rows.map((row) => ({ ...row }));
+    });
+    const upgrade = async () => {
+      statements.length = 0;
+      await db.executeMultiple(schema);
+      await page.evaluate(`(async () => {
+        const original = { query, run };
+        query = run = (sql, values = []) => realSql(sql, values);
+        try { await ensureStandaloneSchema(); } finally { ({ query, run } = original); }
+      })()`);
+      return statements.filter((sql) => sql.startsWith("ALTER TABLE"));
+    };
+    expect(await upgrade()).toEqual([
+      ...["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
+      // #243
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_at TEXT",
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_by TEXT",
+    ]);
+    expect(await upgrade()).toEqual([]);
+    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for, last_cost_review_at FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null, last_cost_review_at: null });
+    db.close();
+  });
+
+  // #243 - Cost review (ADR 0005), as on the web. Here because it shares the helpers above.
+  test.describe("Cost review (#243)", () => {
+    const stream = { id: "stream", title: "Streaming", category: "OTHER", provider: "Flix", status: "ACTIVE", renewal_type: "AUTO_RENEW", notice_period_days: null, end_date: null, start_date: "2098-01-01", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "14,7,1", extraction_pending: 0, last_cost_review_at: "2098-11-10", last_cost_review_by: "Alex", created_at: updated_at, updated_at, version: 3 };
+    const stillNeeded = (page: ShellPage, title = "Streaming") => page.getByRole("button", { name: `Still needed: ${title}`, exact: true });
+    const preference = (page: ShellPage, key: string) =>
+      page.evaluate((key) => (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get(key) ?? null, key);
+
+    test("Still needed answers it from the phone's own day, and Undo puts it back", { tag: "@android" }, async ({ page }) => {
+      // 08:00 on 10 June in Brisbane is still 9 June in UTC. Never reviewed and
+      // years old, Cloud Storage counts from today, the day Cost reviews came on.
+      const cloud = { ...stream, id: "cloud", title: "Cloud Storage", start_date: "2090-01-01", last_cost_review_at: null };
+      const local_profile = [{ id: "local", display_name: "Sam", default_currency: "AUD", version: 1 }];
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, cloud], local_profile });
+      await expect(view(page)).toContainText("Cost review overdue by 31 days · $240.00 a year");
+      await expect(view(page)).not.toContainText("Cloud Storage");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-10");
+      expect(await tooSmallHitAreas(page)).toEqual([]);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, last_cost_review_at: "2099-06-10", last_cost_review_by: "Sam", updated_at: "2099-06-09T22:00:00.000Z", version: 4 });
+
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("Cost review is due again.");
+      await expect(stillNeeded(page)).toBeVisible();
+      // Exactly as it was, so a slip and its Undo are not two edits.
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("Undo is refused once the Contract has changed, and a failed write says so", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await page.evaluate(() => {
+        const row = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable.contracts[0];
+        row.version = Number(row.version) + 1;
+      });
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("That review can't be undone any more.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10", last_cost_review_by: null, version: 5 });
+
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.evaluate(() => {
+        (window as unknown as { run: unknown }).run = async () => {
+          throw new Error("disk full");
+        };
+      });
+      await stillNeeded(page).click();
+      await expect(status(page)).toHaveText("disk full");
+      await expect(stillNeeded(page)).toBeVisible();
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("the Contract offers both answers, and Mark as cancelled ends its Cost reviews", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+      await page.getByRole("button", { name: /Streaming/ }).first().click();
+      await expect(view(page)).toContainText("Last reviewed 10 Nov 2098 by Alex");
+      await expect(stillNeeded(page)).toBeVisible();
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "Mark as cancelled" }).click();
+      await expect(status(page)).toHaveText("Marked as cancelled.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ status: "CANCELLED", last_cost_review_at: "2098-11-10" });
+    });
+
+    test("the setting switches Cost reviews off and on, and a shorter interval starts from today", async ({ page }) => {
+      const fresh = { ...stream, id: "fresh", title: "Music", start_date: "2099-01-01", last_cost_review_at: null };
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, fresh] });
+      await goTo(page, "reminders");
+      const every = page.getByLabel("Review recurring costs every");
+      await expect(every).toHaveValue("6");
+      await every.selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await expect(view(page)).not.toContainText("Cost review overdue");
+
+      // On again, three days later: never-reviewed Music counts from that day.
+      await page.clock.setFixedTime(new Date("2099-06-13T08:00:00+10:00"));
+      await page.getByLabel("Review recurring costs every").selectOption("3");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews saved.");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-13");
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("3");
+      // Reviewed in November, Streaming is Overdue at three months; Music is asked in September.
+      await expect(view(page)).toContainText("Due 10 Feb 2099. This date has passed.");
+      await expect(view(page)).toContainText("Due 13 Sep 2099");
+    });
+
+    test("it reminds on the phone, and Still needed moves the reminders on", async ({ page }) => {
+      await open(page, "2099-06-06T08:00:00+10:00", { contracts: [{ ...stream, last_cost_review_at: "2098-12-20" }] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+      const bodies = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string }[] } }).__hearthStandaloneTest.scheduledNotifications.map((n) => n.body));
+      expect(bodies).toContain("Up for a cost review on 20 Jun 2099 (14 days to go). It renews automatically, so check that it's still needed.");
+
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-11-22", "2099-11-29", "2099-12-05"]);
+    });
+
+    test("an answer whose reminders can't be rescheduled says so, and is still saved", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).not.toBeNull();
+      await page.evaluate(() => {
+        (window as unknown as { syncLocalReminders: unknown }).syncLocalReminders = async () => {
+          throw new Error("no permission");
+        };
+      });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed, but reminders could not be rescheduled.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10" });
+    });
+
+    test("a stored setting that can't be read falls back to six months from today", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      const read = (months: string, since: string) =>
+        page.evaluate(async ([months, since]) => {
+          const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+          preferences.set("hearth.mobile.costReviewMonths", months);
+          preferences.set("hearth.mobile.costReviewSince", since);
+          return (window as unknown as { loadCostReviewSetting: () => Promise<{ intervalMonths: number; since: string } | null> }).loadCostReviewSetting();
+        }, [months, since]);
+      for (const months of ["abc", "0", "121", "1.5"]) expect(await read(months, "2099-01-01")).toMatchObject({ intervalMonths: 6, since: "2099-01-01" });
+      expect(await read("12", "2099-02-31")).toMatchObject({ intervalMonths: 12, since: "2099-06-10" });
+      expect(await read("off", "2099-01-01")).toBeNull();
+    });
+
+    test("a backup brings the last Cost review and the setting back", async ({ page }) => {
+      await open(page, "2099-06-10T09:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByLabel("Review recurring costs every").selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await openBackupSettings(page);
+      const { text } = await exportBackup(page);
+      await page.evaluate(() => {
+        const harness = (window as unknown as { __hearthStandaloneTest: SnoozeHarness & { preferences: Map<string, string> } }).__hearthStandaloneTest;
+        harness.rowsByTable.contracts = [];
+        harness.preferences.delete("hearth.mobile.costReviewMonths");
+      });
+      await restoreFile(page, text, { password: "correct horse battery" });
+      await expect.poll(() => stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2098-11-10" });
+      // Still off, not back on at the default.
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("off");
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await expect(stillNeeded(page)).toHaveCount(0);
+    });
+  });
+});
+
+test.describe("standalone native controls (#950)", () => {
+  const nativeCalls = (page: ShellPage) =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { nativeCalls: { plugin: string; options: unknown }[] } }).__hearthStandaloneTest.nativeCalls);
+  const deleteBroadbandPlan = async (page: ShellPage) => {
+    await openBroadbandPlan(page);
+    await page.locator('button[data-delete-record="contracts"][data-id="contract-1"]').click();
+  };
+  const question = { title: 'Delete "Broadband Plan"?', message: "Its documents are kept for 30 days, then their files are deleted." };
+
+  test("an iPhone confirms a delete on an action sheet with the destructive choice marked", async ({ page }) => {
+    let browserDialogs = 0;
+    page.on("dialog", (dialog) => {
+      browserDialogs += 1;
+      void dialog.dismiss();
+    });
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([
+      {
+        plugin: "ActionSheet",
+        options: {
+          ...question,
+          options: [
+            { title: "Delete", style: "DESTRUCTIVE" },
+            { title: "Cancel", style: "CANCEL" },
+          ],
+        },
+      },
+    ]);
+    // Cancel keeps the record, and nothing is felt.
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    await expect(page.locator("#standalone-status")).toBeHidden();
+
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "accept" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).at(-1)).toEqual({ plugin: "Haptics", options: { type: "SUCCESS" } });
+    expect(browserDialogs).toBe(0);
+  });
+
+  test("an Android phone confirms a delete in a dialog, and a refusal deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel", "hearth-test-platform": "android" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([{ plugin: "Dialog", options: { ...question, okButtonTitle: "Delete", cancelButtonTitle: "Cancel" } }]);
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    expect((await shellTestState(page)).runs.filter((run) => run.statement.includes("deleted_at = ?"))).toEqual([]);
+  });
+
+  test("a save is felt, and a phone that can't play it still saves", async ({ page }) => {
+    const saveProfile = async () => {
+      await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
+      await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    };
+    await saveProfile();
+    expect(await nativeCalls(page)).toEqual([{ plugin: "Haptics", options: { type: "SUCCESS" } }]);
+
+    await reloadWithTestFlags(page, { "hearth-test-haptics": "error" });
+    await saveProfile();
+    expect(await nativeCalls(page)).toHaveLength(1);
+  });
+
+  test("no button is labelled with a typed glyph, and Back is drawn as the platform draws it", async ({ page }) => {
+    const glyphLabels = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("button")]
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => (button.textContent ?? "").trim())
+          .filter((label) => !/[\p{L}\p{N}]/u.test(label)),
+      );
+    const back = page.locator("#back-button");
+    expect(await glyphLabels()).toEqual([]);
+    await openBroadbandPlan(page);
+    expect(await glyphLabels()).toEqual([]);
+    await expect(back).toHaveText("Back");
+    await expect(back.locator(".back-chevron")).toBeVisible();
+    await expect(back.locator(".back-arrow")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+
+    await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+    await openBroadbandPlan(page);
+    await expect(back).toHaveAccessibleName("Back");
+    await expect(back.locator(".back-arrow")).toBeVisible();
+    await expect(back.locator(".back-chevron")).toBeHidden();
+    await expect(back.locator("span")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+    await back.click();
+    await expect(page.locator("#view-title")).toHaveText("Contracts");
+  });
+
+  test("a file is chosen with a styled button that names the chosen file", { tag: "@android" }, async ({ page }) => {
+    await openBackupSettings(page);
+    const field = page.locator("form[data-import-standalone-backup-form] .file-field");
+    const input = field.locator('input[type="file"]');
+    await expect(field.locator(".file-picker-button")).toHaveText("Choose file");
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    // The browser's own control is still the field, but isn't what is seen.
+    await expect(input).toHaveCSS("opacity", "0");
+    await expect(input).toHaveAccessibleName("Backup file");
+    // A long name is cut short, not pushed off the side of the screen.
+    const name = `family-backup-${"long-".repeat(12)}name.hearthbackup`;
+    await input.setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+    await expect(field.locator("[data-file-name]")).toHaveText(name);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await input.setInputFiles([]);
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+  });
+
+  test("a second tap while the sheet is open asks nothing more, and deletes once", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "hold" });
+    await openBroadbandPlan(page);
+    const button = page.locator('button[data-delete-record="contracts"][data-id="contract-1"]');
+    await button.click();
+    await button.click();
+    await expect.poll(async () => (await nativeCalls(page)).length).toBe(1);
+    await page.evaluate(() => (window as unknown as { __hearthAnswerConfirm: (index: number) => void }).__hearthAnswerConfirm(0));
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).map((call) => call.plugin)).toEqual(["ActionSheet", "Haptics"]);
+  });
+
+  test("a sheet that can't open says so, and deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "error" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("The sheet could not open");
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+  });
+
+  test("a phone that can't open its data still offers Switch mode", async ({ page }) => {
+    const url = new URL(page.url());
+    url.searchParams.set("hearth-test-query-error", "SELECT");
+    await page.goto(url.toString());
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Bridge timed out");
+    await page.locator("#mobile-view").getByRole("button", { name: "Switch mode" }).click();
+    await expect(page.locator("#mode-screen")).toBeVisible();
+  });
+
+  test("a scan takes the chosen file's place in the picker", async ({ page }) => {
+    await withHearthScan(page);
+    await page.getByRole("button", { name: "Contract", exact: true }).click();
+    const form = page.locator("form[data-save-type='contracts']");
+    await form.locator('input[type="file"]').setInputFiles({ name: "lease.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+    await expect(form.locator("[data-file-name]")).toHaveText("lease.pdf");
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+    await expect(form.locator("[data-file-name]")).toHaveText(/^Scan \d{4}-\d{2}-\d{2}\.pdf$/);
+  });
+
+  test("a control shows that it is being pressed", async ({ page }) => {
+    const pressed = async (selector: string, property: string) => {
+      const target = page.locator(selector).first();
+      const before = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      const during = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      // Let go somewhere else, so nothing is tapped.
+      await page.mouse.move(1, 1);
+      await page.mouse.up();
+      return { before, during };
+    };
+    expect(await pressed('.nav-item[data-nav="more"]', "opacity")).toEqual({ before: "1", during: "0.6" });
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    const row = await pressed('.record-card[data-id="contract-1"]', "background-color");
+    expect(row.during).not.toBe(row.before);
+    // A card that isn't a control stays as it is.
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    const card = await pressed("article.record-card", "background-color");
+    expect(card.during).toBe(card.before);
+  });
+});
+
+// #621: the shell's text follows the phone's text-size setting. iOS gives the
+// page's root its body size (`font: -apple-system-body`), which no browser
+// here understands, so these tests set the root's size as iOS would: 1.35x is
+// its largest standard size (23px against 17px) and 2x is WCAG 1.4.4's 200%.
+// Android enlarges the text itself, which no test can switch on: the runs
+// tagged @android check Android's styling under the same root sizes.
+test.describe("text follows the phone's text-size setting (#621)", () => {
+  const setTextScale = async (page: ShellPage, scale: number) => {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      // Two frames, for the room under the page to follow the taller tab bar.
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, 16 * scale);
+  };
+  const fontSize = (page: ShellPage, selector: string) =>
+    page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+
+  // What is cut off, pushed off the side of the screen or covered by the tab bar.
+  const layoutProblems = (page: ShellPage) =>
+    page.evaluate(() => {
+      const problems: string[] = [];
+      const name = (el: Element) => `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 30)}"`;
+      const width = document.documentElement.clientWidth;
+      if (document.documentElement.scrollWidth > width) problems.push("the page scrolls sideways");
+      const screen = document.querySelector("#standalone-screen")!;
+      for (const el of screen.querySelectorAll<HTMLElement>("*")) {
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(el).visibility === "hidden") continue;
+        // A row of chips or actions scrolls sideways by design.
+        const scroller = el.closest<HTMLElement>(".chips, .actions:not(.actions-wrap)");
+        if (!(scroller && scroller !== el) && (box.left < -0.5 || box.right > width + 0.5)) problems.push(`off screen: ${name(el)}`);
+        // A file's name is cut short with an ellipsis on purpose, and a field scrolls its own value.
+        if (el.matches(".file-picker-name, .sr-only, input, select, textarea") || el === scroller) continue;
+        const style = getComputedStyle(el);
+        if (style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1) problems.push(`cut off: ${name(el)}`);
+        if (style.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1) problems.push(`cut off: ${name(el)}`);
+      }
+      // The header's Back and title sit side by side.
+      const [back, title] = [document.querySelector("#back-button")!.getBoundingClientRect(), document.querySelector("#view-title")!.getBoundingClientRect()];
+      if (back.width && title.left < back.right - 0.5) problems.push("the title runs under Back");
+      // The end of the page clears the tab bar.
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const rows = document.querySelectorAll("#mobile-view > *");
+      const barTop = document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+      if (rows[rows.length - 1].getBoundingClientRect().bottom > barTop) problems.push("the tab bar covers the end of the page");
+      window.scrollTo(0, 0);
+      return problems;
+    });
+
+  for (const [width, scale] of [[393, 1.35], [393, 2], [360, 2]] as const) {
+    test(`text is ${scale}x bigger at ${width}px, and nothing is cut off or covered`, { tag: "@android" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      const nav = page.locator(".bottom-nav");
+      await setTextScale(page, scale);
+      const check = async (screen: string) => {
+        expect(await layoutProblems(page), screen).toEqual([]);
+        expect(await tooSmallHitAreas(page), screen).toEqual([]);
+      };
+
+      await expect(page.locator("#view-title")).toHaveText("Dashboard");
+      expect(await fontSize(page, "#view-title")).toBeCloseTo(20 * scale, 1);
+      expect(await fontSize(page, ".card-meta")).toBeCloseTo(12 * scale, 1);
+      // A tab's label grows to 14px and no further, so the five names fit.
+      expect(await fontSize(page, ".nav-item")).toBe(14);
+      await check("Dashboard");
+
+      await nav.getByRole("button", { name: "Contracts" }).click();
+      expect(await fontSize(page, ".chip")).toBeCloseTo(13 * scale, 1);
+      await check("Contracts");
+      await page.getByRole("button", { name: /Broadband Plan/ }).click();
+      await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+      expect(await fontSize(page, ".detail-label")).toBeCloseTo(12 * scale, 1);
+      await check("Contract");
+      await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.locator("#mobile-view form")).toBeVisible();
+      expect(await fontSize(page, "#mobile-view input")).toBeCloseTo(16 * scale, 1);
+      expect(await fontSize(page, "#mobile-view label")).toBeCloseTo(13 * scale, 1);
+      await check("Edit contract");
+
+      await nav.getByRole("button", { name: "More" }).click();
+      await expect(page.locator("#view-title")).toHaveText("More");
+      await check("More");
+      await page.locator('#mobile-view button[data-nav="calendar"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Upcoming");
+      await check("Upcoming");
+      await page.locator("#back-button").click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Settings");
+      await check("Settings");
+    });
+  }
+
+  test("text stops growing at twice its normal size", async ({ page }) => {
+    await setTextScale(page, 3.12);
+    expect(await fontSize(page, "#view-title")).toBe(40);
+    expect(await fontSize(page, ".card-meta")).toBe(24);
+  });
+
+  test("the first screens grow with the text too", async ({ page }) => {
+    await page.goto(shellUrl);
+    await setTextScale(page, 2);
+    expect(await fontSize(page, "#mode-screen h1")).toBeCloseTo(44, 1);
+    expect(await fontSize(page, "#mode-screen .hint")).toBeCloseTo(28, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await page.getByRole("button", { name: "Connect to my server" }).click();
+    expect(await fontSize(page, "#server-url")).toBeCloseTo(32, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+
+  // Every visible element's text size and box, on the screens a person sees first.
+  const everySize = async (page: ShellPage) => {
+    const sizes: Record<string, string[]> = {};
+    const read = async (screen: string) => {
+      sizes[screen] = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("body *")]
+          .filter((el) => el.getBoundingClientRect().height > 0)
+          .map((el) => {
+            const box = el.getBoundingClientRect();
+            return `${el.tagName} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+          }),
+      );
+    };
+    const nav = page.locator(".bottom-nav");
+    await nav.getByRole("button", { name: "Dashboard" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await read("Dashboard");
+    await nav.getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+    await read("Contract");
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.locator("#view-title")).toHaveText("More");
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await expect(page.locator("#view-title")).toHaveText("Settings");
+    await read("Settings");
+    return sizes;
+  };
+
+  test("with iOS's default text size, every size is the one in the stylesheet", async ({ page }) => {
+    const plain = await everySize(page);
+    expect(plain.Dashboard.length).toBeGreaterThan(30);
+    expect(await fontSize(page, "#view-title")).toBe(20);
+    expect(await fontSize(page, ".nav-item")).toBe(12);
+    expect(await fontSize(page, ".hero-card p, p.muted")).toBe(16);
+    // The root as iOS sets it at its default: 17px, and a unit of a 17th.
+    await page.addStyleTag({ content: "html { font-size: 17px; --text-unit: min(calc(1rem / 17), 2px); }" });
+    expect(await everySize(page)).toEqual(plain);
+  });
+
+  for (const width of [320, 360]) {
+    test(`Quick add stays three equal buttons to a row at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const boxes = await page.locator(".grid-3 > button").evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect()).map((box) => ({ top: box.top, width: box.width })));
+      expect(boxes.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(boxes.map((box) => box.width.toFixed(1))).size).toBe(1);
+      const rows = [...new Set(boxes.map((box) => box.top))];
+      expect(rows.length).toBe(Math.ceil(boxes.length / 3));
+      expect(boxes.filter((box) => box.top === rows[0])).toHaveLength(3);
+    });
+  }
+
+  test("a field's text stays at 16px with small text, so iOS doesn't zoom in on it", async ({ page }) => {
+    await setTextScale(page, 14 / 17);
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+    expect(await fontSize(page, "#mobile-view input")).toBe(16);
+    expect(await fontSize(page, "#mobile-view label")).toBeLessThan(13);
+  });
 });

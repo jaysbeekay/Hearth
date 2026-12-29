@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Clock, Trash2 } from "lucide-react";
 import { deleteOperation, type QueuedOperation } from "@/lib/offlineQueue";
 import { Pill } from "@/components/ui/Pill";
-import { cardClass } from "@/lib/ui";
+import { cardClass, tapAreaClass } from "@/lib/ui";
 
 export function PendingRecordCard({
   op,
@@ -37,13 +37,13 @@ export function PendingRecordCard({
       {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
 
       <div className="mt-3 flex items-center gap-4 text-sm">
-        <Link href={editHref} className="font-medium text-accent hover:underline">
+        <Link href={editHref} className={`font-medium text-accent hover:underline ${tapAreaClass}`}>
           Edit
         </Link>
         <button
           type="button"
           onClick={handleDelete}
-          className="flex items-center gap-1 text-danger hover:underline"
+          className={`flex items-center gap-1 text-danger hover:underline ${tapAreaClass}`}
         >
           <Trash2 size={16} />
           Discard

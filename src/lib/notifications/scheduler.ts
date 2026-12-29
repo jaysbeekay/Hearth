@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { purgeStaleShareLinks } from "@/lib/documents/shareLinks";
-import { getReminderConfig, getHouseholdToday } from "@/lib/appSettings";
+import { getDueContext } from "@/lib/appSettings";
 import { sendReminderEmail } from "@/lib/notifications/email";
 import { sendNtfyReminder } from "@/lib/notifications/ntfy";
 import { sendExpiryWebhooks } from "@/lib/notifications/webhook";
@@ -44,7 +44,6 @@ export async function runExpirationCheck(now: Date = new Date()) {
     console.error("[passkey] challenge purge failed:", error);
   });
 
-  const { defaultDays } = await getReminderConfig();
   // Email counts only when someone gets reminder emails; the health cards
   // read the same list (activeChannels).
   const active = await activeChannels();
@@ -84,7 +83,7 @@ export async function runExpirationCheck(now: Date = new Date()) {
   }
 
   // Day counts are in the household's day (ADR 0002), not the server's.
-  const ctx = { today: await getHouseholdToday(now), defaultReminderDays: defaultDays };
+  const ctx = await getDueContext(now);
   let sentCount = 0;
 
   // One loop for every record kind (#387): the Reminder schedule decides

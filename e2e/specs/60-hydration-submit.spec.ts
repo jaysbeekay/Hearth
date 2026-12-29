@@ -1,6 +1,7 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { createClient, type Client } from "@libsql/client";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
+import type { Client } from "@libsql/client";
+import { openTestDb } from "../db";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL } from "../env";
 
 // #609: a click that lands before React hydrates submits a server-action
 // form natively. The app sends Referrer-Policy: no-referrer, so that POST
@@ -14,8 +15,7 @@ import { ADMIN_AUTH_FILE, ADMIN_EMAIL, DATABASE_URL } from "../env";
 let db: Client;
 
 test.beforeAll(async () => {
-  db = createClient({ url: DATABASE_URL });
-  await db.execute("PRAGMA busy_timeout = 5000");
+  db = openTestDb();
 });
 
 test.afterAll(() => {

@@ -3,6 +3,7 @@ import path from "path";
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE, UPLOADS_DIR } from "../env";
 import { openFormSections } from "../formSections";
+import { withModuleOff } from "../modules";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -106,7 +107,7 @@ test.describe.serial("Vehicles module", () => {
     const row = page.locator("div.rounded-lg.border.border-border.bg-surface", {
       hasText: "Updated Service Record",
     });
-    await row.getByRole("button", { name: /^More actions for / }).click();
+    await row.getByRole("button", { name: "More actions for Updated Service Record", exact: true }).click();
     await row.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
 
@@ -155,7 +156,7 @@ test.describe.serial("Vehicles module", () => {
       timeout: 30_000,
     });
 
-    await row.getByRole("button", { name: /^More actions for / }).click();
+    await row.getByRole("button", { name: "More actions for Test Purchase Record", exact: true }).click();
     await row.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.locator("body")).not.toContainText("Test Purchase Record");
@@ -182,9 +183,9 @@ test.describe.serial("Vehicles module", () => {
     // #360 — one Reminder card lists each of the Vehicle's dates.
     // The nearest box around the heading that holds the date lines.
     const reminderCard = page
-      .getByRole("heading", { name: "Reminder health" })
+      .getByRole("heading", { name: "Reminders", exact: true })
       .locator("xpath=ancestor::*[.//li][1]");
-    await expect(page.getByRole("heading", { name: "Reminder health" })).toHaveCount(1);
+    await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toHaveCount(1);
     await expect(reminderCard.locator("li", { hasText: /^Service: / })).toBeVisible();
     await expect(reminderCard.locator("li", { hasText: /^Registration: / })).toBeVisible();
 
@@ -210,7 +211,7 @@ test.describe.serial("Vehicles module", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
 
-      await expect(page.getByText("Insurance expiry")).toBeVisible();
+      await expect(page.getByText("Insurance expires")).toBeVisible();
       await expect(page.getByText(BOTH_HINT)).toBeVisible();
       await expect(insuranceReminderLine(page)).toBeVisible();
     });
@@ -259,10 +260,50 @@ test.describe.serial("Vehicles module", () => {
       await expect(page.getByRole("link", { name: `From ${policyTitle}` })).toBeVisible();
     });
 
+    // #1030 — the Contracts list names the Vehicle a Contract Covers, but not while Vehicles is off.
+    test("the Contracts list says which Vehicle it Covers only while Vehicles is on", async ({ page }) => {
+      // By id, not title: a CI retry re-creates the policy under the same title.
+      const row = () =>
+        page.locator("#main").locator("li, tr", { has: page.locator(`a[href="/contracts/${policyId}"]`) }).first();
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
+
+      await withModuleOff(page, "Vehicles", async () => {
+        await page.goto("/contracts");
+        await expect(row()).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+
+        // The edit form keeps the link selectable (#413) without naming the Vehicle.
+        await page.goto(`/contracts/${policyId}/edit`);
+        await expect(page.getByRole("heading", { name: "Edit contract" })).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+      });
+
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
+    });
+
     test("saving the Vehicle keeps its manual date for when the Contract is cancelled", async ({ page }) => {
       await page.goto(`/vehicles/${vehicleId}/edit`);
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
+
+      // #1028 — a save that stops the Contract Covering the date says so,
+      // and the note needs the proof that save put on the address.
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "OTHER");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}\\?.*resumed=`));
+      await expect(page.getByText("will apply again")).toBeVisible();
+      const signed = new URL(page.url());
+      const [resumedVehicle, resumedField] = (signed.searchParams.get("resumed") ?? "").split(":");
+      await page.goto(`/contracts/${policyId}?resumed=${resumedVehicle}:${resumedField}`);
+      await expect(page.getByRole("heading", { name: policyTitle })).toBeVisible();
+      await expect(page.getByText("will apply again")).toHaveCount(0);
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "CAR_INSURANCE");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}(\\?.*)?$`));
 
       await page.goto(`/contracts/${policyId}/edit`);
       await page.selectOption("#status", "CANCELLED");
@@ -289,7 +330,7 @@ test.describe.serial("Vehicles module", () => {
       await page.waitForURL(/\/contracts\/(?!new)[^/?]+(\?.*)?$/);
 
       await page.goto(`/vehicles/${vehicleId}`);
-      await expect(page.getByText("Rego expiry")).toBeVisible();
+      await expect(page.getByText("Registration expires")).toBeVisible();
       await expect(page.getByRole("link", { name: "From Covers E2E Rego" })).toBeVisible();
     });
   });

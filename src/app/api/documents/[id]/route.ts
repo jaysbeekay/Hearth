@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { documentStoreFor } from "@/lib/storage";
-import { findServableDocument } from "@/lib/documents/shareLinks";
+import { findServableDocument, readServableDocument } from "@/lib/documents/shareLinks";
 import { contentDisposition, INLINE_PARAM } from "@/lib/documents/inlineView";
 
 // #396 — the one file route for a Document of every kind. The id alone
@@ -38,8 +37,8 @@ export async function GET(request: NextRequest, context: Params) {
   const found = await resolve(request, context);
   if (!found.ok) return found.response;
   const { doc, headers } = found;
-  const buffer = await documentStoreFor(doc.kind).read(doc.ownerId, doc.storedName);
-  return new NextResponse(buffer, { headers });
+  const buffer = await readServableDocument(doc);
+  return new NextResponse(new Uint8Array(buffer), { headers });
 }
 
 // The preview asks with HEAD before it frames the file (DocumentPreviewModal).

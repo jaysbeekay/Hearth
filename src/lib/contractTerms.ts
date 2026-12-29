@@ -4,7 +4,9 @@
 // the "vs prior term" cost change, shared by the server pages and tests.
 // The standalone shell (ios-shell/www/app.js) keeps a hand-ported copy.
 
-import { addDays, calendarDayOf, daysBetween, type CalendarDay, type DateInput } from "@/lib/duePolicy";
+import { addDays, addMonths, calendarDayOf, daysBetween, type CalendarDay, type DateInput } from "@/lib/duePolicy";
+
+export { addMonths };
 import { BILLING_LABELS, formatCurrency } from "@/lib/utils";
 
 /** A Term's length when the current one has no start date to measure from. */
@@ -15,18 +17,9 @@ function parts(day: CalendarDay): [number, number, number] {
   return [y, m, d];
 }
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** `day` moved by whole months, clamped to the end of a shorter month (31 Jan + 1 month = 28/29 Feb). */
-export function addMonths(day: CalendarDay, months: number): CalendarDay {
-  const [y, m, d] = parts(day);
-  const index = y * 12 + (m - 1) + months;
-  const year = Math.floor(index / 12);
-  const month = (index % 12) + 1;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
+/** Whether `value` is a YYYY-MM-DD day that exists (not 30 February). */
+export function isRealDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
 }
 
 /** Whole months from `from` to `to` when `to` falls on the same day of the month, else null. */
@@ -143,11 +136,25 @@ export function billingFrequencyText(billingFrequency: string | null | undefined
   return BILLING.get(billingFrequency)?.toLowerCase() ?? null;
 }
 
-/** A Term's cost as "$1,200.00 / annually", or "—" with no cost. */
+// #944 — how often a cost is paid, to follow the amount: "$45.00 a month".
+const COST_PERIOD = new Map([
+  ["WEEKLY", "a week"],
+  ["MONTHLY", "a month"],
+  ["QUARTERLY", "a quarter"],
+  ["ANNUALLY", "a year"],
+  ["ONE_OFF", "one-off"],
+]);
+
+/** A cost with how often it's paid, as "$1,200.00 a year"; the amount alone with no billing frequency. */
+export function formatCostPerPeriod(amount: string, billingFrequency: string | null | undefined): string {
+  const period = billingFrequency ? COST_PERIOD.get(billingFrequency) : undefined;
+  return period ? `${amount} ${period}` : amount;
+}
+
+/** A Term's cost as "$1,200.00 a year", or "—" with no cost. */
 export function formatTermCost(term: TermCost, region?: string): string {
   if (term.cost == null) return "—";
-  const frequency = billingFrequencyText(term.billingFrequency);
-  return `${formatCurrency(term.cost, term.currency, undefined, region)}${frequency ? ` / ${frequency}` : ""}`;
+  return formatCostPerPeriod(formatCurrency(term.cost, term.currency, undefined, region), term.billingFrequency);
 }
 
 /** "+12% vs prior term", "−5% vs prior term" or "Same as prior term", to the nearest whole percent. */

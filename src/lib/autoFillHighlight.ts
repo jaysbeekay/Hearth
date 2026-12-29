@@ -15,6 +15,9 @@ const AUTOFILL_BADGE_TONE = new Map<"heuristic" | "ai", "accent" | "neutral">([
   ["ai", "neutral"],
 ]);
 
+/** Sent to a field after its value was set for the user, which fires no input event. */
+export const AUTO_FILLED_EVENT = "hearth:autofilled";
+
 let autofillDescId = 0;
 
 // Visually marks a field as populated by document extraction. The highlight
@@ -33,6 +36,7 @@ export function markAutoFilled(
   source: "heuristic" | "ai" = "heuristic",
 ) {
   if (!el) return;
+  el.dispatchEvent(new Event(AUTO_FILLED_EVENT));
   // #361 — a field filled inside a collapsed form section must not stay
   // hidden from review: open the section it sits in.
   const section = el.closest("details");
@@ -44,7 +48,7 @@ export function markAutoFilled(
   const desc = document.createElement("span");
   desc.id = descId;
   desc.className = "sr-only";
-  desc.textContent = "Auto-filled from document — review before saving";
+  desc.textContent = "Auto-filled from the document. Review it before saving.";
   el.insertAdjacentElement("afterend", desc);
   el.setAttribute("aria-describedby", addDescribedBy(el.getAttribute("aria-describedby"), descId));
 
@@ -81,8 +85,29 @@ export function applyIfEmpty(
   return true;
 }
 
+/**
+ * Fills the form's Currency with the scanned amount's (#920). Call it before
+ * filling the amounts: it does nothing when one was already typed, or when the
+ * currency isn't still the one the form started on.
+ */
+export function applyScannedCurrency(
+  amounts: readonly (HTMLInputElement | null)[],
+  currency: string | undefined,
+  startedOn = "AUD",
+  source: "heuristic" | "ai" = "heuristic",
+) {
+  const select = amounts[0]?.form?.elements.namedItem("currency");
+  if (!currency || !(select instanceof HTMLSelectElement)) return;
+  if (select.dataset.chosen || select.value !== startedOn || amounts.some((amount) => amount?.value)) return;
+  select.value = currency;
+  // The amount fields take their decimals from the select's change events.
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  delete select.dataset.chosen;
+  markAutoFilled(select, source);
+}
+
 // Client-side mirror of the server's extraction confidence heuristic
-// (src/lib/documents/fieldExtraction.ts's LOW_CONFIDENCE_THRESHOLD) — the
+// (src/lib/documents/aiFallback.ts's LOW_CONFIDENCE_THRESHOLD) — the
 // server module is Node/Prisma-only and can't be imported into a client
 // component, so this stays a local UI-only judgment call.
 const LOW_CONFIDENCE_FIELD_COUNT = 2;
@@ -95,7 +120,7 @@ export function isAiExtractionSource(source: ExtractionSource) {
 
 export const TEXT_EXTRACTION_UNAVAILABLE_MESSAGE =
   "Text extraction isn't available on this server (pdftotext or tesseract isn't installed), " +
-  "so nothing was auto-filled. The file still attaches — fill the fields in manually, or ask an " +
+  "so nothing was auto-filled. The file still attaches. Fill the fields in yourself, or ask an " +
   "admin to add an AI key in Household settings → AI & privacy.";
 
 export function extractionMessage(
@@ -107,14 +132,14 @@ export function extractionMessage(
   if (filledCount === 0) {
     // #480 — a missing binary used to read the same as a blank document.
     if (textUnavailable) return TEXT_EXTRACTION_UNAVAILABLE_MESSAGE;
-    return "Couldn't confidently detect anything in this document — fill the fields in manually.";
+    return "Couldn't confidently detect anything in this document. Fill the fields in yourself.";
   }
   if (filledCount < LOW_CONFIDENCE_FIELD_COUNT) {
     return isAi
-      ? "AI found a couple of details, but couldn't confidently fill in the rest — review everything below before saving."
-      : "Only found a few details, and couldn't confidently detect the rest — review everything below before saving.";
+      ? "AI found a couple of details, but couldn't confidently fill in the rest. Review everything below before saving."
+      : "Only found a few details, and couldn't confidently detect the rest. Review everything below before saving.";
   }
   return isAi
-    ? "Fields populated using AI — review before saving, especially any that still look off."
-    : "Fields populated from the document — review before saving.";
+    ? "Filled in with AI. Review the fields before saving, especially any that look off."
+    : "Filled in from the document. Review the fields before saving.";
 }

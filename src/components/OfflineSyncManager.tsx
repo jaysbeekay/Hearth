@@ -15,7 +15,7 @@ import { showToast } from "@/components/Toast";
 import { Dialog } from "@/components/Dialog";
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { humanFileSize } from "@/lib/utils";
-import { buttonClass } from "@/lib/ui";
+import { buttonClass, tapAreaClass } from "@/lib/ui";
 
 type SyncState = "idle" | "syncing" | "done" | "error";
 
@@ -65,12 +65,12 @@ export function OfflineSyncManager() {
       } else {
         setSyncState("error");
         setMessage(
-          `${successCount} synced, ${failCount} failed — check your connection and try again.`,
+          `${successCount} synced, ${failCount} failed. Check your connection and try again.`,
         );
       }
     } catch {
       setSyncState("error");
-      setMessage("Sync failed — will retry when reconnected.");
+      setMessage("Sync failed. It will retry when you reconnect.");
     } finally {
       syncingRef.current = false;
       await refreshCount();
@@ -114,13 +114,13 @@ export function OfflineSyncManager() {
           const { bytes } = await getPendingFilesTotalSize();
           if (bytes > PENDING_FILES_WARN_BYTES) {
             showToast(
-              `${humanFileSize(bytes)} of files queued offline — sync soon to free up space on this device.`,
+              `${humanFileSize(bytes)} of files queued offline. Sync soon to free up space on this device.`,
               "info",
             );
           }
         })
         .catch(() => {});
-      showToast("Saved offline — will sync when reconnected.", "info");
+      showToast("Saved offline. It will sync when you reconnect.", "info");
     };
     window.addEventListener("offline-queued", onQueued);
     return () => window.removeEventListener("offline-queued", onQueued);
@@ -141,7 +141,7 @@ export function OfflineSyncManager() {
         <button
           type="button"
           onClick={() => { setConfirmDiscard(true); }}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline ${tapAreaClass}`}
         >
           Discard
         </button>
@@ -212,7 +212,7 @@ export function OfflineSyncManager() {
       {syncState === "idle" && pendingCount > 0 && navigator?.onLine && (
         <button
           onClick={() => runSync()}
-          className="shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline"
+          className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium underline hover:no-underline ${tapAreaClass}`}
         >
           Sync now
         </button>

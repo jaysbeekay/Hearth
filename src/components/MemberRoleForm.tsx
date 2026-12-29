@@ -15,7 +15,7 @@ export function MemberRoleForm({ userId, role, name }: { userId: string; role: s
   const [selectedRole, setSelectedRole] = useState(role);
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="flex flex-col gap-1 @lg:items-end">
       <form action={formAction} className="flex items-center gap-2">
         <SelectWrapper>
           <select
@@ -33,7 +33,7 @@ export function MemberRoleForm({ userId, role, name }: { userId: string; role: s
         <SubmitButton variant="secondary">Save</SubmitButton>
       </form>
       {/* #291 — explains the role at the point of changing it, not just its name. */}
-      <p className="max-w-48 text-right text-xs text-muted">{ROLE_DESCRIPTIONS[selectedRole]}</p>
+      <p className="text-xs text-muted @lg:max-w-48 @lg:text-right">{ROLE_DESCRIPTIONS[selectedRole]}</p>
       <FormMessage attempt={state} error={state?.error} success={state?.success} />
     </div>
   );

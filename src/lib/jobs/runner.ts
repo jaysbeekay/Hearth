@@ -1,13 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { refreshAllPortfolioPrices } from "@/lib/prices";
 import { extractSearchableText } from "@/lib/documents/textExtraction";
-import { readDocument, readProductDocument, readInboxDocument } from "@/lib/storage";
+import { readDocument, readItemDocument, readProductDocument } from "@/lib/storage";
+import { giveUpInboxExtractedTextCommand, recordInboxExtractedTextCommand } from "@/lib/commands/inboxDocuments";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { runBackup } from "@/lib/backup/scheduler";
 import { runEmailIngestion } from "@/lib/emailIngestion/scheduler";
 import { giveUpSearchTextJob, isSearchTextKind, processSearchTextJob, runDocumentTextBackfill } from "@/lib/documents/documentText";
 import { JOB_PRIORITY } from "@/lib/jobs/priority";
 import { cronOwed } from "@/lib/jobs/cronDue";
+import { scrubDeletedEmails } from "@/lib/securityLogRetention";
 import type { ExtractionJobPayload } from "@/lib/documents/queueExtraction";
 
 // #250 — REMINDER_CHECK/BACKUP_RUN/EMAIL_INGEST join PRICE_REFRESH/
@@ -23,7 +25,9 @@ export type JobType =
   | "EMAIL_INGEST"
   // #398 — extracts text from Documents filed before text search covered
   // every kind, a batch at a time; queues itself again while any are left.
-  | "DOCUMENT_TEXT_BACKFILL";
+  | "DOCUMENT_TEXT_BACKFILL"
+  // #836 — replaces deleted members' email addresses in the Security log after 90 days.
+  | "SECURITY_LOG_SCRUB";
 export const LEASE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 3;
 // #432 — a job that never settles (an S3 upload with no request timeout, a
@@ -71,6 +75,7 @@ const SINGLETON_TYPES = new Set<JobType>([
   "EMAIL_INGEST",
   "PRICE_REFRESH",
   "DOCUMENT_TEXT_BACKFILL",
+  "SECURITY_LOG_SCRUB",
 ]);
 
 // Used by the scheduled-job ticker (instrumentation.ts) and /api/cron — a
@@ -205,6 +210,7 @@ async function executeJob(job: { type: string; payload: string }): Promise<NextR
   else if (job.type === "REMINDER_CHECK") await runExpirationCheck();
   else if (job.type === "BACKUP_RUN") await runBackup();
   else if (job.type === "EMAIL_INGEST") await runEmailIngestion();
+  else if (job.type === "SECURITY_LOG_SCRUB") await scrubDeletedEmails();
   else if (job.type === "DOCUMENT_TEXT_BACKFILL") {
     const { more } = await runDocumentTextBackfill();
     if (more) {
@@ -263,7 +269,18 @@ export async function runOneJob(options: RunOptions = {}) {
 async function settleFailedOcr(payload: string, error: unknown) {
   try {
     const parsed: unknown = JSON.parse(payload);
-    if (isSearchTextKind((parsed as { kind?: unknown } | null)?.kind)) await giveUpSearchTextJob(parsed, error);
+    const { kind, id } = (parsed ?? {}) as { kind?: unknown; id?: unknown };
+    if (isSearchTextKind(kind)) await giveUpSearchTextJob(parsed, error);
+    else if ((kind === "contract" || kind === "product") && typeof id === "string") {
+      // #763: Contract and Product Documents settle through the Document command.
+      const { giveUpExtractedTextCommand } = await import("@/lib/commands/documents");
+      await giveUpExtractedTextCommand(kind === "contract" ? "CONTRACT" : "PRODUCT", id);
+    } else if (kind === "item" && typeof id === "string") {
+      const { giveUpItemExtractedTextCommand } = await import("@/lib/commands/itemDocuments");
+      await giveUpItemExtractedTextCommand(id);
+    } else if (kind === "inbox" && typeof id === "string") {
+      await giveUpInboxExtractedTextCommand(id);
+    }
   } catch (settleError) {
     console.error("[jobs] couldn't settle a failed text extraction", settleError);
   }
@@ -282,10 +299,15 @@ async function processOcr(payload: ExtractionJobPayload) {
     );
     return;
   }
-  // Inbox Documents have no command yet: import, email ingestion and the
-  // inbox fallback all write them directly too.
-  const text = await extractSearchableText(await readInboxDocument(payload.storedName), payload.mimeType);
-  await prisma.inboxDocument.update({ where: { id: payload.id }, data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" } });
+  if (payload.kind === "item") {
+    // #380: an Item's Document, imported here for the same reason.
+    const { recordItemExtractedTextCommand } = await import("@/lib/commands/itemDocuments");
+    await recordItemExtractedTextCommand(payload.id, async (doc) =>
+      extractSearchableText(await readItemDocument(doc.itemId, doc.storedName), doc.mimeType),
+    );
+    return;
+  }
+  await recordInboxExtractedTextCommand(payload.id);
 }
 
 export async function runPendingJobs(limit = 4, options: RunOptions = {}): Promise<void> {

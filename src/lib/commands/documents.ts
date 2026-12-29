@@ -17,6 +17,7 @@ import { getDocumentVersionChain } from "@/lib/documents/documentQueries";
 import { DOCUMENT_KIND_MODULE, OWNED_DOCUMENT_KINDS, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertLegacyRecordsLive, itemsAreCanonical } from "@/lib/items/canonical";
 import { syncLegacyDocument, removeStagedLegacyDocument } from "@/lib/items/syncLegacyDocument";
 
 async function mirrorStagedDocument(kind: OwnedDocumentKind, id: string) {
@@ -73,8 +74,9 @@ export interface AddDocumentInput {
   /** PRODUCT only: the legacy Product document kind. Defaults to OTHER. */
   productKind?: ProductDocumentKind;
   /**
-   * CONTRACT/PRODUCT only: text already extracted elsewhere (the Inbox),
-   * so the extraction job isn't queued again. Null or omitted queues it.
+   * Text already extracted elsewhere (the Inbox), so the extraction job
+   * isn't queued again. Null or omitted queues it. INVENTORY_ITEM has no
+   * text column and ignores it.
    */
   extractedText?: string | null;
 }
@@ -121,15 +123,17 @@ interface KindConfig {
 
 // #398 — a kind whose text is extracted only for Search: PDFs and images
 // are queued for extraction; anything else is settled at once, with no text.
-// `input.extractedText` isn't used here yet: nothing files an Inbox Document
-// onto these kinds. When something does, pass it through and skip the job,
-// and make the kind's `fts_*_ai` trigger insert NEW."extractedText" (it
-// inserts NULL today); see the implementation note on #398.
+// Text that came with the file (#581: an Inbox Document being filed) is
+// kept and nothing is queued; each kind's `fts_*_ai` trigger carries it
+// into Search.
 function searchTextHooks(kind: SearchTextKind): Pick<KindConfig, "createData" | "afterCreate"> {
   return {
-    createData: (_input, stored) => ({ extractionStatus: hasExtractableText(stored.mimeType) ? "PENDING" : "COMPLETED" }),
-    afterCreate: async (doc) => {
-      if (!hasExtractableText(doc.mimeType)) return;
+    createData: (input, stored) =>
+      input.extractedText != null
+        ? { extractedText: input.extractedText, extractionStatus: "COMPLETED" }
+        : { extractionStatus: hasExtractableText(stored.mimeType) ? "PENDING" : "COMPLETED" },
+    afterCreate: async (doc, input) => {
+      if (input.extractedText != null || !hasExtractableText(doc.mimeType)) return;
       try {
         await queueDocumentExtraction({
           kind,
@@ -349,7 +353,15 @@ function toRecord(kind: OwnedDocumentKind, row: Record<string, unknown>): Docume
   };
 }
 
+// #380 — a Product's or Inventory item's Documents are its Item's once Items
+// are switched on: writing or purging the old row would overwrite or remove
+// the Item's copy.
+async function assertKindLive(kind: OwnedDocumentKind) {
+  if (kind === "PRODUCT" || kind === "INVENTORY_ITEM") await assertLegacyRecordsLive();
+}
+
 async function gate(kind: OwnedDocumentKind) {
+  await assertKindLive(kind);
   const key = DOCUMENT_KIND_MODULE[kind];
   if (key) await assertModuleEnabled(key);
 }
@@ -388,6 +400,17 @@ export async function recordExtractedTextCommand(
   const doc = await findDocument(kind, id);
   if (!doc) return;
   const text = await extract(doc);
+  // #380 — a job queued before Items were switched on and run after: the
+  // text goes to the Item's Document. The old row is no longer written, and
+  // a resync from it would undo what the household changed since.
+  if (kind === "PRODUCT" && (await itemsAreCanonical())) {
+    // Only while it still waits for text: a late job doesn't replace text the Document got since.
+    await prisma.itemDocument.updateMany({
+      where: { sourceKind: "PRODUCT", sourceDocumentId: id, extractionStatus: "PENDING" },
+      data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
+    });
+    return;
+  }
   const { count } = await KINDS[kind].delegate(prisma).updateMany({
     where: { id },
     data: { extractedText: text, extractionStatus: text ? "COMPLETED" : "FAILED" },
@@ -397,6 +420,27 @@ export async function recordExtractedTextCommand(
   // Not caught (#445 review): a failed mirror fails the job, so it is
   // retried rather than leaving the staged copy with stale text.
   if (kind === "PRODUCT") await syncLegacyDocument("PRODUCT", id);
+}
+
+/**
+ * A Contract or Product Document whose extraction job used its last attempt
+ * (#763) leaves PENDING, so it isn't shown as still in progress with nothing
+ * queued for it. One that finished on an earlier run is left as it is.
+ */
+export async function giveUpExtractedTextCommand(kind: "CONTRACT" | "PRODUCT", id: string): Promise<void> {
+  const pending = { extractionStatus: "PENDING" };
+  const failed = { extractionStatus: "FAILED" };
+  if (kind === "PRODUCT" && (await itemsAreCanonical())) {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+    return;
+  }
+  const { count } = await KINDS[kind].delegate(prisma).updateMany({ where: { id, ...pending }, data: failed });
+  // Only the status changes, so the staged Item copy is updated directly: a
+  // full resync copies the file first, and the file may be what's missing
+  // (#767 review).
+  if (count > 0 && kind === "PRODUCT") {
+    await prisma.itemDocument.updateMany({ where: { sourceKind: "PRODUCT", sourceDocumentId: id, ...pending }, data: failed });
+  }
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
@@ -611,7 +655,7 @@ export async function setDocumentCategoryCommand(
   category: string | null,
   scope: DocumentScope = {},
 ) {
-  if (kind === "PRODUCT") throw new Error("A Warranty Document's type is set when it's uploaded");
+  if (kind === "PRODUCT") throw new Error("A warranty document's type is set when it's uploaded");
   await gate(kind);
   const config = KINDS[kind];
   const owner = await prisma.$transaction(async (tx) => {
@@ -638,6 +682,7 @@ export async function setDocumentCategoryCommand(
 // is not found; a live one is a DocumentNotInTrashError (Trash retention
 // skips both).
 export async function purgeDocument(kind: OwnedDocumentKind, id: string, options: PurgeOptions = {}) {
+  await assertKindLive(kind);
   const doc = await requireDocument(kind, id);
   const { count } = await KINDS[kind].delegate(prisma).deleteMany({ where: { id, ...inTrashWhere(options) } });
   if (count === 0) {
@@ -654,6 +699,7 @@ export async function purgeDocument(kind: OwnedDocumentKind, id: string, options
  * have restored: that's purgeDocument.
  */
 export async function discardFiledDocument(kind: OwnedDocumentKind, id: string) {
+  await assertKindLive(kind);
   const doc = await requireDocument(kind, id);
   await KINDS[kind].delegate(prisma).delete({ where: { id } });
   return removeDocumentFile(kind, id, doc);

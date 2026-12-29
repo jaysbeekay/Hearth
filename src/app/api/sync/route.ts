@@ -4,6 +4,7 @@ import { readOnlyApiResponse } from "@/lib/readOnly";
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
@@ -108,6 +109,13 @@ export async function POST(request: NextRequest) {
       results.push({ id: op.id, success: true });
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
+      // Held while records move to Items (#380): not an answer to keep. The
+      // claim is dropped, so the same change goes through when it is sent again.
+      if (err instanceof ItemsSwitchingError) {
+        await prisma.syncOperationReceipt.deleteMany({ where: { userId: session.user.id, opId: op.id, success: null } });
+        results.push({ id: op.id, success: false, error });
+        continue;
+      }
       await settleOperation(session.user.id, op.id, { success: false, error });
       results.push({ id: op.id, success: false, error });
     }
@@ -163,7 +171,7 @@ async function claimOperation(userId: string, opId: string): Promise<ClaimResult
   return {
     ok: false,
     success: false,
-    error: "This change is already being synced elsewhere — try again shortly.",
+    error: "This change is already being synced elsewhere. Try again shortly.",
   };
 }
 
@@ -198,7 +206,9 @@ async function processOperation(
   const config = ENTITY_SYNC_CONFIGS[op.entity];
   if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
 
-  if (config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
+  // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
+  const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
+  if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
     throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
   }
 

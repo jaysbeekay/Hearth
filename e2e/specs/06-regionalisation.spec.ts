@@ -24,7 +24,8 @@ test("switching region changes number formatting, and resets cleanly", async ({ 
   await expect(page.locator("#main").getByText("Preferences saved.")).toBeVisible();
 
   await page.goto("/contracts");
-  await page.getByText("Region Format Test Contract").click();
+  // #952 — the desktop table and the phone cards both carry the title; one shows.
+  await page.getByText("Region Format Test Contract").filter({ visible: true }).click();
   await page.waitForURL(/\/contracts\/[^/]+$/);
 
   // German convention swaps the separators: "1.234,50".

@@ -367,7 +367,7 @@ describe("Reminder health reports the channels the scheduler sends on", () => {
     return vehicle;
   }
   const health = (vehicle: Awaited<ReturnType<typeof setUp>>) =>
-    getReminderHealth({ ownerType: "VEHICLE", ownerId: vehicle.id, record: { kind: "vehicle", ...vehicle }, field: "regoExpiry" });
+    getReminderHealth({ ownerType: "VEHICLE", ownerId: vehicle.id, record: { kind: "vehicle", ...vehicle }, field: "regoExpiry", userId: actorId });
 
   it("doesn't count email when SMTP is set up but nobody gets reminder emails", async () => {
     const vehicle = await setUp();

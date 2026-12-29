@@ -71,6 +71,10 @@ const requiredDependencies = [
   "@capacitor/preferences",
   "@capacitor/network",
   "@capacitor/share",
+  // #950: native confirmations and haptics.
+  "@capacitor/dialog",
+  "@capacitor/action-sheet",
+  "@capacitor/haptics",
   "@revenuecat/purchases-capacitor",
 ];
 for (const dependency of requiredDependencies) {
@@ -89,11 +93,12 @@ for (const marker of [
   "const ServerConfig = Plugins.ServerConfig",
   "function normalizeUrl",
   "function navigateToConnectedServer",
-  "Plain HTTP is not allowed",
+  // Refuses http:// except where the shell allows it, whatever the message says (#794).
+  'parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)',
   "ServerConfig.setServerUrl",
   "autoConnectIfSaved",
   "CREATE TABLE IF NOT EXISTS trades",
-  "standalone_schema_version', '8'",
+  "standalone_schema_version', '${STANDALONE_SCHEMA_VERSION}'",
   "CREATE TABLE IF NOT EXISTS rental_agreements",
   "CREATE TABLE IF NOT EXISTS rental_statements",
   "function toggleImportantDocument",
@@ -116,13 +121,17 @@ for (const marker of [
   "function recomputeHoldingFromTrades",
   "Trade history",
   "Import CSV trades",
-  "Rental agreements",
+  "Tenancies",
   "Rental statements",
   "Modules on this phone",
   "Using Hearth on mobile",
   "Local profile",
   "Default currency",
   "const Purchases = Plugins.Purchases",
+  "const Dialog = Plugins.Dialog",
+  "const ActionSheet = Plugins.ActionSheet",
+  "const Haptics = Plugins.Haptics",
+  "function confirmAction",
   "function ensurePurchasesConfigured",
   "function isStandaloneUnlocked",
   "function purchaseStandaloneUnlock",
@@ -134,15 +143,19 @@ for (const marker of [
 }
 
 const html = text(join(root, "ios-shell/www/index.html"));
-for (const marker of [
-  'data-nav="dashboard">Dashboard',
-  'data-nav="records" data-record-type="contracts">Contracts',
-  'data-nav="records" data-record-type="products">Warranties',
-  'data-nav="documents">Documents',
-  'data-nav="more">More',
-]) {
-  assertIncludes(html, marker, "standalone HTML");
-}
+// #814: each tab has an icon before its label, so match the button and its label.
+const tabs = [...html.matchAll(/<button class="nav-item" ([^>]*)>[\s\S]*?<span>([^<]*)<\/span>\s*<\/button>/g)];
+assertEqual(
+  tabs.map(([, attributes, label]) => `${attributes} ${label}`).join("\n"),
+  [
+    'data-nav="dashboard" aria-current="page" Dashboard',
+    'data-nav="records" data-record-type="contracts" Contracts',
+    'data-nav="records" data-record-type="products" Warranties',
+    'data-nav="documents" Documents',
+    'data-nav="more" More',
+  ].join("\n"),
+  "standalone HTML tabs",
+);
 
 // #492: standalone document folders stay out of iOS device backups.
 assertIncludes(shell, "BackupExclusion.excludeFolders", "standalone shell");
@@ -164,6 +177,9 @@ for (const plugin of [
   "Network",
   "Purchases",
   "Share",
+  "Dialog",
+  "ActionSheet",
+  "Haptics",
 ]) {
   assertIncludes(androidPlugins, plugin, "Android Capacitor plugins");
 }
@@ -178,8 +194,10 @@ for (const file of androidXmlFiles) {
 const androidMainActivity = text(join(root, "android/app/src/main/java/com/hearthapp/app/MainActivity.java"));
 for (const marker of [
   "registerPlugin(ServerConfigPlugin.class)",
+  "registerPlugin(AppLockPlugin.class)",
   "getSharedPreferences(ServerConfigPlugin.PREFS_NAME",
-  ".setAllowNavigation(new String[]{host})",
+  "ServerUrlRules.allowedNavigation(serverUrl)",
+  ".setAllowNavigation(allowed)",
   "bridge.setWebViewClient(new MtlsWebViewClient(bridge))",
 ]) {
   assertIncludes(androidMainActivity, marker, "Android connected-mode activity");
@@ -193,9 +211,11 @@ for (const marker of [
   "public void setServerUrl",
   "prefs.edit().putString(SERVER_URL_KEY, url).apply()",
   "getActivity().recreate()",
+  // #734: recreate() and the native dialogs must run on the UI thread.
+  "getActivity().runOnUiThread(() -> {",
   // #712: native address check, bundled-page gate, and a native yes to switch servers.
   "ServerUrlRules.validServerUrl(raw)",
-  "ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())",
+  "ServerUrlRules.isBundledPage(page, bridge.getLocalUrl())",
   "ServerUrlRules.changesServer(",
   "public void importClientCertificate",
   // #732: a native yes before a certificate import, as for a server switch.
@@ -246,13 +266,40 @@ const mergedManifest = text(mergedManifestPath);
 for (const marker of [
   "android.permission.POST_NOTIFICATIONS",
   "android.permission.RECEIVE_BOOT_COMPLETED",
+  // #841: app lock can't be turned on without these.
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
   "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher",
   "com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver",
   "com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver",
 ]) {
   assertIncludes(mergedManifest, marker, "Android merged manifest");
 }
-assertNotIncludes(mergedManifest, "android.permission.SCHEDULE_EXACT_ALARM", "Android merged manifest");
+// #840: every permission the app asks for. A plugin that adds one shows up
+// here: use it, or drop it in AndroidManifest.xml with tools:node="remove".
+assertEqual(
+  [...mergedManifest.matchAll(/<uses-permission(?:-sdk-23)?\s[^>]*?android:name="([^"]+)"/g)].map((match) => match[1]).sort().join("\n"),
+  [
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.CAMERA",
+    "android.permission.INTERNET",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
+    // #950: the Haptics plugin's, for the tap after a save or delete. No prompt.
+    "android.permission.VIBRATE",
+    "android.permission.WAKE_LOCK",
+    "com.android.vending.BILLING",
+    "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+  ].join("\n"),
+  "Android merged manifest permissions",
+);
+// #840: the plugin's receiver stays private to the app, and also runs after an update.
+const restoreReceiver = mergedManifest.match(/<receiver\s[^>]*LocalNotificationRestoreReceiver"[\s\S]*?<\/receiver>/)?.[0] ?? "";
+for (const marker of ['android:exported="false"', "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.BOOT_COMPLETED"]) {
+  assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
+}
 
 const apkPath = join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
 requireFile(apkPath);
@@ -281,12 +328,15 @@ if (!iosAppPath) {
     assertEqual(sha(join(root, "ios-shell/www", file)), sha(join(iosAppPath, "public", file)), `iOS App.app public/${file}`);
   }
   const iosInfo = text(join(iosAppPath, "Info.plist"));
-  assertIncludes(iosInfo, "com.hearthapp.app", "iOS Info.plist");
+  assertIncludes(iosInfo, "com.cjak.hearth", "iOS Info.plist");
+  // #841: without it, iOS ends the app when it asks for Face ID.
+  assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
 }
 
 const iosMainViewController = text(join(root, "ios/App/App/MainViewController.swift"));
 for (const marker of [
   "bridge?.registerPluginInstance(ServerConfigPlugin())",
+  "bridge?.registerPluginInstance(AppLockPlugin())",
   "override func instanceDescriptor() -> InstanceDescriptor",
   "descriptor.allowedNavigationHostnames += [host]",
   "static func reloadForUpdatedServerUrl()",
@@ -303,7 +353,7 @@ for (const marker of [
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
   "Self.validServerUrl(raw)",
-  "private func onBundledPage(",
+  "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.
   "title: \"Import a client certificate?\"",

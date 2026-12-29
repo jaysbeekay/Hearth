@@ -11,10 +11,14 @@ import {
   contractSchema,
 } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
+import { getHouseholdCurrency } from "@/lib/appSettings";
 import { INVENTORY_ITEM_CATEGORIES, inventoryItemSchema } from "@/lib/validation/inventory";
 import { createContractCommand } from "@/lib/commands/contracts";
 import { createProductCommand } from "@/lib/commands/products";
 import { createInventoryItemCommand } from "@/lib/commands/inventory";
+import { createItemCommand } from "@/lib/commands/items";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemInputFromInventory, itemInputFromWarranty } from "@/lib/items/fromLegacyInput";
 
 // Data import over MCP (#529). An agent never writes a record: each
 // propose_import_* tool validates its input against the same Zod schema as
@@ -132,7 +136,8 @@ export async function proposeImport(
   input: Record<string, unknown>,
   tokenLabel: string,
 ): Promise<ProposeResult> {
-  const parsed = validate(kind, input);
+  // #817 — the schemas' own fallback is AUD, whatever the household uses.
+  const parsed = validate(kind, { ...input, currency: input.currency || (await getHouseholdCurrency()) });
   if (!parsed.success) return { ok: false, error: issueMessage(parsed.error) };
 
   const full = {
@@ -190,17 +195,28 @@ export async function approveImportCommand(id: string, actorId: string): Promise
     if (claimed.count !== 1) throw new ImportReviewError("That import has already been reviewed.");
   };
 
+  // #380: once Items are switched on, a Warranty or Inventory item proposal
+  // becomes an Item (the old commands refuse), and `recordId` is the Item's.
+  const items = proposal.kind !== "CONTRACT" && (await itemsAreCanonical());
   let recordId: string;
   switch (proposal.kind) {
     case "CONTRACT":
       recordId = (await createContractCommand(parsed.data as z.infer<typeof contractSchema>, actorId, undefined, claim)).id;
       break;
-    case "PRODUCT":
-      recordId = (await createProductCommand(parsed.data as z.infer<typeof productSchema>, actorId, undefined, claim)).id;
+    case "PRODUCT": {
+      const data = parsed.data as z.infer<typeof productSchema>;
+      recordId = items
+        ? (await createItemCommand(itemInputFromWarranty(data), actorId, undefined, claim)).id
+        : (await createProductCommand(data, actorId, undefined, claim)).id;
       break;
-    case "INVENTORY_ITEM":
-      recordId = (await createInventoryItemCommand(parsed.data as z.infer<typeof inventoryItemSchema>, actorId, claim)).id;
+    }
+    case "INVENTORY_ITEM": {
+      const data = parsed.data as z.infer<typeof inventoryItemSchema>;
+      recordId = items
+        ? (await createItemCommand(itemInputFromInventory(data), actorId, undefined, claim)).id
+        : (await createInventoryItemCommand(data, actorId, claim)).id;
       break;
+    }
   }
   revalidatePath("/documents/imports");
   return { recordId };
@@ -243,6 +259,9 @@ export async function findImportDuplicates(
     else index.set(key, [id]);
   };
   const kinds = new Set<McpImportKind>();
+  // #380: once Items are switched on, a Warranty proposal and an Inventory
+  // item proposal both become Items, so the two kinds match each other.
+  const items = proposals.some((proposal) => proposal.kind !== "CONTRACT") && (await itemsAreCanonical());
   for (const proposal of proposals) {
     let data: Record<string, unknown>;
     try {
@@ -251,7 +270,7 @@ export async function findImportDuplicates(
       continue;
     }
     kinds.add(proposal.kind);
-    for (const key of matchKeys(proposal.kind, data)) add(key, proposal.id);
+    for (const key of matchKeys(proposal.kind, data, items)) add(key, proposal.id);
   }
 
   const result = new Map<string, DuplicateHint[]>();
@@ -283,14 +302,25 @@ export async function findImportDuplicates(
       hint(matchKeys("CONTRACT", c), { href: `/contracts/${c.id}`, label: `${c.title} · ${c.provider}` });
     }
   }
-  if (kinds.has("PRODUCT")) {
+  const wantsWarranties = kinds.has("PRODUCT");
+  const wantsInventory = kinds.has("INVENTORY_ITEM");
+  if (items) {
+    // #380: the household's Warranties and Inventory items are Items now.
+    const owned = await prisma.item.findMany({
+      where: { deletedAt: null },
+      select: { id: true, description: true, manufacturer: true, model: true, serialNumber: true },
+    });
+    for (const i of owned) hint(matchKeys("PRODUCT", i, true), { href: `/items/${i.id}`, label: i.description });
+    return result;
+  }
+  if (wantsWarranties) {
     const products = await prisma.product.findMany({
       where: { deletedAt: null },
       select: { id: true, description: true, manufacturer: true, model: true, serialNumber: true },
     });
     for (const p of products) hint(matchKeys("PRODUCT", p), { href: `/products/${p.id}`, label: p.description });
   }
-  if (kinds.has("INVENTORY_ITEM")) {
+  if (wantsInventory) {
     const items = await prisma.inventoryItem.findMany({
       where: { deletedAt: null },
       select: { id: true, label: true, brand: true, model: true, serialNumber: true },
@@ -303,9 +333,9 @@ export async function findImportDuplicates(
 const MAX_DUPLICATE_HINTS = 5;
 
 /** Match keys for a proposal's stored data (empty if unreadable). */
-export function proposalMatchKeys(kind: McpImportKind, json: string): string[] {
+export function proposalMatchKeys(kind: McpImportKind, json: string, itemsCanonical = false): string[] {
   try {
-    return matchKeys(kind, JSON.parse(json) as Record<string, unknown>);
+    return matchKeys(kind, JSON.parse(json) as Record<string, unknown>, itemsCanonical);
   } catch {
     return [];
   }
@@ -313,10 +343,13 @@ export function proposalMatchKeys(kind: McpImportKind, json: string): string[] {
 
 // The keys a record or proposal matches on: its identifier, and its name
 // plus maker (plus model for products and items). Matching keys = likely
-// duplicate. Kind-prefixed so a contract never matches a product.
-function matchKeys(kind: McpImportKind, data: Record<string, unknown>): string[] {
+// duplicate. Kind-prefixed so a contract never matches a product. Once Items
+// are switched on (#380) a Warranty and an Inventory item share one prefix,
+// since both are Items.
+function matchKeys(kind: McpImportKind, data: Record<string, unknown>, itemsCanonical = false): string[] {
   const keys: string[] = [];
-  const key = (...parts: unknown[]) => `${kind}\u0000${parts.map(norm).join("\u0000")}`;
+  const prefix = itemsCanonical && kind !== "CONTRACT" ? "ITEM" : kind;
+  const key = (...parts: unknown[]) => `${prefix}\u0000${parts.map(norm).join("\u0000")}`;
   if (kind === "CONTRACT") {
     if (norm(data.contractNumber)) keys.push(key("number", data.contractNumber));
     keys.push(key("name", data.title, data.provider));

@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { BellRing } from "lucide-react";
 import { getDeviceReminders } from "@/lib/actions/deviceReminders";
 import { FormMessage } from "@/components/FormMessage";
+import { useDeviceNotificationsOff } from "@/components/OnForThisPhone";
 import { PushDeviceToggle, type PushDevice } from "@/components/PushDeviceToggle";
 import {
   allowDeviceNotifications,
@@ -15,6 +16,7 @@ import {
   startDeviceReminderSync,
   turnOffDeviceReminders,
 } from "@/lib/nativeReminders";
+import { NOTIFICATIONS_OFF } from "@/lib/notifications/reminderSummary";
 import { buttonClass } from "@/lib/ui";
 
 type Message = { error?: string; success?: string } | null;
@@ -48,6 +50,8 @@ function DeviceReminderToggle({ userId }: { userId: string }) {
   const [on, setOn] = useState(() => deviceRemindersUser() === userId);
   const [state, setState] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
+  // #898 — turned on here, then off in the phone's own Settings.
+  const off = useDeviceNotificationsOff() && on;
 
   function enable() {
     startTransition(async () => {
@@ -85,13 +89,15 @@ function DeviceReminderToggle({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-2" data-testid="device-reminders">
-      <p className="text-sm">{on ? "Reminders are on for this phone." : "Get reminders as notifications on this phone."}</p>
+      <p className="text-sm">{off ? NOTIFICATIONS_OFF : on ? "Reminders are on for this phone." : "Get reminders as notifications on this phone."}</p>
       <div className="flex flex-wrap gap-2">
         {on ? (
           <>
-            <button type="button" className={buttonClass("secondary")} onClick={enable} disabled={pending}>
-              Update now
-            </button>
+            {!off && (
+              <button type="button" className={buttonClass("secondary")} onClick={enable} disabled={pending}>
+                Update now
+              </button>
+            )}
             <button type="button" className={buttonClass("quiet")} onClick={disable} disabled={pending}>
               Turn off
             </button>
@@ -99,14 +105,14 @@ function DeviceReminderToggle({ userId }: { userId: string }) {
         ) : (
           <button type="button" className={buttonClass("primary")} onClick={enable} disabled={pending}>
             <BellRing size={16} aria-hidden />
-            Notify this phone
+            {pending ? "Turning on…" : "Notify this phone"}
           </button>
         )}
       </div>
       <p className="text-xs text-muted">
         The app schedules them on this phone each time you open it, so open Hearth now and then to pick up changes.
       </p>
-      <FormMessage attempt={state} error={state?.error} success={state?.success} />
+      <FormMessage attempt={state} error={state?.error} success={off ? undefined : state?.success} />
     </div>
   );
 }

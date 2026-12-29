@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openDocumentMenu } from "../documentMenu";
 import { ADMIN_AUTH_FILE } from "../env";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
@@ -283,7 +284,7 @@ test("Share hands the file itself to the share sheet where the browser can", asy
   });
   const filename = `share-file-${Date.now()}.pdf`;
   await contractWithPdf(page, filename);
-  await page.getByRole("button", { name: `Share ${filename}` }).click();
+  await (await openDocumentMenu(page, filename)).getByRole("button", { name: "Share", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { sharedFiles: string[] }).sharedFiles))
     .toEqual([`${filename}|application/pdf|${VALID_PDF.length}`]);
@@ -305,7 +306,7 @@ test("Cancelling the share sheet revokes the link it was about to share", async 
   });
   const filename = `share-cancel-${Date.now()}.pdf`;
   await contractWithPdf(page, filename);
-  await page.getByRole("button", { name: `Share ${filename}` }).click();
+  await (await openDocumentMenu(page, filename)).getByRole("button", { name: "Share", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { sharedUrls: string[] }).sharedUrls.length)).toBe(1);
   const url = await page.evaluate(() => (window as unknown as { sharedUrls: string[] }).sharedUrls[0]);
 

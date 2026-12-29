@@ -57,7 +57,7 @@ export function BarcodeScanner({
   }, [supported, onDetected]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-4">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 overlay-inset">
       <div className="relative w-full max-w-sm overflow-hidden rounded-lg bg-black">
         <video ref={videoRef} className="w-full" muted playsInline />
       </div>
@@ -69,7 +69,7 @@ export function BarcodeScanner({
       <button
         type="button"
         onClick={onClose}
-        className="flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"
+        className="flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20 pointer-coarse:min-h-11"
       >
         <X size={16} />
         Cancel

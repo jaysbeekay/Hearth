@@ -4,13 +4,19 @@ import { prisma } from "@/lib/prisma";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getDocumentStats } from "@/lib/documents/stats";
 import { findDocumentsByHashBatch, type DocumentKind } from "@/lib/documents/documentQueries";
+import { DOCUMENT_KIND_MODULE } from "@/lib/documents/kinds";
+import { SEARCH_TEXT_KINDS } from "@/lib/documents/documentText";
 import { InboxReviewClient, type DuplicateMatch } from "@/components/InboxReviewClient";
 import { pendingImportCount } from "@/lib/mcp/imports";
 import { DocumentsTabs, DocumentsUploadActions } from "@/components/DocumentsTabs";
+import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { PageShell } from "@/components/ui/PageShell";
+import { tapAreaClass } from "@/lib/ui";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Inbox" };
 
@@ -23,10 +29,13 @@ const PAGE_SIZE = 25;
 // classifyInboxDocument's boundary), so only they get a real link + an
 // "attach as new version" action — a duplicate match in any other domain is
 // still shown, just without an inline action (#206).
-const OWNER_HREF: Partial<Record<DocumentKind, (ownerId: string) => string>> = {
+// An Item's Documents ("ITEM") only match once Items are switched on (#380),
+// when they stand in for the Warranty's and the Inventory item's.
+const OWNER_HREF: Partial<Record<DocumentKind | "ITEM", (ownerId: string) => string>> = {
   CONTRACT: (id) => `/contracts/${id}`,
   PRODUCT: (id) => `/products/${id}`,
   INVENTORY_ITEM: (id) => `/inventory/${id}`,
+  ITEM: (id) => `/items/${id}`,
 };
 
 export default async function InboxPage({
@@ -90,7 +99,14 @@ export default async function InboxPage({
     );
   }
 
+  // #581 — the kinds whose module is switched on (or that have none).
+  const enabledKinds = new Set(
+    Object.entries(DOCUMENT_KIND_MODULE)
+      .filter(([, moduleKey]) => !moduleKey || enabledModules.has(moduleKey))
+      .map(([kind]) => kind),
+  );
   const importsCount = await pendingImportCount();
+  const { preferredCurrency } = await getUserPreferences();
 
   return (
     <PageShell width="list">
@@ -101,7 +117,7 @@ export default async function InboxPage({
             Documents saved without picking a destination yet. Classify each one, or discard it.
           </p>
         </div>
-        {canWrite && <DocumentsUploadActions />}
+        {canWrite && <DocumentsUploadActions from={DOCUMENTS_TABS.inbox.href} />}
       </div>
 
       <DocumentsTabs
@@ -113,10 +129,12 @@ export default async function InboxPage({
       />
 
       <InboxReviewClient
+        defaultCurrency={preferredCurrency}
         docs={docs.map((d) => ({
           id: d.id,
           filename: d.filename,
           size: d.size,
+          mimeType: d.mimeType,
           uploadedAt: d.uploadedAt.toISOString(),
           downloadHref: `/api/documents/inbox/${d.id}`,
           fromAddress: d.fromAddress,
@@ -125,6 +143,7 @@ export default async function InboxPage({
           duplicateOf: duplicatesByDoc.get(d.id) ?? [],
         }))}
         inventoryEnabled={enabledModules.has("INVENTORY")}
+        fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => enabledKinds.has(kind))}
         properties={withArchivedLabel(properties)}
         vehicles={withArchivedLabel(vehicles)}
         homeEnabled={enabledModules.has("HOME")}
@@ -134,7 +153,7 @@ export default async function InboxPage({
       {(page > 0 || hasMore) && (
         <div className="flex items-center justify-between border-t border-border pt-4">
           {page > 0 ? (
-            <Link href={`/documents/inbox?page=${page - 1}`} className="inline-flex items-center gap-1 text-sm text-accent hover:underline">
+            <Link href={`/documents/inbox?page=${page - 1}`} className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}>
               <ChevronLeft size={16} aria-hidden />
               Newer
             </Link>
@@ -142,7 +161,7 @@ export default async function InboxPage({
             <span />
           )}
           {hasMore && (
-            <Link href={`/documents/inbox?page=${page + 1}`} className="inline-flex items-center gap-1 text-sm text-accent hover:underline">
+            <Link href={`/documents/inbox?page=${page + 1}`} className={cn("inline-flex items-center gap-1 text-sm text-accent hover:underline", tapAreaClass)}>
               Older
               <ChevronRight size={16} aria-hidden />
             </Link>

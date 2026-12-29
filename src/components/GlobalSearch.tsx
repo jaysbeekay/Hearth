@@ -165,7 +165,7 @@ export function GlobalSearch() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 overlay-inset pt-[max(15vh,env(safe-area-inset-top))]"
       onClick={closeSearch}
     >
       <div

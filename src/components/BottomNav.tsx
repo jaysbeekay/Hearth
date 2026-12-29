@@ -5,10 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES } from "@/components/nav-items";
+import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES, ITEMS_NAV_ITEM, WARRANTIES_HREF } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
-import { InboxCountBadge, inboxLinkLabel } from "@/components/InboxCountBadge";
+import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { Avatar } from "@/components/AccountMenu";
 import { versionLabel } from "@/lib/account";
@@ -27,28 +27,38 @@ function isActive(href: string, pathname: string) {
 // document stays on the camera button.
 const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 
+// Five equal tabs, until a narrow phone needs the longer labels' room (#887).
+// Android's font size setting can make the labels wider than the screen. The
+// first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
+// side, they always leave More its 44px (60px = 44 + 4 × 4).
+// The label is 12px on a 16px line, as text-xs. In the iPhone app it follows
+// the phone's text size up to 14px and no further, so five names still fit (#815).
+const TAB_CLASS =
+  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-[min(0.75rem,14px)] leading-[calc(4/3)] font-medium";
+const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
+
 function MoreLink({
   href,
   label,
   icon: Icon,
   active,
-  ariaLabel,
   badge,
+  srText,
   current,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
   active: boolean;
-  ariaLabel?: string;
   badge?: React.ReactNode;
+  /** Read out after the label. */
+  srText?: React.ReactNode;
   /** aria-current: navCurrent() for most links, footerNavCurrent() for the footer's. */
   current: "page" | "true" | undefined;
 }) {
   return (
     <Link
       href={href}
-      aria-label={ariaLabel}
       aria-current={current}
       className={cn(
         "flex flex-col items-center gap-1.5 whitespace-nowrap rounded-lg p-3 text-xs font-medium",
@@ -60,6 +70,7 @@ function MoreLink({
         {badge}
       </span>
       {label}
+      {srText}
     </Link>
   );
 }
@@ -72,19 +83,22 @@ function MoreLink({
 export function BottomNav({
   enabledModules,
   chatConfigured,
+  itemsCanonical = false,
   inboxCount,
   userName,
   userEmail,
 }: {
   enabledModules: ModuleKey[];
   chatConfigured: boolean;
+  /** #380 — Items are switched on: the nav shows Items in the Warranties entry's place. */
+  itemsCanonical?: boolean;
   inboxCount: number;
   userName: string;
   userEmail: string;
 }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const items = getNavItems(new Set(enabledModules), chatConfigured);
+  const items = getNavItems(new Set(enabledModules), chatConfigured, itemsCanonical);
   const version = versionLabel();
 
   // Close automatically on route change (link click).
@@ -94,10 +108,13 @@ export function BottomNav({
     setMoreOpen(false);
   }
 
-  const primary = PRIMARY_HREFS.map((href) => items.find((i) => i.href === href)).filter(
+  const primaryHrefs = itemsCanonical
+    ? PRIMARY_HREFS.map((href) => (href === WARRANTIES_HREF ? ITEMS_NAV_ITEM.href : href))
+    : PRIMARY_HREFS;
+  const primary = primaryHrefs.map((href) => items.find((i) => i.href === href)).filter(
     (i): i is NonNullable<typeof i> => i != null,
   );
-  const overflow = items.filter((i) => !PRIMARY_HREFS.includes(i.href));
+  const overflow = items.filter((i) => !primaryHrefs.includes(i.href));
   const overflowModules = overflow.filter((i) => i.group === "modules");
   const overflowTools = overflow.filter((i) => i.group === "tools");
   const overflowActive =
@@ -107,7 +124,7 @@ export function BottomNav({
 
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden">
         {primary.map(({ href, label, icon: Icon }) => {
           const active = isActive(href, pathname);
           return (
@@ -115,15 +132,12 @@ export function BottomNav({
               key={href}
               href={href}
               aria-current={navCurrent(href, pathname)}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-                active ? tabActiveClass : "text-muted",
-              )}
+              className={cn(TAB_CLASS, active ? tabActiveClass : "text-muted")}
             >
               <span className="relative">
                 <Icon size={20} />
               </span>
-              {label}
+              <span className={LABEL_CLASS}>{label}</span>
             </Link>
           );
         })}
@@ -132,19 +146,16 @@ export function BottomNav({
           onClick={() => {
             setMoreOpen(true);
           }}
-          aria-label={inboxCount > 0 ? `More navigation options, ${inboxLinkLabel("Documents", inboxCount)}` : "More navigation options"}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={cn(
-            "flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2.5 text-xs font-medium",
-            overflowActive ? tabActiveClass : "text-muted",
-          )}
+          className={cn(TAB_CLASS, "min-w-11", overflowActive ? tabActiveClass : "text-muted")}
         >
           <span className="relative">
             <MoreHorizontal size={20} />
             {inboxBadge}
           </span>
-          More
+          <span className="max-w-full truncate">More</span>{" "}
+          <span className="sr-only">navigation options{inboxCount > 0 && `, ${inboxCount} in Inbox`}</span>
         </button>
       </nav>
 
@@ -154,7 +165,7 @@ export function BottomNav({
           setMoreOpen(false);
         }}
         label="More navigation options"
-        backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden"
+        backdropClassName="fixed inset-0 z-40 flex items-end bg-black/40 sheet-inset md:hidden"
         panelClassName={sheetClass("max-h-[90dvh] overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]")}
       >
         <>
@@ -173,8 +184,9 @@ export function BottomNav({
           </div>
           {overflowModules.length > 0 && (
             <>
-              <p className="mb-1.5 text-xs font-medium text-muted">Modules</p>
-              <div className="mb-3 grid grid-cols-3 gap-2">
+              {/* #953 — record types, then the views across them; spacing
+                  separates the groups instead of "Modules" and "Tools". */}
+              <div className="mb-4 grid grid-cols-3 gap-2">
                 {overflowModules.map(({ href, label, icon }) => (
                   <MoreLink
                     key={href}
@@ -189,7 +201,6 @@ export function BottomNav({
             </>
           )}
 
-          <p className="mb-1.5 text-xs font-medium text-muted">Tools</p>
           <div className="grid grid-cols-3 gap-2">
             {overflowTools.map(({ href, label, icon }) => (
               <MoreLink
@@ -199,7 +210,7 @@ export function BottomNav({
                 icon={icon}
                 active={isActive(href, pathname)}
                 current={navCurrent(href, pathname)}
-                ariaLabel={href === "/documents" ? inboxLinkLabel(label, inboxCount) : undefined}
+                srText={href === "/documents" ? <InboxCountText count={inboxCount} /> : undefined}
                 badge={href === "/documents" ? inboxBadge : undefined}
               />
             ))}

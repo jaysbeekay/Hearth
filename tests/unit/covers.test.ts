@@ -14,7 +14,7 @@ import { reminderEntries } from "@/lib/notifications/reminderSchedule";
 import { runExpirationCheck } from "@/lib/notifications/scheduler";
 import { getReminderHealth } from "@/lib/notifications/health";
 import { buildVehicleAttentionItems } from "@/lib/needsAttention";
-import { vehicleDueFilter } from "@/lib/listDue";
+import { loadDueSelection } from "@/lib/listDue";
 import { queryVehicles, whatsDue } from "@/lib/domainQueries";
 import { sendExpiryWebhooks } from "@/lib/notifications/webhook";
 import { buildCategoryBreakdown } from "@/lib/spend";
@@ -236,16 +236,14 @@ describe("against the database", () => {
     await db.prisma.contract.update({ where: { id: contract!.id }, data: { endDate: day("2026-10-30") } });
     const today: DueContext = { today: "2026-10-24", defaultReminderDays: "30,14,7,1" };
 
-    const filter = vehicleDueFilter("soon", today);
-    const rows = await db.prisma.vehicle.findMany({ where: filter.where, include: { contracts: COVERING_CONTRACTS } });
-    expect(rows.filter(filter.matches)).toEqual([]);
+    expect((await loadDueSelection(["vehicle"], today)).ids("vehicle", "soon")).toEqual([]);
 
     const [reported] = await queryVehicles();
     expect(reported.insuranceExpiry).toBe("2026-10-30T00:00:00.000Z");
     expect(reported.insuranceCoveredBy).toEqual({ contractId: contract!.id, title: "Allianz policy" });
     expect(reported.regoCoveredBy).toBeNull();
 
-    const due = (await whatsDue(new Set(["VEHICLES"]), 30)) as { kind: string; id: string }[];
+    const due = await whatsDue(30);
     expect(due.filter((d) => d.kind === "vehicle")).toEqual([]);
   });
 
