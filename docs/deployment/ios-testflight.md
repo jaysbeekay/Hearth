@@ -13,25 +13,27 @@ App Store distribution and uploads it to TestFlight.
 
 **Expected failure until it is configured.** Until the secrets and variable below exist,
 every pushed `v*` tag starts a run that fails at its first step ("Require
-signing and App Store Connect secrets") and lists the missing names. That
-failure is expected and doesn't affect `release.yml`, Docker or Android. Once
-the secrets are in place, a red run on a tag is a real failure and needs
-looking at. Check the Actions tab after each release until the proof run has
-passed.
+signing and App Store Connect secrets") and lists the missing names. With
+the secrets in place, a red run on a tag is a real failure and needs looking
+at.
 
-This workflow is deliberately **not yet** one of the builds `release.yml`'s
-`artifacts` job dispatches and waits for, so a missing or broken iOS setup
-can't fail a release. Until it is, a tag created by running `release.yml` from
-the Actions tab (which doesn't fire push workflows, because GitHub doesn't for
-refs its own token creates) needs this workflow run manually against it:
-Actions → Build iOS and upload to TestFlight → Run workflow, with "Use workflow
-from" set to the tag.
+**Part of the release.** The proof run reached TestFlight on 29 December 2026
+(version 0.23.0, build 20261229.81444), so this workflow is now one of the
+builds `release.yml`'s `artifacts` job starts and waits for, in the
+`workflows=(…)` array beside Docker and Android. A tag created by running
+`release.yml` from the Actions tab gets its iOS build started for it, and a
+failed iOS build fails the release run, with a link to the failed run in its
+summary. The GitHub Release, the Docker image and the Android files are
+published by their own runs and are not undone by a failed iOS build.
 
-**Joining the release.** Once a proof run (below) has reached TestFlight, add
-`ios-testflight.yml` to the `workflows=(…)` array in `release.yml`'s
-`artifacts` job. That job's `timeout-minutes` must stay at 90 or more, since
-the iOS job has a 45-minute timeout plus macOS runner queueing. From then on a
-failed iOS build fails the release run.
+That job's `timeout-minutes` must stay at 90 or more, since the iOS job has a
+45-minute timeout plus macOS runner queueing.
+
+**If only the iOS build failed.** GitHub sometimes has no macOS runner free
+and cancels the run after about 15 minutes in the queue, before any step
+runs. Start it again by hand: Actions → Build iOS and upload to TestFlight →
+Run workflow, with "Use workflow from" set to the tag. The release run stays
+red, but the build reaches TestFlight.
 
 Tag runs use the `release` GitHub environment, like the Android and Docker
 jobs. Keep the iOS secrets at repository level until the proof run from `main`
@@ -188,7 +190,8 @@ key.
   - the export-compliance question, if asked, is answered;
   - re-running the job uploads a second build with a higher number.
 
-  Then add the workflow to `release.yml` (see "Joining the release" above).
+  This passed on 29 December 2026, and the workflow has joined `release.yml`
+  (see "Part of the release" above).
 
 - The app record for `com.cjak.hearth` must exist in App Store Connect (My
   Apps → **+** → New App). Uploads to a bundle ID with no app record fail.
@@ -206,7 +209,7 @@ key.
 - **A bad build in TestFlight:** expire it in App Store Connect (the app →
   TestFlight → the build → Expire Build). Nothing reaches the App Store until
   you submit a build for review yourself.
-- **The pipeline is blocking releases** (after it joins `release.yml`): remove
+- **The pipeline is blocking releases**: remove
   `ios-testflight.yml` from the `artifacts` job's `workflows` array. Docker and
   Android releases then go ahead without it.
 - **Turn it off entirely:** disable the workflow (Actions → Build iOS and upload

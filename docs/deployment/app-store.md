@@ -51,15 +51,15 @@ source. If a screen doesn't match, trust the linked page.
 
 ## 1. Where things stand
 
-As of 28 December 2026, on `main`:
+As of 29 December 2026, on `main`:
 
 | Item | State |
 | --- | --- |
 | Bundle ID | `com.cjak.hearth` (`capacitor.config.ts`, Xcode project) |
 | App name on the home screen | Hearth (`CFBundleDisplayName`) |
 | Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), iOS 16.0 or later |
-| Team ID in the project and workflow | `NANJZZ9DQR`. In November 2026 this was a free Personal Team, which can't upload to App Store Connect |
-| Build workflow | `.github/workflows/ios-testflight.yml` is merged. Its runs for `v0.21.0` and `v0.22.0` failed at the first step because the secrets don't exist yet. It has never produced a build |
+| Team ID in the project and workflow | `NANJZZ9DQR`, now a paid membership that can upload to App Store Connect |
+| Build workflow | `.github/workflows/ios-testflight.yml` is merged and its secrets are set. Its first build reached TestFlight on 29 December 2026 (version 0.23.0, build 20261229.81444), and it is part of `release.yml`'s `artifacts` job |
 | App icon | One 1024×1024 PNG with no transparency, as Apple requires. Still the old violet (#629) |
 | Privacy manifest | `ios/App/App/PrivacyInfo.xcprivacy` exists: no tracking, no collected data, two required-reason APIs declared |
 | Permission texts | Camera, Face ID and photo library are in `Info.plist`. Local network has none (#843) |
@@ -423,9 +423,9 @@ Internal testers get builds straight away with no review. External testers
 to pass a short beta review. External testing is optional for a first
 release.
 
-Once this run has reached TestFlight, a PR can add `ios-testflight.yml` to
-`release.yml`'s `artifacts` job, as `ios-testflight.md` describes under
-"Joining the release".
+`ios-testflight.yml` is part of `release.yml`'s `artifacts` job, so a release
+starts the iOS build and fails if it does (`ios-testflight.md`, "Part of the
+release").
 
 ## 11. Test on real devices
 
@@ -680,8 +680,8 @@ The guidelines most likely to come up for Hearth, and what answers them
    testing, and the CHANGELOG.
 2. Release as usual (README, "Releasing"). The tag's version must be the
    version on the App Store Connect version page (section 13).
-3. If the tag was created by running `release.yml` from the Actions tab, and
-   the iOS workflow hasn't joined the `artifacts` job yet, start it by hand:
+3. The release run starts the iOS build and waits for it. If only the iOS
+   build failed because GitHub had no macOS runner, start it again by hand:
    Actions → **Build iOS and upload to TestFlight** → **Run workflow** → "Use
    workflow from" set to the tag.
 4. Wait for the build to finish processing in TestFlight and answer the
