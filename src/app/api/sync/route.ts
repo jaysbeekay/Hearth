@@ -4,7 +4,7 @@ import { readOnlyApiResponse } from "@/lib/readOnly";
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
-import { itemsAreCanonical } from "@/lib/items/canonical";
+import { ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
@@ -109,6 +109,13 @@ export async function POST(request: NextRequest) {
       results.push({ id: op.id, success: true });
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
+      // Held while records move to Items (#380): not an answer to keep. The
+      // claim is dropped, so the same change goes through when it is sent again.
+      if (err instanceof ItemsSwitchingError) {
+        await prisma.syncOperationReceipt.deleteMany({ where: { userId: session.user.id, opId: op.id, success: null } });
+        results.push({ id: op.id, success: false, error });
+        continue;
+      }
       await settleOperation(session.user.id, op.id, { success: false, error });
       results.push({ id: op.id, success: false, error });
     }
