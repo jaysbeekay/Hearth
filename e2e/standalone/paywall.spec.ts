@@ -119,6 +119,25 @@ test("already-entitled users skip the paywall entirely", async ({ page }) => {
   await expect(page.locator("#paywall-screen")).toBeHidden();
 });
 
+// #399: only the unlock itself may be sold here. Another product in the
+// current offering must not be offered under the unlock's name.
+test("an offering without the standalone unlock offers nothing to buy", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.addInitScript(() => {
+    const purchases = (window as unknown as { Capacitor: { Plugins: { Purchases: { getOfferings: () => Promise<unknown> } } } }).Capacitor.Plugins.Purchases;
+    purchases.getOfferings = async () => ({
+      current: { identifier: "default", availablePackages: [{ identifier: "other", product: { identifier: "something_else", priceString: "$49.99" } }] },
+      all: {},
+    });
+  });
+  await page.goto(shellUrl);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+
+  await expect(page.locator("#paywall-screen")).toBeVisible();
+  await expect(page.locator("#paywall-price")).toHaveText("This purchase isn't available right now. Try again later.");
+  await expect(page.getByRole("button", { name: "Buy standalone unlock" })).toBeDisabled();
+});
+
 test("buying the standalone unlock proceeds into standalone mode", async ({ page }) => {
   await mockCapacitor(page, { entitled: false });
   await page.goto(shellUrl);
