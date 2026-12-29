@@ -7,7 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-29
+
 ### Added
+
 - **Cost reviews** (#243). A contract that renews automatically, has a cost
   and has no notice deadline now comes up in Needs attention every six
   months, with what it costs a year, so a subscription nobody uses gets
@@ -64,7 +67,43 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   note under Billing, and the contract's screen says the cost isn't counted
   in the monthly total or Spending, with an Add billing frequency button.
 
+- **Snooze in the phone app without a server** (#914), as on the web. A
+  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
+  30 days or until a date you choose. Its reminders before that day are
+  dropped, and renewing it or changing its dates ends the snooze. Backups keep
+  snoozes.
+- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
+  Settings to have Hearth ask for your face, fingerprint or phone's passcode
+  when it opens, and again after a minute in the background. While it is on,
+  the app switcher shows a plain cover instead of your records. It is off by
+  default, and turning it on or off needs the same check. It needs a passcode
+  on the phone. While it is on, Siri answers "What's due in Hearth" only with
+  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
+  still name the record.
+- **Every current currency can be picked** (#905). The currency lists had 20;
+  they now have all 154 in use, with the same 20 at the top. This covers
+  records, your own preference, the household currency and the phone app, where
+  Currency was a text box. A record saved in a currency that isn't listed keeps
+  it. Amounts take, show and save as many decimals as their currency has: two
+  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
+  saved. Monthly figures from the Assistant and MCP are rounded the same way,
+  where they always had two.
+- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
+  "What's due in Hearth" now says what's overdue and due in the next 30 days
+  without opening the app, once the phone is unlocked. In connected mode it
+  says to ask "Show what's due in Hearth", which opens the dashboard as
+  before. The app keeps the answers in a small file that iOS encrypts while
+  the phone is locked and that is left out of backups.
+- **Delete your own account** (#836). My account has a new "Delete my
+  account" row, for every member including read-only ones. It asks for your
+  password, deletes your sign-in details, passkeys, settings and Assistant
+  chats, and signs you out everywhere. This can't be undone, and it doesn't
+  ask for a two-factor code. The household's records stay. The only admin has
+  to make someone else an admin first, and someone who signs in with GitHub
+  and has no password has to set one first.
+
 ### Changed
+
 - **The phone app's ID is now `com.cjak.hearth`**, on iPhone (bundle ID) and
   Android (application ID), replacing `com.hearthapp.app`. A test build
   installed under the old ID, including an Android APK from a GitHub release,
@@ -219,117 +258,6 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   sparkles. Wealth and Spending show the household's own currency as other
   pages do ("$1,716,279.17"), and other currencies with their code.
 
-### Fixed
-
-- **Phone app: deleting a trade works again** (#1041). In the app's own data mode, deleting a trade showed "row is not defined" and left its holding with the old units and cost. Deleting a holding or portfolio that had trades stopped part-way and left some of them behind. All three now delete fully, and the holding is worked out again.
-- **Phone app: deleting a record no longer leaves others linked to it** (#1038). In the app's own data mode, a warranty kept pointing at a deleted property and showed "Property: Record"; the same went for an item whose warranty was deleted and a tenancy whose contract was deleted. Deleting a property, vehicle, warranty or contract now clears those links, and a link left over from before is no longer shown.
-- **Search's Overdue filter now finds a vehicle whose cover has run out** (#994). A vehicle with no insurance or registration date of its own is overdue once the fixed-term contract that covered it ends. The dashboard and reminders said so, but Search's Overdue filter left it out. The Contracts and Warranties lists' due chips and Search's due filters now read the same list of what's due as the dashboard, Upcoming and reminders, so they can't disagree.
-- **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
-- **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
-- **A switched-off module's records no longer show on the Contracts list or a warranty's page** (#1030). While Vehicles is off, the Contracts list no longer says which vehicle a contract covers. While Home or Inventory is off, a warranty's page no longer shows its linked property or the items that use it. The links are kept, and show again when the module is switched back on.
-- **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.
-- **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
-- **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
-- **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
-- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
-- **Clearer wording when cancelling a contract** (#938). The dashboard button
-  says "Mark cancelled", and the confirmation's way out says "Keep contract"
-  instead of "Cancel" ("Keep cancelled" when marking it active again). The
-  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
-  "Removed.", and stopping a property's tenancy tracking says "Stopped
-  tracking tenancy.".
-- **Red confirm buttons only where something is deleted** (#997). Confirming
-  "Mark as active", "Mark as cancelled" or "Stop tracking tenancy" now uses
-  the normal primary button. Deletes and removes keep the red one.
-- **Search lists warranties under "Warranties"** (#940), as the navigation
-  does, not "Products", and properties under "Properties". The warranties
-  PDF export is titled "Warranties Export".
-- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
-- **Contracts saved from an upload now have a billing frequency and renewal
-  type** (#937). Upload documents and the Inbox review ask for both, and pick
-  the frequency the document states ("Monthly premium"), marked Auto. When a
-  document names more than one, the one beside the amount wins, or none is
-  picked. Left blank, a note says the cost won't be counted. Before,
-  every such contract had no frequency, so its cost was left out of the
-  monthly total and Spending, and it was always Manual renewal. A contract
-  with a cost but no frequency now says so on its page, with a link to add
-  one. On Spending, the line about contracts that renew manually now leads
-  with the Next 12 months total if they are renewed.
-
-- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
-  failed on the suffix, and GitHub would have listed the test release as the
-  latest one. It is now marked as a pre-release. Android version codes have two
-  more digits, so a test release and the final version get different codes.
-
-### Security
-
-- **Signing out ends that session on the server** (#1013). Sign out removed
-  the session from the browser, but the server went on accepting it until it
-  expired. A session that was signed out is now refused from then on. Your
-  other browsers and devices stay signed in. A session that began before this
-  update is signed out everywhere the first time you choose Sign out.
-
-- **The most common passwords are refused** (#944). Setting up Hearth, adding a
-  member, changing a password, and a reset or invitation link all refuse about
-  a hundred of the passwords people reach for first (`password123`,
-  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
-  own email address as its password. Passwords already in use are not affected.
-
-- **A temporary password must be changed at first sign-in** (#939). When an
-  admin adds a member and chooses a "Temporary password" for them (households
-  without email set up), that member is now asked to choose their own password
-  the first time they sign in. Until they do, they can't open any other page
-  or sync. This applies to anyone added with a temporary password, admins
-  included. Members who already exist are not asked.
-- **An admin can set a new password for a member who is locked out** (#939).
-  Household settings, Members has "Set new password" for members and
-  read-only users. The member is signed out everywhere and chooses their own
-  password when they next sign in; their passkeys and two-factor stay, and
-  any reset or invitation link they still had stops working. The admin enters
-  their own password to confirm. It is written to the Security log. Another
-  admin's password is still reset with the server's reset-password command.
-
-## [0.23.0] - 2026-12-24
-
-### Added
-
-- **Snooze in the phone app without a server** (#914), as on the web. A
-  contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
-  30 days or until a date you choose. Its reminders before that day are
-  dropped, and renewing it or changing its dates ends the snooze. Backups keep
-  snoozes.
-- **Phone app: optional app lock in standalone mode** (#841). Turn it on in
-  Settings to have Hearth ask for your face, fingerprint or phone's passcode
-  when it opens, and again after a minute in the background. While it is on,
-  the app switcher shows a plain cover instead of your records. It is off by
-  default, and turning it on or off needs the same check. It needs a passcode
-  on the phone. While it is on, Siri answers "What's due in Hearth" only with
-  "Hearth is locked. Open Hearth to see what's due." Reminder notifications
-  still name the record.
-- **Every current currency can be picked** (#905). The currency lists had 20;
-  they now have all 154 in use, with the same 20 at the top. This covers
-  records, your own preference, the household currency and the phone app, where
-  Currency was a text box. A record saved in a currency that isn't listed keeps
-  it. Amounts take, show and save as many decimals as their currency has: two
-  for AUD, none for JPY, three for KWD. An amount with more is rounded when it's
-  saved. Monthly figures from the Assistant and MCP are rounded the same way,
-  where they always had two.
-- **Ask Siri what's due, in the iPhone app's standalone mode** (#542).
-  "What's due in Hearth" now says what's overdue and due in the next 30 days
-  without opening the app, once the phone is unlocked. In connected mode it
-  says to ask "Show what's due in Hearth", which opens the dashboard as
-  before. The app keeps the answers in a small file that iOS encrypts while
-  the phone is locked and that is left out of backups.
-- **Delete your own account** (#836). My account has a new "Delete my
-  account" row, for every member including read-only ones. It asks for your
-  password, deletes your sign-in details, passkeys, settings and Assistant
-  chats, and signs you out everywhere. This can't be undone, and it doesn't
-  ask for a two-factor code. The household's records stay. The only admin has
-  to make someone else an admin first, and someone who signs in with GitHub
-  and has no password has to set one first.
-
-### Changed
-
 - **AI document extraction is asked more often** (#798). If you've set up an AI
   provider, a scan is now also sent to it when a contract, warranty or lease has
   no end date, or a warranty has no description, not only when fewer than two
@@ -424,6 +352,46 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   both iOS and Android. The Play Store images are blue too.
 
 ### Fixed
+
+- **Phone app: deleting a trade works again** (#1041). In the app's own data mode, deleting a trade showed "row is not defined" and left its holding with the old units and cost. Deleting a holding or portfolio that had trades stopped part-way and left some of them behind. All three now delete fully, and the holding is worked out again.
+- **Phone app: deleting a record no longer leaves others linked to it** (#1038). In the app's own data mode, a warranty kept pointing at a deleted property and showed "Property: Record"; the same went for an item whose warranty was deleted and a tenancy whose contract was deleted. Deleting a property, vehicle, warranty or contract now clears those links, and a link left over from before is no longer shown.
+- **Search's Overdue filter now finds a vehicle whose cover has run out** (#994). A vehicle with no insurance or registration date of its own is overdue once the fixed-term contract that covered it ends. The dashboard and reminders said so, but Search's Overdue filter left it out. The Contracts and Warranties lists' due chips and Search's due filters now read the same list of what's due as the dashboard, Upcoming and reminders, so they can't disagree.
+- **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
+- **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
+- **A switched-off module's records no longer show on the Contracts list or a warranty's page** (#1030). While Vehicles is off, the Contracts list no longer says which vehicle a contract covers. While Home or Inventory is off, a warranty's page no longer shows its linked property or the items that use it. The links are kept, and show again when the module is switched back on.
+- **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.
+- **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
+- **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
+- **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
+- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel" ("Keep cancelled" when marking it active again). The
+  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
+  "Removed.", and stopping a property's tenancy tracking says "Stopped
+  tracking tenancy.".
+- **Red confirm buttons only where something is deleted** (#997). Confirming
+  "Mark as active", "Mark as cancelled" or "Stop tracking tenancy" now uses
+  the normal primary button. Deletes and removes keep the red one.
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
+- **Contracts saved from an upload now have a billing frequency and renewal
+  type** (#937). Upload documents and the Inbox review ask for both, and pick
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
+  every such contract had no frequency, so its cost was left out of the
+  monthly total and Spending, and it was always Manual renewal. A contract
+  with a cost but no frequency now says so on its page, with a link to add
+  one. On Spending, the line about contracts that renew manually now leads
+  with the Next 12 months total if they are renewed.
+
+- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
+  failed on the suffix, and GitHub would have listed the test release as the
+  latest one. It is now marked as a pre-release. Android version codes have two
+  more digits, so a test release and the final version get different codes.
 
 - **Phone app: reminders for a contract's end date once its cancel-by date has
   passed** (#933). In standalone mode, a contract with a notice period only had
@@ -699,6 +667,32 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a failed one.
 
 ### Security
+
+- **Signing out ends that session on the server** (#1013). Sign out removed
+  the session from the browser, but the server went on accepting it until it
+  expired. A session that was signed out is now refused from then on. Your
+  other browsers and devices stay signed in. A session that began before this
+  update is signed out everywhere the first time you choose Sign out.
+
+- **The most common passwords are refused** (#944). Setting up Hearth, adding a
+  member, changing a password, and a reset or invitation link all refuse about
+  a hundred of the passwords people reach for first (`password123`,
+  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
+  own email address as its password. Passwords already in use are not affected.
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 
 - **A server's pages can use only the phone features Hearth needs.** In the
   phone app, pages from your server can now use notifications and the network
