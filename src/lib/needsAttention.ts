@@ -534,8 +534,8 @@ function missingPartsText(records: number, parts: string[]): string {
 
 /** `parts`: what each counted record is missing (contractMissingParts, productMissingParts), all together. */
 export function buildMissingDetailsItems(
-  counts: { contracts: number; warranties: number; vehicles?: number },
-  parts: { contracts: string[]; warranties: string[] },
+  counts: { contracts: number; warranties: number; vehicles?: number; items?: number },
+  parts: { contracts: string[]; warranties: string[]; items?: string[] },
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (counts.contracts > 0) {
@@ -558,6 +558,19 @@ export function buildMissingDetailsItems(
       group: "housekeeping",
       title: `${plural(counts.warranties, "warranty is", "warranties are")} missing key details`,
       subtitle: missingPartsText(counts.warranties, parts.warranties),
+      href,
+      action: { label: "Fill in", href },
+    });
+  }
+  // #380: once Items are switched on, the Items list is the one this row opens.
+  if (counts.items && counts.items > 0) {
+    const href = listHref("/items", { missingDetails: true });
+    items.push({
+      id: "missing-details-items",
+      kind: "warranty",
+      group: "housekeeping",
+      title: `${plural(counts.items, "item is", "items are")} missing key details`,
+      subtitle: missingPartsText(counts.items, parts.items ?? []),
       href,
       action: { label: "Fill in", href },
     });
