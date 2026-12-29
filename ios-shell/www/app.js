@@ -3346,19 +3346,34 @@ async function unlockFromPaywall(button, { step, busy, locked, failed, unlock })
 // with it, so files written later are covered without marking each one. The
 // SQLite plugin already excludes its own database folder. A folder removed
 // with rmdir loses the flag, so every rmdir of one is followed by this call.
-// A failure is ignored: the app still works, and the next launch tries again.
+// A failure doesn't stop the app, and the next launch tries again; it is
+// logged, with the folder names only.
 const BACKUP_EXCLUDED_FOLDERS = [FILE_ROOT, RESTORE_STAGING_ROOT, RESTORE_ASIDE_ROOT];
+function backupExclusionApplies() {
+  return Boolean(BackupExclusion) && Capacitor?.getPlatform?.() === "ios";
+}
+
+async function excludeFromBackup(options) {
+  if (!backupExclusionApplies()) return;
+  await BackupExclusion.excludeFolders(options).catch((error) => {
+    console.error(`[backup-exclusion] ${options.paths.join(", ")}:`, error instanceof Error ? error.message : "unknown error");
+  });
+}
+
 async function excludeStandaloneFoldersFromBackup() {
-  if (!BackupExclusion || Capacitor?.getPlatform?.() !== "ios") return;
-  await BackupExclusion.excludeFolders({ paths: BACKUP_EXCLUDED_FOLDERS }).catch(() => undefined);
+  if (!backupExclusionApplies()) return;
+  await excludeFromBackup({ paths: BACKUP_EXCLUDED_FOLDERS });
+  // Document files a cleared, unreadable restore kept (clearUnreadableRestoreJournal).
+  const { files = [] } = await Promise.resolve().then(() => Filesystem.readdir({ directory: FILE_DIRECTORY, path: "" })).catch(() => ({}));
+  const kept = files.map((entry) => (typeof entry === "string" ? entry : entry?.name)).filter((name) => name?.startsWith(`${RESTORE_ASIDE_ROOT}-kept-`));
+  if (kept.length > 0) await excludeFromBackup({ paths: kept, ifExists: true });
 }
 
 // Unencrypted backups from before #226 sit in DOCUMENTS/hearth-backups,
 // also the iOS Documents folder. Excluded too, but only if the folder is
 // already there: creating it would change what the legacy-backup card finds.
 async function excludeLegacyBackupFolderFromBackup() {
-  if (!BackupExclusion || Capacitor?.getPlatform?.() !== "ios") return;
-  await BackupExclusion.excludeFolders({ paths: [BACKUP_ROOT], ifExists: true }).catch(() => undefined);
+  await excludeFromBackup({ paths: [BACKUP_ROOT], ifExists: true });
 }
 
 async function enterStandaloneApp() {
@@ -4703,7 +4718,7 @@ function renderHelp() {
         <li>Save the backup file somewhere the new phone can reach: Files, iCloud Drive, Google Drive, or send it to yourself.</li>
         <li>Install Hearth on the new phone and choose Use on this device.</li>
         <li>Buy the standalone unlock, or tap Restore purchases if you bought it before on the same kind of phone with the same Apple or Google account. Moving between iPhone and Android means buying the unlock again.</li>
-        <li>On the first screen, choose Restore from a backup, pick the file and enter its password.</li>
+        <li>Choose a currency when asked, then choose Restore from a backup, pick the file and enter its password. The currency in the backup replaces the one you chose.</li>
       </ol>
       <p class="card-meta">The backup file itself works on both iPhone and Android. If you already started using the new phone, use Restore from a file in Settings instead.</p>
     </section>
@@ -5533,6 +5548,8 @@ async function clearUnreadableRestoreJournal() {
     const keptPath = `${RESTORE_ASIDE_ROOT}-kept-${Date.now()}`;
     if ((await countFilesUnder(RESTORE_ASIDE_ROOT)) > 0) {
       await Filesystem.rename({ directory: FILE_DIRECTORY, from: RESTORE_ASIDE_ROOT, to: keptPath });
+      // The set-aside folder is gone and the kept one is new: mark both (#492).
+      await excludeStandaloneFoldersFromBackup();
     }
     await prefRemove(RESTORE_JOURNAL_KEY);
     showStandaloneStatus("Unfinished restore cleared. You can restore a backup again.", true);
@@ -5683,7 +5700,7 @@ function renderNewPhoneRestore() {
       <h2>Restore from a backup</h2>
       <p class="card-meta">Moving from another phone? Choose the .hearthbackup file you exported there and enter its password. Or start fresh with an empty phone.</p>
       <form data-new-phone-restore-form class="field-grid">
-        <label>Backup file<input name="file" type="file" required /></label>
+        ${fileField("Backup file", "required ")}
         <label>Backup password<input name="password" type="password" autocomplete="current-password" /></label>
         <div class="actions">
           <button type="submit">Restore backup</button>

@@ -38,22 +38,31 @@ public class BackupExclusionPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let onlyIfExists = call.getBool("ifExists") ?? false
-        do {
-            let manager = FileManager.default
-            let documents = try manager.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            for path in paths {
-                var folder = documents.appendingPathComponent(path, isDirectory: true)
-                var isDirectory: ObjCBool = false
-                let exists = manager.fileExists(atPath: folder.path, isDirectory: &isDirectory)
-                if onlyIfExists && !(exists && isDirectory.boolValue) { continue }
+        let manager = FileManager.default
+        guard let documents = try? manager.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+            call.reject("Could not exclude folders from backup: no Documents folder")
+            return
+        }
+        // Each folder on its own, so one that fails doesn't leave the rest unmarked.
+        var failed: [String] = []
+        for path in paths {
+            var folder = documents.appendingPathComponent(path, isDirectory: true)
+            var isDirectory: ObjCBool = false
+            let exists = manager.fileExists(atPath: folder.path, isDirectory: &isDirectory)
+            if onlyIfExists && !(exists && isDirectory.boolValue) { continue }
+            do {
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: nil)
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
                 try folder.setResourceValues(values)
+            } catch {
+                failed.append(path)
             }
+        }
+        if failed.isEmpty {
             call.resolve()
-        } catch {
-            call.reject("Could not exclude folders from backup: \(error.localizedDescription)")
+        } else {
+            call.reject("Could not exclude folders from backup: \(failed.joined(separator: ", "))")
         }
     }
 }

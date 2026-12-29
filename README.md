@@ -1358,8 +1358,9 @@ To set up a new phone in standalone mode:
 4. Buy the standalone unlock, or tap **Restore purchases** if you bought it
    before on the same kind of phone with the same Apple or Google account.
    Moving between iPhone and Android means buying the unlock again.
-5. On the first screen, choose **Restore from a backup**, pick the file and
-   enter its password. The offer shows only while the phone has no records;
+5. Choose a currency when asked, then choose **Restore from a backup**, pick
+   the file and enter its password. The currency in the backup replaces the
+   one you chose. The offer shows only while the phone has no records;
    after that, use Settings → Restore from a file.
 
 The backup file restores on either iPhone or Android. Store-listing copy is drafted in

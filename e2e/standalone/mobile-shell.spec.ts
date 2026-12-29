@@ -777,7 +777,8 @@ test.beforeEach(async ({ page }, testInfo) => {
           getUri: async (args: { directory?: string; path?: string }) => ({ uri: `file:///${String(args.directory).toLowerCase()}/${args.path}` }),
           mkdir: async () => ({}),
           readdir: async (args: { directory?: string; path?: string }) => {
-            const prefix = `${fileKey(args)}/`;
+            // An empty path lists the directory itself.
+            const prefix = args.path ? `${fileKey(args)}/` : fileKey(args);
             const entries = new Map<string, { name: string; type: string; mtime: number }>();
             for (const key of files.keys()) {
               if (!key.startsWith(prefix)) continue;
@@ -862,6 +863,8 @@ test.beforeEach(async ({ page }, testInfo) => {
           excludeFolders: async ({ paths, ifExists }: { paths: string[]; ifExists?: boolean }) => {
             backupExclusions.push([...paths]);
             folderEvents.push({ op: "exclude", paths: [...paths], ifExists: Boolean(ifExists) });
+            // "hearth-test-backup-exclusion" = "error": iOS refuses to mark the folders.
+            if (testFlag("hearth-test-backup-exclusion") === "error") throw new Error("Operation not permitted");
             return {};
           },
         },
@@ -2870,7 +2873,7 @@ test("standalone new-phone restore that is cancelled or fails leaves the phone e
 
   // The file picker is closed without choosing a file.
   const chooser = page.waitForEvent("filechooser");
-  await form.getByLabel("Backup file").click();
+  await form.locator(".file-picker-button").click();
   await (await chooser).setFiles([]);
   await form.getByRole("button", { name: "Restore backup" }).click();
   await emptyAndOffered();
@@ -2990,6 +2993,40 @@ test("standalone new-phone restore with Items on isn't stopped by a Warranty row
   await expect(newPhoneOffer(page)).toHaveCount(0);
 });
 
+test("standalone with Items on does not offer Restore from a backup when the phone has an Item (#491)", async ({ page }) => {
+  await page.evaluate(() => {
+    const item = { id: "ladder", description: "Ladder", has_warranty: 0, legacy_inventory_ids: "[]", currency: "AUD", created_at: "2099-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+    const marker = { key: "items_switched_on", value: "1" };
+    window.name = `hearth-test-seed:${JSON.stringify({ rows: { items: [item], schema_metadata: [marker] } })}`;
+  });
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1", "hearth-test-items-canonical": "1" });
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+// A new install is asked for its currency before the dashboard (#818).
+test("standalone new install picks a currency, then restores from the offer and takes the backup's currency (#491)", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-new-install", "1");
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await page.locator("#first-currency").selectOption("ZAR");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(newPhoneOffer(page)).toBeVisible();
+
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 3 };
+  const contract = { id: "c1", title: "Power", status: "ACTIVE", currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+  const backup = { kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, exportedAt: "2099-01-01T00:00:00.000Z", tables: { profile: [profile], contracts: [contract] } };
+  const form = page.locator("form[data-new-phone-restore-form]");
+  await form.getByLabel("Backup file").setInputFiles({ name: "hearth-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await form.getByRole("button", { name: "Restore backup" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Restored 2 records");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+  const { rowsByTable } = await backupHarness(page);
+  expect((rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency)).toEqual(["NZD"]);
+});
+
 type FolderEvent = { op: string; path?: string; paths?: string[]; ifExists?: boolean };
 const folderEvents = (page: ShellPage) => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { folderEvents: FolderEvent[] } }).__hearthStandaloneTest.folderEvents);
 
@@ -3008,6 +3045,37 @@ test("standalone excludes its document folders from iOS device backups at launch
   // The staging and aside folders were removed and recreated: excluded again.
   expect((await exclusions()).length).toBeGreaterThan(before);
   expect((await exclusions()).at(-1)).toEqual(folders);
+});
+
+test("standalone logs a backup exclusion iOS refuses, and still opens (#492)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await reloadWithTestFlags(page, { "hearth-test-backup-exclusion": "error" });
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  expect(errors).toContain("[backup-exclusion] standalone-documents, standalone-restore-staging, standalone-restore-previous: Operation not permitted");
+});
+
+test("standalone excludes document files kept from a cleared restore, at launch and when they are kept (#492)", async ({ page }) => {
+  await page.evaluate(() => {
+    window.name = `hearth-test-seed:${JSON.stringify({
+      preferences: { "hearth.mobile.restoreJournal": "{not json" },
+      files: { "DATA:standalone-restore-previous-kept-1700000000000/vehicle/old.pdf": "OLD", "DATA:standalone-restore-previous/vehicle/insurance.pdf": "ORIGINAL" },
+    })}`;
+  });
+  await relaunchStandalone(page);
+  // One kept by an earlier version is marked at launch.
+  expect(await folderEvents(page)).toContainEqual({ op: "exclude", paths: ["standalone-restore-previous-kept-1700000000000"], ifExists: true });
+
+  await openBackupSettings(page);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-unreadable-restore-journal]").getByRole("button", { name: "Clear unfinished restore" }).click();
+  await expect(page.locator("[data-unreadable-restore-journal]")).toHaveCount(0);
+  const last = (await folderEvents(page)).filter((event) => event.op === "exclude").at(-1);
+  expect(last?.paths).toHaveLength(2);
+  expect(last?.paths).toContain("standalone-restore-previous-kept-1700000000000");
+  expect(last?.paths?.some((path) => /^standalone-restore-previous-kept-(?!1700000000000)\d+$/.test(path))).toBe(true);
 });
 
 test("standalone excludes the restore staging folder again before staging into it after each removal (#492)", async ({ page }) => {

@@ -12,7 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers
-  "Restore from a backup" on its first screen, next to "Start fresh". It
+  "Restore from a backup" on its dashboard, next to "Start fresh". It
   runs the same Replace restore as Settings; if the file picker is closed or
   the restore fails, the phone stays empty and the offer stays. Before
   replacing, it checks again, inside the restore's write lock, that the
