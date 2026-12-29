@@ -39,6 +39,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it couldn't load the price and Buy stayed disabled. It now has the real
   public key. Android still has its placeholder until the Play product is
   set up.
+- **Phone app: the unlock screen only ever sells the unlock** (#399). If the
+  store's current offering didn't contain the standalone unlock, the app
+  offered whatever product came first under the unlock's name. It now says
+  the purchase isn't available.
 
 ## [0.23.0] - 2026-12-29
 

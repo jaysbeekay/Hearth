@@ -117,7 +117,7 @@ both platforms. Record the results (date, build number, device, pass/fail)
 on #399 so the release has evidence, not just this document.
 
 **Configuration**
-- [ ] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders.
+- [ ] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders. (iOS key added 29 December 2026; Android still a placeholder.)
 - [ ] Each key belongs to the right app (iOS key ↔ App Store app, Android key ↔ Play app) in the same RevenueCat project.
 - [ ] Entitlement `standalone_mode` is attached to `standalone_unlock` in both apps.
 - [ ] The current offering contains `standalone_unlock`, and the paywall shows the store's live price.

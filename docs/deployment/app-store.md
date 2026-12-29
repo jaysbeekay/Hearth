@@ -65,7 +65,7 @@ As of 29 December 2026, on `main`:
 | Permission texts | Camera, Face ID and photo library are in `Info.plist`. Local network has none (#843) |
 | Export compliance key | `ITSAppUsesNonExemptEncryption` is not in `Info.plist` |
 | Entitlements file | None. The app needs no extra capabilities today |
-| RevenueCat keys | Placeholders in `ios-shell/www/app.js` (#399). The purchase can't work until they are replaced |
+| RevenueCat keys | The iOS key is in `ios-shell/www/app.js` (#399), in builds made after 29 December 2026. Build 0.23.0 (20261229.81444) predates it and can't sell the unlock. The Android key is still a placeholder |
 | Privacy policy | `PRIVACY.md`, linked from the app at `https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md` |
 | Demo server | Described in `demo.md`. Confirm it is running before submission |
 | Store checklist issues | #842 (submission), #843 (real devices), #399 (purchase), #629 (icon) |
@@ -252,7 +252,7 @@ In short, for the App Store side:
      paywall will do.
    - **Review Notes**: one line, such as "Unlocks standalone mode, which keeps
      records on the device with no server. Reached from the first screen:
-     Use without a server."
+     Use on this device."
    - **Tax Category**: leave the default unless your tax adviser says
      otherwise.
 4. The status should move from **Missing Metadata** to **Ready to Submit**.
@@ -276,11 +276,11 @@ Each of these is a normal PR. None is done by this guide.
 
 ### 8.1 RevenueCat key (#399), required
 
-Replace `REVENUECAT_API_KEY_IOS` in `ios-shell/www/app.js` with the `appl_…`
-key, run `npm run cap:sync`, and run `npm run test:standalone`. The steps and
-the leak check are in `revenuecat.md` section 3. The Android key can stay a
-placeholder for an iOS-only launch, but the standalone tests and the Play
-release need it too.
+Done for iOS on 29 December 2026: `REVENUECAT_API_KEY_IOS` in
+`ios-shell/www/app.js` holds the `appl_…` key. Submit a build made after that
+change, because an earlier build can't load the price. The steps and the leak
+check are in `revenuecat.md` section 3. The Android key stays a placeholder
+for an iOS-only launch; the Play release needs it.
 
 ### 8.2 Export compliance, required decision
 
@@ -517,16 +517,17 @@ it is required.
 Source: [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications).
 
 - PNG or JPEG, no transparency, between 1 and 10 per device size.
-- **iPhone**: one set is enough. Use the 6.9-inch size, 1320×2868 portrait
-  (or 1290×2796 or 1260×2736). Apple scales it down for smaller iPhones.
+- **iPhone**: Apple requires at least one screenshot for "iPhone with
+  Dynamic Island (medium display)": 1206×2622 portrait (or 1179×2556). The
+  larger 6.9-inch size, 1320×2868, is optional (checked 29 December 2026).
 - **iPad**: required because Hearth runs on iPad. Use the 13-inch size,
   2064×2752 portrait (or 2048×2732). Apple scales it down for smaller iPads.
 - Landscape versions of the same sizes are accepted.
 
 How to take them:
 
-1. On a Mac, build and run the app from Xcode in the **iPhone 17 Pro Max**
-   simulator (6.9-inch) and the **iPad Pro 13-inch** simulator.
+1. On a Mac, build and run the app from Xcode in the **iPhone 17** simulator
+   (1206×2622) and the **iPad Pro 13-inch** simulator.
 2. Put the app in a state worth showing. In connected mode, point it at the
    demo server. In standalone mode, add a few realistic records.
 3. In the Simulator, **File → Save Screen** (⌘S) saves a screenshot at exactly
@@ -640,7 +641,7 @@ On the version page, under **App Review Information**.
       load can take a few seconds. The demo resets itself, so records you add
       may disappear.
 
-   2. Use without a server (one-time purchase). Standalone mode keeps
+   2. Use on this device (one-time purchase). Standalone mode keeps
       everything on the device in an encrypted database. It is unlocked by
       the non-consumable in-app purchase "standalone_unlock", submitted with
       this version. "Restore purchases" is on the same screen.
@@ -817,7 +818,7 @@ Testing
 
 Listing
 - [ ] Name, subtitle, description, keywords, support URL, copyright
-- [ ] iPhone 6.9-inch and iPad 13-inch screenshots
+- [ ] iPhone (Dynamic Island, medium display) and iPad 13-inch screenshots
 - [ ] Categories and content rights
 - [ ] Privacy policy URL and App Privacy answers published
 - [ ] Age rating answered
