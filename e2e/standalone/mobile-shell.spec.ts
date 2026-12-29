@@ -2974,6 +2974,22 @@ test("standalone does not offer Restore from a backup when the only Document is 
   await expect(newPhoneOffer(page)).toHaveCount(0);
 });
 
+// After the Items switch-over the old Warranty rows stay in their table, but
+// they are no longer the records: only the tables in use count (#380).
+test("standalone new-phone restore with Items on isn't stopped by a Warranty row left from before Items (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1", "hearth-test-items-canonical": "1" });
+  await expect(newPhoneOffer(page)).toBeVisible();
+  await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.products = [{ id: "left-behind", description: "From before Items", deleted_at: null, version: 1 }];
+  });
+
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
 type FolderEvent = { op: string; path?: string; paths?: string[]; ifExists?: boolean };
 const folderEvents = (page: ShellPage) => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { folderEvents: FolderEvent[] } }).__hearthStandaloneTest.folderEvents);
 
