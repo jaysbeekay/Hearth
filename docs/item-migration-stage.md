@@ -162,7 +162,12 @@ Before running it:
 - Take a backup. Nothing inside Hearth undoes the move.
 - Run it while nobody else is using Hearth. A write that passed its check just
   before the hold was set can still commit during the copy, and the OCR result
-  writer and member removal aren't held.
+  writer and member removal aren't held. The command takes a digest of the
+  four legacy tables before the copy and again inside its last transaction,
+  and refuses when they differ, so such a write stops the move (run it again)
+  rather than being left out of the Items. What remains: a request that
+  passed its check before the hold and commits only after the whole move has
+  finished writes to the retired tables and is lost.
 - Avoid the minute a Reminder run is due. A run in flight at the switch can
   write a log row under the old owner, which nothing moves afterwards; the
   cost is one Reminder that may be sent a second time.

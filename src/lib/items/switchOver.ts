@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -59,6 +59,20 @@ async function assertHoldStillOurs(tx: Tx, runId: string) {
   }
 }
 
+// Everything the old records hold, as one digest. Taken before the copy and
+// again in the last step: a write that got past its check just before the
+// hold (or one the hold doesn't cover) and landed during the copy shows here.
+async function legacyRecordsDigest(client: Tx | typeof prisma): Promise<string> {
+  const byId = { orderBy: { id: "asc" } } as const;
+  const rows = [
+    await client.product.findMany(byId),
+    await client.inventoryItem.findMany(byId),
+    await client.productDocument.findMany(byId),
+    await client.inventoryItemDocument.findMany(byId),
+  ];
+  return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+}
+
 export type SwitchOverOptions = {
   /** The time written on what the switch-over revokes or moves to Trash. */
   now?: Date;
@@ -77,6 +91,8 @@ export type SwitchOverOptions = {
  * their Documents up to date, checks them, and then in one transaction hands
  * the Reminder and scan-review history across and turns the switch on. Any
  * failure before that transaction commits leaves the old records in use.
+ * A change to the old records that lands while the copy runs is seen by
+ * that transaction, which then stops rather than switch to a stale copy.
  * The hold runs on the real clock, as the writers it holds do, and is
  * renewed every minute for as long as the run goes on.
  */
@@ -101,6 +117,7 @@ export async function switchOverToItems({ now = new Date(), acceptMissingFiles =
     void prisma.appSetting.updateMany({ where: ownHold(runId), data: { value: holdValue(runId) } }).catch(() => undefined);
   }, renewEveryMs);
   try {
+    const before = await legacyRecordsDigest(prisma);
     const items = await backfillItems(prisma);
     const documents = await backfillItemDocuments(prisma, path.resolve(env.uploadsDir));
     const readiness = await itemCutoverReadiness();
@@ -114,6 +131,9 @@ export async function switchOverToItems({ now = new Date(), acceptMissingFiles =
     await ensureNotificationLogBackfill();
     const moved = await prisma.$transaction(async (tx) => {
       await assertHoldStillOurs(tx, runId);
+      if ((await legacyRecordsDigest(tx)) !== before) {
+        throw new SwitchOverRefusedError(["a warranty or inventory record changed while the move was running: run the move again"]);
+      }
       // A Warranty still in use isn't lost to a deleted record that was linked to it.
       const restored = await tx.$executeRaw`
         UPDATE items SET deletedAt = NULL

@@ -73,7 +73,10 @@ export default async function ItemsMovePage() {
                 </Link>
                 .
               </li>
-              <li>Run it while nobody else is using Hearth. Changes to warranties and inventory are refused while it runs.</li>
+              <li>
+                Run it while nobody else is using Hearth. New changes to warranties and inventory are refused while it runs,
+                and if one that was already under way lands during the move, the move stops and you run it again.
+              </li>
               <li>If anything doesn&apos;t add up, the move stops, changes nothing and tells you why.</li>
             </ul>
             {switchingHoldIsFresh(hold?.value, new Date()) ? (

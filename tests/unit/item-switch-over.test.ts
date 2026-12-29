@@ -187,4 +187,24 @@ describe("the switch-over to Items", () => {
     await db.prisma.appSetting.update({ where: { key: ITEMS_SWITCHING_SETTING }, data: { value: `run|${new Date(Date.now() - 20 * 60 * 1000).toISOString()}` } });
     await expect(updateProductCommand(product.id, { description: "Kettle 2", currency: "AUD" }, user.id)).resolves.toBeDefined();
   });
+
+  it("stops when an old record changes after the copy, and includes the change on the next run", async () => {
+    const { ladder } = await household();
+    const actual = (await vi.importActual<typeof import("@/lib/items/backfillItems")>("@/lib/items/backfillItems")).backfillItems;
+    // A write that passed its check before the hold was set, landing once the copy is done.
+    vi.mocked(backfillItems).mockImplementationOnce(async (client) => {
+      const result = await actual(client);
+      await db.prisma.inventoryItem.update({ where: { id: ladder.id }, data: { label: "Ladder, renamed late" } });
+      return result;
+    });
+
+    await expect(switchOverToItems({ now: NOW })).rejects.toMatchObject({
+      problems: ["a warranty or inventory record changed while the move was running: run the move again"],
+    });
+    expect(await itemsAreCanonical()).toBe(false);
+
+    expect(await switchOverToItems({ now: NOW })).toMatchObject({ switched: true });
+    const link = await db.prisma.itemLegacyInventory.findUniqueOrThrow({ where: { inventoryItemId: ladder.id }, include: { item: true } });
+    expect(link.item.description).toBe("Ladder, renamed late");
+  });
 });
