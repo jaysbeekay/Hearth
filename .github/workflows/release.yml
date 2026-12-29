@@ -97,7 +97,8 @@ jobs:
 
   # Builds the release's artifacts and waits for them, so a green release run
   # means the Docker image and the signed Android APK/AAB were actually
-  # published, not just that a build was requested.
+  # published and the iOS build was uploaded to TestFlight, not just that a
+  # build was requested.
   #
   # A tag created by this workflow's own manual dispatch is made with the
   # GITHUB_TOKEN, and GitHub deliberately doesn't fire push-triggered
@@ -112,7 +113,8 @@ jobs:
     runs-on: ubuntu-latest
     # Android ~10 min. Docker builds amd64 and arm64 in parallel (45 min
     # timeout each, and arm64 runners can queue), then merges them into the
-    # tags (15 min), plus queueing.
+    # tags (15 min), plus queueing. iOS has a 45 min timeout and macOS
+    # runners can queue; it runs alongside the others.
     timeout-minutes: 90
     permissions:
       contents: read
@@ -126,7 +128,7 @@ jobs:
       - name: Start or find the tag builds, and wait for them
         run: |
           set -uo pipefail
-          workflows=(docker-publish.yml android-build.yml)
+          workflows=(docker-publish.yml android-build.yml ios-testflight.yml)
           # A minute of slack for clock skew between this runner and the API.
           since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -173,7 +175,10 @@ jobs:
           exit "$failed"
 
       # A green build is not proof of publication: check the outputs exist.
+      # These still run when a build above failed, so a failed iOS build
+      # doesn't hide whether Docker and Android were published.
       - name: Verify the APK/AAB are on the Release
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
@@ -186,6 +191,7 @@ jobs:
           echo "- Release $TAG has app-release.apk and app-release.aab" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify the Docker image is published
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           if ! raw="$(docker buildx imagetools inspect "jaysbeekay/hearth:$TAG" --raw)"; then

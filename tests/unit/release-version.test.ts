@@ -47,6 +47,12 @@ describe("release version (#931)", () => {
     for (const name of onTag) expect(workflow(name), name).toMatch(/scripts\/release-version\.sh "/);
   });
 
+  it("has the release wait for every other workflow a v* tag starts", () => {
+    const onTag = readdirSync(".github/workflows").filter((name) => /^ {4}tags: \["v\*"\]$/m.test(workflow(name)));
+    const waitedFor = workflow("release.yml").match(/^ +workflows=\(([^)]*)\)$/m)?.[1].split(" ") ?? [];
+    expect(waitedFor.sort()).toEqual(onTag.filter((name) => name !== "release.yml").sort());
+  });
+
   it("marks an -rc.N release as a pre-release", () => {
     expect(workflow("release.yml")).toContain("prerelease: ${{ steps.tag.outputs.prerelease == 'true' }}");
   });
