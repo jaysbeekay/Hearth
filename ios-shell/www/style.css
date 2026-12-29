@@ -192,7 +192,7 @@ h3 {
 .notice {
   margin: 8px 0 16px;
   color: var(--foreground);
-  font-size: 14px;
+  font-size: calc(14 * var(--text-unit));
 }
 
 .choice-grid,
