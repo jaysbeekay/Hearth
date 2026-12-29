@@ -14,6 +14,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it couldn't load the price and Buy stayed disabled. It now has the real
   public key. Android still has its placeholder until the Play product is
   set up.
+- **Phone app, standalone: reminders past the phone's limit are no longer
+  lost** (#1080). An iPhone keeps only the soonest 64 notifications an app
+  has waiting and drops the rest without saying, and the app scheduled every
+  future reminder at once. With the usual four reminders per date, about 16
+  dated records was enough to lose the later ones. It now schedules the
+  soonest 60 and adds the rest as the earlier ones pass, each time the app is
+  opened.
+- **Phone app, standalone: tapping a reminder opens its record** (#1080), as
+  it already did when connected to a server. A lease's reminder opens its
+  property.
 
 ## [0.23.0] - 2026-12-29
 

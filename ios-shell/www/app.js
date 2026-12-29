@@ -91,6 +91,9 @@ const LEGACY_BACKUP_DIRECTORY = "DOCUMENTS";
 const LEGACY_BACKUP_NOTICE_KEY = "hearth.mobile.legacyBackupNoticeDismissed";
 const REMINDER_CHANNEL_ID = "hearth-standalone-reminders";
 const REMINDER_HOUR = 9;
+// iOS keeps only the soonest 64 pending notifications per app and drops the
+// rest without saying; leave room, as src/lib/nativeReminders.ts does.
+const STANDALONE_REMINDER_LIMIT = 60;
 // Bump with every ensureStandaloneSchema change; backups record it too.
 const STANDALONE_SCHEMA_VERSION = 13;
 const MAX_IMPORTED_TRADES = 5000;
@@ -1175,11 +1178,41 @@ async function refreshNotificationsOff() {
   state.notificationsOff = display !== "granted";
   if (state.notificationsOff) {
     await prefSet(NOTIFICATIONS_OFF_KEY, "true");
-  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true") {
-    // Back on: schedule what changed meanwhile.
+  } else if ((await prefGet(NOTIFICATIONS_OFF_KEY)) === "true" || (await remindersNeedTopUp())) {
+    // Back on: schedule what changed meanwhile. Or earlier Reminders have
+    // passed, and there's room for later ones.
     await syncLocalReminders(false);
   }
 }
+
+// A tapped Reminder opens its record. One tapped while the app was closed
+// arrives before the records are open, so it's kept until they are.
+let tappedReminder = null;
+async function openTappedReminder() {
+  if (!tappedReminder || standaloneScreen.hidden) return;
+  if (appLocked) await appUnlocked;
+  if (!tappedReminder) return;
+  const { type, id } = tappedReminder;
+  tappedReminder = null;
+  await loadData();
+  // Deleted or hidden since it was scheduled: the app just opens.
+  if (!Array.isArray(cache[type]) || !recordTypeEnabled(type) || !getRecord(type, id)) return;
+  state.route = "detail";
+  state.detail = { type, id };
+  state.detailBack = null;
+  state.backTo = "records";
+  await render();
+}
+LocalNotifications?.addListener?.("localNotificationActionPerformed", ({ notification }) => {
+  const extra = notification?.extra;
+  // The connected app's Reminders are the server pages' to open.
+  if (extra?.source !== "hearth-standalone") return;
+  const type = extra.openType ?? extra.recordType;
+  const id = extra.openId ?? extra.recordId;
+  if (typeof type !== "string" || typeof id !== "string") return;
+  tappedReminder = { type, id };
+  openTappedReminder().catch((error) => console.error("[reminders] could not open the tapped reminder:", error));
+});
 
 let checkAfterUnlock = false;
 // Coming back from the phone's Settings.
@@ -3362,6 +3395,7 @@ async function openStandaloneRecords() {
   await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   await loadBackupState().catch(() => undefined);
   await render();
+  await openTappedReminder();
 }
 
 async function openConnected() {
@@ -4389,6 +4423,23 @@ function reminderNotifications() {
     .filter(Boolean);
 }
 
+// The ones to put on the phone now: the soonest STANDALONE_REMINDER_LIMIT.
+// The later ones follow once these pass (remindersNeedTopUp).
+function soonestReminderNotifications() {
+  const all = reminderNotifications();
+  if (all.length <= STANDALONE_REMINDER_LIMIT) return all;
+  const soonest = new Set([...all].sort((a, b) => a.schedule.at - b.schedule.at).slice(0, STANDALONE_REMINDER_LIMIT));
+  return all.filter((notification) => soonest.has(notification));
+}
+
+// Whether a Reminder that belongs on the phone isn't there yet: one that was
+// past the limit when they were last scheduled.
+async function remindersNeedTopUp() {
+  await loadData();
+  const scheduled = new Set(await readScheduledReminderIds());
+  return soonestReminderNotifications().some((notification) => !scheduled.has(notification.id));
+}
+
 // The Reminders to schedule for a target. Once a Contract's notice deadline has
 // passed its end date is Due instead, and nothing here syncs by itself, so the
 // end date's Reminders from the day after are scheduled now too (#933).
@@ -4427,6 +4478,9 @@ function reminderNotificationPlans(target) {
           source: "hearth-standalone",
           recordType: target.type,
           recordId: target.row.id,
+          // The screen a tap opens: a Lease's is its Property.
+          openType: target.open?.type ?? target.type,
+          openId: target.open?.id ?? target.row.id,
           ownerType: ownerTypeForReminderType(target.type),
           field: target.field,
           reminderKind: target.kind,
@@ -4510,7 +4564,7 @@ async function syncLocalReminders(showToast = true) {
   await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
   await cancelStoredLocalReminders();
-  const notifications = reminderNotifications();
+  const notifications = soonestReminderNotifications();
   try {
     if (notifications.length > 0) {
       await LocalNotifications.schedule({ notifications });
