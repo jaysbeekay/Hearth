@@ -6,6 +6,8 @@ import { switchOverToItems, SwitchOverRefusedError } from "@/lib/items/switchOve
 
 export type MoveToItemsState = {
   error?: string;
+  /** The form field `error` belongs to; shown under that field. */
+  field?: string;
   /** Every reason the move stopped, for the admin to work through. */
   problems?: string[];
   success?: string;
@@ -22,7 +24,7 @@ export async function moveToItems(_prevState: MoveToItemsState, formData: FormDa
     return { error: "Confirm that you have a backup first. The move can't be undone from inside Hearth." };
   }
   const accepted = String(formData.get("acceptMissingFiles") ?? "").trim();
-  if (accepted !== "" && !/^\d{1,6}$/.test(accepted)) return { error: "Enter the number of missing files as a whole number." };
+  if (accepted !== "" && !/^\d{1,6}$/.test(accepted)) return { error: "Enter the number of missing files as a whole number.", field: "acceptMissingFiles" };
 
   try {
     const result = await switchOverToItems({ acceptMissingFiles: accepted === "" ? 0 : Number(accepted) });

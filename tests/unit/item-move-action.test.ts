@@ -4,9 +4,15 @@ import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { auth } from "@/lib/auth";
 import { moveToItems } from "@/lib/actions/itemsSwitchOver";
 import { itemsAreCanonical } from "@/lib/items/canonical";
+import { switchOverToItems } from "@/lib/items/switchOver";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+// The real switch-over, wrapped so one test can make it fail.
+vi.mock("@/lib/items/switchOver", async (original) => {
+  const actual = await original<typeof import("@/lib/items/switchOver")>();
+  return { ...actual, switchOverToItems: vi.fn(actual.switchOverToItems) };
+});
 
 const db = setupTestDb();
 
@@ -35,7 +41,10 @@ describe("the Move to items action", () => {
   });
 
   it("refuses a missing-files number that isn't a whole number", async () => {
-    expect((await moveToItems(null, form({ backupConfirmed: "on", acceptMissingFiles: "-1" })))?.error).toMatch(/whole number/);
+    expect(await moveToItems(null, form({ backupConfirmed: "on", acceptMissingFiles: "-1" }))).toMatchObject({
+      error: expect.stringMatching(/whole number/),
+      field: "acceptMissingFiles",
+    });
     expect(await itemsAreCanonical()).toBe(false);
   });
 
@@ -56,5 +65,17 @@ describe("the Move to items action", () => {
     });
     expect(await itemsAreCanonical()).toBe(true);
     expect(await moveToItems(null, form({ backupConfirmed: "on" }))).toEqual({ success: "Your records have already moved to items." });
+  });
+
+  it("says the move failed, and logs why, when it breaks for another reason", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(switchOverToItems).mockRejectedValueOnce(new Error("disk full"));
+
+    const state = await moveToItems(null, form({ backupConfirmed: "on" }));
+
+    expect(state).toEqual({ error: "Nothing was changed. The move failed; check the server logs, then try again." });
+    expect(logged).toHaveBeenCalledWith("Move to items failed", "disk full");
+    expect(await itemsAreCanonical()).toBe(false);
+    logged.mockRestore();
   });
 });

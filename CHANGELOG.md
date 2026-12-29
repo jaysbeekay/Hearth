@@ -8,6 +8,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+- **Move to items** (#380). An admin can now move the household's warranties
+  and inventory into one list of items, under Household settings → Move to
+  items. A warranty and the inventory record linked to it become a single
+  item, with their documents, reminders and history. The move asks you to
+  confirm a backup first, because nothing inside Hearth undoes it; it holds
+  changes to those records while it runs, and if anything doesn't add up
+  (a lost document file, a record in Trash on one side only) it stops,
+  changes nothing and lists why. Until an admin runs it, nothing changes.
 - **Cost reviews** (#243). A contract that renews automatically, has a cost
   and has no notice deadline now comes up in Needs attention every six
   months, with what it costs a year, so a subscription nobody uses gets

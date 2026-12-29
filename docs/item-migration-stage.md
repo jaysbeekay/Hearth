@@ -142,3 +142,27 @@ failing and a backfill rerun repairing the stage.
 `itemCutoverReadiness` loads every row of the eight tables on each preview
 request. That's acceptable behind `ITEMS_PREVIEW=1`, but the cutover must not
 run it on public reads: replace it with targeted checks or a cached result.
+
+## Running the switch-over
+
+An admin runs it from **Household settings → Move to items**
+(`src/app/(app)/settings/items-move`, action `moveToItems`), which calls
+`switchOverToItems` (`src/lib/items/switchOver.ts`). The row is offered until
+the household's records have moved. Other installs migrate this way too: the
+Docker image ships no scripts.
+
+The command holds Warranty and Inventory writes (`items.switching`, renewed
+every minute), runs both backfills from inside the app, checks the stage, and
+in one transaction hands the history across and sets `items.canonical`. Any
+refusal changes nothing, and the screen lists every reason. A Document whose
+file is missing stops it until the admin enters exactly that number.
+
+Before running it:
+
+- Take a backup. Nothing inside Hearth undoes the move.
+- Run it while nobody else is using Hearth. A write that passed its check just
+  before the hold was set can still commit during the copy, and the OCR result
+  writer and member removal aren't held.
+- Avoid the minute a Reminder run is due. A run in flight at the switch can
+  write a log row under the old owner, which nothing moves afterwards; the
+  cost is one Reminder that may be sent a second time.

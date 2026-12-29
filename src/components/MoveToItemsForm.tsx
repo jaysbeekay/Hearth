@@ -12,7 +12,7 @@ export function MoveToItemsForm() {
 
   return (
     <form action={formAction} className="space-y-4">
-      <FormMessage attempt={state} error={state?.error} success={state?.success} />
+      <FormMessage attempt={state} error={state?.error} field={state?.field} success={state?.success} />
       {state?.problems && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-danger">
           {state.problems.map((problem) => (
