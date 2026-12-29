@@ -335,7 +335,7 @@ export default async function PropertyDetailPage({
               <ContractCard key={contract.id} contract={contract} due={due} dateFormat={dateFormat} region={region} />
             ))}
             {linkedProducts.map((product) => (
-              <ProductCard key={product.id} product={product} due={due} dateFormat={dateFormat} region={region} />
+              <ProductCard key={product.id} product={product} href={product.href} due={due} dateFormat={dateFormat} region={region} />
             ))}
           </div>
         )}

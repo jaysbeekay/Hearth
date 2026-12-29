@@ -10,6 +10,11 @@ import { switchOverToItems } from "@/lib/items/switchOver";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+// The real read of the switch, wrapped so one test can make it fail.
+vi.mock("@/lib/items/canonical", async (original) => {
+  const actual = await original<typeof import("@/lib/items/canonical")>();
+  return { ...actual, itemsAreCanonical: vi.fn(actual.itemsAreCanonical) };
+});
 // The real switch-over, wrapped so one test can make it fail.
 vi.mock("@/lib/items/switchOver", async (original) => {
   const actual = await original<typeof import("@/lib/items/switchOver")>();
@@ -91,6 +96,16 @@ describe("the Move to items action", () => {
 
     expect(await moveToItems(null, form({ backupConfirmed: "on" }))).toEqual({ success: "Done. Warranties and inventory are now one list of items." });
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it("says it can't tell, not that nothing moved, when the switch can't be read after a failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(switchOverToItems).mockRejectedValueOnce(new Error("database is locked"));
+    vi.mocked(itemsAreCanonical).mockRejectedValueOnce(new Error("database is locked"));
+
+    expect(await moveToItems(null, form({ backupConfirmed: "on" }))).toEqual({
+      error: "Hearth couldn't tell whether the move finished. Reload this page to see before trying again.",
+    });
   });
 
   it("refuses while another move is running", async () => {

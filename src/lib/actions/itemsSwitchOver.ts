@@ -36,7 +36,14 @@ export async function moveToItems(_prevState: MoveToItemsState, formData: FormDa
   } catch (error) {
     // "Nothing was changed" is only said once the switch has been read as still off:
     // another run may have finished, or this one may have failed after it committed.
-    if (await itemsAreCanonical().catch(() => false)) {
+    let moved: boolean;
+    try {
+      moved = await itemsAreCanonical();
+    } catch {
+      // A failed read is never taken for "off".
+      return { error: "Hearth couldn't tell whether the move finished. Reload this page to see before trying again." };
+    }
+    if (moved) {
       revalidatePath("/", "layout");
       return { success: MOVED };
     }
