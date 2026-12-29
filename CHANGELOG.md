@@ -17,6 +17,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (a lost document file, a record in Trash on one side only) it stops,
   changes nothing and lists why. Until an admin runs it, nothing changes.
 
+### Fixed
+
+- **Phone app, iPhone: the standalone unlock can be bought** (#399). The
+  iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
+  it couldn't load the price and Buy stayed disabled. It now has the real
+  public key. Android still has its placeholder until the Play product is
+  set up.
+
 ## [0.23.0] - 2026-12-29
 
 ### Added
