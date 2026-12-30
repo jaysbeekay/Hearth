@@ -42,6 +42,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Cost review: two Undos in a row no longer erase an earlier review
+  (#1095).** When two members answered "Still needed" on the same Contract
+  on the same day and the second pressed Undo, the first member's Undo then
+  cleared the Contract's Cost review altogether, losing the review from
+  before both answers. The first member's answer now stays and can't be
+  undone once another member's Undo has brought it back.
+
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real
