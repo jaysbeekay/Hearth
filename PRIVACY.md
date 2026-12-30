@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 23 December 2026
+Last updated: 30 December 2026
 
 Hearth is a household records app. This policy covers the web app and the
 Android and iOS apps. Your records are kept in one of two places:

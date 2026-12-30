@@ -123,6 +123,10 @@ async function boot(page: Page, options: Boot = {}) {
                   cancel: async () => undefined,
                   getPending: async () => ({ notifications: [] }),
                   schedule: async ({ notifications }: { notifications: unknown[] }) => void (lock.scheduled += notifications.length),
+                  addListener: async (_event: string, listener: (action: { notification: unknown }) => void) => {
+                    (window as unknown as { __tapReminder?: typeof listener }).__tapReminder = listener;
+                    return { remove: async () => undefined };
+                  },
                 },
               }
             : {}),
@@ -278,6 +282,21 @@ test.describe("coming back", () => {
     await away(page, 59_999);
     await expect(page.locator("#mobile-view")).toContainText(RECORD);
     expect(await lock(page, (t) => [t.checks, t.covered])).toEqual([1, false]);
+  });
+
+  test("a reminder tapped while locked opens its record once unlocked (#1080)", async ({ page }) => {
+    await boot(page, { enabled: true, answers: ["pass", "cancel", "pass"], notifications: "granted" });
+    await openContracts(page);
+    await away(page, 60_000);
+    await expectLocked(page);
+    await page.evaluate(() =>
+      (window as unknown as { __tapReminder: (action: { notification: unknown }) => void }).__tapReminder({
+        notification: { id: 1, extra: { source: "hearth-standalone", recordType: "contracts", recordId: "c1" } },
+      }),
+    );
+    await expectLocked(page);
+    await page.locator("#unlock-button").click();
+    await expect(page.locator("#mobile-view .hero-card h2")).toHaveText(RECORD);
   });
 
   test("a minute or more locks, and the lock screen is up before the cover comes off", async ({ page }) => {

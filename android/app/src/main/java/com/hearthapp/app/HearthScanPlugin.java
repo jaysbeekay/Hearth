@@ -54,7 +54,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Scanning uses the ML Kit Document Scanner, whose UI and models Google Play
  * services download on first use (devices without Play services, or with
  * less than 1.7GB RAM, reject and the shell keeps its file picker). Text
- * recognition uses the bundled ML Kit Latin model. Nothing leaves the phone.
+ * recognition uses the bundled ML Kit Latin model. The pages never leave the
+ * phone. ML Kit does send Google usage and diagnostic data (see PRIVACY.md).
  */
 @CapacitorPlugin(name = "HearthScan")
 public class HearthScanPlugin extends Plugin {

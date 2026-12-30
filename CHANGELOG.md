@@ -47,10 +47,31 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it couldn't load the price and Buy stayed disabled. It now has the real
   public key. Android still has its placeholder until the Play product is
   set up.
+- **Phone app, standalone: reminders past the phone's limit are no longer
+  lost** (#1080). An iPhone keeps only the soonest 64 notifications an app
+  has waiting and drops the rest without saying, and the app scheduled every
+  future reminder at once. With the usual four reminders per date, about 16
+  dated records was enough to lose the later ones. On an iPhone it now
+  schedules the soonest 60 and adds the rest as the earlier ones pass, each
+  time the app is opened; a phone already over the limit is put right the
+  first time the updated app is opened. Android holds far more, so there the
+  limit is 400.
+- **Phone app, standalone: tapping a reminder opens its record** (#1080), as
+  it already did when connected to a server. A lease's reminder opens its
+  property. With App lock on it opens after the check, and a half-filled
+  form is left alone.
 - **Phone app: the unlock screen only ever sells the unlock** (#399). If the
   store's current offering didn't contain the standalone unlock, the app
   offered whatever product came first under the unlock's name. It now says
   the purchase isn't available.
+
+### Security
+
+- **Docker image: musl from Alpine edge (#1104).** CVE-2026-107891 (HIGH) is
+  fixed in musl 1.2.6-r6, which Alpine v3.24 still doesn't have, so the image
+  now takes `musl` and `musl-utils` from edge (1.2.6-r9 today). The build
+  stops if edge moves to a newer upstream musl than 1.2.6. The Docker Scout
+  exception for this CVE is removed.
 
 ## [0.23.0] - 2026-12-29
 
