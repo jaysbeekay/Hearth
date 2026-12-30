@@ -28,10 +28,11 @@ concurrency:
 
 jobs:
   build:
-    # Xcode 26 / iOS 26 SDK: the project was last upgraded with Xcode 26
-    # (LastUpgradeCheck 2660), and App Store Connect rejects uploads built
-    # with an older SDK.
-    runs-on: macos-26
+    # Xcode 27 / iOS 27 SDK, on GitHub's `xcode-27` image (macOS 27, Apple
+    # silicon). From April 2027 App Store Connect rejects uploads built with
+    # an older SDK (ITMS-90725). The macos-26 image has no Xcode 27. The
+    # image's default Xcode is used; "Show Xcode version" logs which one.
+    runs-on: xcode-27
     timeout-minutes: 45
     # Same as android-build/docker-publish: tag runs read secrets from the
     # `release` environment (tag rule v*) once the owner has moved them there.
@@ -299,9 +300,9 @@ jobs:
             exit 1
           fi
           # --upload-package replaces the deprecated --upload-app. Passing
-          # --apple-id matters on Xcode 26: without it altool can pick another
-          # app whose bundle ID shares this prefix. Xcode 26's altool has also
-          # been reported to exit 0 on a failed upload, so the JSON result is
+          # --apple-id matters since Xcode 26: without it altool can pick
+          # another app whose bundle ID shares this prefix. Since Xcode 26 altool
+          # has also been reported to exit 0 on a failed upload, so the JSON result is
           # checked as well as the exit code.
           RESULT="$RUNNER_TEMP/altool-upload.json"
           STATUS=0

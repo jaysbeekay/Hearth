@@ -169,9 +169,9 @@ from App Store Connect → the app → App Information into the
 The upload step runs `xcrun altool --upload-package` with the API key.
 Apple's App Store Connect help still lists altool as a supported way to
 upload builds; only its older `--upload-app` command is deprecated. The step
-passes `--apple-id` because Xcode 26's altool can otherwise send the build to
+passes `--apple-id` because altool, since Xcode 26, can otherwise send the build to
 a different app whose bundle ID shares the same prefix, a problem Apple has
-confirmed. Xcode 26's altool has also been reported to exit successfully
+confirmed. Since Xcode 26, altool has also been reported to exit successfully
 after a failed upload, so the step reads altool's JSON result as well and
 fails if it reports errors or isn't valid JSON. If Apple drops altool
 uploads, the fallback is the Transporter command-line tool with the same API
@@ -220,6 +220,16 @@ key.
 
 ## Runner
 
-The job runs on `macos-26` (Xcode 26, iOS 26 SDK), which App Store Connect
-requires for new uploads. The **Show Xcode version** step logs what the runner
-actually used.
+The job runs on GitHub's `xcode-27` image (macOS 27 on Apple silicon, Xcode 27,
+iOS 27 SDK). From April 2027 App Store Connect only accepts uploads built with
+the iOS 27 SDK; a build made with Xcode 26 gets the warning ITMS-90725 until
+then. The `macos-26` image, which `macos-latest` still points to, has Xcode 26
+only, so it can't be used. The pull request check (`ios-check.yml`) runs on the
+same image.
+
+The workflow uses the image's default Xcode, which GitHub moves forward within
+Xcode 27 as it updates the image. The **Show Xcode version** step logs what the
+runner actually used. For Xcode 28, GitHub is expected to publish a new image
+label; check the
+[runner images list](https://github.com/actions/runner-images#available-images)
+and change the `runs-on` line in both workflows.

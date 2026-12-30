@@ -40,6 +40,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (a lost document file, a record in Trash on one side only) it stops,
   changes nothing and lists why. Until an admin runs it, nothing changes.
 
+### Changed
+
+- **iPhone builds use Xcode 27 and the iOS 27 SDK** (mobile shell). Apple
+  accepts only builds made with the iOS 27 SDK from April 2027, and warned
+  about it (ITMS-90725) on each upload made with Xcode 26. The TestFlight
+  workflow and the pull request iOS check now run on GitHub's `xcode-27`
+  image. From April 2027 this also means the App Store listing needs iPhone
+  Duo screenshots; see `docs/deployment/app-store.md`.
+
 ### Fixed
 
 - **Phone app, standalone: a refused reminder top-up no longer clears the

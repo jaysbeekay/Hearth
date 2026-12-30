@@ -365,9 +365,12 @@ says about purchases must match the privacy answers.
   their code.
 - Camera, Face ID and photo library permission texts.
 - Restore purchases on the purchase screen (guideline 3.1.1 requires it).
-- The workflow builds on `macos-26` with Xcode 26. Since 28 April 2026 Apple
-  only accepts uploads built with Xcode 26 or later
-  ([upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)).
+- The workflow builds on GitHub's `xcode-27` image with Xcode 27 and the
+  iOS 27 SDK. Since 28 April 2026 Apple only accepts uploads built with
+  Xcode 26 or later
+  ([upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)),
+  and its upload warning ITMS-90725 says the iOS 27 SDK is required from
+  April 2027.
 - Hearth has no in-app account creation, so the in-app account deletion rule
   doesn't apply. Say so in the review notes (section 17).
 
@@ -545,9 +548,13 @@ What to show, and what not to (guideline 2.3):
 
 App previews (videos) are optional. Skip them for a first release.
 
-From April 2027 Apple also requires screenshots for the folding iPhone for
-apps built with the iOS 27.1 SDK or later. That doesn't apply to a build made
-with Xcode 26.
+From April 2027 Apple also requires iPhone Duo (the folding iPhone)
+screenshots for apps built with the iOS 27.1 SDK or later. The workflow now
+builds with Xcode 27, whose default on GitHub's image is 27.1 or later, so
+this applies to Hearth's builds from then. The sizes are 1398×2034 (outer
+display) and 2007×2853 (inner display), portrait or landscape. Apple's page
+doesn't say whether both displays are needed (checked 30 December 2026), so
+plan for both, taken in the **iPhone Duo** simulator.
 
 ## 14. App privacy answers
 
@@ -780,7 +787,7 @@ New in-app purchases after the first can be submitted without an app version.
 | Apple Distribution certificate | Expires after one year. Create a new one, regenerate the provisioning profile, update `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64` | `ios-testflight.md` |
 | Provisioning profile | Expires after one year, and whenever a capability is added | Same |
 | Agreements | Apple updates them now and then. Uploads and purchases stop until the Account Holder accepts | App Store Connect → Business |
-| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in the workflow |
+| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in both iOS workflows (`ios-testflight.yml`, `ios-check.yml`) |
 | TestFlight builds | Expire 90 days after upload | Upload a new one |
 | Demo server | Must work at every review | `demo.md` |
 
