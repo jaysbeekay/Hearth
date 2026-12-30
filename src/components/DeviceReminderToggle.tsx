@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { BellRing } from "lucide-react";
 import { getDeviceReminders } from "@/lib/actions/deviceReminders";
 import { FormMessage } from "@/components/FormMessage";
+import { NativePushToggle } from "@/components/NativePushToggle";
 import { useDeviceNotificationsOff } from "@/components/OnForThisPhone";
 import { PushDeviceToggle, type PushDevice } from "@/components/PushDeviceToggle";
 import {
@@ -16,6 +17,7 @@ import {
   startDeviceReminderSync,
   turnOffDeviceReminders,
 } from "@/lib/nativeReminders";
+import { nativePushAvailable } from "@/lib/nativePush";
 import { NOTIFICATIONS_OFF } from "@/lib/notifications/reminderSummary";
 import { buttonClass } from "@/lib/ui";
 
@@ -118,9 +120,9 @@ function DeviceReminderToggle({ userId }: { userId: string }) {
 }
 
 /**
- * "Notify this device": Web Push in a browser, local notifications in the
- * phone app. Which one is known only in the browser, so neither shows until
- * then.
+ * "Notify this device": Web Push in a browser; in the phone app, true push
+ * where the app can take it (#1082) and otherwise notifications scheduled on
+ * the phone. Which one is known only in the browser, so none shows until then.
  */
 export function NotifyThisDevice({
   userId,
@@ -131,12 +133,13 @@ export function NotifyThisDevice({
   vapidPublicKey: string | null;
   devices: PushDevice[];
 }) {
-  const [native, setNative] = useState<boolean | null>(null);
+  const [kind, setKind] = useState<"push" | "local" | "browser" | null>(null);
   useEffect(() => {
     // Read after mount: the server render can't know it's the phone app.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setNative(deviceRemindersAvailable());
+    setKind(nativePushAvailable() ? "push" : deviceRemindersAvailable() ? "local" : "browser");
   }, []);
-  if (native === null) return null;
-  return native ? <DeviceReminderToggle userId={userId} /> : <PushDeviceToggle vapidPublicKey={vapidPublicKey} devices={devices} />;
+  if (kind === null) return null;
+  if (kind === "push") return <NativePushToggle userId={userId} />;
+  return kind === "local" ? <DeviceReminderToggle userId={userId} /> : <PushDeviceToggle vapidPublicKey={vapidPublicKey} devices={devices} />;
 }

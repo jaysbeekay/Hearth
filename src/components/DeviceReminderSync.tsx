@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { syncDeviceReminders } from "@/components/DeviceReminderToggle";
+import { openTappedPushes } from "@/lib/nativePush";
 import {
   claimDeviceReminders,
   deviceRemindersAvailable,
@@ -32,6 +33,8 @@ export function DeviceReminderSync({ userId }: { userId: string }) {
   }, [userId]);
 
   useEffect(() => openTappedReminders((path) => router.push(path)), [router]);
+  // #1082 — a Reminder that came as a push opens its record too.
+  useEffect(() => openTappedPushes((path) => router.push(path)), [router]);
 
   return null;
 }
