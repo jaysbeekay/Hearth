@@ -42,7 +42,13 @@ export function DeviceReminderSync({ userId }: { userId: string }) {
 
   useEffect(() => openTappedReminders((path) => router.push(path)), [router]);
   // #1082 — a Reminder that came as a push opens its record too.
-  useEffect(() => openTappedPushes((path) => router.push(path)), [router]);
+  useEffect(
+    () =>
+      openTappedPushes((path) => {
+        router.push(path);
+      }),
+    [router],
+  );
 
   return null;
 }
