@@ -42,6 +42,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone reminders: an unanswered permission check no longer blocks the ones
+  after it (#1096; connected mode).** While updating the phone's reminders,
+  Hearth asked the app for the notification permission a second time with no
+  time limit. If the app dropped that call, every later update and cancel on
+  that page waited forever, so signing out or turning Phone reminders off
+  could leave reminders on the phone. The check now gives up after five
+  seconds like the first one, and the update reports that the app didn't
+  respond.
+
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real

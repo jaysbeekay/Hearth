@@ -275,12 +275,12 @@ export function deviceNotificationsOff(): boolean {
 /**
  * Asks the phone. Anything but "granted" is off: Android answers "prompt" for
  * a permission taken away in Settings. A check that fails says nothing new, so
- * the last answer stands.
+ * the last answer stands. Throws DeviceAppNotAnswering if the app doesn't answer.
  */
 async function checkNotificationsOff(): Promise<boolean> {
-  const display = await localNotifications()
-    .checkPermissions()
-    .then((status) => status.display, () => null);
+  // With the time limit: a sync asks this while it holds the queue, and a
+  // call the app dropped there would hold every schedule and cancel behind it (#1096).
+  const display = await nativePermission();
   const off = display ? display !== "granted" : notificationsOff;
   if (off !== notificationsOff) {
     notificationsOff = off;
@@ -293,7 +293,8 @@ async function checkNotificationsOff(): Promise<boolean> {
 export function watchDeviceNotifications(onChange: () => void): () => void {
   if (!deviceRemindersAvailable()) return () => {};
   function onVisible() {
-    if (document.visibilityState === "visible") void checkNotificationsOff();
+    // No answer in time says nothing new either.
+    if (document.visibilityState === "visible") void checkNotificationsOff().catch(() => {});
   }
   offListeners.add(onChange);
   onVisible();
