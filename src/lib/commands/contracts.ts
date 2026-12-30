@@ -358,30 +358,42 @@ function answeredToday(
  * was written, never from anything the browser sends. Only the member who
  * answered can, and only on the day they did, so it can't touch an older
  * review or someone else's answer. A reviewer who has since been removed is
- * left out.
+ * left out. An answer that another member's Undo brought back can't be undone
+ * in turn: only one earlier review is kept, and it is gone by then (#1095).
  */
 export async function undoContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
   await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
-      if (!answeredToday(contract, today, actorId)) {
+      // An answer another member's Undo brought back: what came before it is no longer kept (#1095).
+      const broughtBack = answeredToday(
+        { lastCostReviewAt: contract.costReviewBeforeAt, lastCostReviewById: contract.costReviewBeforeById },
+        today,
+        actorId,
+      );
+      if (!answeredToday(contract, today, actorId) || broughtBack) {
         throw new RecordValidationError("That review can't be undone any more.");
       }
       const byId = contract.costReviewBeforeById;
       const reviewer = byId ? await prisma.user.findUnique({ where: { id: byId }, select: { id: true } }) : null;
       return { ...contract, reviewerId: reviewer?.id ?? null };
     },
-    ({ updatedAt, costReviewBeforeAt, reviewerId }) =>
-      prisma.contract.updateMany({
+    ({ updatedAt, costReviewBeforeAt, reviewerId }) => {
+      // Another member's answer of today comes back. The review before it was
+      // replaced when this one was made, so it is kept as its own "before":
+      // that marks it as one that can't be undone, instead of undoing to nothing.
+      const keptToday = calendarDayOf(costReviewBeforeAt) === today;
+      return prisma.contract.updateMany({
         where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
         data: {
           lastCostReviewAt: costReviewBeforeAt,
           lastCostReviewById: costReviewBeforeAt ? reviewerId : null,
-          costReviewBeforeAt: null,
-          costReviewBeforeById: null,
+          costReviewBeforeAt: keptToday ? costReviewBeforeAt : null,
+          costReviewBeforeById: keptToday ? reviewerId : null,
           updatedAt,
         },
-      }),
+      });
+    },
   );
   revalidateContract(id);
   revalidatePath("/calendar");

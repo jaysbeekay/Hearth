@@ -67,6 +67,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   time the app is opened; a phone already over the limit is put right the
   first time the updated app is opened. Android holds far more, so there the
   limit is 400.
+- **Cost review: two Undos in a row no longer erase an earlier review
+  (#1095).** When two members answered "Still needed" on the same Contract
+  on the same day and the second pressed Undo, the first member's Undo then
+  cleared the Contract's Cost review altogether, losing the review from
+  before both answers. The first member's answer now stays and can't be
+  undone once another member's Undo has brought it back.
 - **Phone app, standalone: tapping a reminder opens its record** (#1080), as
   it already did when connected to a server. A lease's reminder opens its
   property. With App lock on it opens after the check, and a half-filled
