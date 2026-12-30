@@ -11,8 +11,9 @@ import { ownedItemRows } from "@/lib/items/warrantyRows";
 import { INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
 
 // An Item's category and place, which a Warranty never had.
-const CATEGORY_LABELS = new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
-const categoryLabel = (category: string | null) => (category ? (CATEGORY_LABELS.get(category) ?? category) : "");
+const CATEGORY_LABELS = new Map<string, string>(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
+const categoryLabel = (category: string | null): string => (category ? (CATEGORY_LABELS.get(category) ?? category) : "");
+const orDash = (text: string | null): string => (text ? text : "—");
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
         .text(`Price: ${formatCurrency(p.price, p.currency, undefined, region)}`);
       if (p.serialNumber) doc.text(`Serial: ${p.serialNumber}`);
       const item = itemsById.get(p.id);
-      if (item) doc.text(`Category: ${categoryLabel(item.category) || "—"}   Location: ${item.location ?? "—"}`);
+      if (item) doc.text(`Category: ${orDash(categoryLabel(item.category))}   Location: ${orDash(item.location)}`);
       doc.moveDown(0.5);
     }
 
