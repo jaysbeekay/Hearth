@@ -2225,7 +2225,9 @@ function stagedItemRows(products, inventoryItems) {
       created_at: product.created_at,
       updated_at: product.updated_at,
       deleted_at: merged.deletedAt,
-      version: 1,
+      // Its record's own version, so that an edit made after the switch
+      // outranks the same record in a backup made before it.
+      version: product.version ?? 1,
     };
   });
 
@@ -2252,7 +2254,7 @@ function stagedItemRows(products, inventoryItems) {
       created_at: item.created_at,
       updated_at: item.updated_at,
       deleted_at: item.deleted_at ?? null,
-      version: 1,
+      version: item.version ?? 1,
     }));
 
   return [...withWarranty, ...withoutWarranty];
@@ -5355,19 +5357,22 @@ async function buildRestoreStatements(tables, mode) {
   if (itemsOn && tables.items == null) {
     // Checked here as every other table is below: a damaged list is refused, not read as empty.
     const legacyRows = (key) => {
-      const rows = tables[key] ?? [];
-      if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
+      if (tables[key] != null && !Array.isArray(tables[key])) throw new Error("The backup contains a record Hearth cannot read.");
+      // Without the row of column names an iPhone backup made before #782 starts each table with.
+      const rows = (tables[key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
+      if (rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
         throw new Error("The backup contains a record Hearth cannot read.");
       }
       return rows;
     };
-    const sources = [...legacyRows("products"), ...legacyRows("inventoryItems")];
-    // Each Item takes its record's own version, so a Merge still knows which copy is newer.
-    const versions = new Map(sources.map((row) => [row.id, row.version]));
-    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")).map((row) => ({ ...row, version: versions.get(row.id) ?? row.version }));
+    // Each Item carries its record's own version (stagedItemRows), so a Merge still knows which copy is newer.
+    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems"));
     if (mode === "merge") {
-      // An Inventory item already inside an Item on this phone isn't added again as an Item of its own.
-      const inside = new Set((await query("SELECT legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]")));
+      // An Inventory item already inside another Item on this phone isn't added
+      // again as an Item of its own. One that is its own Item here is merged as usual.
+      const inside = new Set(
+        (await query("SELECT id, legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]").filter((id) => id !== row.id)),
+      );
       items = items.filter((row) => !inside.has(row.id));
     }
     tables = { ...tables, items };

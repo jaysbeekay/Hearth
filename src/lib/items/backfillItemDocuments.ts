@@ -40,7 +40,12 @@ export async function backfillItemDocuments(prisma: PrismaClient, uploadsPath: s
       throw error;
     });
     if (missing) {
-      missingFiles.push(`${sourceKind}/${doc.id}`);
+      // The copy made on an earlier run may be all that is left of the file,
+      // under the Item this Document was staged on then. It is brought over
+      // before the sweep below removes it as a stray.
+      const survivor = (await strayStagedFiles(uploadsPath, [])).find((file) => path.basename(file) === storedName);
+      if (!survivor) missingFiles.push(`${sourceKind}/${doc.id}`);
+      else if (survivor !== target) await copyFile(survivor, target, constants.COPYFILE_EXCL);
     } else try {
       await copyFile(source, target, constants.COPYFILE_EXCL);
     } catch (error) {

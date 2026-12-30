@@ -197,6 +197,8 @@ function filesForOp(formData: FormData, opId: string): { fieldName: string; file
   return files;
 }
 
+const FILE_HELD_AFTER_SAVE = "Saved, but its file wasn't attached because your records were being moved to items. Add the file again.";
+
 async function processOperation(
   queued: SyncOperation,
   userId: string,
@@ -238,7 +240,14 @@ async function processOperation(
 
   if (files.length > 0 && config.saveFile) {
     for (const { fieldName, file } of files) {
-      await config.saveFile(recordId, file, fieldName);
+      try {
+        await config.saveFile(recordId, file, fieldName);
+      } catch (error) {
+        // The record is already saved. Were this left as "held", the claim
+        // would be dropped and the same change sent again, adding the record twice.
+        if (error instanceof ItemsSwitchingError) throw new Error(FILE_HELD_AFTER_SAVE);
+        throw error;
+      }
     }
   }
 }
