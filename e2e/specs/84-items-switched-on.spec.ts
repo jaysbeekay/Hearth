@@ -95,6 +95,17 @@ test("an Item with a Warranty is added, listed, opened and deleted", async ({ pa
   await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
   const itemUrl = page.url();
 
+  // The dashboard counts Items, and its missing-details row opens the Items list.
+  await page.goto("/dashboard");
+  await expect(page.locator('main a[href="/items"]').filter({ hasText: /^\d+ items?$/ })).toBeVisible();
+  await expect(page.locator('main a[href="/items?missing=details"]').first()).toBeVisible();
+  // Add offers one entry for an Item, in place of a Warranty and an Inventory item.
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("link", { name: /An item/ })).toHaveAttribute("href", "/items/new");
+  await expect(page.getByRole("link", { name: /A warranty/ })).toHaveCount(0);
+  await page.goto("/documents");
+  await expect(page.getByText("Documents you've saved to a contract, item, or other record.")).toBeVisible();
+
   await page.goto("/items");
   const row = page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true }).first();
   await expect(row).toBeVisible();
