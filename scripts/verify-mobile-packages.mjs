@@ -292,6 +292,8 @@ assertEqual(
     "android.permission.WAKE_LOCK",
     "com.android.vending.BILLING",
     "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    // #1082: Firebase Messaging's, to be handed a push. No prompt.
+    "com.google.android.c2dm.permission.RECEIVE",
   ].join("\n"),
   "Android merged manifest permissions",
 );
