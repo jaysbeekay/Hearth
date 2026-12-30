@@ -100,11 +100,22 @@ describe("the Items copy steps, run from the app", () => {
     await rm(path.join(dir, "manual.pdf"));
     await db.prisma.inventoryItem.update({ where: { id: ladder.id }, data: { warrantyProductId: fridge.id } });
     await backfillItems(db.prisma);
-    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject({ missingLegacyFiles: [] });
+    // Still reported: the original is gone, which is what the verifier counts.
+    const missing = { missingLegacyFiles: [`INVENTORY_ITEM/${before.sourceDocumentId}`] };
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject(missing);
 
     const after = await db.prisma.itemDocument.findFirstOrThrow();
     expect(after.itemId).not.toBe(before.itemId);
-    expect(await readFile(path.join(db.uploadsDir, "items", after.itemId, after.storedName), "utf8")).toBe("manual bytes");
-    expect(existsSync(path.join(db.uploadsDir, "items", before.itemId, before.storedName))).toBe(false);
+    const kept = path.join(db.uploadsDir, "items", after.itemId, after.storedName);
+    const old = path.join(db.uploadsDir, "items", before.itemId, before.storedName);
+    expect(await readFile(kept, "utf8")).toBe("manual bytes");
+    expect(existsSync(old)).toBe(false);
+
+    // A run that stopped before its sweep leaves both copies: the next one keeps the copy in place and sweeps the other.
+    await mkdir(path.dirname(old), { recursive: true });
+    await writeFile(old, "manual bytes");
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject(missing);
+    expect(await readFile(kept, "utf8")).toBe("manual bytes");
+    expect(existsSync(old)).toBe(false);
   });
 });

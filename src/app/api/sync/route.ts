@@ -245,7 +245,10 @@ async function processOperation(
       } catch (error) {
         // The record is already saved. Were this left as "held", the claim
         // would be dropped and the same change sent again, adding the record twice.
-        if (error instanceof ItemsSwitchingError) throw new Error(FILE_HELD_AFTER_SAVE);
+        if (error instanceof ItemsSwitchingError) {
+          console.error(`[sync] ${op.entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
+          throw new Error(FILE_HELD_AFTER_SAVE);
+        }
         throw error;
       }
     }
