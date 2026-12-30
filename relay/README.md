@@ -37,9 +37,9 @@ as it sends Web Push to a browser.
 | 201 | Passed on to APNs or FCM |
 | 400, 413, 415 | Empty, over 2800 bytes, or not `aes128gcm` |
 | 404 | Unknown path or platform, or a malformed token |
-| 410 | The push service says the token is dead. The Hearth server drops the device |
+| 410 | The push service says the token is unregistered (APNs `Unregistered`, FCM `UNREGISTERED`). The Hearth server drops the device |
 | 429 | Over the per-device or per-sender limit |
-| 502 | The push service refused or didn't answer. Shows on the device in Hearth's Settings |
+| 502 | The push service refused or didn't answer within 6 seconds. Shows on the device in Hearth's Settings. This includes APNs `BadDeviceToken` and `DeviceTokenNotForTopic`, which a wrong `APNS_HOST` or `APNS_TOPIC` causes for every phone: answering 410 for them would make every server delete its devices |
 | 503 | This relay has no keys for that platform |
 
 ## Settings
@@ -56,9 +56,9 @@ with `_FILE` added to the name, as the path of a file that holds it.
 | `APNS_HOST` | `api.sandbox.push.apple.com` for development builds. Default `api.push.apple.com` |
 | `FCM_SERVICE_ACCOUNT` / `FCM_SERVICE_ACCOUNT_FILE` | The Firebase service account JSON |
 | `PORT` | Default 8080 |
-| `TRUST_PROXY` | `true` when a reverse proxy in front sets `X-Forwarded-For` |
+| `TRUST_PROXY` | `true` when exactly one reverse proxy in front sets `X-Forwarded-For`. The last entry is used. With two proxies in a row every sender would share one limit |
 | `PUSHES_PER_DEVICE_PER_HOUR` | Default 60 |
-| `PUSHES_PER_SERVER_PER_HOUR` | Per sending address. Default 600 |
+| `PUSHES_PER_SERVER_PER_HOUR` | Per sending address (per /64 for IPv6). Default 600 |
 
 It must be served over https: a Hearth server refuses a push endpoint that
 isn't. Put it behind a proxy or a host that terminates TLS.

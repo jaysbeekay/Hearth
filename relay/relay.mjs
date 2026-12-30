@@ -21,22 +21,70 @@ const TOKEN = {
   android: /^[A-Za-z0-9_:-]{64,512}$/,
 };
 
-/** At most `limit` hits per key in each window. Old keys are dropped as it goes. */
-export function rateLimiter(limit, windowMs, now = Date.now) {
+/**
+ * At most `limit` hits per key in each window. It remembers at most `maxKeys`
+ * keys: old ones are swept once a minute at most, and while it is full a key
+ * it hasn't seen is refused, so made-up keys can't grow it without end.
+ */
+export function rateLimiter(limit, windowMs, now = Date.now, maxKeys = 50_000) {
   const hits = new Map();
+  let sweptAt = 0;
   return (key) => {
     const at = now();
-    if (hits.size > 50_000) {
+    if (hits.size >= maxKeys && at - sweptAt >= 60_000) {
+      sweptAt = at;
       for (const [k, v] of hits) if (at - v.start >= windowMs) hits.delete(k);
     }
     const entry = hits.get(key);
     if (!entry || at - entry.start >= windowMs) {
+      if (!entry && hits.size >= maxKeys) return false;
       hits.set(key, { start: at, count: 1 });
       return true;
     }
     entry.count += 1;
     return entry.count <= limit;
   };
+}
+
+/** What a sender is limited by: its address, or its /64 when that is IPv6, since one host holds a whole /64. */
+export function senderKey(ip) {
+  if (!ip.includes(":") || ip.startsWith("::ffff:")) return ip;
+  const [head, tail = ""] = ip.split("%")[0].split("::");
+  const groups = head ? head.split(":") : [];
+  const after = tail ? tail.split(":") : [];
+  while (groups.length + after.length < 8) groups.push("0");
+  return [...groups, ...after].slice(0, 4).join(":");
+}
+
+/**
+ * The caller's address. Behind a proxy (`trustProxy`) it is the last entry of
+ * X-Forwarded-For, the one that proxy added: earlier entries are the caller's
+ * own claim. That is right for exactly one proxy in front.
+ */
+export function clientIp(headers, remoteAddress, trustProxy) {
+  const forwarded = trustProxy ? String(headers["x-forwarded-for"] ?? "").split(",").pop()?.trim() : "";
+  return forwarded || remoteAddress || "unknown";
+}
+
+/**
+ * A request's body. One over the limit isn't kept: what comes back is only
+ * long enough to be refused as too large, and the rest is read and dropped so
+ * the answer can still be sent.
+ *
+ * @param {import("node:stream").Readable} request
+ * @returns {Promise<Buffer>}
+ */
+export function readBody(request, maxBytes = MAX_BODY_BYTES) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size <= maxBytes) chunks.push(chunk);
+    });
+    request.on("end", () => resolve(size > maxBytes ? Buffer.alloc(maxBytes + 1) : Buffer.concat(chunks)));
+    request.on("error", () => resolve(Buffer.alloc(0)));
+  });
 }
 
 /**
@@ -72,8 +120,8 @@ export function createRelay({ send, allowToken, allowIp, log = () => {} }) {
     if (method !== "POST") return text(405, "Use POST", { allow: "POST" });
     const [, platform, token] = match;
     if (!TOKEN[platform].test(token)) return text(404, "Unknown device");
-    // Checked before anything is read or sent, so a flood costs little.
-    if (!allowIp(ip) || !allowToken(token)) return text(429, "Too many pushes", { "retry-after": "3600" });
+    // Checked before anything is sent on, so a flood never reaches Apple or Google.
+    if (!allowIp(senderKey(ip)) || !allowToken(token)) return text(429, "Too many pushes", { "retry-after": "3600" });
     if (String(headers["content-encoding"] ?? "").toLowerCase() !== "aes128gcm") {
       return text(415, "Only aes128gcm encrypted pushes are relayed");
     }
@@ -107,10 +155,13 @@ export function apnsPayload(ciphertext) {
   });
 }
 
-/** APNs reasons that mean the token will never work again. */
-const APNS_GONE = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"]);
-
-/** Reads an APNs answer: 200 is sent, a dead token is gone, anything else throws. */
+/**
+ * Reads an APNs answer: 200 is sent, a dead token is gone, anything else throws.
+ * Only "Unregistered" (410) counts as dead, because the Hearth server deletes
+ * the device on it. "BadDeviceToken" and "DeviceTokenNotForTopic" are also what
+ * a relay pointed at the wrong APNs host or topic gets for every working
+ * phone, so they fail instead and the server keeps the device.
+ */
 export function apnsOutcome(status, responseBody) {
   if (status === 200) return "sent";
   let reason = "";
@@ -119,7 +170,7 @@ export function apnsOutcome(status, responseBody) {
   } catch {
     // Not JSON: the status alone goes in the error.
   }
-  if (status === 410 || APNS_GONE.has(reason)) return "gone";
+  if (status === 410 || reason === "Unregistered") return "gone";
   throw new Error(`APNs ${status}${reason ? ` ${reason}` : ""}`);
 }
 
@@ -128,7 +179,7 @@ export function fcmMessage(token, ciphertext, ttl) {
   return JSON.stringify({ message: { token, data: { hearth: ciphertext }, android: { priority: "HIGH", ttl: `${ttl}s` } } });
 }
 
-/** Reads an FCM v1 answer the same way. */
+/** Reads an FCM v1 answer the same way. A 404 alone isn't a dead token: a wrong project answers one too. */
 export function fcmOutcome(status, responseBody) {
   if (status === 200) return "sent";
   let code = "";
@@ -138,6 +189,6 @@ export function fcmOutcome(status, responseBody) {
   } catch {
     // Not JSON: the status alone goes in the error.
   }
-  if (status === 404 || code === "UNREGISTERED") return "gone";
+  if (code === "UNREGISTERED") return "gone";
   throw new Error(`FCM ${status}${code ? ` ${code}` : ""}`);
 }

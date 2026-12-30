@@ -13,30 +13,45 @@ export function jwt(header, claims, key) {
   return `${input}.${signature.toString("base64url")}`;
 }
 
-/** Calls `make` again only once what it last made is older than `maxAgeMs`. */
+/**
+ * Calls `make` again only once what it last made is older than `maxAgeMs`.
+ * Callers that arrive while it is being made share the one call, a failure
+ * isn't kept, and `forget()` drops what it holds.
+ */
 export function cached(make, maxAgeMs, now = Date.now) {
-  let value = null;
+  let pending = null;
   let madeAt = 0;
-  return async () => {
-    if (value === null || now() - madeAt > maxAgeMs) {
-      value = await make();
+  const get = () => {
+    if (!pending || now() - madeAt > maxAgeMs) {
       madeAt = now();
+      const made = Promise.resolve().then(make);
+      pending = made;
+      made.catch(() => {
+        if (pending === made) pending = null;
+      });
     }
-    return value;
+    return pending;
   };
+  get.forget = () => {
+    pending = null;
+  };
+  return get;
 }
+
+/** Shorter than the 10 seconds a Hearth server waits, so it hears the relay's answer and doesn't send twice. */
+const UPSTREAM_TIMEOUT_MS = 6000;
 
 /**
  * Sends through APNs with a provider token (a .p8 key). `topic` is the app's
  * bundle id. APNs wants the token reused for 20 to 60 minutes.
  */
-export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.apple.com", timeoutMs = 10_000 }) {
+export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.apple.com", timeoutMs = UPSTREAM_TIMEOUT_MS, connectTo = http2.connect }) {
   const key = createPrivateKey(keyPem);
   const bearer = cached(() => jwt({ alg: "ES256", kid: keyId }, { iss: teamId, iat: Math.floor(Date.now() / 1000) }, key), 40 * 60 * 1000);
   let session = null;
   const connect = () => {
     if (session && !session.closed && !session.destroyed) return session;
-    session = http2.connect(`https://${host}`);
+    session = connectTo(`https://${host}`);
     // An idle connection APNs closed: the next push opens another.
     session.on("error", () => {});
     return session;
@@ -44,17 +59,24 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
   return async ({ token, ciphertext, ttl }) => {
     const authorization = `bearer ${await bearer()}`;
     return new Promise((resolve, reject) => {
-      const request = connect().request({
+      const used = connect();
+      const request = used.request({
         ":method": "POST",
         ":path": `/3/device/${token}`,
         authorization,
         "apns-topic": topic,
         "apns-push-type": "alert",
-        "apns-expiration": String(Math.floor(Date.now() / 1000) + ttl),
+        // 0 is APNs's "try once, don't store"; otherwise the time to give up at.
+        "apns-expiration": ttl > 0 ? String(Math.floor(Date.now() / 1000) + ttl) : "0",
       });
       let status = 0;
       let body = "";
-      request.setTimeout(timeoutMs, () => request.close(http2.constants.NGHTTP2_CANCEL));
+      request.setTimeout(timeoutMs, () => {
+        request.close(http2.constants.NGHTTP2_CANCEL);
+        // No answer usually means a connection that died without saying so
+        // (a dropped idle one), so the next push opens another.
+        used.destroy();
+      });
       request.on("response", (headers) => (status = Number(headers[":status"])));
       request.setEncoding("utf8");
       request.on("data", (chunk) => (body += chunk));
@@ -62,6 +84,8 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
       request.on("close", () => {
         try {
           if (!status) throw new Error("APNs didn't answer");
+          // A refused provider token: sign a new one for the next push.
+          if (status === 403) bearer.forget();
           resolve(apnsOutcome(status, body));
         } catch (error) {
           reject(error);
@@ -73,7 +97,7 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
 }
 
 /** Sends through FCM's v1 API with a Firebase service account. */
-export function fcmSender({ serviceAccount, fetch = globalThis.fetch, timeoutMs = 10_000 }) {
+export function fcmSender({ serviceAccount, fetch = globalThis.fetch, timeoutMs = UPSTREAM_TIMEOUT_MS / 2 }) {
   const { client_email: email, private_key: privateKey, project_id: project } = serviceAccount;
   const key = createPrivateKey(privateKey);
   const accessToken = cached(async () => {
@@ -90,7 +114,9 @@ export function fcmSender({ serviceAccount, fetch = globalThis.fetch, timeoutMs 
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) throw new Error(`Google sign-in ${response.status}`);
-    return (await response.json()).access_token;
+    const token = (await response.json()).access_token;
+    if (!token) throw new Error("Google sign-in gave no access token");
+    return token;
   }, 50 * 60 * 1000);
   return async ({ token, ciphertext, ttl }) => {
     const response = await fetch(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`, {
@@ -99,6 +125,8 @@ export function fcmSender({ serviceAccount, fetch = globalThis.fetch, timeoutMs 
       body: fcmMessage(token, ciphertext, ttl),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    // A refused access token: sign in again for the next push.
+    if (response.status === 401) accessToken.forget();
     return fcmOutcome(response.status, await response.text());
   };
 }

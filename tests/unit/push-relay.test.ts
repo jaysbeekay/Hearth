@@ -1,16 +1,21 @@
 import { generateKeyPairSync, verify } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
   MAX_BODY_BYTES,
   apnsOutcome,
   apnsPayload,
+  clientIp,
   createRelay,
   fcmMessage,
   fcmOutcome,
   rateLimiter,
+  readBody,
+  senderKey,
   ttlSeconds,
 } from "../../relay/relay.mjs";
-import { cached, fcmSender, jwt } from "../../relay/providers.mjs";
+import { apnsSender, cached, fcmSender, jwt } from "../../relay/providers.mjs";
 
 // #1082 — the push relay: what it passes on, and everything it refuses.
 
@@ -144,6 +149,61 @@ describe("rateLimiter", () => {
     now = 1000;
     expect(allow("a")).toBe(true);
   });
+
+  it("refuses new keys while it is full, and takes them again once old ones have expired", () => {
+    let now = 0;
+    const allow = rateLimiter(5, 1000, () => now, 2);
+    expect(allow("a")).toBe(true);
+    expect(allow("b")).toBe(true);
+    expect(allow("c")).toBe(false);
+    expect(allow("a")).toBe(true);
+    now = 60_000;
+    expect(allow("c")).toBe(true);
+  });
+});
+
+describe("who a sender is", () => {
+  it("limits an IPv6 sender by its /64, and an IPv4 one by its address", () => {
+    expect(senderKey("203.0.113.9")).toBe("203.0.113.9");
+    expect(senderKey("::ffff:203.0.113.9")).toBe("::ffff:203.0.113.9");
+    expect(senderKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:1:2");
+    expect(senderKey("2001:db8:1:2::1")).toBe("2001:db8:1:2");
+    expect(senderKey("2001:db8::1")).toBe("2001:db8:0:0");
+    expect(senderKey("::1")).toBe("0:0:0:0");
+  });
+
+  it("counts every address in one /64 against the same limit", async () => {
+    const allowIp = vi.fn(() => true);
+    const { handle } = relay({ allowIp });
+    for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2::2"]) {
+      await handle({ method: "POST", path: `/push/ios/${IOS_TOKEN}`, headers: { "content-encoding": "aes128gcm" }, body: Buffer.from("x"), ip });
+    }
+    expect(allowIp.mock.calls).toEqual([["2001:db8:1:2"], ["2001:db8:1:2"]]);
+  });
+
+  it("takes a proxy's word for the address only when told one is in front, and never the caller's own claim", () => {
+    const headers = { "x-forwarded-for": "198.51.100.1, 203.0.113.9" };
+    expect(clientIp(headers, "10.0.0.2", false)).toBe("10.0.0.2");
+    expect(clientIp(headers, "10.0.0.2", true)).toBe("203.0.113.9");
+    expect(clientIp({}, "10.0.0.2", true)).toBe("10.0.0.2");
+    expect(clientIp({}, undefined, false)).toBe("unknown");
+  });
+});
+
+describe("readBody", () => {
+  it("keeps a body within the limit, and only the size of one over it", async () => {
+    expect(await readBody(Readable.from([Buffer.from("ab"), Buffer.from("cd")]), 4)).toEqual(Buffer.from("abcd"));
+    const over = await readBody(Readable.from([Buffer.alloc(3, 1), Buffer.alloc(3, 1)]), 4);
+    expect(over).toHaveLength(5);
+    expect(over.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("is empty when the request breaks off", async () => {
+    const request = new Readable({ read() {} });
+    const body = readBody(request, 4);
+    request.destroy(new Error("reset"));
+    expect(await body).toHaveLength(0);
+  });
 });
 
 describe("ttlSeconds", () => {
@@ -174,15 +234,19 @@ describe("what the push services are sent", () => {
   it("reads APNs answers", () => {
     expect(apnsOutcome(200, "")).toBe("sent");
     expect(apnsOutcome(410, '{"reason":"Unregistered"}')).toBe("gone");
-    expect(apnsOutcome(400, '{"reason":"BadDeviceToken"}')).toBe("gone");
-    expect(apnsOutcome(400, '{"reason":"DeviceTokenNotForTopic"}')).toBe("gone");
+    // What a relay on the wrong APNs host or topic gets for a working phone:
+    // a failure, so the server keeps the device.
+    expect(() => apnsOutcome(400, '{"reason":"BadDeviceToken"}')).toThrow("APNs 400 BadDeviceToken");
+    expect(() => apnsOutcome(400, '{"reason":"DeviceTokenNotForTopic"}')).toThrow("APNs 400 DeviceTokenNotForTopic");
     expect(() => apnsOutcome(403, '{"reason":"ExpiredProviderToken"}')).toThrow("APNs 403 ExpiredProviderToken");
     expect(() => apnsOutcome(500, "not json")).toThrow("APNs 500");
   });
 
   it("reads FCM answers", () => {
     expect(fcmOutcome(200, "{}")).toBe("sent");
-    expect(fcmOutcome(404, '{"error":{"status":"NOT_FOUND"}}')).toBe("gone");
+    expect(fcmOutcome(404, '{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}')).toBe("gone");
+    // A wrong project answers 404 too: a failure, so the server keeps the device.
+    expect(() => fcmOutcome(404, '{"error":{"status":"NOT_FOUND"}}')).toThrow("FCM 404 NOT_FOUND");
     expect(fcmOutcome(400, '{"error":{"status":"INVALID_ARGUMENT","details":[{"errorCode":"UNREGISTERED"}]}}')).toBe("gone");
     expect(() => fcmOutcome(400, '{"error":{"status":"INVALID_ARGUMENT"}}')).toThrow("FCM 400 INVALID_ARGUMENT");
     expect(() => fcmOutcome(401, "<html>")).toThrow("FCM 401");
@@ -210,6 +274,24 @@ describe("signing in to the push services", () => {
     expect(await get()).toBe("v1");
     now = 101;
     expect(await get()).toBe("v2");
+  });
+
+  it("shares one call between callers that arrive together, and doesn't keep a failure", async () => {
+    const make = vi.fn(async () => "v");
+    const get = cached(make, 100, () => 0);
+    expect(await Promise.all([get(), get()])).toEqual(["v", "v"]);
+    expect(make).toHaveBeenCalledTimes(1);
+    get.forget();
+    await get();
+    expect(make).toHaveBeenCalledTimes(2);
+
+    const failing = vi.fn(async () => {
+      if (failing.mock.calls.length === 1) throw new Error("down");
+      return "up";
+    });
+    const retry = cached(failing, 100, () => 0);
+    await expect(retry()).rejects.toThrow("down");
+    expect(await retry()).toBe("up");
   });
 
   it("gets one Google access token for many FCM pushes, and reports a dead token as gone", async () => {
@@ -256,5 +338,99 @@ describe("signing in to the push services", () => {
       fetch,
     });
     await expect(send({ token: "tok", ciphertext: "abc", ttl: 60 })).rejects.toThrow("Google sign-in 401");
+  });
+
+  it("fails the push when Google's answer has no access token, and signs in again after a refused one", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const serviceAccount = { client_email: "a@b", project_id: "p", private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+    const none = (async () => new Response("{}")) as unknown as typeof globalThis.fetch;
+    await expect(fcmSender({ serviceAccount, fetch: none })({ token: "tok", ciphertext: "abc", ttl: 60 })).rejects.toThrow("no access token");
+
+    const urls: string[] = [];
+    const answers = [new Response(JSON.stringify({ access_token: "old" })), new Response("{}", { status: 401 }), new Response(JSON.stringify({ access_token: "new" })), new Response("{}")];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return answers.shift()!;
+    }) as unknown as typeof globalThis.fetch;
+    const send = fcmSender({ serviceAccount, fetch });
+    await expect(send({ token: "tok", ciphertext: "abc", ttl: 60 })).rejects.toThrow("FCM 401");
+    expect(await send({ token: "tok", ciphertext: "abc", ttl: 60 })).toBe("sent");
+    expect(urls.filter((url) => url.includes("oauth2"))).toHaveLength(2);
+  });
+});
+
+describe("apnsSender", () => {
+  // A stand-in for the HTTP/2 connection to APNs.
+  function apns(answer: { status?: number; body?: string }) {
+    const sessions: (EventEmitter & { closed: boolean; destroyed: boolean; destroy: () => void; request: ReturnType<typeof vi.fn> })[] = [];
+    const sent: { headers: Record<string, string>; payload: string }[] = [];
+    const timeouts: (() => void)[] = [];
+    const connectTo = vi.fn(() => {
+      const session = Object.assign(new EventEmitter(), {
+        closed: false,
+        destroyed: false,
+        destroy: () => void (session.destroyed = true),
+        request: vi.fn((headers: Record<string, string>) => {
+          const request = Object.assign(new EventEmitter(), {
+            setEncoding: () => {},
+            setTimeout: (_ms: number, onTimeout: () => void) => void timeouts.push(onTimeout),
+            close: () => void request.emit("close"),
+            end: (payload: string) => {
+              sent.push({ headers, payload });
+              if (answer.status === undefined) return;
+              queueMicrotask(() => {
+                request.emit("response", { ":status": answer.status });
+                request.emit("data", answer.body ?? "");
+                request.emit("close");
+              });
+            },
+          });
+          return request;
+        }),
+      });
+      sessions.push(session);
+      return session;
+    });
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const send = apnsSender({
+      keyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      keyId: "KEY1",
+      teamId: "TEAM1",
+      topic: "com.example.app",
+      connectTo: connectTo as never,
+    });
+    return { send, sent, sessions, timeouts, connectTo };
+  }
+
+  it("sends the ciphertext to the device's path on one connection, with when to give up", async () => {
+    const { send, sent, connectTo } = apns({ status: 200 });
+    expect(await send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).toBe("sent");
+    expect(await send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 0 })).toBe("sent");
+    expect(connectTo).toHaveBeenCalledTimes(1);
+    expect(connectTo).toHaveBeenCalledWith("https://api.push.apple.com");
+    expect(sent[0].headers).toMatchObject({ ":method": "POST", ":path": `/3/device/${IOS_TOKEN}`, "apns-topic": "com.example.app", "apns-push-type": "alert" });
+    expect(Number(sent[0].headers["apns-expiration"])).toBeGreaterThan(Date.now() / 1000);
+    expect(sent[1].headers["apns-expiration"]).toBe("0");
+    expect(sent[1].headers.authorization).toBe(sent[0].headers.authorization);
+    expect(JSON.parse(sent[0].payload).hearth).toBe("abc");
+  });
+
+  it("fails a push APNs doesn't answer, and opens a new connection for the next", async () => {
+    const { send, sessions, timeouts, connectTo } = apns({});
+    const push = send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 });
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1));
+    timeouts[0]();
+    await expect(push).rejects.toThrow("APNs didn't answer");
+    expect(sessions[0].destroyed).toBe(true);
+    void send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 }).catch(() => {});
+    await vi.waitFor(() => expect(connectTo).toHaveBeenCalledTimes(2));
+  });
+
+  it("signs a new provider token after APNs refuses one", async () => {
+    const { send, sent } = apns({ status: 403, body: '{"reason":"ExpiredProviderToken"}' });
+    await expect(send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).rejects.toThrow("APNs 403 ExpiredProviderToken");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await expect(send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).rejects.toThrow("APNs 403");
+    expect(sent[1].headers.authorization).not.toBe(sent[0].headers.authorization);
   });
 });
