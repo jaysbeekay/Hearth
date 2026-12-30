@@ -129,6 +129,9 @@ test("a scanned Item can be saved for later review, and waits on Quick check", a
 
   await page.getByRole("button", { name: "Save for later review" }).click();
   await expect(page).toHaveURL(/\/items\/(?!new)[^/?]+$/);
+  // The Item's Document can be shared by link, like any other record's.
+  await page.getByRole("button", { name: "More actions for receipt.pdf" }).click();
+  await expect(page.getByRole("dialog", { name: "More actions for receipt.pdf" }).getByText("Share", { exact: true })).toBeVisible();
   await page.goto("/review");
   await expect(page.getByRole("region", { name: SCANNED })).toBeVisible();
 });
