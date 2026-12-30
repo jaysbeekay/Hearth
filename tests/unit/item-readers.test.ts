@@ -2,6 +2,7 @@
 // and Inventory items (MCP and the Assistant, export, Housekeeping) read Items.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { inflateSync } from "node:zlib";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { setAppSetting } from "@/lib/appSettings";
 import { createItemCommand, deleteItemCommand } from "@/lib/commands/items";
@@ -147,7 +148,12 @@ describe("once Items are switched on", () => {
 
     const pdfExport = await exportWarranties(new NextRequest("http://hearth.test/api/export/products?format=pdf"));
     expect(pdfExport.headers.get("Content-Disposition")).toBe('attachment; filename="items.pdf"');
-    expect((await pdfExport.arrayBuffer()).byteLength).toBeGreaterThan(500);
+    // The page's text, out of the PDF's compressed stream and its hex strings.
+    const pdfBytes = Buffer.from(await pdfExport.arrayBuffer());
+    const start = pdfBytes.indexOf("stream\n") + 7;
+    const page = inflateSync(pdfBytes.subarray(start, pdfBytes.indexOf("\nendstream", start))).toString("latin1");
+    const text = [...page.matchAll(/<([0-9a-f]+)>/gi)].map((hex) => Buffer.from(hex[1], "hex").toString("latin1")).join("");
+    expect(text).toContain("Category: Furniture   Location: Lounge");
 
     session.user = null;
     expect((await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).status).toBe(401);
