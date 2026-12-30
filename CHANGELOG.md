@@ -74,6 +74,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   offered whatever product came first under the unlock's name. It now says
   the purchase isn't available.
 
+### Security
+
+- **Docker image: musl from Alpine edge (#1104).** CVE-2026-107891 (HIGH) is
+  fixed in musl 1.2.6-r6, which Alpine v3.24 still doesn't have, so the image
+  now takes `musl` and `musl-utils` from edge (1.2.6-r9 today). The build
+  stops if edge moves to a newer upstream musl than 1.2.6. The Docker Scout
+  exception for this CVE is removed.
+
 ## [0.23.0] - 2026-12-29
 
 ### Added
