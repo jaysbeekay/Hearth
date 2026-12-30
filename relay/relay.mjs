@@ -15,12 +15,10 @@ export const MAX_BODY_BYTES = 2800;
 const DEFAULT_TTL_S = 24 * 60 * 60;
 const MAX_TTL_S = 28 * 24 * 60 * 60;
 
-const TOKEN = {
-  // APNs device tokens are hex; 32 bytes today, and Apple says not to assume it.
-  ios: /^[0-9a-f]{64,200}$/i,
-  // FCM registration tokens.
-  android: /^[A-Za-z0-9_:-]{64,512}$/,
-};
+// APNs device tokens are hex; 32 bytes today, and Apple says not to assume it.
+const IOS_TOKEN = /^[0-9a-f]{64,200}$/i;
+// FCM registration tokens.
+const ANDROID_TOKEN = /^[A-Za-z0-9_:-]{64,512}$/;
 
 /**
  * At most `limit` hits per key in each window. It remembers at most `maxKeys`
@@ -64,7 +62,8 @@ export function senderKey(ip) {
 /** Some proxies write "address:port" or "[address]:port". */
 function withoutPort(address) {
   if (isIP(address)) return address;
-  const bare = /^\[(.+)\](?::\d+)?$/.exec(address)?.[1] ?? address.replace(/:\d+$/, "");
+  const close = address.indexOf("]");
+  const bare = address.startsWith("[") && close > 0 ? address.slice(1, close) : address.slice(0, Math.max(0, address.lastIndexOf(":")));
   return isIP(bare) ? bare : address;
 }
 
@@ -131,9 +130,10 @@ export function createRelay({ send, allowToken, allowIp, log = () => {} }) {
     if (!match) return text(404, "Not found");
     if (method !== "POST") return text(405, "Use POST", { allow: "POST" });
     const platform = match[1];
-    if (!TOKEN[platform].test(match[2])) return text(404, "Unknown device");
+    const ios = platform === "ios";
+    if (!(ios ? IOS_TOKEN : ANDROID_TOKEN).test(match[2])) return text(404, "Unknown device");
     // One spelling per iOS token (hex), so its case can't get it a second limit.
-    const token = platform === "ios" ? match[2].toLowerCase() : match[2];
+    const token = ios ? match[2].toLowerCase() : match[2];
     // Checked before anything is sent on, so a flood never reaches Apple or Google.
     if (!allowIp(senderKey(ip)) || !allowToken(token)) return text(429, "Too many pushes", { "retry-after": "3600" });
     if (String(headers["content-encoding"] ?? "").toLowerCase() !== "aes128gcm") {
@@ -141,7 +141,7 @@ export function createRelay({ send, allowToken, allowIp, log = () => {} }) {
     }
     if (!body || body.length === 0) return text(400, "Empty push");
     if (body.length > MAX_BODY_BYTES) return text(413, "Push too large");
-    const sender = send[platform];
+    const sender = ios ? send.ios : send.android;
     if (!sender) return text(503, "This relay isn't set up for that platform");
     try {
       const outcome = await sender({ token, ciphertext: body.toString("base64url"), ttl: ttlSeconds(headers.ttl) });

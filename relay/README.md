@@ -44,17 +44,16 @@ as it sends Web Push to a browser.
 
 ## Settings
 
-Set the keys for at least one platform. Each secret can be given inline or,
-with `_FILE` added to the name, as the path of a file that holds it.
+Set the keys for at least one platform, as environment variables.
 
 | Variable | Purpose |
 | --- | --- |
-| `APNS_KEY` / `APNS_KEY_FILE` | The APNs auth key (`.p8`, PEM text) |
+| `APNS_KEY` | The APNs auth key: the text of the `.p8` file. On one line, write its line breaks as `\n` |
 | `APNS_KEY_ID` | That key's ID |
 | `APNS_TEAM_ID` | The Apple Developer team ID |
 | `APNS_TOPIC` | The app's bundle ID |
 | `APNS_HOST` | `api.sandbox.push.apple.com` for development builds. Default `api.push.apple.com` |
-| `FCM_SERVICE_ACCOUNT` / `FCM_SERVICE_ACCOUNT_FILE` | The Firebase service account JSON |
+| `FCM_SERVICE_ACCOUNT` | The Firebase service account JSON, on one line |
 | `PORT` | Default 8080 |
 | `TRUST_PROXY` | `true` when exactly one reverse proxy in front sets `X-Forwarded-For`. The last entry is used. With two proxies in a row every sender would share one limit |
 | `PUSHES_PER_DEVICE_PER_HOUR` | Default 60 |
