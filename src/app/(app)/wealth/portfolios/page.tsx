@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency } from "@/lib/utils";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { deletePortfolio } from "@/lib/actions/wealth";
