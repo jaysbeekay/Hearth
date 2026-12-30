@@ -115,7 +115,9 @@ describe("native plugin registration", () => {
     const java = read(path.join(androidDir, "ServerUrlRules.java"));
     const names = (source: string, start: RegExp) => [...(start.exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
     const ios = names(swift, /serverPagePlugins: Set<String> = \[([^\]]*)\]/);
-    expect(ios).toEqual(["Console", "LocalNotifications", "Network"]);
+    // HearthPush (#1082): "Notify this phone" registers the phone for push.
+    // What it hands a page is the phone's push address and public key.
+    expect(ios).toEqual(["Console", "HearthPush", "LocalNotifications", "Network"]);
     expect(names(java, /SERVER_PAGE_PLUGINS = Arrays\.asList\(([^)]*)\)/)).toEqual(ios);
 
     const packages = new Set<string>();
@@ -127,7 +129,7 @@ describe("native plugin registration", () => {
       for (const m of source.matchAll(/registerPlugin(?:<[^(]*>)?\("(\w+)"/g)) registered.add(m[1]);
     }
     expect([...packages].sort()).toEqual(["@capacitor/core", "@capacitor/local-notifications", "@capacitor/network"]);
-    expect([...registered]).toEqual(["LocalNotifications"]);
+    expect([...registered].sort()).toEqual(["HearthPush", "LocalNotifications"]);
   });
 
   // The guard replaces Capacitor's own handler, so it has to be installed, and

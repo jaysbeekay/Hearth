@@ -27,11 +27,11 @@ final class ServerUrlRules {
             "Only continue if you chose Import certificate on Hearth's setup screen.";
 
     /**
-     * What the web app uses in the phone app (src/lib/nativeReminders.ts and
-     * useOnlineStatus.ts), and Capacitor's own console logging. The iOS copy
+     * What the web app uses in the phone app (src/lib/nativeReminders.ts,
+     * nativePush.ts and useOnlineStatus.ts), and Capacitor's own console logging. The iOS copy
      * is in MainViewController.swift.
      */
-    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console");
+    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "HearthPush", "Network", "Console");
 
     private ServerUrlRules() {}
 
