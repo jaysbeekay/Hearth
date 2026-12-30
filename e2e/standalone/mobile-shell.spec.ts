@@ -57,6 +57,7 @@ test.beforeEach(async ({ page }, testInfo) => {
     const sharedFiles: Record<string, SharedFile> = {
       pdf: { name: "warranty.pdf", mimeType: "application/pdf", data: btoa("%PDF-1.7\n% from an email\n") },
       "too-large": { error: "too-large" },
+      empty: { name: "empty.pdf", mimeType: "application/pdf", data: "" },
       "not-a-document": { name: "notes.pdf", mimeType: "application/pdf", data: btoa("just some text") },
     };
     let sharedFileCount = 0;
@@ -7306,6 +7307,14 @@ test("a file sent to Hearth whose contents aren't a supported type is refused an
   await reloadWithTestFlags(page, { "hearth-test-shared-file": "not-a-document" });
 
   await expect(page.locator("#standalone-status")).toContainText("That file's contents don't match a supported format.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("an empty file sent to Hearth is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "empty" });
+
+  await expect(page.locator("#standalone-status")).toContainText("Hearth couldn't read the file that was sent to it. Nothing was added.");
   expect(await inboxInserts(page)).toHaveLength(0);
   expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
 });

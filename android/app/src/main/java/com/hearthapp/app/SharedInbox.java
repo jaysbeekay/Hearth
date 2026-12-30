@@ -17,7 +17,9 @@ import java.util.UUID;
 
 /**
  * #1112: the one file last sent to Hearth from another app, kept in the app's
- * cache until a page takes it (HearthSharePlugin). A newer one replaces it.
+ * own files until a page takes it (HearthSharePlugin). A newer one replaces
+ * it. Not the cache, which Android empties when the phone is short of space:
+ * that is when saving to the Inbox fails and the file has to wait.
  * The details file is written last, so a copy that was cut short is never
  * handed out. The iOS copy is in HearthSharePlugin.swift.
  */
@@ -29,7 +31,7 @@ final class SharedInbox {
     private SharedInbox() {}
 
     private static File folder(Context context) {
-        return new File(context.getCacheDir(), FOLDER);
+        return new File(context.getFilesDir(), FOLDER);
     }
 
     /** Forgets the file with this id, so a newer one that replaced it stays. */
@@ -55,7 +57,7 @@ final class SharedInbox {
         File folder = folder(context);
         JSObject details = new JSObject();
         try {
-            if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No cache folder");
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No folder");
             ContentResolver resolver = context.getContentResolver();
             details.put("name", SharedFileRules.displayName(nameOf(resolver, uri)));
             details.put("mimeType", SharedFileRules.mimeType(resolver.getType(uri), intentType));
@@ -79,7 +81,7 @@ final class SharedInbox {
         File folder = folder(context);
         details.put("id", UUID.randomUUID().toString());
         try {
-            if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No cache folder");
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No folder");
             try (OutputStream out = new FileOutputStream(new File(folder, DETAILS))) {
                 out.write(details.toString().getBytes(StandardCharsets.UTF_8));
             }

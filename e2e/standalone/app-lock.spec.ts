@@ -513,7 +513,8 @@ test("a file sent to Hearth is taken on coming back within the minute", async ({
   await expect(page.locator("#lock-screen")).toBeHidden();
 });
 
-// On iPhone the file can be ready only after the app is back in front.
+// The native side says a file has arrived only after app lock has heard
+// that Hearth is back, so by then it is either locked or staying open.
 test("a file that arrives once Hearth is back and unlocked is taken, and one that arrives while locked waits", async ({ page }) => {
   await boot(page, { enabled: true, sharedFile: true, answers: ["pass", "wait"] });
   await expect(page.locator("#standalone-status")).toContainText("That file is too large");
@@ -525,7 +526,6 @@ test("a file that arrives once Hearth is back and unlocked is taken, and one tha
   await away(page, 10 * 60 * 1000);
   await lock(page, (t) => t.fileArrives());
   await expectLocked(page);
-  await page.waitForTimeout(1500);
   expect(await lock(page, (t) => t.shareCalls)).toEqual([]);
   await lock(page, (t) => t.finishCheck?.());
   await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);

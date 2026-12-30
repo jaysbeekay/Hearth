@@ -43,7 +43,7 @@
         </activity>
 
         <!-- #1112: a file shared to Hearth, or opened with it, from another
-             app. It has no screen: it keeps the file and opens MainActivity
+             app. It has no screen: it copies the file and opens MainActivity
              (see ShareReceiverActivity for why MainActivity doesn't take
              these). The types are the ones the app's own file picker takes;
              keep them in step with ALLOWED_MIME_TYPES in

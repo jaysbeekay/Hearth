@@ -1404,8 +1404,8 @@ Inbox, ready to file.
 - With app lock on, the file is added after Hearth is unlocked.
 - Before a mode is chosen, or on the purchase screen, the file waits, and a
   newer file replaces it.
-- Connected mode doesn't take files yet: Hearth opens, and the file is
-  dropped the next time the app starts.
+- Connected mode doesn't take files yet: Hearth opens and the file is
+  dropped (Android says so).
 
 The code is in `ios/App/App/HearthSharePlugin.swift`,
 `ShareReceiverActivity.java`, `SharedInbox.java` and `ios-shell/www/app.js`.

@@ -1,5 +1,8 @@
 package com.hearthapp.app;
 
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -20,21 +23,68 @@ public class HearthSharePlugin extends Plugin {
     private static WeakReference<HearthSharePlugin> current = new WeakReference<>(null);
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private boolean inFront = false;
+    private boolean tellOnResume = false;
 
     @Override
     public void load() {
         current = new WeakReference<>(this);
     }
 
-    /** Tells the open page a file is waiting. With no page open, the next one asks on its own. */
+    /**
+     * Tells the open page a file is waiting. With no page open, the next one
+     * asks on its own. Main thread only.
+     */
     static void fileArrived() {
         HearthSharePlugin plugin = current.get();
-        if (plugin != null) plugin.notifyListeners("sharedFile", new JSObject());
+        if (plugin != null) plugin.arrived();
+    }
+
+    private void arrived() {
+        // Connected mode can't take a file yet, and its pages can't be told.
+        String page = getBridge().getWebView().getUrl();
+        if (page != null && !ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())) {
+            executor.execute(() -> SharedInbox.clear(getContext()));
+            Toast.makeText(getContext(), "Hearth can't take files in connected mode yet.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (inFront) tell();
+        else tellOnResume = true;
+    }
+
+    private void tell() {
+        notifyListeners("sharedFile", new JSObject());
+    }
+
+    /**
+     * The page hears of the file only once Hearth is back in front, and after
+     * every plugin has seen the return: app lock says then whether Hearth
+     * locks, and the page mustn't take the file before it knows.
+     */
+    @Override
+    protected void handleOnResume() {
+        inFront = true;
+        if (!tellOnResume) return;
+        tellOnResume = false;
+        new Handler(Looper.getMainLooper()).post(this::tell);
+    }
+
+    @Override
+    protected void handleOnPause() {
+        inFront = false;
     }
 
     @PluginMethod
     public void pending(PluginCall call) {
-        executor.execute(() -> call.resolve(SharedInbox.pending(getContext())));
+        executor.execute(() -> {
+            try {
+                call.resolve(SharedInbox.pending(getContext()));
+            } catch (Throwable e) {
+                // Out of memory on a large file: left unanswered, the page would wait for good.
+                SharedInbox.clear(getContext());
+                call.reject("Hearth couldn't read the file that was sent to it. Nothing was added.");
+            }
+        });
     }
 
     @PluginMethod

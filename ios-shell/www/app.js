@@ -3627,7 +3627,8 @@ async function takeSharedFile() {
   sharedFileArrivedSince = false;
   try {
     const shared = await HearthShare.pending();
-    if (!shared?.data && !shared?.error) return;
+    // An empty file has empty data, and is refused below.
+    if (!shared || (shared.data === undefined && !shared.error)) return;
     // Only this file is forgotten: a newer one that has replaced it stays.
     const forget = () => HearthShare.clear({ id: shared.id });
     // Already in the Inbox: it was added, but couldn't be forgotten then.
@@ -3677,15 +3678,9 @@ async function onSharedFileWake() {
   if (!(await appLockEnabled())) takeSharedFileNow();
 }
 
-// On iPhone the file can be ready after onAppReturned() has looked. With app
-// lock on, give that the time to lock first; a locked app takes it on unlock.
-const SHARED_FILE_LOCK_WAIT_MS = 1000;
-async function onSharedFileArrived() {
-  if (await appLockEnabled()) window.setTimeout(takeSharedFileNow, SHARED_FILE_LOCK_WAIT_MS);
-  else takeSharedFileNow();
-}
-
-HearthShare?.addListener?.("sharedFile", onSharedFileArrived);
+// The native side sends this once Hearth is back in front and app lock has
+// had its say, so a locked app leaves the file for the unlock.
+HearthShare?.addListener?.("sharedFile", takeSharedFileNow);
 AppLifecycle?.addListener?.("resume", onSharedFileWake);
 
 // ---- App lock (#841) -----------------------------------------------------

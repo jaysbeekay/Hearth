@@ -1,10 +1,13 @@
 import Capacitor
 import Foundation
+import UIKit
 import UniformTypeIdentifiers
 
 /// #1112: the one file last sent to Hearth from another app ("Open in
-/// Hearth"), kept in the app's caches until a page takes it. A newer one
-/// replaces it. The details file is written last, so a copy that was cut
+/// Hearth"), kept in the app's own files until a page takes it. A newer one
+/// replaces it. Not Caches, which iOS empties when the phone is short of
+/// space: that is when saving to the Inbox fails and the file has to wait.
+/// The folder is left out of iCloud and computer backups. The details file is written last, so a copy that was cut
 /// short is never handed out. The Android copy is SharedInbox.java.
 enum SharedInbox {
     /// MAX_UPLOAD_BYTES in ios-shell/www/app.js.
@@ -12,7 +15,7 @@ enum SharedInbox {
 
     private static let queue = DispatchQueue(label: "com.cjak.hearth.shared-inbox")
     private static var folder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("shared-inbox", isDirectory: true)
     }
     private static var file: URL { folder.appendingPathComponent("file") }
@@ -79,6 +82,10 @@ enum SharedInbox {
         var info: [String: String]
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var kept = folder
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try kept.setResourceValues(values)
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             if size > maxBytes {
                 info = ["error": "too-large"]
@@ -132,9 +139,37 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
         Self.current = self
     }
 
-    /// With no page listening, the next one asks on its own.
+    /// With no page listening, the next one asks on its own. Main thread only.
+    ///
+    /// The page hears of the file only once Hearth is back in front, and
+    /// after app lock has heard of the return: it says then whether Hearth
+    /// locks, and the page mustn't take the file before it knows.
     func fileArrived() {
+        // Connected mode can't take a file yet, and its pages can't be told.
+        if onServerPage {
+            SharedInbox.clear(id: nil) {}
+            return
+        }
+        guard UIApplication.shared.applicationState != .active else {
+            tell()
+            return
+        }
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(
+            forName: UIScene.didActivateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            DispatchQueue.main.async { self?.tell() }
+        }
+    }
+
+    private func tell() {
         notifyListeners("sharedFile", data: [:])
+    }
+
+    private var onServerPage: Bool {
+        guard let page = bridge?.webView?.url, let local = bridge?.config.localURL else { return false }
+        return page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased()
     }
 
     @objc func pending(_ call: CAPPluginCall) {

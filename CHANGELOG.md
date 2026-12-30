@@ -14,7 +14,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   or opened on iPhone, for example a warranty that arrived as an email
   attachment. The file is added to Documents → Inbox with the same checks as
   a picked file (15MB, contents must be a supported type), and one that is
-  refused isn't kept; one that couldn't be saved is kept and tried again. Android lists Hearth for sharing PDFs, photos and Word
+  refused isn't kept; one that couldn't be saved is kept, outside the cache
+  and outside phone backups, and tried again. Android lists Hearth for sharing PDFs, photos and Word
   documents and for opening PDFs and Word documents; it reads only an address
   the sending app granted, never a file path or one of Hearth's own files.
   With app lock on, the file is added after unlocking. One file at a time.
