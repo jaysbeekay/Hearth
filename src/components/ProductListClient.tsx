@@ -214,8 +214,7 @@ export function ProductListClient({
     <PageShell width="list">
       <ListPageHeader
         title={copy.title}
-        // The export is the Warranties' own; the Items list has none yet (#380).
-        exportPath={nothingYet || items ? undefined : "/api/export/products"}
+        exportPath={nothingYet ? undefined : "/api/export/products"}
         action={canWrite ? { href: `${copy.path}/new`, label: copy.add, online } : undefined}
       />
 

@@ -7,7 +7,11 @@ import { formatDate, formatCurrency } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { sanitizeCsvRow } from "@/lib/csvSafety";
 import { itemsAreCanonical } from "@/lib/items/canonical";
-import { itemWarrantyRows } from "@/lib/items/warrantyRows";
+import { ownedItemRows } from "@/lib/items/warrantyRows";
+import { INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
+
+// An Item's category and place, which a Warranty never had.
+const categoryLabel = (category: string | null) => (category ? (new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS)).get(category) ?? category) : "");
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -15,13 +19,13 @@ export async function GET(request: NextRequest) {
 
   const format = request.nextUrl.searchParams.get("format") ?? "csv";
 
-  const [products, { dateFormat, region }] = await Promise.all([
-    // #380 — once Items are switched on, the Warranties are the Items that have one.
-    itemsAreCanonical().then((items) =>
-      items ? itemWarrantyRows({ archivedAt: null }) : prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
-    ),
-    getUserPreferences(),
-  ]);
+  // #380 — once Items are switched on, this is the Items list's export:
+  // every Item still owned, with or without a Warranty.
+  const itemsOn = await itemsAreCanonical();
+  const [items, { dateFormat, region }] = await Promise.all([itemsOn ? ownedItemRows() : null, getUserPreferences()]);
+  const products = items ?? (await prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }));
+  const itemsById = new Map(items?.map((item) => [item.id, item]));
+  const name = itemsOn ? "items" : "products";
 
   if (format === "pdf") {
     const doc = new PDFDocument({ margin: 40, size: "A4" });
@@ -33,7 +37,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    doc.fontSize(18).text("Warranties Export", { align: "center" });
+    doc.fontSize(18).text(itemsOn ? "Items Export" : "Warranties Export", { align: "center" });
     doc.moveDown(0.5);
     doc.fontSize(9).fillColor("#666").text(`Generated ${new Date().toLocaleDateString("en-AU")}`, { align: "center" });
     doc.moveDown();
@@ -52,7 +56,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(stream, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": "attachment; filename=\"products.pdf\"",
+        "Content-Disposition": `attachment; filename="${name}.pdf"`,
       },
     });
   }
@@ -67,17 +71,18 @@ export async function GET(request: NextRequest) {
     p.price ?? "",
     p.currency,
     p.serialNumber ?? "",
+    ...(items ? [categoryLabel(itemsById.get(p.id)?.category ?? null), itemsById.get(p.id)?.location ?? ""] : []),
   ]);
 
   const csv = stringify([
-    ["Description", "Brand", "Model", "Vendor", "Purchase Date", "Warranty End", "Price", "Currency", "Serial Number"],
+    ["Description", "Brand", "Model", "Vendor", "Purchase Date", "Warranty End", "Price", "Currency", "Serial Number", ...(items ? ["Category", "Location"] : [])],
     ...rows.map(sanitizeCsvRow),
   ]);
 
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": "attachment; filename=\"products.csv\"",
+      "Content-Disposition": `attachment; filename="${name}.csv"`,
     },
   });
 }

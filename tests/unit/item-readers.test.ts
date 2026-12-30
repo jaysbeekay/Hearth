@@ -123,22 +123,27 @@ describe("once Items are switched on", () => {
     expect(await queryInventoryItems("sofa")).toMatchObject([{ id: sofa.id }]);
   });
 
-  it("the Warranties export lists the household's Items that have a Warranty, soonest end first, and still needs a sign-in", async () => {
+  it("the export lists every Item the household still owns, soonest Warranty end first, and still needs a sign-in", async () => {
     await db.prisma.product.create({ data: { description: "Legacy", createdById: actorId } });
     // Made latest end date first, so the order below is the query's, not the order they were made in.
     await createItemCommand(covered({ description: "Washer", warrantyEndDate: "2027-02-01" }), actorId);
     const archived = await createItemCommand(covered({ description: "Sold telly" }), actorId);
     await db.prisma.item.update({ where: { id: archived.id }, data: { archivedAt: new Date() } });
     await createItemCommand(covered({ serialNumber: "S-9", price: "1299" }), actorId);
-    await createItemCommand(item({ description: "Sofa" }), actorId);
+    await createItemCommand(item({ description: "Sofa", category: "FURNITURE", location: "Lounge" }), actorId);
     const trashed = await createItemCommand(covered({ description: "Binned kettle" }), actorId);
     await deleteItemCommand(trashed.id);
 
     const lines = (await exportCsv()).trim().split("\n");
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/Serial Number,Category,Location$/);
     expect(lines[1]).toContain("Fridge,Coolco");
     expect(lines[1]).toContain("1299,AUD,S-9");
     expect(lines[2]).toContain("Washer");
+    // An Item with no Warranty comes last, with its category and place.
+    expect(lines[3]).toMatch(/^Sofa,.*,Furniture,Lounge$/);
+    const response = await exportWarranties(new NextRequest("http://hearth.test/api/export/products"));
+    expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="items.csv"');
 
     session.user = null;
     expect((await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).status).toBe(401);
