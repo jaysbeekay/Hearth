@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
@@ -48,13 +49,14 @@ export default async function InboxPage({
   const session = await auth();
   const canWrite = sessionCanWrite(session);
 
-  const [rows, enabledModules] = await Promise.all([
+  const [rows, enabledModules, itemsOn] = await Promise.all([
     prisma.inboxDocument.findMany({
       orderBy: { uploadedAt: "desc" },
       skip: page * PAGE_SIZE,
       take: PAGE_SIZE + 1, // +1 to detect a next page without a separate count()
     }),
     getEnabledModuleKeys(),
+    itemsAreCanonical(),
   ]);
   const [properties, vehicles] = await Promise.all([
     enabledModules.has("HOME")
@@ -142,7 +144,7 @@ export default async function InboxPage({
           status: d.status,
           duplicateOf: duplicatesByDoc.get(d.id) ?? [],
         }))}
-        inventoryEnabled={enabledModules.has("INVENTORY")}
+        inventoryEnabled={itemsOn || enabledModules.has("INVENTORY")}
         fileOntoKinds={SEARCH_TEXT_KINDS.filter((kind) => enabledKinds.has(kind))}
         properties={withArchivedLabel(properties)}
         vehicles={withArchivedLabel(vehicles)}

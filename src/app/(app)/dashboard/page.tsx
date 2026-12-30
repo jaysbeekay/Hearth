@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { TripCard } from "@/components/TripCard";
 import { AddEntryPicker } from "@/components/AddEntryPicker";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
@@ -31,6 +32,9 @@ import {
 import {
   contractMissingParts,
   contractRules,
+  ITEM_MISSING_SELECT,
+  itemMissingParts,
+  itemRules,
   productMissingParts,
   productRules,
   VEHICLE_MISSING_SELECT,
@@ -58,7 +62,9 @@ export default async function DashboardPage() {
   // Someone who turned their own off isn't asked to turn them on.
   const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
-  const [{ context: due, records: dueRecords }, contracts, products, productsToReview, vehiclesMissingDetails, trips, memberCount, documentStats] =
+  // #380: once Items are switched on, the counts and the missing-details row are about Items.
+  const itemsOn = await itemsAreCanonical();
+  const [{ context: due, records: dueRecords }, contracts, products, productsToReview, vehiclesMissingDetails, trips, memberCount, documentStats, ownedItems] =
     await Promise.all([
       // The household's today and every Due record, from the one module that
       // loads them (#674): each Due row below comes from the Due policy (ADR 0002).
@@ -80,6 +86,8 @@ export default async function DashboardPage() {
         : [],
       prisma.user.count(),
       getDocumentStats(enabledModules),
+      // Every Item the household still has, with what the missing-details rule reads.
+      itemsOn ? prisma.item.findMany({ where: itemRules.missingDetails.where, select: ITEM_MISSING_SELECT }) : [],
     ]);
 
   // #387 — the Reminder log is keyed by date, so a failure for a date that
@@ -120,7 +128,8 @@ export default async function DashboardPage() {
   // add $0 to the monthly estimate) is part of a Contract's key details.
   const missingDetails = {
     contracts: contracts.filter(contractRules.missingDetails.matches).length,
-    warranties: products.filter(productRules.missingDetails.matches).length,
+    warranties: itemsOn ? 0 : products.filter(productRules.missingDetails.matches).length,
+    items: ownedItems.filter(itemRules.missingDetails.matches).length,
     vehicles: vehiclesMissingDetails.filter(vehicleRules.missingDetails.matches).length,
   };
 
@@ -140,7 +149,8 @@ export default async function DashboardPage() {
     ...buildInboxItem(documentStats.inboxCount),
     ...buildMissingDetailsItems(missingDetails, {
       contracts: contracts.flatMap(contractMissingParts),
-      warranties: products.flatMap(productMissingParts),
+      warranties: itemsOn ? [] : products.flatMap(productMissingParts),
+      items: ownedItems.flatMap(itemMissingParts),
     }),
     // #793 — every member: anyone can turn on notifications for their own device.
     ...(nudgeReminders ? [buildReminderNudgeItem({ onlyOthers: reminderState === "others-only" })] : []),
@@ -153,7 +163,7 @@ export default async function DashboardPage() {
     return start != null && start >= due.today && start <= tripsUntil;
   });
 
-  const isEmpty = contracts.length === 0 && products.length === 0;
+  const isEmpty = contracts.length === 0 && (itemsOn ? ownedItems.length === 0 : products.length === 0);
   // #943 — an empty Due list names the next Due entry.
   const nextEvent = attention.due.length === 0 ? await getNextDueEvent(enabledModules, due) : null;
 
@@ -176,7 +186,7 @@ export default async function DashboardPage() {
                 Upload<span className="hidden sm:inline"> a document</span>
               </span>
             </Link>
-            <AddEntryPicker enabledModules={[...enabledModules]} />
+            <AddEntryPicker enabledModules={[...enabledModules]} itemsCanonical={itemsOn} />
           </div>
         )}
       </div>
@@ -198,9 +208,15 @@ export default async function DashboardPage() {
             {active.length} active {active.length === 1 ? "contract" : "contracts"}
           </Link>
           {" · "}
-          <Link href="/products" className="text-foreground hover:underline">
-            {products.length} {products.length === 1 ? "warranty" : "warranties"}
-          </Link>
+          {itemsOn ? (
+            <Link href="/items" className="text-foreground hover:underline">
+              {ownedItems.length} {ownedItems.length === 1 ? "item" : "items"}
+            </Link>
+          ) : (
+            <Link href="/products" className="text-foreground hover:underline">
+              {products.length} {products.length === 1 ? "warranty" : "warranties"}
+            </Link>
+          )}
           {" · "}
           <Link href="/spend" className="text-foreground hover:underline">
             about {formatCurrency(monthlySpendTotal, preferredCurrency, undefined, region)} a month

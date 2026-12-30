@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { getByokConfig } from "@/lib/ai/extract";
@@ -47,6 +48,10 @@ export async function POST(request: NextRequest) {
     throw error;
   }
 
-  const [byokUser, inventoryEnabled] = await Promise.all([getByokConfig(), isModuleEnabled("INVENTORY")]);
+  // #380: once Items are switched on, an Item needs no Inventory module.
+  const [byokUser, inventoryEnabled] = await Promise.all([
+    getByokConfig(),
+    itemsAreCanonical().then((items) => items || isModuleEnabled("INVENTORY")),
+  ]);
   return NextResponse.json(await extractForImport(buffer, mimeType, { inventoryEnabled, byokUser }));
 }

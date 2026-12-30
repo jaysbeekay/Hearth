@@ -942,12 +942,15 @@ test.beforeEach(async ({ page }, testInfo) => {
             return {};
           },
           cancel: async ({ notifications = [] }: { notifications?: { id: unknown }[] }) => {
+            // "hearth-test-cancel" = "error": the phone can't cancel.
+            if (testFlag("hearth-test-cancel") === "error") throw new Error("Could not cancel");
             const cancelled = new Set(notifications.map((notification) => notification.id));
             const kept = scheduledNotifications.filter((notification) => !cancelled.has((notification as { id?: unknown }).id));
             scheduledNotifications.splice(0, scheduledNotifications.length, ...kept);
             return {};
           },
-          getPending: async () => ({ notifications: [] }),
+          // "hearth-test-pending" = "lost": the phone dropped them all.
+          getPending: async () => ({ notifications: testFlag("hearth-test-pending") === "lost" ? [] : [...scheduledNotifications] }),
           // A test taps a Reminder with __hearthStandaloneTest.tapNotification.
           addListener: async (event: string, listener: (action: { notification: unknown }) => void) => {
             if (event === "localNotificationActionPerformed") notificationTapped = listener;
@@ -2194,10 +2197,20 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   expect(await logs()).toBe(before);
 
   // A month on, the earlier ones have passed: opening the app adds the rest.
+  // The phone has also lost the ones it held (a force-stop, a restore to a
+  // new phone) while the list of them survived: the top-up puts those back.
+  await page.evaluate(() => {
+    localStorage.setItem("hearth-test-pending", "lost");
+    (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length = 0;
+  });
   await page.clock.setFixedTime(new Date("2099-07-20T09:00:00"));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(many).toContain("2099-08-19");
+  await page.evaluate(() => localStorage.removeItem("hearth-test-pending"));
   expect(await total()).toBeLessThanOrEqual(60);
+  expect(await total()).toBe(
+    await page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number),
+  );
   // Only the ones it added went in the history, not all 60 again.
   expect((await logs()) - before).toBeLessThan(60);
 
@@ -2213,11 +2226,42 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   });
   await expect.poll(storedIds).toBeLessThanOrEqual(60);
 
+  // A Reminder that's no longer wanted, which the phone fails to cancel, stays
+  // on the list, so the next sync cancels it (#1101). Each top-up here is
+  // started by taking a wanted Reminder off the phone and the list.
+  const topUpWith = (stale: boolean) =>
+    page.evaluate((stale) => {
+      const { preferences, scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string>; scheduledNotifications: { id: number }[] } }).__hearthStandaloneTest;
+      const ids = JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[];
+      const wanted = ids.filter((id) => id !== 4242);
+      const missing = wanted.pop();
+      scheduledNotifications.splice(0, scheduledNotifications.length, ...scheduledNotifications.filter((n) => n.id !== missing));
+      if (stale) scheduledNotifications.push({ id: 4242 });
+      preferences.set("hearth.mobile.scheduledReminderIds", JSON.stringify([...wanted, ...(stale || ids.includes(4242) ? [4242] : [])]));
+      document.dispatchEvent(new Event("visibilitychange"));
+      return missing;
+    }, stale);
+  const listed = () =>
+    page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[]);
+  await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+  const putBack = await topUpWith(true);
+  await expect.poll(listed).toContain(putBack);
+  expect(await listed()).toContain(4242);
+  await page.evaluate(() => localStorage.removeItem("hearth-test-cancel"));
+  const putBackAgain = await topUpWith(false);
+  await expect.poll(listed).toContain(putBackAgain);
+  expect(await listed()).not.toContain(4242);
+  expect(await storedIds()).toBe(await total());
+
   // A top-up the phone refuses is tried once, not each time the app comes back.
   await page.evaluate(() => localStorage.setItem("hearth-test-schedule", "error"));
   await page.clock.setFixedTime(new Date("2099-07-30T09:00:00"));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
+  // The ones already on the phone stay, and stay known, so they still fire
+  // and can still be cancelled.
+  expect(await total()).toBeGreaterThan(0);
+  expect(await storedIds()).toBe(await total());
   const failed = () =>
     page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
   const failedOnce = await failed();
