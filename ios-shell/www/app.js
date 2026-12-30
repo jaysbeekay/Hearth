@@ -4637,6 +4637,17 @@ async function cancelStoredLocalReminders() {
   state.pendingNotificationCount = 0;
 }
 
+// Cancels the stored Reminders that are no longer wanted, and keeps the rest.
+async function keepOnlyScheduledReminders(stored, wanted) {
+  const stale = stored.filter((id) => !wanted.has(id));
+  if (stale.length > 0) {
+    await LocalNotifications.cancel({ notifications: stale.map((id) => ({ id })) }).catch(() => undefined);
+  }
+  const kept = stored.filter((id) => wanted.has(id));
+  await writeScheduledReminderIds(kept);
+  state.pendingNotificationCount = kept.length;
+}
+
 // One at a time, in the order asked: each cancels what the last one stored,
 // so two running together would leave Reminders on the phone that nothing
 // tracks, and that a deleted record's could never be cancelled.
@@ -4654,13 +4665,24 @@ async function runLocalReminderSync(showToast, topUp) {
   await loadData();
   await ensureLocalNotificationPermission(showToast);
   await ensureReminderChannel();
-  const before = new Set(topUp ? await readScheduledReminderIds() : []);
-  await cancelStoredLocalReminders();
+  const stored = topUp ? await readScheduledReminderIds() : [];
+  const before = new Set(stored);
   const notifications = soonestReminderNotifications();
   const logged = notifications.filter((notification) => !before.has(notification.id));
+  // A top-up leaves what is already on the phone where it is and adds the
+  // rest, so one the phone refuses takes nothing away. More stored than the
+  // phone holds (a build without the limit) can't be trusted to be there, so
+  // that, like any other sync, starts again from nothing.
+  const adding = topUp && stored.length <= standaloneReminderLimit();
+  if (adding) {
+    await keepOnlyScheduledReminders(stored, new Set(notifications.map((notification) => notification.id)));
+  } else {
+    await cancelStoredLocalReminders();
+  }
+  const toSchedule = adding ? logged : notifications;
   try {
-    if (notifications.length > 0) {
-      await LocalNotifications.schedule({ notifications });
+    if (toSchedule.length > 0) {
+      await LocalNotifications.schedule({ notifications: toSchedule });
     }
   } catch (error) {
     await recordReminderScheduleAttempt(logged, "FAILED", error?.message || "Could not schedule local notification.");

@@ -2218,6 +2218,10 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   await page.clock.setFixedTime(new Date("2099-07-30T09:00:00"));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
+  // The ones already on the phone stay, and stay known, so they still fire
+  // and can still be cancelled.
+  expect(await total()).toBeGreaterThan(0);
+  expect(await storedIds()).toBe(await total());
   const failed = () =>
     page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
   const failedOnce = await failed();
