@@ -3157,6 +3157,17 @@ function scanBeforeRate(line) {
   return line.slice(0, at);
 }
 
+// An amount with its currency: "EUR 600", "R 14,946.00", "$50".
+const SCAN_MARKED_AMOUNT = /(?:[$£€¥]|\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR|R))[^\S\r\n]?\d/;
+
+// Whether the line states the amount. A rate doesn't, but an amount after it
+// does: "Annual premium incl. 20% tax: EUR 600".
+function scanStatesAmount(line) {
+  if (SCAN_AMOUNT_LINE.test(scanBeforeRate(line))) return true;
+  const rate = line.indexOf("%");
+  return rate >= 0 && SCAN_AMOUNT_LINE.test(line) && SCAN_MARKED_AMOUNT.test(line.slice(rate + 1));
+}
+
 function scanFrequenciesIn(text) {
   const lower = text.toLowerCase();
   return SCAN_FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
@@ -3168,7 +3179,7 @@ function scanFrequenciesIn(text) {
 function scanBillingFrequency(text) {
   const all = scanFrequenciesIn(text);
   if (all.length <= 1) return all[0];
-  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter((line) => SCAN_AMOUNT_LINE.test(scanBeforeRate(line))).join("\n"));
+  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter(scanStatesAmount).join("\n"));
   return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 

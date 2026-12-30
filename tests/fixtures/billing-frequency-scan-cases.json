@@ -15,6 +15,9 @@
     { "text": "Monthly subscription: $50\nAnnual payment discount: 10%", "expected": null },
     { "text": "Monthly payment: $50\nAnnual payment discount: 10%", "expected": "MONTHLY" },
     { "text": "Monthly payment: $50\nAnnual payment discount: 10% until 2026", "expected": "MONTHLY" },
-    { "text": "Monthly premium: R 100\nAnnual premium increase: 5% from 1 January", "expected": "MONTHLY" }
+    { "text": "Monthly premium: R 100\nAnnual premium increase: 5% from 1 January", "expected": "MONTHLY" },
+    { "text": "Annual premium incl. 20% tax: EUR 600\nPayable monthly", "expected": "ANNUALLY" },
+    { "text": "Annual premium incl. 15% VAT: R 14,946.00\nPayable monthly by debit order", "expected": "ANNUALLY" },
+    { "text": "Monthly payment: $50\nAnnual payment discount: 10% FOR 12 months", "expected": "MONTHLY" }
   ]
 }

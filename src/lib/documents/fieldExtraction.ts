@@ -71,6 +71,17 @@ function beforeRate(line: string): string {
   return line.slice(0, at);
 }
 
+// An amount with its currency: "EUR 600", "R 14,946.00", "$50".
+const MARKED_AMOUNT = /(?:[$£€¥]|\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR|R))[^\S\r\n]?\d/;
+
+// Whether the line states the amount. A rate doesn't, but an amount after it
+// does: "Annual premium incl. 20% tax: EUR 600".
+function statesAmount(line: string): boolean {
+  if (AMOUNT_LINE.test(beforeRate(line))) return true;
+  const rate = line.indexOf("%");
+  return rate >= 0 && AMOUNT_LINE.test(line) && MARKED_AMOUNT.test(line.slice(rate + 1));
+}
+
 function frequenciesIn(text: string): string[] {
   const lower = text.toLowerCase();
   return FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
@@ -89,7 +100,7 @@ export function findBillingFrequency(text: string): string | undefined {
   const onAmountLines = frequenciesIn(
     text
       .split(/\r?\n/)
-      .filter((line) => AMOUNT_LINE.test(beforeRate(line)))
+      .filter(statesAmount)
       .join("\n"),
   );
   return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
