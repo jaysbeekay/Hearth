@@ -54,9 +54,6 @@ export function nativePushLabel(platform: string = Capacitor.getPlatform()): str
 /** How long the app has to answer a call that shows nothing to the person (#787: a dropped call never settles). */
 export const NATIVE_PUSH_ANSWER_MS = 5000;
 
-/** How long saving a changed push token may take when nobody asked for it. */
-export const NATIVE_PUSH_RENEW_MS = 20_000;
-
 function answered<T>(call: Promise<T>, ms = NATIVE_PUSH_ANSWER_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLong = new Promise<never>((_, reject) => {
@@ -90,7 +87,8 @@ export interface NativePushDeps {
  */
 export async function turnOnNativePush(userId: string, deps: NativePushDeps): Promise<Result> {
   const app = deps.plugin ?? hearthPush();
-  const before = await answered(app.current()).catch(() => ({}) as NativePushState);
+  // An app that doesn't answer this won't answer register() either, which has no limit.
+  const before = await answered(app.current());
   // No time limit: the person may take a while over the permission prompt.
   const made = registration(await app.register({ userId }));
   if (!made) {
@@ -128,12 +126,13 @@ export async function checkNativePush(userId: string, deps: NativePushDeps): Pro
     await app.unregister().catch(() => {});
     return "off";
   }
-  if (state.previousEndpoint && state.previousEndpoint !== made.endpoint) {
-    // Notifications are already allowed here, so this shouldn't wait on the person.
-    const result = await answered(turnOnNativePush(userId, deps), NATIVE_PUSH_RENEW_MS);
-    return result?.error ? "off" : "on";
-  }
-  const { registered } = await deps.refresh({ ...made, deviceLabel: nativePushLabel() });
+  const moved = state.previousEndpoint && state.previousEndpoint !== made.endpoint;
+  // A changed token: the same keys are saved under the new address. The app
+  // keeps reporting the old one, so a save that fails is made again on the
+  // next check instead of the phone being taken for one the server dropped.
+  const registered = moved
+    ? !(await deps.save({ ...made, deviceLabel: nativePushLabel(), previousEndpoint: state.previousEndpoint }))?.error
+    : (await deps.refresh({ ...made, deviceLabel: nativePushLabel() })).registered;
   if (!registered) {
     await app.unregister().catch(() => {});
     return "off";
@@ -167,15 +166,15 @@ export async function nativePushSubscription(app: HearthPushPlugin = hearthPush(
 }
 
 /**
- * The phone's push address for signing out, so the server's row goes with
- * the session (the next member here would otherwise be refused it, as
- * another account's). Undefined in a browser, when push is off, or when the
- * app couldn't be asked.
+ * The phone's registration, for signing out: the server's row goes with the
+ * session (the next member here would otherwise be refused the address, as
+ * another account's), and is put back if the sign-out fails. Undefined in a
+ * browser, when push is off, or when the app couldn't be asked.
  */
-export async function nativePushEndpoint(app?: HearthPushPlugin): Promise<string | undefined> {
+export async function nativePushRegistration(app?: HearthPushPlugin): Promise<NativePushRegistration | undefined> {
   if (!app && !nativePushAvailable()) return undefined;
   try {
-    return (await answered((app ?? hearthPush()).current())).endpoint || undefined;
+    return registration(await answered((app ?? hearthPush()).current())) ?? undefined;
   } catch {
     return undefined;
   }

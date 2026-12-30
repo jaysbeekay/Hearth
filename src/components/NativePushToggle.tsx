@@ -5,7 +5,9 @@ import { BellRing } from "lucide-react";
 import { refreshPushSubscription, removePushSubscription, savePushSubscription, sendPushTest } from "@/lib/actions/push";
 import { FormMessage } from "@/components/FormMessage";
 import { checkNativePush, turnOffNativePush, turnOnNativePush, type NativePushDeps } from "@/lib/nativePush";
-import { turnOffDeviceReminders } from "@/lib/nativeReminders";
+import { useDeviceNotificationsOff } from "@/components/OnForThisPhone";
+import { deviceRemindersUser, turnOffDeviceReminders } from "@/lib/nativeReminders";
+import { NOTIFICATIONS_OFF } from "@/lib/notifications/reminderSummary";
 import { buttonClass } from "@/lib/ui";
 
 type Message = { error?: string; success?: string } | null;
@@ -19,6 +21,11 @@ export const nativePushDeps: NativePushDeps = {
 
 const deps = nativePushDeps;
 
+async function turnOffLocal(): Promise<Message> {
+  await turnOffDeviceReminders();
+  return { success: "Reminders are off for this phone." };
+}
+
 const message = (error: unknown, fallback: string): Message => ({ error: error instanceof Error && error.message ? error.message : fallback });
 
 /**
@@ -27,7 +34,7 @@ const message = (error: unknown, fallback: string): Message => ({ error: error i
  * arrives with Hearth closed and reflects what other members changed.
  */
 export function NativePushToggle({ userId }: { userId: string }) {
-  const [status, setStatus] = useState<"checking" | "on" | "off">("checking");
+  const [status, setStatus] = useState<"checking" | "on" | "local" | "off">("checking");
   const [state, setState] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
 
@@ -40,12 +47,17 @@ export function NativePushToggle({ userId }: { userId: string }) {
         return "off" as const;
       })
       .then((next) => {
-        if (!cancelled) setStatus(next);
+        if (cancelled) return;
+        // Turned on in a build without push: still scheduled by the app.
+        setStatus(next === "off" && deviceRemindersUser() === userId ? "local" : next);
       });
     return () => {
       cancelled = true;
     };
   }, [userId]);
+
+  // #898 — turned on here, then off in the phone's own Settings.
+  const blocked = useDeviceNotificationsOff() && status !== "off" && status !== "checking";
 
   function run(action: () => Promise<Message>, fallback: string, after?: "on" | "off") {
     startTransition(async () => {
@@ -61,15 +73,36 @@ export function NativePushToggle({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-2" data-testid="native-push">
-      <p className="text-sm">{status === "on" ? "Reminders are on for this phone." : "Get reminders as notifications on this phone."}</p>
+      <p className="text-sm">
+        {blocked
+          ? NOTIFICATIONS_OFF
+          : status === "on"
+            ? "Reminders are on for this phone."
+            : status === "local"
+              ? "Reminders are on for this phone, scheduled each time you open Hearth."
+              : "Get reminders as notifications on this phone."}
+      </p>
       {status !== "checking" && (
         <div className="flex flex-wrap gap-2">
           {status === "on" ? (
             <>
-              <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={() => run(sendPushTest, "Couldn't send a test notification.")}>
-                Send test
-              </button>
+              {!blocked && (
+                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={() => run(sendPushTest, "Couldn't send a test notification.")}>
+                  Send test
+                </button>
+              )}
               <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={() => run(() => turnOffNativePush(deps), "Couldn't turn reminders off.", "off")}>
+                Turn off
+              </button>
+            </>
+          ) : status === "local" ? (
+            <>
+              {!blocked && (
+                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={() => run(() => turnOnNativePush(userId, deps), "This phone couldn't turn on reminders.", "on")}>
+                  Send them from the server
+                </button>
+              )}
+              <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={() => run(turnOffLocal, "Couldn't turn reminders off.", "off")}>
                 Turn off
               </button>
             </>
