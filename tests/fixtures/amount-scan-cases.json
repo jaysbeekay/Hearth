@@ -91,6 +91,14 @@
     { "text": "Total CHF 1'23'456", "expected": null },
     { "text": "Total CHF 1’234’56", "expected": null },
     { "text": "1'234'56 CHF", "expected": null },
-    { "text": "Total CHF 1'234'567.50", "expected": "1234567.50" }
+    { "text": "Total CHF 1'234'567.50", "expected": "1234567.50" },
+
+    { "name": "a percentage isn't an amount (#1090)", "text": "Total 45.00 EUR 8.1% VAT", "expected": "45.00" },
+    { "text": "Total 100 CHF 20% VAT", "expected": "100" },
+    { "text": "Total 100 CHF 20 % VAT", "expected": "100" },
+    { "text": "Discount EUR 10%", "expected": null },
+    { "text": "VAT 20% EUR 45.00", "expected": "45.00" },
+    { "name": "a phone number spaced with non-breaking spaces (#1090)", "text": "Tel 021\u00a0555\u00a01234 CHF", "expected": null },
+    { "text": "Tel +41\u202f21\u202f555 CHF", "expected": null }
   ]
 }

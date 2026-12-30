@@ -42,6 +42,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Scans no longer read a tax rate or a phone number as the cost (#1090;
+  web and mobile shell).** "Total 45.00 EUR 8.1% VAT" filled the cost with
+  8.1, and a phone number grouped with non-breaking spaces before a currency
+  code was read as an amount. A percentage is now never taken for an amount or
+  for the number a currency code belongs to. A line that only states a rate
+  ("Annual payment discount: 10%") no longer decides the billing frequency
+  either, so a monthly cost isn't pre-selected as Annually.
+
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real
