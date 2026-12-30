@@ -52,6 +52,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app, standalone: a refused reminder top-up no longer clears the
+  phone's reminders** (#1101). When the app came back and tried to add the
+  Reminders that hadn't fitted, it first cancelled every one already
+  scheduled. If the phone then refused, none were left until the app was
+  restarted or something was saved. A top-up now leaves what is scheduled
+  where it is and only adds the rest.
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real
@@ -74,6 +80,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   store's current offering didn't contain the standalone unlock, the app
   offered whatever product came first under the unlock's name. It now says
   the purchase isn't available.
+
+### Security
+
+- **Docker image: musl from Alpine edge (#1104).** CVE-2026-107891 (HIGH) is
+  fixed in musl 1.2.6-r6, which Alpine v3.24 still doesn't have, so the image
+  now takes `musl` and `musl-utils` from edge (1.2.6-r9 today). The build
+  stops if edge moves to a newer upstream musl than 1.2.6. The Docker Scout
+  exception for this CVE is removed.
 
 ## [0.23.0] - 2026-12-29
 
