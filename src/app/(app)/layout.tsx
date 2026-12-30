@@ -12,6 +12,7 @@ import { OfflineSessionGuard } from "@/components/OfflineSessionGuard";
 import { DeviceReminderSync } from "@/components/DeviceReminderSync";
 import { SharedFileIntake } from "@/components/SharedFileIntake";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { AddSheet } from "@/components/AddSheet";
 import { ToastContainer } from "@/components/Toast";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getAssistantAvailability } from "@/lib/assistant/enablement";
@@ -99,6 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         userEmail={session.user.email ?? ""}
       />
       <GlobalSearch />
+      <AddSheet enabledModules={enabledModules} itemsCanonical={itemsCanonical} />
       <ToastContainer />
     </div>
     </MemberIdProvider>

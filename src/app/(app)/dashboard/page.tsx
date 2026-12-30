@@ -4,7 +4,7 @@ import { Upload } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { itemsAreCanonical } from "@/lib/items/canonical";
 import { TripCard } from "@/components/TripCard";
-import { AddEntryPicker } from "@/components/AddEntryPicker";
+import { AddButton } from "@/components/AddButton";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getNextDueEvent } from "@/lib/calendarEvents";
@@ -189,7 +189,7 @@ export default async function DashboardPage() {
                 Upload<span className="hidden sm:inline"> a document</span>
               </span>
             </Link>
-            <AddEntryPicker enabledModules={[...enabledModules]} itemsCanonical={itemsOn} />
+            <AddButton />
           </div>
         )}
       </div>
