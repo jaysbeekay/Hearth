@@ -280,7 +280,10 @@ export function deviceNotificationsOff(): boolean {
 async function checkNotificationsOff(): Promise<boolean> {
   // With the time limit: a sync asks this while it holds the queue, and a
   // call the app dropped there would hold every schedule and cancel behind it (#1096).
-  const display = await nativePermission();
+  return noteNotificationsOff(await nativePermission());
+}
+
+function noteNotificationsOff(display: string | null): boolean {
   const off = display ? display !== "granted" : notificationsOff;
   if (off !== notificationsOff) {
     notificationsOff = off;
@@ -293,8 +296,13 @@ async function checkNotificationsOff(): Promise<boolean> {
 export function watchDeviceNotifications(onChange: () => void): () => void {
   if (!deviceRemindersAvailable()) return () => {};
   function onVisible() {
-    // No answer in time says nothing new either.
-    if (document.visibilityState === "visible") void checkNotificationsOff().catch(() => {});
+    if (document.visibilityState !== "visible") return;
+    void checkNotificationsOff().catch(async (error: unknown) => {
+      // No answer says nothing new. A late one still counts: nothing waits on the watcher.
+      if (!(error instanceof DeviceAppNotAnswering)) return;
+      const late = await error.answered;
+      noteNotificationsOff(typeof late === "string" ? late : null);
+    });
   }
   offListeners.add(onChange);
   onVisible();

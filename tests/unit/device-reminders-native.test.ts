@@ -311,6 +311,20 @@ describe("when the phone app never answers", () => {
     expect(native.deviceNotificationsOff()).toBe(false);
   });
 
+  it("still takes the watcher's answer when it comes after the time limit", async () => {
+    let answer!: (value: { display: string }) => void;
+    plugin.checkPermissions.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const changed = vi.fn();
+    const stop = native.watchDeviceNotifications(changed);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+    expect(native.deviceNotificationsOff()).toBe(false);
+    answer({ display: "denied" });
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(native.deviceNotificationsOff()).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   describe("but does in the end", () => {
     let answer!: () => void;
     beforeEach(() => {
