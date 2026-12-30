@@ -11,7 +11,9 @@ Android and iOS apps. Your records are kept in one of two places:
 
 There is no Hearth cloud. The developer never receives your records, documents
 or passwords. If you buy standalone mode, the developer can see the purchase,
-as described under [Purchases](#purchases).
+as described under [Purchases](#purchases). If you turn on push reminders in
+the phone app, they pass through a relay that can't read them, as described
+under [Push to the phone app](#push-to-the-phone-app).
 
 This policy applies to the software as distributed. If your household's
 administrator has changed it, ask them directly.
@@ -115,7 +117,9 @@ changes and similar events, which can include email and IP addresses.
 server. An imported client certificate is kept in the app's private storage on
 Android, protected by the phone's keystore, or in the iOS Keychain. It is used
 only to connect to your server. If you turn on phone reminders, they are
-scheduled on the phone and show the record's name and date.
+scheduled on the phone and show the record's name and date. In an app built
+for push, your server sends them instead: see
+[Push to the phone app](#push-to-the-phone-app).
 
 **Your browser**, and the phone app, keep copies of pages you've opened, and
 changes made while offline until they reach the server.
@@ -131,6 +135,7 @@ Hearth.
 | Email | Reminders, invitations and password resets. Reminders name the record, its dates, and the provider, manufacturer or tenant | Your email (SMTP) server |
 | Email a document to Hearth | Nothing beyond signing in. Hearth reads messages and saves their attachments | Your mailbox (IMAP) |
 | Push to a browser | The record's name and dates, encrypted | Your browser's push service |
+| Push to the phone app | The record's name and dates, encrypted so that only the phone can read them, and the phone's push token | The app's push relay, then Apple or Google |
 | Push by ntfy | The record's name and dates | Your chosen [ntfy](https://ntfy.sh) server |
 | Webhooks | The record's name, provider or manufacturer, and dates | Addresses you set |
 | Document auto-fill with Ollama | The document's text, or the photo | Your Ollama server |
@@ -146,6 +151,32 @@ Hearth.
 
 Each of these services has its own privacy policy. AI providers are used with
 your own key, under your own account with them.
+
+### Push to the phone app
+
+This applies only to an app built for push, and only once you turn on "Notify
+this phone" there. Other builds schedule reminders on the phone and send
+nothing.
+
+The phone makes a pair of keys and keeps the private one. Your server encrypts
+each reminder to the phone's public key and sends it to the app's push relay,
+which hands it to Apple's or Google's push service for delivery. The relay is
+run by whoever built the app: for the app from the App Store or Google Play,
+the developer.
+
+- **The relay** sees the phone's push token, your server's IP address, the
+  time, and the encrypted reminder. It can't read the reminder. It writes none
+  of this to disk or to its logs. To limit abuse it counts sends per token and
+  per sending address, in memory, for up to an hour.
+- **Apple or Google** see the push token, the time and the encrypted
+  reminder, under their own privacy policies.
+- **Your server** keeps the phone's push address, which contains the token,
+  and its public key, until you turn push off, sign out or remove the phone
+  from your devices.
+
+On an iPhone, a reminder that arrives while Hearth is closed shows only
+"Hearth reminder" until you open it. Turning push off deletes the keys from
+the phone.
 
 Barcodes are read from the camera on your own device. Only the number is
 looked up, and only if barcode lookup is on.

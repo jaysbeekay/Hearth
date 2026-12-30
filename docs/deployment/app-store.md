@@ -575,7 +575,16 @@ App Store Connect → the app → **Trust & Safety → App Privacy**.
 5. Everything else: not collected. Hearth has no analytics, advertising or
    crash reporting SDK. On-device document scanning uses Apple's own
    frameworks and sends nothing.
-6. **Publish**.
+6. **Push reminders (#1082), only in a build that names a push relay.** The
+   phone's push token and each encrypted reminder pass through the relay you
+   run and through Apple's push service. The relay keeps neither (it holds
+   send counts in memory for up to an hour), and it can't read a reminder, so
+   under Apple's definition in step 2 this should not count as collected.
+   Read Apple's current wording before relying on that. If you decide it is
+   collected, or the relay starts keeping tokens: Identifiers → Device ID,
+   App Functionality, not linked, not used for tracking. `PRIVACY.md`
+   describes the relay under "Push to the phone app".
+7. **Publish**.
 
 These answers must agree with `PRIVACY.md` and with the app's privacy
 manifest. If a later change adds an SDK that sends data, update all three.

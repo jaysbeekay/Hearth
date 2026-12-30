@@ -17,7 +17,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   on without being able to read it. A build offers this only when it names a
   relay; others keep scheduling Reminders on the phone, as before. On iPhone
   a Reminder that arrives while the app is closed shows as "Hearth reminder"
-  and opens its record when tapped. Setup is in `docs/mobile/push.md`.
+  and opens its record when tapped. Setup is in `docs/mobile/push.md`, and
+  the privacy policy says what the relay, Apple and Google see.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers
