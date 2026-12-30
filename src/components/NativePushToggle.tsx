@@ -71,6 +71,19 @@ export function NativePushToggle({ userId }: { userId: string }) {
     });
   }
 
+  function sendTest() {
+    run(sendPushTest, "Couldn't send a test notification.");
+  }
+  function turnOff() {
+    run(() => turnOffNativePush(deps), "Couldn't turn reminders off.", "off");
+  }
+  function turnOn() {
+    run(() => turnOnNativePush(userId, deps), "This phone couldn't turn on reminders.", "on");
+  }
+  function stopLocal() {
+    run(turnOffLocal, "Couldn't turn reminders off.", "off");
+  }
+
   return (
     <div className="space-y-2" data-testid="native-push">
       <p className="text-sm">
@@ -87,27 +100,27 @@ export function NativePushToggle({ userId }: { userId: string }) {
           {status === "on" ? (
             <>
               {!blocked && (
-                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={() => run(sendPushTest, "Couldn't send a test notification.")}>
+                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={sendTest}>
                   Send test
                 </button>
               )}
-              <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={() => run(() => turnOffNativePush(deps), "Couldn't turn reminders off.", "off")}>
+              <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={turnOff}>
                 Turn off
               </button>
             </>
           ) : status === "local" ? (
             <>
               {!blocked && (
-                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={() => run(() => turnOnNativePush(userId, deps), "This phone couldn't turn on reminders.", "on")}>
+                <button type="button" className={buttonClass("secondary")} disabled={pending} onClick={turnOn}>
                   Send them from the server
                 </button>
               )}
-              <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={() => run(turnOffLocal, "Couldn't turn reminders off.", "off")}>
+              <button type="button" className={buttonClass("quiet")} disabled={pending} onClick={stopLocal}>
                 Turn off
               </button>
             </>
           ) : (
-            <button type="button" className={buttonClass("primary")} disabled={pending} onClick={() => run(() => turnOnNativePush(userId, deps), "This phone couldn't turn on reminders.", "on")}>
+            <button type="button" className={buttonClass("primary")} disabled={pending} onClick={turnOn}>
               <BellRing size={16} aria-hidden />
               {pending ? "Turning on…" : "Notify this phone"}
             </button>
