@@ -22,11 +22,24 @@ vi.mock("@/lib/commands/documents", async (importOriginal) => {
   };
 });
 
+const inbox = vi.hoisted(() => ({ fails: false }));
+vi.mock("@/lib/commands/inboxDocuments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/commands/inboxDocuments")>();
+  return {
+    ...actual,
+    addInboxDocumentCommand: async (...args: Parameters<typeof actual.addInboxDocumentCommand>) => {
+      if (inbox.fails) throw new Error("disk full");
+      return actual.addInboxDocumentCommand(...args);
+    },
+  };
+});
+
 const { POST } = await import("@/app/api/sync/route");
 const db = setupTestDb();
 
 beforeEach(async () => {
   session.user = { id: (await createTestUser()).id, role: "MEMBER" };
+  inbox.fails = false;
 });
 
 const send = async () => {
@@ -37,11 +50,22 @@ const send = async () => {
   return ((await response.json()) as { results: { success: boolean; error?: string }[] }).results[0];
 };
 
-it("keeps its answer, so sending it again doesn't add the record twice", async () => {
-  const first = await send();
-  expect(first).toMatchObject({ success: false, error: expect.stringContaining("Add the file again") });
+it("saves the record once, and its file waits in the Inbox", async () => {
+  expect(await send()).toMatchObject({ success: true });
   expect(await db.prisma.product.count()).toBe(1);
+  expect(await db.prisma.productDocument.count()).toBe(0);
+  expect((await db.prisma.inboxDocument.findMany()).map((doc) => doc.filename)).toEqual(["invoice.pdf"]);
 
+  // Sent again, it gets the same answer and adds nothing.
+  await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING } });
+  expect(await send()).toMatchObject({ success: true });
+  expect(await db.prisma.product.count()).toBe(1);
+  expect(await db.prisma.inboxDocument.count()).toBe(1);
+});
+
+it("reports the change as failed, once, when the Inbox can't take the file either", async () => {
+  inbox.fails = true;
+  expect(await send()).toMatchObject({ success: false, error: expect.stringContaining("Add the file again") });
   await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING } });
   expect(await send()).toMatchObject({ success: false, error: expect.stringContaining("Add the file again") });
   expect(await db.prisma.product.count()).toBe(1);

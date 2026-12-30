@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "@/generated/prisma/client";
@@ -47,7 +47,11 @@ export async function backfillItemDocuments(prisma: PrismaClient, uploadsPath: s
       // before the sweep below removes it as a stray. One already in place is kept.
       const inPlace = await stat(target).then(() => true, () => false);
       const survivor = inPlace ? undefined : (await strayStagedFiles(uploadsPath, [])).find((file) => path.basename(file) === storedName);
-      if (survivor) await copyFile(survivor, target);
+      // Under another name first, so a copy cut short is never taken for the file on the next run.
+      if (survivor) {
+        await copyFile(survivor, `${target}.partial`);
+        await rename(`${target}.partial`, target);
+      }
     } else try {
       await copyFile(source, target, constants.COPYFILE_EXCL);
     } catch (error) {
