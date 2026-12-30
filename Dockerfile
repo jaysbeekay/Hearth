@@ -83,8 +83,22 @@ RUN apk upgrade --no-cache && \
     # only, v3.24 still has 3.54.1-r1. sqlite-libs comes in through nss
     # (poppler-utils) and only needs musl's soname. Drop this once v3.24
     # ships 3.55.0-r0.
+    # musl's CVE-2026-107891 (HIGH, #1104): fixed in 1.2.6-r6, and v3.24 still
+    # has 1.2.6-r5 as of 2026-12-30, while edge/main has 1.2.6-r9 for both
+    # x86_64 and aarch64. That is the same upstream musl 1.2.6 with newer
+    # Alpine patches, so everything built against v3.24's libc keeps loading.
+    # musl-utils is built from the same source and moves with it. apk can't
+    # hold two limits on one package, so the check after the install is the
+    # upper limit: if edge has moved to a newer upstream musl, the build
+    # stops here instead of shipping a libc nobody has looked at. Drop both
+    # once v3.24 ships 1.2.6-r6 or later.
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'giflib=5.2.2-r2' 'zlib=1.4-r0' \
-        'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12' 'sqlite-libs>=3.55.0-r0'
+        'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12' 'sqlite-libs>=3.55.0-r0' \
+        'musl>=1.2.6-r6' 'musl-utils>=1.2.6-r6' && \
+    for pkg in musl musl-utils; do \
+        apk info -e "$pkg~1.2.6" >/dev/null || \
+        { echo "ERROR: Alpine edge no longer has $pkg 1.2.6. Review the Dockerfile's musl pin before building." >&2; exit 1; }; \
+    done
 
 # The base image ships a full npm CLI under /usr/local/lib/node_modules/npm,
 # bundled with npm's own vendored dependencies (tar, brace-expansion,
