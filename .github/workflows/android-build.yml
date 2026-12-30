@@ -92,7 +92,7 @@ jobs:
 
       - name: Upload debug APK artifact (manual runs only)
         if: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hearth-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -120,7 +120,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Upload release APK artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # app-release.apk when signed, app-release-unsigned.apk otherwise.
           name: ${{ env.HAS_SIGNING == 'true' && 'hearth-release-apk' || 'hearth-release-apk-unsigned' }}
@@ -142,7 +142,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Upload release AAB artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.HAS_SIGNING == 'true' && 'hearth-release-aab' || 'hearth-release-aab-unsigned' }}
           path: android/app/build/outputs/bundle/release/app-release.aab
