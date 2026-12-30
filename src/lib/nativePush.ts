@@ -54,6 +54,9 @@ export function nativePushLabel(platform: string = Capacitor.getPlatform()): str
 /** How long the app has to answer a call that shows nothing to the person (#787: a dropped call never settles). */
 export const NATIVE_PUSH_ANSWER_MS = 5000;
 
+/** How long saving a changed push token may take when nobody asked for it. */
+export const NATIVE_PUSH_RENEW_MS = 20_000;
+
 function answered<T>(call: Promise<T>, ms = NATIVE_PUSH_ANSWER_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLong = new Promise<never>((_, reject) => {
@@ -126,7 +129,8 @@ export async function checkNativePush(userId: string, deps: NativePushDeps): Pro
     return "off";
   }
   if (state.previousEndpoint && state.previousEndpoint !== made.endpoint) {
-    const result = await turnOnNativePush(userId, deps);
+    // Notifications are already allowed here, so this shouldn't wait on the person.
+    const result = await answered(turnOnNativePush(userId, deps), NATIVE_PUSH_RENEW_MS);
     return result?.error ? "off" : "on";
   }
   const { registered } = await deps.refresh({ ...made, deviceLabel: nativePushLabel() });
@@ -134,6 +138,9 @@ export async function checkNativePush(userId: string, deps: NativePushDeps): Pro
     await app.unregister().catch(() => {});
     return "off";
   }
+  // Again on each check: a cancel that failed when push was turned on would
+  // otherwise leave every Reminder showing twice for good.
+  await deps.turnOffLocal().catch(() => {});
   return "on";
 }
 
@@ -157,6 +164,21 @@ export async function nativePushSubscription(app: HearthPushPlugin = hearthPush(
   const { endpoint } = await answered(app.current());
   if (!endpoint) return null;
   return { endpoint, unsubscribe: () => answered(app.unregister()).then(() => true) };
+}
+
+/**
+ * The phone's push address for signing out, so the server's row goes with
+ * the session (the next member here would otherwise be refused it, as
+ * another account's). Undefined in a browser, when push is off, or when the
+ * app couldn't be asked.
+ */
+export async function nativePushEndpoint(app?: HearthPushPlugin): Promise<string | undefined> {
+  if (!app && !nativePushAvailable()) return undefined;
+  try {
+    return (await answered((app ?? hearthPush()).current())).endpoint || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Opens a tapped push Reminder's record. Returns a remover. */

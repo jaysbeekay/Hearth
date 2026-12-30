@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { syncDeviceReminders } from "@/components/DeviceReminderToggle";
-import { openTappedPushes } from "@/lib/nativePush";
+import { nativePushDeps } from "@/components/NativePushToggle";
+import { checkNativePush, nativePushAvailable, openTappedPushes } from "@/lib/nativePush";
 import {
   claimDeviceReminders,
   deviceRemindersAvailable,
@@ -30,6 +31,13 @@ export function DeviceReminderSync({ userId }: { userId: string }) {
     if (!deviceRemindersAvailable()) return;
     claimDeviceReminders(userId);
     return keepDeviceRemindersCurrent(userId, () => syncDeviceReminders(userId));
+  }, [userId]);
+
+  // #1082 — on every app open, not only where the toggle is shown: a phone
+  // whose push token changed is saved under its new address, one registered
+  // for another member is unregistered, and its own Reminders stay off.
+  useEffect(() => {
+    if (nativePushAvailable()) void checkNativePush(userId, nativePushDeps).catch(() => {});
   }, [userId]);
 
   useEffect(() => openTappedReminders((path) => router.push(path)), [router]);
