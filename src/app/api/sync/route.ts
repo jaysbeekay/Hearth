@@ -198,7 +198,6 @@ function filesForOp(formData: FormData, opId: string): { fieldName: string; file
   return files;
 }
 
-const FILE_LOST_AFTER_SAVE = "Saved, but its file couldn't be attached. Add the file again.";
 const FILE_HELD_AFTER_SAVE = "Saved, but its file wasn't attached because your records were being moved to items. Add the file again.";
 
 async function processOperation(
@@ -241,22 +240,19 @@ async function processOperation(
   }
 
   if (files.length > 0 && config.saveFile) {
-    let lost: string | undefined;
     for (const { fieldName, file } of files) {
       try {
         await config.saveFile(recordId, file, fieldName);
       } catch (error) {
-        // The record is already saved. Were this left as "held" or failed, the
-        // same change would be sent or made again, adding the record twice.
-        // The file goes to the Inbox, as it does when a form's own attach
-        // fails, and the change counts as saved. Only if the Inbox can't take
-        // it either is the change reported as failed.
-        const held = error instanceof ItemsSwitchingError;
-        console.error(`[sync] ${op.entity} ${recordId} was saved, but its file ${held ? "was refused while records were being moved to items" : "couldn't be attached"}`, held ? "" : error);
-        // The other files are still tried before the change is reported.
-        if (!(await saveFileToInboxFallback(file, userId))) lost ??= held ? FILE_HELD_AFTER_SAVE : FILE_LOST_AFTER_SAVE;
+        if (!(error instanceof ItemsSwitchingError)) throw error;
+        // The record is already saved. Were this left as "held", the claim
+        // would be dropped and the same change sent again, adding the record
+        // twice. The file goes to the Inbox, as it does when a form's own
+        // attach fails, and the change counts as saved. Only if the Inbox
+        // can't take it either is the change reported as failed.
+        console.error(`[sync] ${op.entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
+        if (!(await saveFileToInboxFallback(file, userId))) throw new Error(FILE_HELD_AFTER_SAVE);
       }
     }
-    if (lost) throw new Error(lost);
   }
 }
