@@ -60,11 +60,16 @@ public class HearthPushService extends FirebaseMessagingService {
 
     private void show(String title, String body, String ticket, String tag) {
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Hearth reminders", NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Hearth reminders", NotificationManager.IMPORTANCE_HIGH);
+        // The same words the page gives this channel (nativeReminders.ts).
+        channel.setDescription("Reminders before things come due.");
+        manager.createNotificationChannel(channel);
 
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (ticket != null) open.putExtra(HearthPushPlugin.EXTRA_TAP, ticket);
-        // One pending intent per Reminder, so a tap opens the right record.
+        // One pending intent per Reminder, so a tap opens the right record,
+        // also for two whose tags share a hash code.
+        if (android.os.Build.VERSION.SDK_INT >= 29) open.setIdentifier(tag);
         PendingIntent tap = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder notification = new NotificationCompat.Builder(this, CHANNEL_ID)

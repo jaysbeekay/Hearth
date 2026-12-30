@@ -61,6 +61,13 @@ public class HearthPushPlugin extends Plugin {
         store = new PushStore(getContext());
         // A tap can be what starts the app.
         handleOnNewIntent(getActivity().getIntent());
+        // Google can change the token. With auto-init off, asking is how the
+        // app hears of it; current() then reports the old address so the
+        // server's row can follow.
+        String relay = relay(getContext());
+        if (relay != null && store.on()) {
+            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> store.moveTo(PushCrypto.endpoint(relay, token)));
+        }
     }
 
     @Override

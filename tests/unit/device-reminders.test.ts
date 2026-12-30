@@ -115,7 +115,7 @@ describe("phone app notifications", () => {
 
   it("opens only paths on this server", () => {
     expect(safeReminderPath("/vehicles/v1")).toBe("/vehicles/v1");
-    for (const bad of ["https://evil.example/", "//evil.example", "/\\evil.example", "javascript:alert(1)", 42, undefined]) {
+    for (const bad of ["https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "javascript:alert(1)", 42, undefined]) {
       expect(safeReminderPath(bad)).toBeNull();
     }
   });

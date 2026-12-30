@@ -160,6 +160,33 @@ describe("checkNativePush", () => {
     expect(deps.refresh).not.toHaveBeenCalled();
   });
 
+  it("keeps the phone's own Reminders off while push is on, so a cancel that failed is tried again", async () => {
+    const { deps } = setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1" });
+    deps.turnOffLocal.mockRejectedValueOnce(new Error("no answer"));
+    expect(await push.checkNativePush("u1", deps)).toBe("on");
+    expect(await push.checkNativePush("u1", deps)).toBe("on");
+    expect(deps.turnOffLocal).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the phone's own Reminders alone when push is off", async () => {
+    const { deps } = setup();
+    await push.checkNativePush("u1", deps);
+    expect(deps.turnOffLocal).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a changed token the app never registers, instead of waiting for ever", async () => {
+    vi.useFakeTimers();
+    try {
+      const { plugin, deps } = setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1", previousEndpoint: "https://push.example/push/ios/old" });
+      plugin.register.mockReturnValueOnce(new Promise(() => {}));
+      const failed = expect(push.checkNativePush("u1", deps)).rejects.toThrow("didn't respond");
+      await vi.advanceTimersByTimeAsync(push.NATIVE_PUSH_RENEW_MS);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails when the app doesn't answer, instead of waiting for ever", async () => {
     vi.useFakeTimers();
     try {
@@ -188,6 +215,18 @@ describe("turnOffNativePush", () => {
     deps.remove.mockResolvedValueOnce({ error: "You're signed out. Sign in again to change push reminders." });
     expect((await push.turnOffNativePush(deps))?.error).toContain("signed out");
     expect(plugin.unregister).not.toHaveBeenCalled();
+  });
+});
+
+describe("nativePushEndpoint", () => {
+  it("is the phone's address for signing out, and undefined when there is none or the app can't be asked", async () => {
+    expect(await push.nativePushEndpoint(setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1" }).plugin)).toBe(ENDPOINT);
+    expect(await push.nativePushEndpoint(setup().plugin)).toBeUndefined();
+    const { plugin } = setup({ endpoint: ENDPOINT });
+    plugin.current.mockRejectedValueOnce(new Error("no bridge"));
+    expect(await push.nativePushEndpoint(plugin)).toBeUndefined();
+    capacitor.plugin = false;
+    expect(await push.nativePushEndpoint()).toBeUndefined();
   });
 });
 

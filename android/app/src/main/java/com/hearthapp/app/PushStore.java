@@ -14,6 +14,9 @@ import java.security.PrivateKey;
 final class PushStore {
     private static final String PREFS = "hearth_push";
     private static final int SLOT = 0;
+    // One lock for every instance: the plugin and the push service each make
+    // their own, and a save re-makes the Keystore key a load is about to use.
+    private static final Object LOCK = new Object();
 
     static final class Registration {
         final String endpoint;
@@ -46,46 +49,57 @@ final class PushStore {
         return Base64.encodeToString(data, Base64.NO_WRAP);
     }
 
+    /** Whether push is on, without opening the key. */
+    boolean on() {
+        return prefs.getString("endpoint", null) != null;
+    }
+
     /** What is registered, or null when push is off or what was kept can't be read. */
-    synchronized Registration load() {
-        String endpoint = prefs.getString("endpoint", null);
-        String userId = prefs.getString("userId", null);
-        String sealed = prefs.getString("privateKey", null);
-        String point = prefs.getString("publicPoint", null);
-        String auth = prefs.getString("auth", null);
-        if (endpoint == null || userId == null || sealed == null || point == null || auth == null) return null;
-        try {
-            PrivateKey key = PushCrypto.privateKey(vault.open(SLOT, Base64.decode(sealed, Base64.NO_WRAP)));
-            return new Registration(endpoint, prefs.getString("previousEndpoint", null), userId, Base64.decode(point, Base64.NO_WRAP), Base64.decode(auth, Base64.NO_WRAP), key);
-        } catch (Exception e) {
-            return null;
+    Registration load() {
+        synchronized (LOCK) {
+            String endpoint = prefs.getString("endpoint", null);
+            String userId = prefs.getString("userId", null);
+            String sealed = prefs.getString("privateKey", null);
+            String point = prefs.getString("publicPoint", null);
+            String auth = prefs.getString("auth", null);
+            if (endpoint == null || userId == null || sealed == null || point == null || auth == null) return null;
+            try {
+                PrivateKey key = PushCrypto.privateKey(vault.open(SLOT, Base64.decode(sealed, Base64.NO_WRAP)));
+                return new Registration(endpoint, prefs.getString("previousEndpoint", null), userId, Base64.decode(point, Base64.NO_WRAP), Base64.decode(auth, Base64.NO_WRAP), key);
+            } catch (Exception e) {
+                return null;
+            }
         }
     }
 
-    synchronized void save(String endpoint, String userId, byte[] publicPoint, byte[] auth, PrivateKey privateKey) throws Exception {
-        String sealed = encode(vault.seal(SLOT, privateKey.getEncoded()));
-        boolean saved = prefs.edit()
-            .putString("endpoint", endpoint)
-            .remove("previousEndpoint")
-            .putString("userId", userId)
-            .putString("publicPoint", encode(publicPoint))
-            .putString("auth", encode(auth))
-            .putString("privateKey", sealed)
-            .commit();
-        if (!saved) throw new java.io.IOException("Couldn't save the push registration");
+    void save(String endpoint, String userId, byte[] publicPoint, byte[] auth, PrivateKey privateKey) throws Exception {
+        synchronized (LOCK) {
+            String sealed = encode(vault.seal(SLOT, privateKey.getEncoded()));
+            boolean saved = prefs.edit()
+                .putString("endpoint", endpoint)
+                .remove("previousEndpoint")
+                .putString("userId", userId)
+                .putString("publicPoint", encode(publicPoint))
+                .putString("auth", encode(auth))
+                .putString("privateKey", sealed)
+                .commit();
+            if (!saved) throw new java.io.IOException("Couldn't save the push registration");
+        }
     }
 
     /**
      * Google gave the phone a new token: the address moves, and the old one
      * is kept until the server has been told (the page sees it in current()).
      */
-    synchronized void moveTo(String endpoint) {
-        String current = prefs.getString("endpoint", null);
-        if (current == null || current.equals(endpoint)) return;
-        prefs.edit()
-            .putString("endpoint", endpoint)
-            .putString("previousEndpoint", prefs.getString("previousEndpoint", current))
-            .apply();
+    void moveTo(String endpoint) {
+        synchronized (LOCK) {
+            String current = prefs.getString("endpoint", null);
+            if (current == null || current.equals(endpoint)) return;
+            prefs.edit()
+                .putString("endpoint", endpoint)
+                .putString("previousEndpoint", prefs.getString("previousEndpoint", current))
+                .apply();
+        }
     }
 
     /**
@@ -93,34 +107,40 @@ final class PushStore {
      * ticket for it. The notification's intent carries only the ticket, so
      * another app can't make Hearth open a page by sending it an intent.
      */
-    synchronized String keepTap(String url) {
-        SharedPreferences taps = taps();
-        // Reminders that were swiped away leave theirs behind.
-        if (taps.getAll().size() >= 100) taps.edit().clear().apply();
-        String ticket = java.util.UUID.randomUUID().toString();
-        taps.edit().putString(ticket, url).apply();
-        return ticket;
+    String keepTap(String url) {
+        synchronized (LOCK) {
+            SharedPreferences taps = taps();
+            // Reminders that were swiped away leave theirs behind.
+            if (taps.getAll().size() >= 100) taps.edit().clear().apply();
+            String ticket = java.util.UUID.randomUUID().toString();
+            taps.edit().putString(ticket, url).apply();
+            return ticket;
+        }
     }
 
     /** The record a ticket was kept for, once. Null for a ticket this app didn't make. */
-    synchronized String takeTap(String ticket) {
-        SharedPreferences taps = taps();
-        String url = taps.getString(ticket, null);
-        if (url != null) taps.edit().remove(ticket).apply();
-        return url;
+    String takeTap(String ticket) {
+        synchronized (LOCK) {
+            SharedPreferences taps = taps();
+            String url = taps.getString(ticket, null);
+            if (url != null) taps.edit().remove(ticket).apply();
+            return url;
+        }
     }
 
     private SharedPreferences taps() {
         return context.getSharedPreferences(PREFS + "_taps", Context.MODE_PRIVATE);
     }
 
-    synchronized boolean clear() {
-        taps().edit().clear().apply();
-        try {
-            vault.deleteKey(SLOT);
-        } catch (Exception e) {
-            // The sealed key goes with the prefs below; an orphaned Keystore key holds nothing.
+    boolean clear() {
+        synchronized (LOCK) {
+            taps().edit().clear().apply();
+            try {
+                vault.deleteKey(SLOT);
+            } catch (Exception e) {
+                // The sealed key goes with the prefs below; an orphaned Keystore key holds nothing.
+            }
+            return prefs.edit().clear().commit();
         }
-        return prefs.edit().clear().commit();
     }
 }

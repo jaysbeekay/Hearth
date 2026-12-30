@@ -10,12 +10,14 @@ import { buttonClass } from "@/lib/ui";
 
 type Message = { error?: string; success?: string } | null;
 
-const deps: NativePushDeps = {
+export const nativePushDeps: NativePushDeps = {
   save: savePushSubscription,
   refresh: refreshPushSubscription,
   remove: removePushSubscription,
   turnOffLocal: turnOffDeviceReminders,
 };
+
+const deps = nativePushDeps;
 
 const message = (error: unknown, fallback: string): Message => ({ error: error instanceof Error && error.message ? error.message : fallback });
 
@@ -32,7 +34,11 @@ export function NativePushToggle({ userId }: { userId: string }) {
   useEffect(() => {
     let cancelled = false;
     checkNativePush(userId, deps)
-      .catch(() => "off" as const)
+      .catch((error: unknown) => {
+        // Not silently "off": say why it couldn't be checked.
+        if (!cancelled) setState(message(error, "Couldn't check reminders on this phone."));
+        return "off" as const;
+      })
       .then((next) => {
         if (!cancelled) setStatus(next);
       });
