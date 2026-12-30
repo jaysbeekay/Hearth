@@ -149,7 +149,7 @@ export default async function DashboardPage() {
     ...buildInboxItem(documentStats.inboxCount),
     ...buildMissingDetailsItems(missingDetails, {
       contracts: contracts.flatMap(contractMissingParts),
-      warranties: products.flatMap(productMissingParts),
+      warranties: itemsOn ? [] : products.flatMap(productMissingParts),
       items: ownedItems.flatMap(itemMissingParts),
     }),
     // #793 — every member: anyone can turn on notifications for their own device.
@@ -163,7 +163,7 @@ export default async function DashboardPage() {
     return start != null && start >= due.today && start <= tripsUntil;
   });
 
-  const isEmpty = contracts.length === 0 && products.length === 0;
+  const isEmpty = contracts.length === 0 && (itemsOn ? ownedItems.length === 0 : products.length === 0);
   // #943 — an empty Due list names the next Due entry.
   const nextEvent = attention.due.length === 0 ? await getNextDueEvent(enabledModules, due) : null;
 
