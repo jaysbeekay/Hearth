@@ -56,6 +56,11 @@ jobs:
           swiftc -parse-as-library ios/App/App/DueSummary.swift tests/ios/DueSummaryChecks.swift -o "$RUNNER_TEMP/due-summary-checks"
           "$RUNNER_TEMP/due-summary-checks"
 
+      - name: Check push decryption
+        run: |
+          swiftc -parse-as-library ios/App/App/PushCrypto.swift tests/ios/PushCryptoChecks.swift -o "$RUNNER_TEMP/push-crypto-checks"
+          "$RUNNER_TEMP/push-crypto-checks"
+
       - name: Build for the simulator (unsigned)
         run: >
           xcodebuild

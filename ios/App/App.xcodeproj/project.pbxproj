@@ -23,6 +23,8 @@
 		F1A7F22C6D96410880980A0C /* ClientCertManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C172A7CBF64699B175530DEF /* ClientCertManager.swift */; };
 		A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */; };
 		A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */; };
+		A1082E0128D14A1B9C2F0001 /* HearthPushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1082E0228D14A1B9C2F0001 /* HearthPushPlugin.swift */; };
+		A1082E0328D14A1B9C2F0001 /* PushCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1082E0428D14A1B9C2F0001 /* PushCrypto.swift */; };
 		A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5420E0228D14A1B9C2F0001 /* DueSummary.swift */; };
 		A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
@@ -47,6 +49,8 @@
 		C172A7CBF64699B175530DEF /* ClientCertManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientCertManager.swift; sourceTree = "<group>"; };
 		A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentsPlugin.swift; sourceTree = "<group>"; };
 		A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockPlugin.swift; sourceTree = "<group>"; };
+		A1082E0228D14A1B9C2F0001 /* HearthPushPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthPushPlugin.swift; sourceTree = "<group>"; };
+		A1082E0428D14A1B9C2F0001 /* PushCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushCrypto.swift; sourceTree = "<group>"; };
 		A5420E0228D14A1B9C2F0001 /* DueSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DueSummary.swift; sourceTree = "<group>"; };
 		A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthIntents.swift; sourceTree = "<group>"; };
 		F3B468D7E3D20CDD89FA65AE /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
@@ -97,6 +101,8 @@
 				C172A7CBF64699B175530DEF /* ClientCertManager.swift */,
 				A5330E0228D14A1B9C2F0001 /* IntentsPlugin.swift */,
 				A8410E0228D14A1B9C2F0001 /* AppLockPlugin.swift */,
+				A1082E0228D14A1B9C2F0001 /* HearthPushPlugin.swift */,
+				A1082E0428D14A1B9C2F0001 /* PushCrypto.swift */,
 				A5420E0228D14A1B9C2F0001 /* DueSummary.swift */,
 				A5330E0428D14A1B9C2F0001 /* HearthIntents.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
@@ -202,6 +208,8 @@
 				F1A7F22C6D96410880980A0C /* ClientCertManager.swift in Sources */,
 				A5330E0128D14A1B9C2F0001 /* IntentsPlugin.swift in Sources */,
 				A8410E0128D14A1B9C2F0001 /* AppLockPlugin.swift in Sources */,
+				A1082E0128D14A1B9C2F0001 /* HearthPushPlugin.swift in Sources */,
+				A1082E0328D14A1B9C2F0001 /* PushCrypto.swift in Sources */,
 				A5420E0128D14A1B9C2F0001 /* DueSummary.swift in Sources */,
 				A5330E0328D14A1B9C2F0001 /* HearthIntents.swift in Sources */,
 				09A1F67A47B2432A8B13795C /* App.swift in Sources */,
@@ -351,6 +359,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = NANJZZ9DQR;
+				HEARTH_PUSH_RELAY_URL = "";
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -382,6 +391,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = NANJZZ9DQR;
+				HEARTH_PUSH_RELAY_URL = "";
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
