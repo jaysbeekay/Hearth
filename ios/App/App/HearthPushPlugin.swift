@@ -49,6 +49,8 @@ public class HearthPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerP
         kSecAttrAccount as String: "registration"
     ]
 
+    private static let installedKey = "hearthPushInstalled"
+
     private func stored() -> Registration? {
         var query = Self.keychainQuery
         query[kSecReturnData as String] = true
@@ -58,8 +60,8 @@ public class HearthPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerP
     }
 
     private func store(_ registration: Registration?) -> Bool {
-        SecItemDelete(Self.keychainQuery as CFDictionary)
-        guard let registration else { return true }
+        let removed = SecItemDelete(Self.keychainQuery as CFDictionary)
+        guard let registration else { return removed == errSecSuccess || removed == errSecItemNotFound }
         guard let data = try? JSONEncoder().encode(registration) else { return false }
         var item = Self.keychainQuery
         item[kSecValueData as String] = data
@@ -84,6 +86,13 @@ public class HearthPushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerP
         observers.append(center.addObserver(forName: .capacitorDidFailToRegisterForRemoteNotifications, object: nil, queue: .main) { [weak self] note in
             self?.tokenArrived(.failure(note.object as? Error ?? PushError.noToken))
         })
+        // The Keychain outlives the app. A registration from before a
+        // reinstall goes, so push isn't turned back on without being asked.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: Self.installedKey) {
+            _ = store(nil)
+            defaults.set(true, forKey: Self.installedKey)
+        }
         // Apple can change the token (a restore, a reinstall). Asking again at
         // each start is how the app hears of it; current() then reports the
         // old address so the server's row can follow.
