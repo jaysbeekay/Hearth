@@ -59,6 +59,15 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
     // hearing of it, and the next push would be lost on it. So it is closed
     // after a minute with nothing sent.
     opened.setTimeout(IDLE_CLOSE_MS, () => opened.close());
+    // A request's own timeout doesn't start until the connection is up, so a
+    // connection that stalls (TLS that never finishes) gets a limit of its
+    // own. Destroyed, not closed: nothing on it can have been answered.
+    const stalled = setTimeout(() => {
+      if (session === opened) session = null;
+      opened.destroy(new Error("APNs didn't connect"));
+    }, timeoutMs);
+    opened.once("connect", () => clearTimeout(stalled));
+    opened.once("close", () => clearTimeout(stalled));
     session = opened;
     return session;
   };

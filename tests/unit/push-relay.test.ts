@@ -1,5 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { EventEmitter } from "node:events";
+import http2 from "node:http2";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -386,6 +388,7 @@ describe("apnsSender", () => {
         closed: false,
         destroyed: false,
         close: () => void (session.closed = true),
+        destroy: () => void (session.destroyed = true),
         idle: undefined as (() => void) | undefined,
         setTimeout: (_ms: number, onIdle: () => void) => void (session.idle = onIdle),
         request: vi.fn((headers: Record<string, string>) => {
@@ -407,6 +410,7 @@ describe("apnsSender", () => {
         }),
       });
       sessions.push(session);
+      queueMicrotask(() => session.emit("connect"));
       return session;
     });
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -445,6 +449,32 @@ describe("apnsSender", () => {
     void send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 }).catch(() => {});
     await vi.waitFor(() => expect(connectTo).toHaveBeenCalledTimes(2));
   });
+
+  it("fails a push when APNs never finishes connecting, and opens a new connection for the next", async () => {
+    // Accepts the TCP connection and then says nothing, so TLS never completes.
+    const sockets: Socket[] = [];
+    const silent = createServer((socket) => void sockets.push(socket));
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const { port } = silent.address() as AddressInfo;
+    const connectTo = vi.fn(() => http2.connect(`https://127.0.0.1:${port}`));
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const send = apnsSender({
+      keyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      keyId: "KEY1",
+      teamId: "TEAM1",
+      topic: "com.example.app",
+      timeoutMs: 150,
+      connectTo: connectTo as never,
+    });
+    try {
+      await expect(send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).rejects.toThrow("APNs didn't connect");
+      await expect(send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).rejects.toThrow("APNs didn't connect");
+      expect(connectTo).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+    }
+  }, 3000);
 
   it("closes a connection left idle, so the next push isn't lost on a dead one", async () => {
     const { send, sessions, connectTo } = apns({ status: 200 });
