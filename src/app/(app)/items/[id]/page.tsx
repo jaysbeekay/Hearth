@@ -17,7 +17,9 @@ import { recordMetadata, detailTitle } from "@/lib/recordTitles";
 import { DocFallbackBanner } from "@/components/DocFallbackBanner";
 import { DocumentList } from "@/components/DocumentList";
 import { Home, Pencil, Trash2 } from "lucide-react";
-import { confirmItemExtraction, deleteItem, restoreItem, reviewItemExtraction } from "@/lib/actions/items";
+import { archiveItem, confirmItemExtraction, deleteItem, restoreItem, reviewItemExtraction, unarchiveItem } from "@/lib/actions/items";
+import { ArchiveButton } from "@/components/ArchiveButton";
+import { ArchivedNotice } from "@/components/ArchivedNotice";
 import { AddEndDateCard } from "@/components/EndDateNote";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailField as Detail } from "@/components/DetailField";
@@ -117,6 +119,15 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
                 Edit
               </Link>
               <DetailOverflowMenu>
+                {!item.archivedAt && (
+                  <ArchiveButton
+                    mode="archive"
+                    noun="item"
+                    action={archiveItem.bind(null, id)}
+                    undo={unarchiveItem.bind(null, id)}
+                    className={menuItemClass()}
+                  />
+                )}
                 <ConfirmForm
                   action={deleteItem.bind(null, id)}
                   undo={{ action: restoreItem.bind(null, id), href: `/items/${id}` }}
@@ -132,6 +143,18 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
           )}
         </div>
       </div>
+
+      {item.archivedAt && (
+        <ArchivedNotice
+          archivedAt={item.archivedAt}
+          dateFormat={dateFormat}
+          effect="Reminders and Needs attention no longer include it."
+        >
+          {writable && (
+            <ArchiveButton mode="restore" noun="item" action={unarchiveItem.bind(null, id)} className={buttonClass("secondary")} />
+          )}
+        </ArchivedNotice>
+      )}
 
       {view.photo && <RecordPhoto src={`/api/items/documents/${view.photo.id}`} alt={item.description} />}
 

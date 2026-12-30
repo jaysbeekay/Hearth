@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  archiveItemCommand, unarchiveItemCommand,
   confirmItemExtractionCommand, createItemCommand, deleteItemCommand, permanentlyDeleteItemCommand, restoreItemCommand,
   updateItemCommand,
 } from "@/lib/commands/items";
@@ -194,6 +195,27 @@ export async function deleteItem(itemId: string): Promise<ActionState> {
     return itemCommandError(error);
   }
   redirect("/items");
+}
+
+// #355 — Archive / unarchive: see archiveItemCommand.
+export async function archiveItem(itemId: string): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await archiveItemCommand(itemId, user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Archived." };
+}
+
+export async function unarchiveItem(itemId: string): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await unarchiveItemCommand(itemId, user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Restored." };
 }
 
 export async function restoreItem(itemId: string): Promise<ActionState> {

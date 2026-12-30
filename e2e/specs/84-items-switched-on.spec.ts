@@ -114,6 +114,19 @@ test("an Item with a Warranty is added, listed, opened and deleted", async ({ pa
   await row.click();
   await expect(page).toHaveURL(itemUrl);
 
+  // #355 — Archive takes it off the list into the Archived section; Restore brings it back.
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByTestId("archived-notice")).toContainText("Archived on");
+  await page.goto("/items");
+  const archived = page.getByTestId("archived-section");
+  await archived.locator("summary").click();
+  await expect(archived.getByRole("link", { name: new RegExp(NAME) })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true })).toHaveCount(1);
+  await page.goto(itemUrl);
+  await page.getByTestId("archived-notice").getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByTestId("archived-notice")).toHaveCount(0);
+
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("dialog", { name: "More actions", exact: true }).getByRole("button", { name: "Delete" }).first().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();

@@ -140,6 +140,8 @@ interface Props {
   trashCount?: number;
   /** #380 — the rows are Items: the list is titled, linked and worded for them. */
   items?: boolean;
+  /** #355 — Archived Items, shown in their own section below the rest. */
+  archived?: ListProduct[];
 }
 
 export function ProductListClient({
@@ -155,6 +157,7 @@ export function ProductListClient({
   canWrite = true,
   trashCount = 0,
   items = false,
+  archived = [],
 }: Props) {
   const copy = items ? ITEMS : WARRANTIES;
   const online = useOnlineStatus();
@@ -208,7 +211,7 @@ export function ProductListClient({
 
   // #406 — a list with nothing in it yet shows one sentence and one button:
   // no Export, search or filter chips until there is something to act on.
-  const nothingYet = !filtered && products.length === 0 && pendingOps.length === 0;
+  const nothingYet = !filtered && products.length === 0 && archived.length === 0 && pendingOps.length === 0;
 
   return (
     <PageShell width="list">
@@ -336,6 +339,30 @@ export function ProductListClient({
             ))}
           </div>
         </>
+      )}
+
+      {/* #355 — hidden while a filter is on, since the filters are about
+          what the household still has. An Archived Item is never Due, so its
+          card carries no end date. */}
+      {!filtered && archived.length > 0 && (
+        <details data-testid="archived-section">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted hover:text-foreground">
+            Archived ({archived.length})
+          </summary>
+          <div className={cn(cardGridClass, "mt-3")}>
+            {archived.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={{ ...product, warrantyEndDate: null }}
+                due={due}
+                dateFormat={dateFormat}
+                region={region}
+                href={product.item?.href}
+                noEndDate="Archived"
+              />
+            ))}
+          </div>
+        </details>
       )}
 
       {showInventorySection && (

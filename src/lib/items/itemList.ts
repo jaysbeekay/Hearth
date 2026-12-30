@@ -29,7 +29,7 @@ const INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Pr
 // checked in memory. Its ids are Item ids once Items are switched on and the
 // Warranties' own before that (the preview), so a row matches by either.
 // Missing key details narrows in the query and `matches` decides (ADR 0007).
-// An Archived Item stays out until the list has its Archived section (#355).
+// An Archived Item is on the list's own Archived section (archivedItemRows, #355).
 function itemListQuery(q: string | undefined, filters: ListFilters, due: DueSelection) {
   const and: Prisma.ItemWhereInput[] = [];
   if (q) {
@@ -75,7 +75,11 @@ export async function itemListRows(q: string | undefined, filters: ListFilters, 
     include: INCLUDE,
     orderBy: [{ warranty: { endDate: { sort: "asc", nulls: "last" } } }, { description: "asc" }],
   });
-  return (matches ? items.filter(matches) : items).map(({ warranty, ...item }) => ({
+  return (matches ? items.filter(matches) : items).map(listRow);
+}
+
+function listRow({ warranty, ...item }: Prisma.ItemGetPayload<{ include: typeof INCLUDE }>) {
+  return {
     ...item,
     warrantyEndDate: warranty?.endDate ?? null,
     reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
@@ -83,5 +87,11 @@ export async function itemListRows(q: string | undefined, filters: ListFilters, 
     snoozedFor: warranty?.snoozedFor ?? null,
     snoozedById: warranty?.snoozedById ?? null,
     item: { href: `/items/${item.id}`, hasWarranty: warranty !== null, missing: itemMissingParts({ ...item, warranty }) as string[] },
-  }));
+  };
+}
+
+/** #355 — the Archived Items, latest archived first, for the list's own section below the rest. */
+export async function archivedItemRows() {
+  const items = await prisma.item.findMany({ where: { deletedAt: null, archivedAt: { not: null } }, include: INCLUDE, orderBy: { archivedAt: "desc" } });
+  return items.map(listRow);
 }
