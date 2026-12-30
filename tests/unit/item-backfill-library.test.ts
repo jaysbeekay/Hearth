@@ -1,7 +1,7 @@
 // #380: the copy steps the switch-over runs from inside the app. The scripts
 // call the same two functions (item-stage-divergence.test.ts runs those).
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
@@ -83,5 +83,39 @@ describe("the Items copy steps, run from the app", () => {
     await backfillItems(db.prisma);
     expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject({ copiedDocuments: 1, missingLegacyFiles: [`PRODUCT/${document.id}`] });
     expect(await db.prisma.itemDocument.count()).toBe(1);
+  });
+
+  // Review finding on #1040: the sweep for stray copies deleted the only bytes left.
+  it("keeps a Document's last copy when its original is gone and it moves to another Item", async () => {
+    const { fridge, ladder } = await household();
+    const dir = path.join(db.uploadsDir, "inventory-items", ladder.id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "manual.pdf"), "manual bytes");
+    await db.prisma.inventoryItemDocument.create({ data: { filename: "manual.pdf", storedName: "manual.pdf", mimeType: "application/pdf", size: 12, inventoryItemId: ladder.id } });
+    await backfillItems(db.prisma);
+    await backfillItemDocuments(db.prisma, db.uploadsDir);
+    const before = await db.prisma.itemDocument.findFirstOrThrow();
+
+    // The original is lost, and the ladder is then linked to the fridge's Warranty: its Document moves to that Item.
+    await rm(path.join(dir, "manual.pdf"));
+    await db.prisma.inventoryItem.update({ where: { id: ladder.id }, data: { warrantyProductId: fridge.id } });
+    await backfillItems(db.prisma);
+    // Still reported: the original is gone, which is what the verifier counts.
+    const missing = { missingLegacyFiles: [`INVENTORY_ITEM/${before.sourceDocumentId}`] };
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject(missing);
+
+    const after = await db.prisma.itemDocument.findFirstOrThrow();
+    expect(after.itemId).not.toBe(before.itemId);
+    const kept = path.join(db.uploadsDir, "items", after.itemId, after.storedName);
+    const old = path.join(db.uploadsDir, "items", before.itemId, before.storedName);
+    expect(await readFile(kept, "utf8")).toBe("manual bytes");
+    expect(existsSync(old)).toBe(false);
+
+    // A run that stopped before its sweep leaves both copies: the next one keeps the copy in place and sweeps the other.
+    await mkdir(path.dirname(old), { recursive: true });
+    await writeFile(old, "manual bytes");
+    expect(await backfillItemDocuments(db.prisma, db.uploadsDir)).toMatchObject(missing);
+    expect(await readFile(kept, "utf8")).toBe("manual bytes");
+    expect(existsSync(old)).toBe(false);
   });
 });

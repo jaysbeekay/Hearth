@@ -4738,6 +4738,34 @@ test("standalone with Items switched on restores an older backup as Items, and b
   await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
   await expect.poll(itemIds).toEqual(["fridge:Fridge:1"]);
 
+  // Review findings on #1072. An Inventory item that is an Item of its own
+  // here is merged like any record (the newer copy wins), and an Item edited
+  // since the switch outranks its Warranty in the older backup.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "bike", description: "Bike, older here", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 0, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: "[]", version: 5, updated_at: "2098-07-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["bike:Bike:0", "fridge:Fridge, edited here:1"]);
+  // The switch gives each Item its record's version, which is what makes the edit above the newer copy.
+  const versions = await page.evaluate(() =>
+    (window as unknown as { switchedItemRows: (products: object[], inventory: object[]) => { id: string; version: number }[] })
+      .switchedItemRows([{ id: "p", description: "P", currency: "AUD", version: 7 }], [{ id: "i", label: "I", warranty_product_id: null, version: 3 }])
+      .map((row) => `${row.id}:${row.version}`),
+  );
+  expect(versions).toEqual(["p:7", "i:3"]);
+  // A backup an iPhone made before #782 starts each table with a row of column names.
+  const withHeader = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> })
+      .buildRestoreStatements({ products: [{ ios_columns: ["id"] }, { id: "p", description: "P", currency: "AUD", version: 1 }], inventoryItems: [{ ios_columns: ["id"] }] }, "replace")
+      .then(() => "read", (error: Error) => error.message),
+  );
+  expect(withHeader).toBe("read");
+
   // A damaged list of Warranties is refused, not read as none.
   const damaged = await page.evaluate(() =>
     (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> }).buildRestoreStatements({ products: {} }, "replace").then(

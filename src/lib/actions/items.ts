@@ -15,7 +15,7 @@ import { formToItemInput, hasWarrantySection } from "@/lib/formMappers";
 import { ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
-import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
+import { itemBaseSchema, itemSchema, itemUncappedSchema } from "@/lib/validation/item";
 import {
   addItemDocumentCommand, deleteItemDocumentCommand, permanentlyDeleteItemDocumentCommand, restoreItemDocumentCommand,
   setItemDocumentImportantCommand,
@@ -94,8 +94,10 @@ function itemCommandError(error: unknown): { error: string } {
   throw error;
 }
 
-function parseItemForm(formData: FormData) {
-  const parsed = itemSchema.safeParse(formToItemInput(formData));
+// `keepsCurrency`: an edit that sent no currency keeps the Item's own, so
+// its price mustn't be rounded here to the mapper's default currency.
+function parseItemForm(formData: FormData, keepsCurrency = false) {
+  const parsed = (keepsCurrency ? itemUncappedSchema : itemSchema).safeParse(formToItemInput(formData));
   if (parsed.success) return { data: parsed.data };
   return { invalid: { ...issueState(parsed.error), values: formDataToStringValues(formData, ITEM_FORM_FIELDS) } };
 }
@@ -148,7 +150,7 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
 
 export async function updateItem(itemId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireItemUser();
-  const form = parseItemForm(formData);
+  const form = parseItemForm(formData, !formData.get("currency"));
   if (!form.data) return form.invalid;
 
   // A form with no Warranty section leaves the Warranty as it is: the three

@@ -27,6 +27,10 @@ const dateOrderIssue = { message: "Warranty end date can't be before the purchas
 
 export const itemSchema = itemBaseSchema.overwrite(capAmounts("price")).refine(datesInOrder, dateOrderIssue);
 
+// An edit form that sent no currency: the price is rounded by the update
+// command, to the currency the Item already has, not here to the default.
+export const itemUncappedSchema = itemBaseSchema.refine(datesInOrder, dateOrderIssue);
+
 // A partial update: only the fields given are written. The three switches
 // carry no default here, so a patch that leaves `hasWarranty` out keeps the
 // Warranty instead of removing it. `currency` still defaults, as in

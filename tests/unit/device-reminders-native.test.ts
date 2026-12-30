@@ -282,6 +282,49 @@ describe("when the phone app never answers", () => {
     expect(cancelledIds()).toEqual([7]);
   });
 
+  // #1096: the check inside the queue had no time limit, so a call dropped
+  // there held every schedule and cancel behind it.
+  it("fails a sync whose second permission check is dropped, and lets a cancel through after it", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockImplementationOnce(async () => ({ display: "granted" })).mockImplementationOnce(never);
+    const sync = expect(
+      native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync()),
+    ).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await sync;
+    expect(plugin.schedule).not.toHaveBeenCalled();
+
+    await native.cancelDeviceReminders();
+    expect(cancelledIds()).toEqual([7]);
+  });
+
+  it("leaves the last answer standing, with nothing unhandled, when the watcher's check is dropped", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    plugin.checkPermissions.mockImplementation(never);
+    const stop = native.watchDeviceNotifications(() => {});
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(native.deviceNotificationsOff()).toBe(false);
+  });
+
+  it("still takes the watcher's answer when it comes after the time limit", async () => {
+    let answer!: (value: { display: string }) => void;
+    plugin.checkPermissions.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const changed = vi.fn();
+    const stop = native.watchDeviceNotifications(changed);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+    expect(native.deviceNotificationsOff()).toBe(false);
+    answer({ display: "denied" });
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(native.deviceNotificationsOff()).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   describe("but does in the end", () => {
     let answer!: () => void;
     beforeEach(() => {

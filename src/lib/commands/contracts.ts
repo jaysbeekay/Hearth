@@ -185,7 +185,7 @@ export async function confirmContractExtractionCommand(
   let reviewedFieldNames: string[] = [];
   let wasAwaitingReview = false;
   await writeContract(id, actorId, options, {
-    patch: async (tx, existing) => {
+    patch: async (tx) => {
       const pending = await tx.extractionReviewField.findMany({ where: pendingWhere, select: { fieldName: true } });
       reviewedFieldNames = pending.map((f) => f.fieldName);
       wasAwaitingReview = pending.length > 0;

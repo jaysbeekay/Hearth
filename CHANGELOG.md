@@ -73,6 +73,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it already did when connected to a server. A lease's reminder opens its
   property. With App lock on it opens after the check, and a half-filled
   form is left alone.
+- **Phone reminders: an unanswered permission check no longer blocks the ones
+  after it (#1096; connected mode).** While updating the phone's reminders,
+  Hearth asked the app for the notification permission a second time with no
+  time limit. If the app dropped that call, every later update and cancel on
+  that page waited forever, so signing out or turning Phone reminders off
+  could leave reminders on the phone. The check now gives up after five
+  seconds like the first one, and the update reports that the app didn't
+  respond.
 - **Phone app: the unlock screen only ever sells the unlock** (#399). If the
   store's current offering didn't contain the standalone unlock, the app
   offered whatever product came first under the unlock's name. It now says
