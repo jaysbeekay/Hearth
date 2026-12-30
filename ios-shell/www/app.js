@@ -26,6 +26,8 @@ const BackupFormat = window.HearthBackupFormat;
 // Absent outside the native apps, so every caller treats it as optional.
 const HearthScan = Plugins.HearthScan;
 const Intents = Plugins.Intents;
+// A file sent to Hearth from another app (HearthSharePlugin, #1112).
+const HearthShare = Plugins.HearthShare;
 const AppLifecycle = Plugins.App;
 // ios/App/App/AppLockPlugin.swift and its Android counterpart (#841).
 const AppLock = Plugins.AppLock;
@@ -3459,6 +3461,7 @@ async function excludeLegacyBackupFolderFromBackup() {
 }
 
 async function enterStandaloneApp() {
+  standaloneRecordsOpen = false;
   await checkScannerAvailability();
   if (await appLockEnabled()) await lockApp();
   show("standalone");
@@ -3500,6 +3503,8 @@ async function openStandaloneRecords() {
   await loadBackupState().catch(() => undefined);
   await render();
   await openTappedReminder();
+  standaloneRecordsOpen = true;
+  takeSharedFileNow();
 }
 
 async function openConnected() {
@@ -3591,6 +3596,54 @@ function onIntentWake() {
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
 
+// ---- A file sent to Hearth from another app (#1112) ----------------------
+//
+// The native side keeps the one file last shared to Hearth, or opened with
+// it, until something takes it. Standalone takes it here once its records
+// are open and Hearth is unlocked; on the mode picker, the purchase screen
+// and the lock screen it waits. Connected mode leaves it alone.
+
+const SHARED_FILE_ERRORS = {
+  "too-large": "That file is too large (15MB max). Nothing was added.",
+  unreadable: "Hearth couldn't read the file that was sent to it. Nothing was added.",
+};
+let standaloneRecordsOpen = false;
+let takingSharedFile = false;
+
+async function takeSharedFile() {
+  if (!HearthShare || takingSharedFile || appLocked || standaloneScreen.hidden || !standaloneRecordsOpen) return;
+  takingSharedFile = true;
+  try {
+    const shared = await HearthShare.pending();
+    if (!shared?.data && !shared?.error) return;
+    // Forgotten before it is stored, so a failure can't import it twice.
+    await HearthShare.clear();
+    if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
+    const file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
+    if (!(await storeInboxFile(file))) throw new Error(SHARED_FILE_ERRORS.unreadable);
+    showStandaloneStatus(`${file.name} added to the Inbox.`, true);
+    // A half-filled form stays; the file is in the Inbox when it is done.
+    if (state.route === "form" && state.formDirty) return;
+    state.documentFilter = "inbox";
+    routeTo("documents");
+  } finally {
+    takingSharedFile = false;
+  }
+}
+
+function takeSharedFileNow() {
+  takeSharedFile().catch((error) => showStandaloneStatus(error.message || "Hearth couldn't add the file that was sent to it."));
+}
+
+// With app lock on, coming back is onAppReturned()'s to handle: it locks
+// first when Hearth was away too long, and this could run before it.
+async function onSharedFileWake() {
+  if (!(await appLockEnabled())) takeSharedFileNow();
+}
+
+HearthShare?.addListener?.("sharedFile", onSharedFileWake);
+AppLifecycle?.addListener?.("resume", onSharedFileWake);
+
 // ---- App lock (#841) -----------------------------------------------------
 //
 // Standalone only, and off by default. The native plugin keeps the setting,
@@ -3678,10 +3731,12 @@ function showStatusesWhileLocked() {
 async function onAppReturned({ awayMs } = {}) {
   if (appLocked || standaloneScreen.hidden || awayMs < APP_LOCK_AFTER_MS) {
     uncoverApp();
+    takeSharedFileNow();
     return;
   }
   await lockApp();
   onIntentWake();
+  takeSharedFileNow();
 }
 
 async function loadAppLock() {
