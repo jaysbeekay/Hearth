@@ -147,7 +147,7 @@ export function ProductForm({
 
   // #380 — a Warranty always has its fields; an Item only while the box is ticked.
   const [warrantyTicked, setWarrantyTicked] = useState<boolean>();
-  const hasWarranty = !item || (warrantyTicked ?? (state?.values ? state.values.hasWarranty === "on" : item.hasWarranty));
+  const hasWarranty = !item || (warrantyTicked ?? (effectiveValues ? effectiveValues.hasWarranty === "on" : item.hasWarranty));
 
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -594,7 +594,7 @@ export function ProductForm({
             <input
               type="checkbox"
               name="warrantyRegistered"
-              defaultChecked={state?.values ? state.values.warrantyRegistered === "on" : item.warrantyRegistered}
+              defaultChecked={effectiveValues ? effectiveValues.warrantyRegistered === "on" : item.warrantyRegistered}
             />
             Warranty registered
           </label>
@@ -602,7 +602,7 @@ export function ProductForm({
             <input
               type="checkbox"
               name="warrantyExtended"
-              defaultChecked={state?.values ? state.values.warrantyExtended === "on" : item.warrantyExtended}
+              defaultChecked={effectiveValues ? effectiveValues.warrantyExtended === "on" : item.warrantyExtended}
             />
             Extended warranty purchased
           </label>

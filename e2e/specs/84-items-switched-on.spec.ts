@@ -17,8 +17,9 @@ const OLD = { name: "Switched-on old warranty", itemId: "e2e-item-from-warranty"
 
 const SCANNED = "Switched-on scanned toaster";
 const OFFLINE = "Switched-on offline lamp";
+const PENDING = "Switched-on pending toaster";
 
-const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE].flatMap((name) => [
+const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE, PENDING].flatMap((name) => [
   { sql: `DELETE FROM extraction_review_fields WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM item_documents WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
@@ -153,4 +154,33 @@ test("an Item added while offline waits on the list, and is saved on reconnectin
   expect((await synced).ok()).toBe(true);
   await page.goto("/items");
   await expect(page.getByRole("link", { name: new RegExp(OFFLINE) }).filter({ visible: true }).first()).toBeVisible();
+});
+
+test("an Item waiting to sync keeps its warranty when it is edited before syncing", async ({ page }) => {
+  // As spec 08: the app's own offline decision, without cutting the network.
+  await page.addInitScript(() => {
+    Object.defineProperty(window.navigator, "onLine", { get: () => false });
+  });
+  await page.goto("/items/new");
+  await page.waitForLoadState("networkidle");
+  await page.locator("#description").fill(PENDING);
+  await page.getByLabel("This item has a warranty").check();
+  await page.locator("#warrantyEndDate").fill("2031-05-01");
+  await page.getByRole("button", { name: "Add item" }).click();
+
+  await page.goto("/items");
+  await expect(page.getByText("Pending sync").first()).toBeVisible();
+  for (const description of [`${PENDING} edited`, `${PENDING} again`]) {
+    await page.getByRole("link", { name: "Edit" }).first().click();
+    await expect(page).toHaveURL(/pendingOpId=/);
+    await expect(page.getByLabel("This item has a warranty")).toBeChecked();
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("2031-05-01");
+    await page.locator("#description").fill(description);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(/\/items$/);
+  }
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Discard" }).first().click();
+  await expect(page.getByText("Pending sync")).toHaveCount(0);
 });

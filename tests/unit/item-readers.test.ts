@@ -145,6 +145,10 @@ describe("once Items are switched on", () => {
     const response = await exportWarranties(new NextRequest("http://hearth.test/api/export/products"));
     expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="items.csv"');
 
+    const pdfExport = await exportWarranties(new NextRequest("http://hearth.test/api/export/products?format=pdf"));
+    expect(pdfExport.headers.get("Content-Disposition")).toBe('attachment; filename="items.pdf"');
+    expect((await pdfExport.arrayBuffer()).byteLength).toBeGreaterThan(500);
+
     session.user = null;
     expect((await exportWarranties(new NextRequest("http://hearth.test/api/export/products"))).status).toBe(401);
   });

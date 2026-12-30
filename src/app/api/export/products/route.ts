@@ -11,7 +11,8 @@ import { ownedItemRows } from "@/lib/items/warrantyRows";
 import { INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
 
 // An Item's category and place, which a Warranty never had.
-const categoryLabel = (category: string | null) => (category ? (new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS)).get(category) ?? category) : "");
+const CATEGORY_LABELS = new Map(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
+const categoryLabel = (category: string | null) => (category ? (CATEGORY_LABELS.get(category) ?? category) : "");
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -49,6 +50,8 @@ export async function GET(request: NextRequest) {
         .text(`Purchased: ${formatDate(p.purchaseDate, dateFormat)}   Warranty ends: ${formatDate(p.warrantyEndDate, dateFormat)}`)
         .text(`Price: ${formatCurrency(p.price, p.currency, undefined, region)}`);
       if (p.serialNumber) doc.text(`Serial: ${p.serialNumber}`);
+      const item = itemsById.get(p.id);
+      if (item) doc.text(`Category: ${categoryLabel(item.category) || "—"}   Location: ${item.location ?? "—"}`);
       doc.moveDown(0.5);
     }
 

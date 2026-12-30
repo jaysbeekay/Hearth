@@ -285,6 +285,36 @@ describe("the Item form saved offline", () => {
     expect(await itemOf({ id })).toMatchObject({ price: 2.345, currency: "KWD" });
   });
 
+  it("keeps the Item and its other file when one file can't be kept anywhere; sent again, nothing is added", async () => {
+    await switchOn();
+    const op = { id: "bad-file", entity: "item", operation: "create", formValues: form };
+    const send = async () => {
+      const body = new FormData();
+      body.append("operations", JSON.stringify([op]));
+      body.append("file:bad-file:invoiceFile", new File(["just some text"], "notes.txt", { type: "text/plain" }));
+      body.append("file:bad-file:photoFile", pdf("photo.pdf"));
+      const response = await POST(new NextRequest("http://localhost/api/sync", { method: "POST", body }));
+      return ((await response.json()) as { results: { success: boolean; error?: string }[] }).results[0];
+    };
+    const first = await send();
+    const again = await send();
+    expect(again).toEqual(first);
+    expect(await db.prisma.item.count()).toBe(1);
+    // The second file is still attached, whatever became of the first.
+    expect((await itemOf({ description: "Kettle" })).documents.map((d) => d.filename)).toEqual(["photo.pdf"]);
+    // Neither the Item nor the Inbox takes a text file, so the change says so.
+    expect(first).toMatchObject({ success: false, error: expect.stringContaining("Add the file again") });
+  });
+
+  it("refuses an edit of an Item in Trash", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: form });
+    const { id } = await itemOf({ description: "Kettle" });
+    await replay({ entity: "item", operation: "delete", entityId: id });
+    expect((await replay({ entity: "item", operation: "update", entityId: id, formValues: { ...form, description: "Back" } })).success).toBe(false);
+    expect((await itemOf({ id })).description).toBe("Kettle");
+  });
+
   it("an edit made from an older copy is refused, and a delete moves the Item to Trash", async () => {
     await switchOn();
     await replay({ entity: "item", operation: "create", formValues: form });
