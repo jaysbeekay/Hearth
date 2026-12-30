@@ -19,11 +19,15 @@ const SCANNED = "Switched-on scanned toaster";
 const OFFLINE = "Switched-on offline lamp";
 const PENDING = "Switched-on pending toaster";
 
-const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE, PENDING].flatMap((name) => [
+// #458 — a Contract left in the retired Warranty category.
+const COVER = { id: "e2e-warranty-contract", title: "Switched-on dishwasher cover" };
+
+const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE, PENDING, COVER.title].flatMap((name) => [
   { sql: `DELETE FROM extraction_review_fields WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM item_documents WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM items WHERE description = ?`, args: [name] },
+  { sql: `DELETE FROM contracts WHERE title = ?`, args: [name] },
 ]);
 
 async function run(statements: { sql: string; args?: string[] }[]) {
@@ -43,6 +47,11 @@ test.beforeAll(async () => {
       sql: `INSERT INTO items (id, description, createdById, legacyProductId, updatedAt)
             SELECT ?, ?, id, ?, ? FROM users ORDER BY createdAt LIMIT 1`,
       args: [OLD.itemId, OLD.name, OLD.productId, new Date().toISOString()],
+    },
+    {
+      sql: `INSERT INTO contracts (id, title, category, provider, endDate, cost, createdById, updatedAt)
+            SELECT ?, ?, 'WARRANTY', 'Appliance shop', ?, 149, id, ? FROM users ORDER BY createdAt LIMIT 1`,
+      args: [COVER.id, COVER.title, "2099-06-01T00:00:00.000Z", new Date().toISOString()],
     },
     {
       sql: `INSERT INTO app_settings ("key", "value", "encrypted", "updatedAt") VALUES ('items.canonical', '1', 0, ?)
@@ -201,4 +210,26 @@ test("an Item waiting to sync keeps its warranty when it is edited before syncin
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Discard" }).first().click();
   await expect(page.getByText("Pending sync")).toHaveCount(0);
+});
+
+test("a Warranty contract is flagged, and moves to an Item in one click (#458)", async ({ page }) => {
+  await page.goto("/dashboard");
+  const row = page.getByRole("link", { name: /1 contract looks like a warranty/ });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page).toHaveURL(/\/contracts\?category=WARRANTY/);
+  await page.getByRole("link", { name: new RegExp(COVER.title) }).first().click();
+
+  const notice = page.getByTestId("warranty-contract-notice");
+  await expect(notice).toContainText("This looks like a warranty");
+  await notice.getByRole("button", { name: "Move to items" }).click();
+
+  // It opens as an Item with a Warranty, and the Contract is in Recently deleted.
+  await expect(page).toHaveURL(/\/items\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: COVER.title })).toBeVisible();
+  await expect(page.getByText("Appliance shop").first()).toBeVisible();
+  await page.goto("/settings/trash");
+  await expect(page.getByText(COVER.title).first()).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page.getByRole("link", { name: /looks like a warranty/ })).toHaveCount(0);
 });

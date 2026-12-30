@@ -9,7 +9,11 @@ import {
   confirmContractExtraction,
   reviewContractExtraction,
   restoreContract,
+  moveWarrantyContractToItem,
+  keepWarrantyContract,
 } from "@/lib/actions/contracts";
+import { WarrantyContractNotice } from "@/components/WarrantyContractNotice";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
@@ -57,10 +61,11 @@ export default async function ContractDetailPage({
   const { docFallback, resumed, covered } = await searchParams;
   const session = await auth();
   const canWrite = sessionCanWrite(session);
-  const [view, { dateFormat, region }, memberCount] = await Promise.all([
+  const [view, { dateFormat, region }, memberCount, itemsOn] = await Promise.all([
     contractView(id, { userId: session?.user.id, covered, resumed }),
     getUserPreferences(),
     getHouseholdMemberCount(),
+    itemsAreCanonical(),
   ]);
   if (!view) notFound();
   const { contract, cancelled, entries: dueEntries, headline: entry, pendingReview, canRenew, costChange, tenancy } = view;
@@ -148,6 +153,13 @@ export default async function ContractDetailPage({
       </div>
 
       <DocFallbackBanner docFallback={docFallback} />
+
+      {canWrite && contract.category === "WARRANTY" && (
+        <WarrantyContractNotice
+          move={itemsOn ? moveWarrantyContractToItem.bind(null, contract.id) : undefined}
+          keep={keepWarrantyContract.bind(null, contract.id)}
+        />
+      )}
 
       {covered_ && (
         <Banner role="status">

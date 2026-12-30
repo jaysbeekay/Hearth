@@ -1,0 +1,170 @@
+// #458 — a Contract still in the retired Warranty Category is moved to an
+// Item when someone asks: details, Documents and sent Reminders go across,
+// and the Contract goes to Trash so nothing is lost.
+import { existsSync } from "fs";
+import { mkdir, readdir, readFile, writeFile } from "fs/promises";
+import path from "path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setupTestDb, createTestUser } from "../helpers/testDb";
+import { keepWarrantyContract, moveWarrantyContractToItem } from "@/lib/actions/contracts";
+import { setAppSetting } from "@/lib/appSettings";
+import { RecordNotFoundError } from "@/lib/commands/shared";
+import { moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
+import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
+import { buildWarrantyContractsItem } from "@/lib/needsAttention";
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+const session = vi.hoisted(() => ({ user: null as { id: string; role: string } | null }));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.user ? session : null)) }));
+const redirected = vi.hoisted(() => ({ to: vi.fn((url: string) => { throw new Error(`redirect:${url}`); }) }));
+vi.mock("next/navigation", () => ({ redirect: redirected.to, notFound: vi.fn() }));
+
+const db = setupTestDb();
+let actorId: string;
+beforeEach(async () => {
+  actorId = (await createTestUser()).id;
+  session.user = { id: actorId, role: "MEMBER" };
+  await setAppSetting(ITEMS_CANONICAL_SETTING, "1");
+});
+
+const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+async function warrantyContract(data: object = {}) {
+  return db.prisma.contract.create({
+    data: {
+      title: "Fridge extended cover", category: "WARRANTY", provider: "Good Guys", contractNumber: "W-77", contactPhone: "1300 000 000",
+      startDate: day("2028-03-01"), endDate: day("2031-03-01"), renewalType: "FIXED_TERM", cost: 199, currency: "AUD", billingFrequency: "ONE_OFF",
+      notes: "Covers the compressor", reminderDaysBefore: "30,7", createdById: actorId, ...data,
+    },
+  });
+}
+
+async function document(contractId: string, name: string, data: object = {}) {
+  const dir = path.join(db.uploadsDir, contractId);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, name), `bytes of ${name}`);
+  return db.prisma.document.create({ data: { contractId, filename: `${name} (shown)`, storedName: name, mimeType: "application/pdf", size: 9, extractionStatus: "COMPLETED", ...data } });
+}
+
+const items = () => db.prisma.item.findMany({ include: { warranty: true, documents: { orderBy: { uploadedAt: "asc" } } } });
+
+describe("moving a Warranty contract to an Item", () => {
+  it("carries its details, Documents and sent Reminders, and puts the Contract in Trash", async () => {
+    const contract = await warrantyContract();
+    const first = await document(contract.id, "a.pdf", { extractedText: "the cover", isImportant: true, uploadedAt: day("2028-03-01") });
+    await document(contract.id, "b.pdf", { supersedesId: first.id, uploadedAt: day("2028-03-02") });
+    await document(contract.id, "c.pdf", { deletedAt: day("2028-04-01"), uploadedAt: day("2028-03-03") });
+    await db.prisma.notificationLog.create({ data: { ownerType: "CONTRACT", ownerId: contract.id, field: "endDate", channel: "EMAIL", thresholdDays: 30, dueDate: day("2031-03-01") } });
+
+    const itemId = await moveWarrantyContractToItemCommand(contract.id, actorId);
+
+    const [item] = await items();
+    expect(item).toMatchObject({
+      id: itemId, description: "Fridge extended cover", vendor: "Good Guys", price: 199, currency: "AUD",
+      notes: "Covers the compressor\nContract number: W-77\nContact: 1300 000 000",
+    });
+    expect(item.purchaseDate).toEqual(day("2028-03-01"));
+    expect(item.warranty).toMatchObject({ endDate: day("2031-03-01"), reminderDaysBefore: "30,7" });
+    expect(item.documents.map((doc) => [doc.filename, doc.sourceKind, doc.isImportant, doc.deletedAt != null])).toEqual([
+      ["a.pdf (shown)", "CONTRACT", true, false],
+      ["b.pdf (shown)", "CONTRACT", false, false],
+      ["c.pdf (shown)", "CONTRACT", false, true],
+    ]);
+    expect(item.documents[0].extractedText).toBe("the cover");
+    expect(item.documents[1].supersedesId).toBe(item.documents[0].id);
+    for (const name of ["a.pdf", "b.pdf", "c.pdf"]) {
+      expect(await readFile(path.join(db.uploadsDir, "items", itemId, name), "utf8")).toBe(`bytes of ${name}`);
+      // Copied, not moved: the Contract in Trash keeps its files.
+      expect(existsSync(path.join(db.uploadsDir, contract.id, name))).toBe(true);
+    }
+    expect(await db.prisma.notificationLog.findMany({ where: { ownerType: "ITEM", ownerId: itemId } })).toMatchObject([
+      { field: "warrantyEndDate", channel: "EMAIL", thresholdDays: 30, dueDate: day("2031-03-01") },
+    ]);
+    const moved = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id }, include: { documents: true } });
+    expect(moved.deletedAt).toBeInstanceOf(Date);
+    expect(moved.documents).toHaveLength(3);
+  });
+
+  it("keeps recurring cover's cost in the notes, not as the price", async () => {
+    const contract = await warrantyContract({ billingFrequency: "MONTHLY", cost: 12.5, notes: null, contractNumber: null, contactPhone: null });
+    await moveWarrantyContractToItemCommand(contract.id, actorId);
+    expect((await items())[0]).toMatchObject({ price: null, notes: "Cost: $12.50 monthly" });
+  });
+
+  it("carries a Document whose file is already missing", async () => {
+    const contract = await warrantyContract();
+    await db.prisma.document.create({ data: { contractId: contract.id, filename: "lost.pdf", storedName: "lost.pdf", mimeType: "application/pdf", size: 1 } });
+    await moveWarrantyContractToItemCommand(contract.id, actorId);
+    expect((await items())[0].documents.map((doc) => doc.filename)).toEqual(["lost.pdf"]);
+  });
+
+  it("is refused for another Category, a Contract in Trash, and before Items are switched on", async () => {
+    const other = await warrantyContract({ category: "OTHER" });
+    await expect(moveWarrantyContractToItemCommand(other.id, actorId)).rejects.toThrow("Only a contract in the warranty category");
+    const trashed = await warrantyContract({ deletedAt: new Date() });
+    await expect(moveWarrantyContractToItemCommand(trashed.id, actorId)).rejects.toThrow(RecordNotFoundError);
+    await expect(moveWarrantyContractToItemCommand("no-such-id", actorId)).rejects.toThrow(RecordNotFoundError);
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "0");
+    const live = await warrantyContract();
+    await expect(moveWarrantyContractToItemCommand(live.id, actorId)).rejects.toThrow(ItemsNotCanonicalError);
+    expect(await db.prisma.item.count()).toBe(0);
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: live.id } })).deletedAt).toBeNull();
+  });
+
+  it("leaves the Contract as it was, and no files behind, when the write fails", async () => {
+    const contract = await warrantyContract();
+    const doc = await document(contract.id, "a.pdf");
+    // Another Item's Document already claims this source, so the write is refused.
+    const taken = await db.prisma.item.create({ data: { description: "Other", createdById: actorId } });
+    await db.prisma.itemDocument.create({ data: { itemId: taken.id, sourceKind: "CONTRACT", sourceDocumentId: doc.id, filename: "x", storedName: "x", mimeType: "application/pdf", size: 1 } });
+
+    const itemFolders = () => readdir(path.join(db.uploadsDir, "items")).catch(() => []);
+    const before = await itemFolders();
+    await expect(moveWarrantyContractToItemCommand(contract.id, actorId)).rejects.toThrow();
+
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).deletedAt).toBeNull();
+    expect(await db.prisma.item.count()).toBe(1);
+    expect(await itemFolders()).toEqual(before);
+  });
+});
+
+describe("the two answers on a Warranty contract", () => {
+  it("Move to items opens the new Item", async () => {
+    const contract = await warrantyContract();
+    await expect(moveWarrantyContractToItem(contract.id)).rejects.toThrow(/^redirect:\/items\//);
+    expect(await db.prisma.item.count()).toBe(1);
+  });
+
+  it("reports a refusal instead of moving", async () => {
+    expect(await moveWarrantyContractToItem("no-such-id")).toEqual({ error: "Contract not found." });
+    await setAppSetting(ITEMS_CANONICAL_SETTING, "0");
+    const contract = await warrantyContract();
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "Items aren't switched on yet." });
+  });
+
+  it("Keep as a contract files it under Other", async () => {
+    const contract = await warrantyContract();
+    expect(await keepWarrantyContract(contract.id)).toEqual({ success: "Kept as a contract." });
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).category).toBe("OTHER");
+  });
+
+  it("refuses a read-only member and a signed-out request", async () => {
+    const contract = await warrantyContract();
+    session.user = { id: actorId, role: "READONLY" };
+    await expect(moveWarrantyContractToItem(contract.id)).rejects.toThrow("read-only");
+    await expect(keepWarrantyContract(contract.id)).rejects.toThrow("read-only");
+    session.user = null;
+    await expect(moveWarrantyContractToItem(contract.id)).rejects.toThrow("Not signed in");
+    await expect(keepWarrantyContract(contract.id)).rejects.toThrow("Not signed in");
+    expect(await db.prisma.item.count()).toBe(0);
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).category).toBe("WARRANTY");
+  });
+});
+
+describe("the Needs attention row", () => {
+  it("counts the Contracts still waiting, and goes when there are none", () => {
+    expect(buildWarrantyContractsItem(0)).toEqual([]);
+    expect(buildWarrantyContractsItem(1)[0]).toMatchObject({ title: "1 contract looks like a warranty", href: "/contracts?category=WARRANTY", group: "housekeeping" });
+    expect(buildWarrantyContractsItem(3)[0].title).toBe("3 contracts look like warranties");
+  });
+});

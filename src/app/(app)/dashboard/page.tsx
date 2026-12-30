@@ -27,6 +27,7 @@ import {
   buildReminderFailureItems,
   buildInboxItem,
   buildMissingDetailsItems,
+  buildWarrantyContractsItem,
   groupAttentionItems,
 } from "@/lib/needsAttention";
 import {
@@ -147,6 +148,7 @@ export default async function DashboardPage() {
     ),
     ...buildExtractionReviewItems(contracts, productsToReview),
     ...buildInboxItem(documentStats.inboxCount),
+    ...buildWarrantyContractsItem(contracts.filter((contract) => contract.category === "WARRANTY").length),
     ...buildMissingDetailsItems(missingDetails, {
       contracts: contracts.flatMap(contractMissingParts),
       warranties: itemsOn ? [] : products.flatMap(productMissingParts),

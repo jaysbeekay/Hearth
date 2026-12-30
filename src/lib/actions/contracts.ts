@@ -39,6 +39,8 @@ import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/li
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
 import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
+import { moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
+import { ItemsNotCanonicalError } from "@/lib/items/canonical";
 
 export type ActionState = {
   error?: string;
@@ -455,4 +457,28 @@ export async function setContractStatus(
   }
   // The same words the confirmation's toast uses (#938).
   return { success: contractStatusConfirm(status !== "CANCELLED").successMessage };
+}
+
+// #458 — the two answers to "This looks like a warranty": move it to an
+// Item, or keep it as a Contract under Other.
+export async function moveWarrantyContractToItem(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  let itemId: string;
+  try {
+    itemId = await moveWarrantyContractToItemCommand(contractId, user.id);
+  } catch (error) {
+    if (error instanceof ItemsNotCanonicalError) return { error: error.message };
+    return commandError(error);
+  }
+  redirect(`/items/${itemId}`);
+}
+
+export async function keepWarrantyContract(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    await updateContractCommand(contractId, { category: "OTHER" }, user.id);
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Kept as a contract." };
 }

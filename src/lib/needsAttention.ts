@@ -516,6 +516,24 @@ export function buildInboxItem(inboxCount: number): AttentionItem[] {
   ];
 }
 
+// #458 — Contracts still in the retired Warranty Category, each waiting for
+// its answer on its own page: move it to an Item, or keep it as a Contract.
+export function buildWarrantyContractsItem(count: number): AttentionItem[] {
+  if (count === 0) return [];
+  const href = "/contracts?category=WARRANTY";
+  return [
+    {
+      id: "warranty-contracts",
+      kind: "contract",
+      group: "housekeeping",
+      title: `${plural(count, "contract looks", "contracts look")} like ${count === 1 ? "a warranty" : "warranties"}`,
+      subtitle: "Warranty is no longer a contract category",
+      href,
+      action: { label: "Review", href },
+    },
+  ];
+}
+
 // #395 — one row per record type, counted with the rules in
 // src/lib/recordFilters.ts and linking to the list filtered by the same rule.
 // A Contract's cost with no billing frequency (#303) is one of its key
