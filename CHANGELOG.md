@@ -9,6 +9,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Phone app: true push, for builds set up for it** (#1082). In connected
+  mode, "Notify this phone" can register the phone as a push device, so a
+  Reminder arrives through Apple or Google when it's due, without the app
+  having been opened since a date moved. The server encrypts each Reminder
+  to keys that never leave the phone, and a small relay (`relay/`) passes it
+  on without being able to read it. A build offers this only when it names a
+  relay; others keep scheduling Reminders on the phone, as before. On iPhone
+  a Reminder that arrives while the app is closed shows as "Hearth reminder"
+  and opens its record when tapped. Setup is in `docs/mobile/push.md`.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers

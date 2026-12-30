@@ -1226,6 +1226,10 @@ when it was turned on doesn't notify. These Reminders aren't in the sent log
 or the delivery health card, since the server never sends them. The sign-in
 page cancels them, and another member signing in on the phone turns them off.
 
+A build of the app that is set up for true push registers the phone as a
+push device instead, and Reminders then reach it through Apple or Google
+without the app being opened. See [Mobile app: true push](#mobile-app-true-push).
+
 Rolling back to a release from before Web Push: delete the push rows from the
 sent log first (`DELETE FROM notification_logs WHERE channel = 'PUSH';`),
 since older builds don't know that channel and fail reading those rows.
@@ -1385,6 +1389,16 @@ a plain cover. On Android 12 and older this also blocks screenshots of Hearth.
 
 The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
 `ios-shell/www/app.js`.
+
+## Mobile app: true push
+
+In connected mode, a build of the app that names a push relay takes Reminders
+as real push notifications. The phone is saved on the server as an ordinary
+push device, the server encrypts each Reminder to keys that never leave the
+phone, and a small relay (`relay/`) passes the ciphertext to Apple or Google,
+which can't read it either. Builds without a relay keep scheduling Reminders
+on the phone. How it works, what each party sees, its limits and how to set
+up a build are in [`docs/mobile/push.md`](docs/mobile/push.md).
 
 ## Mobile app: Siri and Shortcuts (iOS)
 
