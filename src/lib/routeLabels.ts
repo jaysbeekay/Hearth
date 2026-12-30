@@ -29,6 +29,7 @@ export const SETTINGS_ROUTES = {
   backups: { href: "/settings/backups", label: "Backups", parent: "/settings/household" },
   security: { href: "/settings/security", label: "Security log", parent: "/settings/household" },
   trash: { href: "/settings/trash", label: "Recently deleted", parent: "/settings/household" },
+  itemsMove: { href: "/settings/items-move", label: "Move to items", parent: "/settings/household" },
 } as const satisfies Record<string, SettingsRoute>;
 
 /**

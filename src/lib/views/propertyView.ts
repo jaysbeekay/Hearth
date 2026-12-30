@@ -13,7 +13,21 @@ import type { DueContext } from "@/lib/duePolicy";
 import { loadPropertyTenancy } from "@/lib/loadDueRecords";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { itemWarrantyRows, type LinkedWarrantyRow } from "@/lib/items/warrantyRows";
 import { LIVE_DOCUMENTS, newestFirst, reminderCards } from "@/lib/views/shared";
+
+// The Warranties linked to the Property: once Items are switched on (#380),
+// its Items with a Warranty that the household still has, linking to the Item.
+async function linkedWarranties(propertyId: string): Promise<LinkedWarrantyRow[]> {
+  if (!(await itemsAreCanonical())) {
+    return prisma.product.findMany({ where: { propertyId, deletedAt: null }, orderBy: { description: "asc" } });
+  }
+  const rows = await itemWarrantyRows({ propertyId, archivedAt: null });
+  return rows
+    .map((row) => ({ ...row, href: `/items/${row.id}` }))
+    .sort((a, b) => a.description.localeCompare(b.description));
+}
 
 /**
  * The Property's detail view, or null when it doesn't exist or is in Trash.
@@ -33,7 +47,7 @@ export async function propertyView(id: string, options: { userId?: string; conte
       },
     }),
     prisma.contract.findMany({ where: { propertyId: id, deletedAt: null }, orderBy: { title: "asc" } }),
-    prisma.product.findMany({ where: { propertyId: id, deletedAt: null }, orderBy: { description: "asc" } }),
+    linkedWarranties(id),
     // The current Tenancy's lease end, while it has one. An Archived
     // Property has no current Tenancy (#355), so it has no banner or card.
     loadPropertyTenancy(id, { context }),

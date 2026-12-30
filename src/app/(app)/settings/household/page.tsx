@@ -11,6 +11,7 @@ import {
   Inbox,
   LayoutGrid,
   Plug,
+  Package,
   Trash2,
   Users,
   type LucideIcon,
@@ -41,6 +42,7 @@ import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { describeSchedule } from "@/lib/cronSchedule";
 import { TRASH_RETENTION_DAYS } from "@/lib/trash";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { SETTINGS_ROUTES, type SettingsRoute } from "@/lib/routeLabels";
 import { SaveChangesGroup } from "@/components/SaveChangesGroup";
 import { SettingsDisclosure, SettingsLinkRow, SettingsRowList } from "@/components/SettingsRows";
@@ -81,6 +83,7 @@ export default async function HouseholdSettingsPage() {
     savedCurrency,
     householdCurrency,
     currencyFallback,
+    itemsCanonical,
   ] = await Promise.all([
     prisma.user.count(),
     isBackupConfigured(),
@@ -97,6 +100,7 @@ export default async function HouseholdSettingsPage() {
     getAppSetting("household.currency"),
     getHouseholdCurrency(),
     getHouseholdCurrencyFallback(),
+    itemsAreCanonical(),
   ]);
 
   // What the scheduler will actually send on, as the Reminders health card
@@ -165,6 +169,10 @@ export default async function HouseholdSettingsPage() {
       summary: `Kept for ${TRASH_RETENTION_DAYS} days`,
       adminOnly: false,
     },
+    // #380: a one-off job for an admin, offered until the household's records have moved.
+    ...(itemsCanonical || !isAdmin
+      ? []
+      : [{ route: SETTINGS_ROUTES.itemsMove, icon: Package, summary: "Warranties and inventory become one list", adminOnly: true }]),
   ];
 
   const linkRows = sections.map(({ route, icon, summary, adminOnly }) => (
