@@ -7226,9 +7226,10 @@ function renderForm() {
   `;
 }
 
-// Contract Categories, as on the web (src/lib/validation/contract.ts). CAR_INSURANCE
+// Contract Categories, as on the web (src/lib/validation/contract.ts). Warranty
+// isn't offered any more (#458); a Contract that has it keeps it (categoryChoices). CAR_INSURANCE
 // and REGISTRATION Cover a linked Vehicle's insurance and rego dates (#456).
-const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "WARRANTY", "OTHER"];
+const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "OTHER"];
 
 // As on the web (contractNumberLabel in src/lib/utils.ts, #820).
 const POLICY_CATEGORIES = ["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"];

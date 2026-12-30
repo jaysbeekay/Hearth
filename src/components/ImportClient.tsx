@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, FileText, X, Check, Loader2 } from "lucide-react";
 import { importContract, importProduct, importInventoryItem, saveToInbox } from "@/lib/actions/import";
-import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils";
+import { cn, BILLING_LABELS, contractCategoryChoices, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { BillingFrequencyNote, EndDateNote, lacksBillingFrequency } from "@/components/EndDateNote";
@@ -655,7 +655,7 @@ export function ImportClient({
                     className={fieldClass(false)}
                   >
                     <option value="">No change</option>
-                    {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                    {contractCategoryChoices().map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>
@@ -874,7 +874,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(false)}
                           >
-                            {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                            {contractCategoryChoices().map(([value, label]) => (
                               <option key={value} value={value}>
                                 {label}
                               </option>

@@ -18,6 +18,11 @@ export const CONTRACT_CATEGORIES = [
   "OTHER",
 ] as const;
 
+// #458 — a Warranty belongs on an Item (a Warranty record before Items are
+// switched on), so a Contract can no longer be given the WARRANTY Category.
+// Existing rows keep it until they are moved, so it stays in the list above.
+export const NEW_CONTRACT_CATEGORIES = CONTRACT_CATEGORIES.filter((category) => category !== "WARRANTY");
+
 export const RENEWAL_TYPES = ["AUTO_RENEW", "MANUAL_RENEWAL", "FIXED_TERM"] as const;
 
 export const BILLING_FREQUENCIES = [

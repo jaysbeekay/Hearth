@@ -107,6 +107,14 @@ interface ContractWrite {
 // `alsoInTransaction`, must use `tx`, never the global `prisma`: the libsql
 // adapter runs one transaction at a time, so a query on `prisma` would wait
 // for this transaction to finish while it waits for that query (a deadlock).
+/** #458 — a Contract can't be given the Warranty Category any more; one that has it keeps it. */
+export class WarrantyCategoryRetiredError extends RecordValidationError {
+  constructor() {
+    super("Add this as a warranty, not a contract.");
+    this.name = "WarrantyCategoryRetiredError";
+  }
+}
+
 async function writeContract(id: string, actorId: string, options: UpdateOptions, write: ContractWrite) {
   await prisma.$transaction(async (tx) => {
     const existing = await findLiveContract(id, tx);
@@ -116,6 +124,7 @@ async function writeContract(id: string, actorId: string, options: UpdateOptions
     assertNotStale(existing, options.baseUpdatedAt);
     const patch = typeof write.patch === "function" ? await write.patch(tx, existing) : write.patch;
     assertDateOrder(existing, patch);
+    if (patch.category === "WARRANTY" && existing.category !== "WARRANTY") throw new WarrantyCategoryRetiredError();
     // An Assistant change, a review or a renewal needn't name the currency, so
     // the saved one counts. Schemas do this for a whole record (capAmounts).
     const amount = patch.cost == null ? {} : { cost: capAmount(patch.cost, patch.currency ?? existing.currency) };
@@ -138,6 +147,7 @@ export async function createContractCommand(
   // proposal here, #529); throwing rolls the new record back.
   alsoInTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<unknown>,
 ) {
+  if (input.category === "WARRANTY") throw new WarrantyCategoryRetiredError();
   const contract = await prisma.$transaction(async (tx) => {
     await assertLinksLive(input, tx);
     const created = await tx.contract.create({ data: { ...input, ...extra, createdById: actorId } });
