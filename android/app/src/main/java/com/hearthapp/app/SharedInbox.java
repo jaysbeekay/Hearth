@@ -13,6 +13,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
  * #1112: the one file last sent to Hearth from another app, kept in the app's
@@ -31,6 +32,17 @@ final class SharedInbox {
         return new File(context.getCacheDir(), FOLDER);
     }
 
+    /** Forgets the file with this id, so a newer one that replaced it stays. */
+    static synchronized void clear(Context context, String id) {
+        try {
+            File details = new File(folder(context), DETAILS);
+            if (!details.isFile() || !id.equals(new JSObject(new String(readAll(details), StandardCharsets.UTF_8)).getString("id"))) return;
+        } catch (Exception e) {
+            // Details that can't be read are no use to anyone.
+        }
+        clear(context);
+    }
+
     static synchronized void clear(Context context) {
         File folder = folder(context);
         new File(folder, DETAILS).delete();
@@ -45,9 +57,8 @@ final class SharedInbox {
         try {
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No cache folder");
             ContentResolver resolver = context.getContentResolver();
-            String type = resolver.getType(uri);
             details.put("name", SharedFileRules.displayName(nameOf(resolver, uri)));
-            details.put("mimeType", type != null ? type : intentType != null ? intentType : "");
+            details.put("mimeType", SharedFileRules.mimeType(resolver.getType(uri), intentType));
             if (!copy(resolver, uri, new File(folder, FILE))) {
                 details = new JSObject().put("error", SharedFileRules.TOO_LARGE);
             }
@@ -66,6 +77,7 @@ final class SharedInbox {
 
     private static void writeDetails(Context context, JSObject details) {
         File folder = folder(context);
+        details.put("id", UUID.randomUUID().toString());
         try {
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("No cache folder");
             try (OutputStream out = new FileOutputStream(new File(folder, DETAILS))) {
@@ -76,7 +88,7 @@ final class SharedInbox {
         }
     }
 
-    /** name, mimeType and data (base64), or error, or nothing. */
+    /** id with name, mimeType and data (base64), or with error; or nothing. */
     static synchronized JSObject pending(Context context) {
         File folder = folder(context);
         File detailsFile = new File(folder, DETAILS);
@@ -88,7 +100,7 @@ final class SharedInbox {
             return details;
         } catch (Exception e) {
             clear(context);
-            return new JSObject().put("error", SharedFileRules.UNREADABLE);
+            return new JSObject().put("id", "").put("error", SharedFileRules.UNREADABLE);
         }
     }
 

@@ -1395,13 +1395,16 @@ Inbox, ready to file.
 - **Android**: Hearth is in the share sheet for PDFs, photos and Word
   documents, and under "Open with" for PDFs and Word documents.
 - **iPhone**: Hearth is listed for the same file types when a file is shared
-  or opened from Mail, Files and other apps.
+  or opened from apps that hand over files, such as Mail and Files. It isn't
+  in the Photos app's share sheet, which needs a share extension.
 - One file at a time. The file goes through the same checks as one picked
   inside Hearth (15MB, and its contents must be a supported type); a file that
   is refused isn't kept.
 - With app lock on, the file is added after Hearth is unlocked.
-- Connected mode doesn't take the file yet: it waits on the phone until
-  standalone mode is opened, and a newer file replaces it.
+- Before a mode is chosen, or on the purchase screen, the file waits, and a
+  newer file replaces it.
+- Connected mode doesn't take files yet: Hearth opens, and the file is
+  dropped the next time the app starts.
 
 The code is in `ios/App/App/HearthSharePlugin.swift`,
 `ShareReceiverActivity.java`, `SharedInbox.java` and `ios-shell/www/app.js`.

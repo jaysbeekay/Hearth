@@ -39,8 +39,10 @@ public class HearthSharePlugin extends Plugin {
 
     @PluginMethod
     public void clear(PluginCall call) {
+        String id = call.getString("id");
         executor.execute(() -> {
-            SharedInbox.clear(getContext());
+            if (id == null) SharedInbox.clear(getContext());
+            else SharedInbox.clear(getContext(), id);
             call.resolve();
         });
     }

@@ -18,7 +18,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   documents and for opening PDFs and Word documents; it reads only an address
   the sending app granted, never a file path or one of Hearth's own files.
   With app lock on, the file is added after unlocking. One file at a time.
-  Connected mode doesn't take the file yet.
+  Connected mode doesn't take files yet and drops one sent to it.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers

@@ -3509,6 +3509,8 @@ async function openStandaloneRecords() {
 
 async function openConnected() {
   show("connected");
+  // #1112: connected mode can't take a file sent from another app yet.
+  HearthShare?.clear?.().catch(() => undefined);
   // #543 covers answering from the server.
   await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
@@ -3601,7 +3603,8 @@ AppLifecycle?.addListener?.("resume", onIntentWake);
 // The native side keeps the one file last shared to Hearth, or opened with
 // it, until something takes it. Standalone takes it here once its records
 // are open and Hearth is unlocked; on the mode picker, the purchase screen
-// and the lock screen it waits. Connected mode leaves it alone.
+// and the lock screen it waits. Connected mode can't take it yet, so it is
+// dropped there rather than kept for a later switch of mode.
 
 const SHARED_FILE_ERRORS = {
   "too-large": "That file is too large (15MB max). Nothing was added.",
@@ -3609,15 +3612,23 @@ const SHARED_FILE_ERRORS = {
 };
 let standaloneRecordsOpen = false;
 let takingSharedFile = false;
+// Another file arrived while one was being taken.
+let sharedFileArrivedSince = false;
 
 async function takeSharedFile() {
-  if (!HearthShare || takingSharedFile || appLocked || standaloneScreen.hidden || !standaloneRecordsOpen) return;
+  if (!HearthShare || appLocked || standaloneScreen.hidden || !standaloneRecordsOpen) return;
+  if (takingSharedFile) {
+    sharedFileArrivedSince = true;
+    return;
+  }
   takingSharedFile = true;
+  sharedFileArrivedSince = false;
   try {
     const shared = await HearthShare.pending();
     if (!shared?.data && !shared?.error) return;
     // Forgotten before it is stored, so a failure can't import it twice.
-    await HearthShare.clear();
+    // Only this file: a newer one that has replaced it stays.
+    await HearthShare.clear({ id: shared.id });
     if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
     const file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
     if (!(await storeInboxFile(file))) throw new Error(SHARED_FILE_ERRORS.unreadable);
@@ -3628,6 +3639,7 @@ async function takeSharedFile() {
     routeTo("documents");
   } finally {
     takingSharedFile = false;
+    if (sharedFileArrivedSince) takeSharedFileNow();
   }
 }
 
@@ -3641,7 +3653,15 @@ async function onSharedFileWake() {
   if (!(await appLockEnabled())) takeSharedFileNow();
 }
 
-HearthShare?.addListener?.("sharedFile", onSharedFileWake);
+// On iPhone the file can be ready after onAppReturned() has looked. With app
+// lock on, give that the time to lock first; a locked app takes it on unlock.
+const SHARED_FILE_LOCK_WAIT_MS = 1000;
+async function onSharedFileArrived() {
+  if (await appLockEnabled()) window.setTimeout(takeSharedFileNow, SHARED_FILE_LOCK_WAIT_MS);
+  else takeSharedFileNow();
+}
+
+HearthShare?.addListener?.("sharedFile", onSharedFileArrived);
 AppLifecycle?.addListener?.("resume", onSharedFileWake);
 
 // ---- App lock (#841) -----------------------------------------------------

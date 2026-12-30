@@ -46,6 +46,16 @@ public class SharedFileRulesTest {
     }
 
     @Test
+    public void leavesTheTypeToTheContentsWhenTheSenderNamesNone() {
+        assertEquals("application/pdf", SharedFileRules.mimeType("application/pdf", "image/*"));
+        assertEquals("image/jpeg", SharedFileRules.mimeType(null, "image/jpeg"));
+        assertEquals("", SharedFileRules.mimeType(null, "image/*"));
+        assertEquals("", SharedFileRules.mimeType(null, "*/*"));
+        assertEquals("", SharedFileRules.mimeType("*/*", "application/pdf"));
+        assertEquals("", SharedFileRules.mimeType(null, null));
+    }
+
+    @Test
     public void namesTheFileWithoutFolders() {
         assertEquals("warranty.pdf", SharedFileRules.displayName("warranty.pdf"));
         assertEquals("warranty.pdf", SharedFileRules.displayName("/storage/emulated/0/Download/warranty.pdf"));

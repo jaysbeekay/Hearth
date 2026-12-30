@@ -38,6 +38,7 @@ type LockTest = {
   notifications: string;
   scheduled: number;
   shareCalls: string[];
+  fileArrives: () => void;
   leave: () => void;
   comeBack: () => void;
 };
@@ -71,6 +72,7 @@ async function boot(page: Page, options: Boot = {}) {
         notifications: o.notifications ?? "granted",
         scheduled: 0,
         shareCalls: [],
+        fileArrives: () => fire("sharedFile"),
         leave: () => {
           if (!lock.enabled || !lock.active) return;
           lock.covered = true;
@@ -509,4 +511,22 @@ test("a file sent to Hearth is taken on coming back within the minute", async ({
   await away(page, 30_000);
   await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
   await expect(page.locator("#lock-screen")).toBeHidden();
+});
+
+// On iPhone the file can be ready only after the app is back in front.
+test("a file that arrives once Hearth is back and unlocked is taken, and one that arrives while locked waits", async ({ page }) => {
+  await boot(page, { enabled: true, sharedFile: true, answers: ["pass", "wait"] });
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large");
+  await lock(page, (t) => void (t.shareCalls.length = 0));
+  await lock(page, (t) => t.fileArrives());
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
+
+  await lock(page, (t) => void (t.shareCalls.length = 0));
+  await away(page, 10 * 60 * 1000);
+  await lock(page, (t) => t.fileArrives());
+  await expectLocked(page);
+  await page.waitForTimeout(1500);
+  expect(await lock(page, (t) => t.shareCalls)).toEqual([]);
+  await lock(page, (t) => t.finishCheck?.());
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
 });

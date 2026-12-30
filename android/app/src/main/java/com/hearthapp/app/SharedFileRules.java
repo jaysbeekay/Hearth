@@ -39,6 +39,16 @@ final class SharedFileRules {
         return !provider.equals(packageName) && !provider.startsWith(packageName + ".");
     }
 
+    /**
+     * The type to hand the page: the provider's, else the sender's. A
+     * pattern such as image/* (which the manifest's filters also match)
+     * names no type, so the page goes by the file's contents instead.
+     */
+    static String mimeType(String resolved, String intentType) {
+        String type = resolved != null ? resolved : intentType;
+        return type == null || type.contains("*") ? "" : type;
+    }
+
     /** The sender's name for the file, without any folders, or a stand-in. */
     static String displayName(String raw) {
         if (raw == null) return DEFAULT_NAME;

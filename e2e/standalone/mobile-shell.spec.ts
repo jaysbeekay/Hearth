@@ -53,13 +53,15 @@ test.beforeEach(async ({ page }, testInfo) => {
     // A file another app sent to Hearth (HearthSharePlugin, #1112), for the
     // tests that set "hearth-test-shared-file": the file waiting at launch
     // ("none" for nothing yet), and every call the shell makes.
-    type SharedFile = { name?: string; mimeType?: string; data?: string; error?: string };
+    type SharedFile = { id?: string; name?: string; mimeType?: string; data?: string; error?: string };
     const sharedFiles: Record<string, SharedFile> = {
       pdf: { name: "warranty.pdf", mimeType: "application/pdf", data: btoa("%PDF-1.7\n% from an email\n") },
       "too-large": { error: "too-large" },
       "not-a-document": { name: "notes.pdf", mimeType: "application/pdf", data: btoa("just some text") },
     };
-    let sharedFile: SharedFile | null = sharedFiles[testFlag("hearth-test-shared-file") ?? ""] ?? null;
+    let sharedFileCount = 0;
+    const sharedFileNamed = (name: string): SharedFile | null => (sharedFiles[name] ? { id: `shared-${(sharedFileCount += 1)}`, ...sharedFiles[name] } : null);
+    let sharedFile = sharedFileNamed(testFlag("hearth-test-shared-file") === "two" ? "pdf" : testFlag("hearth-test-shared-file") ?? "");
     let sharedFileArrived: (() => void) | null = null;
     const sharedFileCalls: string[] = [];
     let renames = 0;
@@ -681,7 +683,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       nativeCalls,
       sharedFileCalls,
       shareFile: (name: string) => {
-        sharedFile = sharedFiles[name];
+        sharedFile = sharedFileNamed(name);
         sharedFileArrived?.();
       },
       preferences,
@@ -1013,11 +1015,18 @@ test.beforeEach(async ({ page }, testInfo) => {
           HearthShare: {
             pending: async () => {
               sharedFileCalls.push("pending");
-              return sharedFile ?? {};
+              const waiting = sharedFile ?? {};
+              // "two": another file replaces the first just after it is read.
+              if (testFlag("hearth-test-shared-file") === "two" && sharedFileCalls.length === 1) {
+                sharedFile = sharedFileNamed("pdf");
+                sharedFileArrived?.();
+              }
+              return waiting;
             },
-            clear: async () => {
+            // As the native side: with an id, only that file is forgotten.
+            clear: async ({ id }: { id?: string } = {}) => {
               sharedFileCalls.push("clear");
-              sharedFile = null;
+              if (id === undefined || id === sharedFile?.id) sharedFile = null;
             },
             addListener: async (_event: string, listener: () => void) => {
               sharedFileArrived = listener;
@@ -7300,4 +7309,20 @@ test("a file sent to Hearth waits on the mode picker", async ({ page }) => {
 
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+});
+
+test("a second file sent to Hearth while the first is being added is added too", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "two" });
+
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(2);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear", "pending", "clear"]);
+});
+
+test("connected mode drops a file sent to Hearth instead of keeping it for later", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await page.locator("#choose-connected").click();
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["clear"]);
 });

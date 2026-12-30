@@ -23,7 +23,9 @@ public class ShareReceiverActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Intent intent = getIntent();
-        // Recreated by the system: the file was taken the first time.
+        // Recreated by the system: the file was taken the first time. (If the
+        // app was killed part-way through the copy, the file is lost and has
+        // to be shared again; a part-copied file is never handed out.)
         if (savedInstanceState != null || intent == null || !SharedFileRules.isShareAction(intent.getAction())) {
             finish();
             return;

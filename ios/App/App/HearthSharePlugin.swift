@@ -26,7 +26,7 @@ enum SharedInbox {
         }
     }
 
-    /// name, mimeType and data (base64), or error, or nothing.
+    /// id with name, mimeType and data (base64), or with error; or nothing.
     static func pending(_ done: @escaping ([String: Any]) -> Void) {
         queue.async {
             guard let saved = try? Data(contentsOf: details) else {
@@ -35,13 +35,13 @@ enum SharedInbox {
             }
             guard var info = (try? JSONSerialization.jsonObject(with: saved)) as? [String: String] else {
                 removeAll()
-                done(["error": "unreadable"])
+                done(["id": "", "error": "unreadable"])
                 return
             }
             if info["error"] == nil {
                 guard let data = try? Data(contentsOf: file), data.count <= maxBytes else {
                     removeAll()
-                    done(["error": "unreadable"])
+                    done(["id": "", "error": "unreadable"])
                     return
                 }
                 info["data"] = data.base64EncodedString()
@@ -50,10 +50,16 @@ enum SharedInbox {
         }
     }
 
-    static func clear(_ done: @escaping () -> Void) {
+    /// With an id, forgets only that file, so a newer one that replaced it stays.
+    static func clear(id: String?, _ done: @escaping () -> Void) {
         queue.async {
+            defer { done() }
+            if let id, let saved = try? Data(contentsOf: details),
+               let info = (try? JSONSerialization.jsonObject(with: saved)) as? [String: String],
+               info["id"] != id {
+                return
+            }
             removeAll()
-            done()
         }
     }
 
@@ -87,6 +93,7 @@ enum SharedInbox {
             try? FileManager.default.removeItem(at: file)
             info = ["error": "unreadable"]
         }
+        info["id"] = UUID().uuidString
         guard let json = try? JSONSerialization.data(withJSONObject: info),
               (try? json.write(to: details, options: .atomic)) != nil else {
             removeAll()
@@ -100,7 +107,8 @@ enum SharedInbox {
         let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
         let delivered = url.resolvingSymlinksInPath()
         guard delivered.path.hasPrefix(home + "/"),
-              delivered.deletingLastPathComponent().lastPathComponent.hasSuffix("Inbox") else { return }
+              case let parent = delivered.deletingLastPathComponent().lastPathComponent,
+              parent == "Inbox" || parent.hasSuffix("-Inbox") else { return }
         try? FileManager.default.removeItem(at: delivered)
     }
 }
@@ -134,6 +142,6 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func clear(_ call: CAPPluginCall) {
-        SharedInbox.clear { call.resolve() }
+        SharedInbox.clear(id: call.getString("id")) { call.resolve() }
     }
 }
