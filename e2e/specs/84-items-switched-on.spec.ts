@@ -147,7 +147,7 @@ test("an Item added while offline waits on the list, and is saved on reconnectin
   const synced = page.waitForResponse((response) => response.url().includes("/api/sync"));
   try {
     await page.getByRole("button", { name: "Add item" }).click();
-    await expect(page.getByText("Saved offline. It will sync when you reconnect.")).toBeVisible();
+    await expect(page.getByText("Saved offline. It will sync when you reconnect.").first()).toBeVisible();
   } finally {
     await context.setOffline(false);
   }
@@ -168,7 +168,7 @@ test("an Item waiting to sync keeps its warranty when it is edited before syncin
   await page.locator("#warrantyEndDate").fill("2031-05-01");
   await page.getByRole("button", { name: "Add item" }).click();
   // Leaving before the queue has the change would lose it.
-  await expect(page.getByText("Saved offline. It will sync when you reconnect.")).toBeVisible();
+  await expect(page.getByText("Saved offline. It will sync when you reconnect.").first()).toBeVisible();
 
   await page.goto("/items");
   await expect(page.getByText("Pending sync").first()).toBeVisible();
