@@ -12,6 +12,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SecureClipboardPlugin())
         bridge?.registerPluginInstance(ServerConfigPlugin())
         bridge?.registerPluginInstance(HearthScanPlugin())
+        bridge?.registerPluginInstance(BackupExclusionPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
         bridge?.registerPluginInstance(AppLockPlugin())
 

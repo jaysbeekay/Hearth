@@ -41,8 +41,9 @@ as Files, iCloud Drive or Google Drive. Hearth doesn't receive the file or the
 password. Versions before encrypted backups saved unencrypted files; Settings
 offers to delete the ones it can still see.
 
-**The phone's own backups** are separate. On an iPhone, iCloud and computer
-backups can include Hearth's data if you have them turned on. On Android,
+**The phone's own backups** are separate. On an iPhone, Hearth marks
+its records and documents to be left out of iCloud and computer backups; small
+settings, such as which modules are shown, can still be in them. On Android,
 Hearth is left out of them.
 
 **Reminders** are scheduled on the phone, and only if you turn them on. A

@@ -177,6 +177,24 @@ h3 {
   font-size: calc(14 * var(--text-unit));
 }
 
+/* #491: Help's numbered new-phone steps. */
+.steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.steps li {
+  margin-bottom: 4px;
+}
+
+/* #492: the "only on this phone" notice before purchase reads at full
+   strength, not as a muted hint. */
+.notice {
+  margin: 8px 0 16px;
+  color: var(--foreground);
+  font-size: calc(14 * var(--text-unit));
+}
+
 .choice-grid,
 #connect-form,
 #currency-form {

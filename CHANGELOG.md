@@ -8,6 +8,29 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+
+- **Restore a backup on a new phone, and say where standalone data lives
+  (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
+  buying it or with Restore purchases, a phone with no records offers
+  "Restore from a backup" on its dashboard, next to "Start fresh". It
+  runs the same Replace restore as Settings; if the file picker is closed or
+  the restore fails, the phone stays empty and the offer stays. Before
+  replacing, it checks again, inside the restore's write lock, that the
+  phone still has no records, so one added while the backup is being
+  checked is never wiped. "Start fresh" is saved in the encrypted database,
+  not iOS preferences, so a new iPhone set up from an iCloud backup still
+  gets the offer. On iOS, the standalone document folders are now left out
+  of iCloud and computer backups (a small `BackupExclusion` plugin; the
+  database was already excluded). The "Use on this
+  device" choice and the paywall now say that standalone data is kept only on
+  this phone and that backups are up to the user, and Help repeats it, links
+  to Back up this phone and lists the new-phone steps (also in the README's
+  mobile section). App Store and Google Play listing drafts are in
+  `docs/mobile/store-listing.md`, and the accepted backup proposal is in
+  `docs/proposals/standalone-backup-226.md`. The Android manifest now says
+  why `android:allowBackup` stays `false`. Changes are in
+  `ios-shell/www/app.js`, `index.html`, `style.css` and
+  `ios/App/App/BackupExclusionPlugin.swift`.
 - **Move to items** (#380). An admin can now move the household's warranties
   and inventory into one list of items, under Household settings → Move to
   items. A warranty and the inventory record linked to it become a single
@@ -24,6 +47,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it couldn't load the price and Buy stayed disabled. It now has the real
   public key. Android still has its placeholder until the Play product is
   set up.
+- **Phone app: the unlock screen only ever sells the unlock** (#399). If the
+  store's current offering didn't contain the standalone unlock, the app
+  offered whatever product came first under the unlock's name. It now says
+  the purchase isn't available.
 
 ## [0.23.0] - 2026-12-29
 
