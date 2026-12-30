@@ -27,6 +27,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   it already did when connected to a server. A lease's reminder opens its
   property. With App lock on it opens after the check, and a half-filled
   form is left alone.
+- **Phone app: the unlock screen only ever sells the unlock** (#399). If the
+  store's current offering didn't contain the standalone unlock, the app
+  offered whatever product came first under the unlock's name. It now says
+  the purchase isn't available.
 
 ## [0.23.0] - 2026-12-29
 

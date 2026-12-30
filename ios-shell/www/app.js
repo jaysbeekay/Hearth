@@ -3262,7 +3262,8 @@ async function fetchStandalonePackage() {
   await ensurePurchasesConfigured();
   const offerings = await Purchases.getOfferings();
   const packages = offerings.current?.availablePackages ?? [];
-  return packages.find((pkg) => pkg.product.identifier === STANDALONE_PRODUCT_ID) ?? packages[0] ?? null;
+  // Only the unlock itself: another product in the offering is never sold in its place.
+  return packages.find((pkg) => pkg.product.identifier === STANDALONE_PRODUCT_ID) ?? null;
 }
 
 async function purchaseStandaloneUnlock() {
