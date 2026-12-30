@@ -787,7 +787,7 @@ New in-app purchases after the first can be submitted without an app version.
 | Apple Distribution certificate | Expires after one year. Create a new one, regenerate the provisioning profile, update `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64` | `ios-testflight.md` |
 | Provisioning profile | Expires after one year, and whenever a capability is added | Same |
 | Agreements | Apple updates them now and then. Uploads and purchases stop until the Account Holder accepts | App Store Connect → Business |
-| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in the workflow |
+| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in both iOS workflows (`ios-testflight.yml`, `ios-check.yml`) |
 | TestFlight builds | Expire 90 days after upload | Upload a new one |
 | Demo server | Must work at every review | `demo.md` |
 
