@@ -23,7 +23,7 @@ import {
   unsubscribeIfStill,
 } from "@/lib/pushClient";
 import { refreshPushSubscription, savePushSubscription } from "@/lib/actions/push";
-import { nativePushEndpoint } from "@/lib/nativePush";
+import { nativePushLabel, nativePushRegistration } from "@/lib/nativePush";
 
 // How long the pre-sign-out check may take before we stop waiting on
 // IndexedDB and say so, rather than hang or assume nothing is unsynced.
@@ -84,9 +84,10 @@ export function SignOutButton({
     const ownership = push
       ? await pushOwnership(() => refreshPushSubscription({ ...push.toJSON(), deviceLabel: deviceLabel() }))
       : "not-own";
+    // #1082 — in the phone app the push registration is the app's own.
+    const phone = push ? undefined : await nativePushRegistration();
     try {
-      // #1082 — in the phone app the push address is the app's own.
-      await logout(push?.endpoint ?? (await nativePushEndpoint()));
+      await logout(push?.endpoint ?? phone?.endpoint);
     } catch (err) {
       if (!isRedirect(err)) {
         // Still signed in after all: put back this tab's owner and the
@@ -94,11 +95,14 @@ export function SignOutButton({
         await restoreOfflineSession();
         // #375 — and this device's push row, in case the server deleted it
         // before the answer was lost.
-        const pushKept =
-          !push ||
-          (await restorePushAfterFailedSignOut(ownership, () =>
-            savePushSubscription({ ...push.toJSON(), deviceLabel: deviceLabel() }),
-          ));
+        const pushKept = push
+          ? await restorePushAfterFailedSignOut(ownership, () =>
+              savePushSubscription({ ...push.toJSON(), deviceLabel: deviceLabel() }),
+            )
+          : !phone ||
+            (await savePushSubscription({ ...phone, deviceLabel: nativePushLabel() })
+              .then((saved) => !saved?.error)
+              .catch(() => false));
         setBusy(null);
         setPrompt(null);
         showToast(

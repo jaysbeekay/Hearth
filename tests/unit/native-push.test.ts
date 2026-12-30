@@ -108,6 +108,20 @@ describe("turnOnNativePush", () => {
     expect(deps.turnOffLocal).not.toHaveBeenCalled();
   });
 
+  it("fails when the app doesn't answer, before a registration that has no time limit", async () => {
+    vi.useFakeTimers();
+    try {
+      const { plugin, deps } = setup();
+      plugin.current.mockReturnValueOnce(new Promise(() => {}));
+      const failed = expect(push.turnOnNativePush("u1", deps)).rejects.toThrow("didn't respond");
+      await vi.advanceTimersByTimeAsync(push.NATIVE_PUSH_ANSWER_MS);
+      await failed;
+      expect(plugin.register).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("still reports push as on when the phone's own Reminders can't be cancelled", async () => {
     const { deps } = setup();
     deps.turnOffLocal.mockRejectedValueOnce(new Error("no answer"));
@@ -174,17 +188,22 @@ describe("checkNativePush", () => {
     expect(deps.turnOffLocal).not.toHaveBeenCalled();
   });
 
-  it("gives up on a changed token the app never registers, instead of waiting for ever", async () => {
-    vi.useFakeTimers();
-    try {
-      const { plugin, deps } = setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1", previousEndpoint: "https://push.example/push/ios/old" });
-      plugin.register.mockReturnValueOnce(new Promise(() => {}));
-      const failed = expect(push.checkNativePush("u1", deps)).rejects.toThrow("didn't respond");
-      await vi.advanceTimersByTimeAsync(push.NATIVE_PUSH_RENEW_MS);
-      await failed;
-    } finally {
-      vi.useRealTimers();
-    }
+  it("keeps trying to save a changed token until the server has it, and never unregisters over a failed save", async () => {
+    const old = "https://push.example/push/ios/old";
+    const { plugin, deps } = setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1", previousEndpoint: old });
+    deps.save.mockRejectedValueOnce(new Error("offline"));
+    await expect(push.checkNativePush("u1", deps)).rejects.toThrow("offline");
+    expect(await push.checkNativePush("u1", deps)).toBe("on");
+    expect(deps.save).toHaveBeenLastCalledWith({ endpoint: ENDPOINT, keys: KEYS, deviceLabel: "Hearth app on iPhone or iPad", previousEndpoint: old });
+    expect(plugin.register).not.toHaveBeenCalled();
+    expect(plugin.unregister).not.toHaveBeenCalled();
+  });
+
+  it("unregisters a phone whose changed token the server refuses", async () => {
+    const { plugin, deps } = setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1", previousEndpoint: "https://push.example/push/ios/old" });
+    deps.save.mockResolvedValueOnce({ error: "This push subscription belongs to another account." });
+    expect(await push.checkNativePush("u1", deps)).toBe("off");
+    expect(plugin.unregister).toHaveBeenCalledTimes(1);
   });
 
   it("fails when the app doesn't answer, instead of waiting for ever", async () => {
@@ -218,15 +237,15 @@ describe("turnOffNativePush", () => {
   });
 });
 
-describe("nativePushEndpoint", () => {
-  it("is the phone's address for signing out, and undefined when there is none or the app can't be asked", async () => {
-    expect(await push.nativePushEndpoint(setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1" }).plugin)).toBe(ENDPOINT);
-    expect(await push.nativePushEndpoint(setup().plugin)).toBeUndefined();
-    const { plugin } = setup({ endpoint: ENDPOINT });
+describe("nativePushRegistration", () => {
+  it("is the phone's registration for signing out, and undefined when there is none or the app can't be asked", async () => {
+    expect(await push.nativePushRegistration(setup({ endpoint: ENDPOINT, keys: KEYS, userId: "u1" }).plugin)).toEqual({ endpoint: ENDPOINT, keys: KEYS });
+    expect(await push.nativePushRegistration(setup().plugin)).toBeUndefined();
+    const { plugin } = setup({ endpoint: ENDPOINT, keys: KEYS });
     plugin.current.mockRejectedValueOnce(new Error("no bridge"));
-    expect(await push.nativePushEndpoint(plugin)).toBeUndefined();
+    expect(await push.nativePushRegistration(plugin)).toBeUndefined();
     capacitor.plugin = false;
-    expect(await push.nativePushEndpoint()).toBeUndefined();
+    expect(await push.nativePushRegistration()).toBeUndefined();
   });
 });
 
