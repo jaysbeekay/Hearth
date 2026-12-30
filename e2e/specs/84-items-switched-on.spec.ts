@@ -16,8 +16,9 @@ const NAME = "Switched-on kettle";
 const OLD = { name: "Switched-on old warranty", itemId: "e2e-item-from-warranty", productId: "e2e-old-warranty" };
 
 const SCANNED = "Switched-on scanned toaster";
+const OFFLINE = "Switched-on offline lamp";
 
-const CLEAN_UP = [NAME, OLD.name, SCANNED].flatMap((name) => [
+const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE].flatMap((name) => [
   { sql: `DELETE FROM extraction_review_fields WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM item_documents WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
@@ -134,4 +135,22 @@ test("a scanned Item can be saved for later review, and waits on Quick check", a
   await expect(page.getByRole("dialog", { name: "More actions for receipt.pdf" }).getByText("Share", { exact: true })).toBeVisible();
   await page.goto("/review");
   await expect(page.getByRole("region", { name: SCANNED })).toBeVisible();
+});
+
+test("an Item added while offline waits on the list, and is saved on reconnecting", async ({ page, context }) => {
+  await page.goto("/items/new");
+  await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
+  await page.locator("#description").fill(OFFLINE);
+  await context.setOffline(true);
+  // Reconnecting sends the queue; leaving the page before the answer would cut it off.
+  const synced = page.waitForResponse((response) => response.url().includes("/api/sync"));
+  try {
+    await page.getByRole("button", { name: "Add item" }).click();
+    await expect(page.getByText("Saved offline. It will sync when you reconnect.")).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  expect((await synced).ok()).toBe(true);
+  await page.goto("/items");
+  await expect(page.getByRole("link", { name: new RegExp(OFFLINE) }).filter({ visible: true }).first()).toBeVisible();
 });

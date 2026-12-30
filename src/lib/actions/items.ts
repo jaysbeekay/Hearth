@@ -11,11 +11,11 @@ import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { productReviewCorrectionsFromForm, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
 import { formDataToStringValues } from "@/lib/form-state";
-import { formToItemInput, hasWarrantySection } from "@/lib/formMappers";
+import { formToItemInput } from "@/lib/formMappers";
+import { itemFormPatch } from "@/lib/items/itemFormPatch";
 import { ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
-import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
-import { itemBaseSchema, itemSchema, itemUncappedSchema } from "@/lib/validation/item";
+import { itemSchema, itemUncappedSchema } from "@/lib/validation/item";
 import {
   addItemDocumentCommand, deleteItemDocumentCommand, permanentlyDeleteItemDocumentCommand, restoreItemDocumentCommand,
   setItemDocumentImportantCommand,
@@ -153,15 +153,7 @@ export async function updateItem(itemId: string, _prevState: ActionState, formDa
   const form = parseItemForm(formData, !formData.get("currency"));
   if (!form.data) return form.invalid;
 
-  // A form with no Warranty section leaves the Warranty as it is: the three
-  // switches the schema defaulted to false are not part of what it sent.
-  // The same goes for the currency, which the mapper fills in when the form sent none.
-  const { hasWarranty, warrantyRegistered, warrantyExtended, currency, ...rest } = fullFormUpdate(itemBaseSchema, form.data, formData);
-  const patch = {
-    ...rest,
-    ...(formData.get("currency") ? { currency } : {}),
-    ...(hasWarrantySection(formData) ? { hasWarranty, warrantyRegistered, warrantyExtended } : {}),
-  };
+  const patch = itemFormPatch(form.data, formData);
   try {
     await updateItemCommand(itemId, { ...patch, ...extractionFieldsFromForm(formData) }, user.id);
     await saveExtractionReviewFieldsFromForm("ITEM", itemId, user.id, formData);
