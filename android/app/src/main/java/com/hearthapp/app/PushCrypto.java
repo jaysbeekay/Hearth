@@ -134,7 +134,8 @@ final class PushCrypto {
         byte[] nonce = hkdf(salt, secret, ascii("Content-Encoding: nonce\0"), 12);
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); // nosemgrep: java.lang.security.audit.crypto.gcm-detection.gcm-detection -- decryption only, with the key and nonce Web Push derives per message
-        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BYTES * 8, nonce)); // nosemgrep: java.lang.security.audit.crypto.gcm-detection.gcm-detection -- decryption only
+        GCMParameterSpec iv = new GCMParameterSpec(TAG_BYTES * 8, nonce); // nosemgrep: java.lang.security.audit.crypto.gcm-detection.gcm-detection -- decryption only
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), iv);
         byte[] plain = cipher.doFinal(message, header, message.length - header);
         // The record ends with a 2 (last record) and then any padding zeros.
         int end = plain.length;
