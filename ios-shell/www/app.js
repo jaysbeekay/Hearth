@@ -4627,14 +4627,22 @@ async function writeScheduledReminderIds(ids) {
   await prefSet(SCHEDULED_REMINDERS_KEY, JSON.stringify(ids));
 }
 
+// Cancels these Reminders on the phone, and gives back the ones it couldn't,
+// so they stay on the list for the next sync to try again.
+async function cancelReminderIds(ids) {
+  if (ids.length === 0) return [];
+  return LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) }).then(
+    () => [],
+    () => ids,
+  );
+}
+
 async function cancelStoredLocalReminders() {
-  if (!LocalNotifications) return;
-  const ids = await readScheduledReminderIds();
-  if (ids.length > 0) {
-    await LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) }).catch(() => undefined);
-  }
-  await writeScheduledReminderIds([]);
+  if (!LocalNotifications) return [];
+  const left = await cancelReminderIds(await readScheduledReminderIds());
+  await writeScheduledReminderIds(left);
   state.pendingNotificationCount = 0;
+  return left;
 }
 
 // For a top-up: the stored Reminders that are still wanted and still on the
@@ -4648,13 +4656,10 @@ async function keepScheduledReminders(stored, wanted) {
   );
   const kept = stored.filter((id) => wanted.has(id) && (!pending || pending.has(id)));
   const keeping = new Set(kept);
-  const dropped = stored.filter((id) => !keeping.has(id));
-  if (dropped.length > 0) {
-    await LocalNotifications.cancel({ notifications: dropped.map((id) => ({ id })) }).catch(() => undefined);
-  }
-  await writeScheduledReminderIds(kept);
+  const left = await cancelReminderIds(stored.filter((id) => !keeping.has(id)));
+  await writeScheduledReminderIds([...kept, ...left]);
   state.pendingNotificationCount = kept.length;
-  return keeping;
+  return { keeping, left };
 }
 
 // One at a time, in the order asked: each cancels what the last one stored,
@@ -4684,11 +4689,13 @@ async function runLocalReminderSync(showToast, topUp) {
   // that, like any other sync, starts again from nothing.
   const adding = topUp && stored.length <= standaloneReminderLimit();
   let toSchedule = notifications;
+  let left;
   if (adding) {
     const kept = await keepScheduledReminders(stored, new Set(notifications.map((notification) => notification.id)));
-    toSchedule = notifications.filter((notification) => !kept.has(notification.id));
+    toSchedule = notifications.filter((notification) => !kept.keeping.has(notification.id));
+    left = kept.left;
   } else {
-    await cancelStoredLocalReminders();
+    left = await cancelStoredLocalReminders();
   }
   try {
     if (toSchedule.length > 0) {
@@ -4703,7 +4710,8 @@ async function runLocalReminderSync(showToast, topUp) {
   }
   topUpFailed = false;
   const ids = notifications.map((notification) => notification.id);
-  await writeScheduledReminderIds(ids);
+  // Ones the phone wouldn't cancel stay listed, so the next sync tries again.
+  await writeScheduledReminderIds([...new Set([...ids, ...left])]);
   await prefSet(LOCAL_REMINDERS_KEY, "true");
   await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.localRemindersEnabled = true;
