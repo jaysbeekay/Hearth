@@ -2928,7 +2928,7 @@ const SCAN_AMOUNT_PATTERN =
 // It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
 // A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
 const SCAN_AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]*[^\S\r\n]?%))?)/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
 
 const SCAN_AMOUNT_SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
@@ -3043,10 +3043,18 @@ function scanCurrencyOfMark(mark, text, at, end) {
 function scanAmountsAfterMarks(text) {
   const amounts = [];
   for (const match of text.matchAll(SCAN_AMOUNT_PATTERN)) {
-    const [whole, mark, number] = match;
+    const [whole, mark] = match;
     const at = match.index;
-    const end = at + whole.length;
-    if (!scanIsCurrencyMark(mark) || scanFollowedBy(SCAN_MALFORMED_TAIL, text, end) || scanFollowedBy(SCAN_PERCENT_TAIL, text, end)) continue;
+    let number = match[2];
+    let end = at + whole.length;
+    if (scanFollowedBy(SCAN_PERCENT_TAIL, text, end)) {
+      // "$45 100% refundable": the amount ends before the rate.
+      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
+      if (!lead) continue;
+      end -= number.length - lead.length;
+      number = lead;
+    }
+    if (!scanIsCurrencyMark(mark) || scanFollowedBy(SCAN_MALFORMED_TAIL, text, end)) continue;
     const rank = scanRankAfterMark(mark, number, text, end);
     if (rank === undefined) continue;
     amounts.push({ at, value: scanNormaliseNumber(number, mark), rank, currency: scanCurrencyOfMark(mark, text, at, end) });
@@ -3138,8 +3146,16 @@ const SCAN_FREQUENCY_WORDS = [
   ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
 ];
 const SCAN_AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
-// "Annual payment discount: 10%" states a rate, not the amount (#1090).
-const SCAN_PERCENTAGE = /\d[\d.,]*\s?%/g;
+// The line up to its first rate: "Annual payment discount: 10% until 2026"
+// states a rate, not the amount (#1090). Walked by hand, so a long run of
+// digits is read once.
+function scanBeforeRate(line) {
+  let at = line.indexOf("%");
+  if (at < 0) return line;
+  if (/\s/.test(line[at - 1] ?? "")) at--;
+  while (/[\d.,]/.test(line[at - 1] ?? "")) at--;
+  return line.slice(0, at);
+}
 
 function scanFrequenciesIn(text) {
   const lower = text.toLowerCase();
@@ -3152,7 +3168,7 @@ function scanFrequenciesIn(text) {
 function scanBillingFrequency(text) {
   const all = scanFrequenciesIn(text);
   if (all.length <= 1) return all[0];
-  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter((line) => SCAN_AMOUNT_LINE.test(line.replace(SCAN_PERCENTAGE, ""))).join("\n"));
+  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter((line) => SCAN_AMOUNT_LINE.test(scanBeforeRate(line))).join("\n"));
   return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 

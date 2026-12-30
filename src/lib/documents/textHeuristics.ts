@@ -116,7 +116,7 @@ const AMOUNT_PATTERN =
 // It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
 // A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
 const AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]*[^\S\r\n]?%))?)/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
 
 const SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
@@ -239,10 +239,18 @@ function currencyOfMark(mark: string, text: string, at: number, end: number): st
 function amountsAfterMarks(text: string): Amount[] {
   const amounts: Amount[] = [];
   for (const match of text.matchAll(AMOUNT_PATTERN)) {
-    const [whole, mark, number] = match;
+    const [whole, mark] = match;
     const at = match.index;
-    const end = at + whole.length;
-    if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end) || followedBy(PERCENT_TAIL, text, end)) continue;
+    let number = match[2];
+    let end = at + whole.length;
+    if (followedBy(PERCENT_TAIL, text, end)) {
+      // "$45 100% refundable": the amount ends before the rate.
+      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
+      if (!lead) continue;
+      end -= number.length - lead.length;
+      number = lead;
+    }
+    if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end)) continue;
     const rank = rankAfterMark(mark, number, text, end);
     if (rank === undefined) continue;
     amounts.push({ at, value: normaliseNumber(number, mark), rank, currency: currencyOfMark(mark, text, at, end) });

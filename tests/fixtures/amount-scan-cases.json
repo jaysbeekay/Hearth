@@ -99,6 +99,9 @@
     { "text": "Discount EUR 10%", "expected": null },
     { "text": "VAT 20% EUR 45.00", "expected": "45.00" },
     { "name": "a phone number spaced with non-breaking spaces (#1090)", "text": "Tel 021\u00a0555\u00a01234 CHF", "expected": null },
-    { "text": "Tel +41\u202f21\u202f555 CHF", "expected": null }
+    { "text": "Tel +41\u202f21\u202f555 CHF", "expected": null },
+    { "name": "an amount ends before a rate that follows it (#1090)", "text": "Total $45 100% refundable", "expected": "45" },
+    { "text": "Total EUR 45 100% paid", "expected": "45" },
+    { "text": "Total $45 100.5% of last year", "expected": "45" }
   ]
 }

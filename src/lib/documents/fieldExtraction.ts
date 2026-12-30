@@ -59,8 +59,17 @@ const FREQUENCY_WORDS: [string, RegExp][] = [
 ];
 // A line that states the amount, as readCost ranks them.
 const AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
-// "Annual payment discount: 10%" states a rate, not the amount (#1090).
-const PERCENTAGE = /\d[\d.,]*\s?%/g;
+
+// The line up to its first rate: "Annual payment discount: 10% until 2026"
+// states a rate, not the amount (#1090). Walked by hand, so a long run of
+// digits is read once.
+function beforeRate(line: string): string {
+  let at = line.indexOf("%");
+  if (at < 0) return line;
+  if (/\s/.test(line[at - 1] ?? "")) at--;
+  while (/[\d.,]/.test(line[at - 1] ?? "")) at--;
+  return line.slice(0, at);
+}
 
 function frequenciesIn(text: string): string[] {
   const lower = text.toLowerCase();
@@ -80,7 +89,7 @@ export function findBillingFrequency(text: string): string | undefined {
   const onAmountLines = frequenciesIn(
     text
       .split(/\r?\n/)
-      .filter((line) => AMOUNT_LINE.test(line.replace(PERCENTAGE, "")))
+      .filter((line) => AMOUNT_LINE.test(beforeRate(line)))
       .join("\n"),
   );
   return onAmountLines.length === 1 ? onAmountLines[0] : undefined;

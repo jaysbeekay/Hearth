@@ -13,6 +13,8 @@
     { "text": "Payable monthly or annually\nPremium: R 1,245.50", "expected": null },
     { "text": "Monthly premium: R 100 or annual premium: R 1,100", "expected": null },
     { "text": "Monthly subscription: $50\nAnnual payment discount: 10%", "expected": null },
-    { "text": "Monthly payment: $50\nAnnual payment discount: 10%", "expected": "MONTHLY" }
+    { "text": "Monthly payment: $50\nAnnual payment discount: 10%", "expected": "MONTHLY" },
+    { "text": "Monthly payment: $50\nAnnual payment discount: 10% until 2026", "expected": "MONTHLY" },
+    { "text": "Monthly premium: R 100\nAnnual premium increase: 5% from 1 January", "expected": "MONTHLY" }
   ]
 }
