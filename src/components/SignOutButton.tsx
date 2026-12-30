@@ -23,6 +23,7 @@ import {
   unsubscribeIfStill,
 } from "@/lib/pushClient";
 import { refreshPushSubscription, savePushSubscription } from "@/lib/actions/push";
+import { nativePushEndpoint } from "@/lib/nativePush";
 
 // How long the pre-sign-out check may take before we stop waiting on
 // IndexedDB and say so, rather than hang or assume nothing is unsynced.
@@ -84,7 +85,8 @@ export function SignOutButton({
       ? await pushOwnership(() => refreshPushSubscription({ ...push.toJSON(), deviceLabel: deviceLabel() }))
       : "not-own";
     try {
-      await logout(push?.endpoint);
+      // #1082 — in the phone app the push address is the app's own.
+      await logout(push?.endpoint ?? (await nativePushEndpoint()));
     } catch (err) {
       if (!isRedirect(err)) {
         // Still signed in after all: put back this tab's owner and the
