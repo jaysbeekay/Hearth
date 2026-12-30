@@ -1399,7 +1399,8 @@ Inbox, ready to file.
   in the Photos app's share sheet, which needs a share extension.
 - One file at a time. The file goes through the same checks as one picked
   inside Hearth (15MB, and its contents must be a supported type); a file that
-  is refused isn't kept.
+  is refused isn't kept. One that couldn't be saved is kept, and Hearth tries
+  again when it next opens.
 - With app lock on, the file is added after Hearth is unlocked.
 - Before a mode is chosen, or on the purchase screen, the file waits, and a
   newer file replaces it.

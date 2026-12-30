@@ -3610,6 +3610,8 @@ const SHARED_FILE_ERRORS = {
   "too-large": "That file is too large (15MB max). Nothing was added.",
   unreadable: "Hearth couldn't read the file that was sent to it. Nothing was added.",
 };
+// The id of the last sent file added to the Inbox.
+const SHARED_FILE_ADDED_KEY = "hearth.mobile.sharedFileAdded";
 let standaloneRecordsOpen = false;
 let takingSharedFile = false;
 // Another file arrived while one was being taken.
@@ -3626,12 +3628,34 @@ async function takeSharedFile() {
   try {
     const shared = await HearthShare.pending();
     if (!shared?.data && !shared?.error) return;
-    // Forgotten before it is stored, so a failure can't import it twice.
-    // Only this file: a newer one that has replaced it stays.
-    await HearthShare.clear({ id: shared.id });
-    if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
-    const file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
-    if (!(await storeInboxFile(file))) throw new Error(SHARED_FILE_ERRORS.unreadable);
+    // Only this file is forgotten: a newer one that has replaced it stays.
+    const forget = () => HearthShare.clear({ id: shared.id });
+    // Already in the Inbox: it was added, but couldn't be forgotten then.
+    if (shared.id && shared.id === (await prefGet(SHARED_FILE_ADDED_KEY))) {
+      await forget();
+      return;
+    }
+    let file = null;
+    try {
+      if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
+      file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
+      if (file.size === 0) throw new Error(SHARED_FILE_ERRORS.unreadable);
+      await validateFile(file);
+    } catch (error) {
+      // A file Hearth won't take is no better next time.
+      await forget();
+      throw error;
+    }
+    // A file that couldn't be saved stays with the native side, and is tried
+    // again the next time Hearth opens or comes back.
+    try {
+      await storeInboxFile(file);
+    } catch (error) {
+      throw new Error(`${file.name} couldn't be added to the Inbox (${error.message || "it couldn't be saved"}). Hearth will try again when it next opens.`);
+    }
+    // Noted first, so a file that can't be forgotten isn't added twice.
+    if (shared.id) await prefSet(SHARED_FILE_ADDED_KEY, shared.id).catch(() => undefined);
+    await forget().catch(() => undefined);
     showStandaloneStatus(`${file.name} added to the Inbox.`, true);
     // A half-filled form stays; the file is in the Inbox when it is done.
     if (state.route === "form" && state.formDirty) return;
