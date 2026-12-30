@@ -287,6 +287,19 @@ describe("housekeeping builders", () => {
     expect(warranties.subtitle).toBe("No warranty end date and no serial number or barcode.");
   });
 
+  it("names Items, and opens the Items list, once Items are switched on (#380)", () => {
+    const [row] = buildMissingDetailsItems(
+      { contracts: 0, warranties: 0, items: 2 },
+      { contracts: [], warranties: [], items: ["No warranty end date", "No serial number or barcode", "No serial number or barcode"] },
+    );
+    expect(row).toMatchObject({
+      id: "missing-details-items",
+      title: "2 items are missing key details",
+      subtitle: "1 with no warranty end date, 2 with no serial number or barcode.",
+      href: "/items?missing=details",
+    });
+  });
+
   it("only adds Inbox and missing-info rows when there's something to tidy", () => {
     expect(buildInboxItem(0)).toEqual([]);
     expect(buildMissingDetailsItems({ contracts: 0, warranties: 0, vehicles: 0 }, noParts)).toEqual([]);
