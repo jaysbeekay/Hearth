@@ -4637,15 +4637,24 @@ async function cancelStoredLocalReminders() {
   state.pendingNotificationCount = 0;
 }
 
-// Cancels the stored Reminders that are no longer wanted, and keeps the rest.
-async function keepOnlyScheduledReminders(stored, wanted) {
-  const stale = stored.filter((id) => !wanted.has(id));
-  if (stale.length > 0) {
-    await LocalNotifications.cancel({ notifications: stale.map((id) => ({ id })) }).catch(() => undefined);
+// For a top-up: the stored Reminders that are still wanted and still on the
+// phone (it can lose them while the list survives: a force-stop on Android,
+// an iPhone restored from a backup). The rest are cancelled. If the phone
+// can't say what it holds, the list is taken at its word.
+async function keepScheduledReminders(stored, wanted) {
+  const pending = await LocalNotifications.getPending().then(
+    (result) => new Set((result.notifications ?? []).map((notification) => notification.id)),
+    () => null,
+  );
+  const kept = stored.filter((id) => wanted.has(id) && (!pending || pending.has(id)));
+  const keeping = new Set(kept);
+  const dropped = stored.filter((id) => !keeping.has(id));
+  if (dropped.length > 0) {
+    await LocalNotifications.cancel({ notifications: dropped.map((id) => ({ id })) }).catch(() => undefined);
   }
-  const kept = stored.filter((id) => wanted.has(id));
   await writeScheduledReminderIds(kept);
   state.pendingNotificationCount = kept.length;
+  return keeping;
 }
 
 // One at a time, in the order asked: each cancels what the last one stored,
@@ -4674,12 +4683,13 @@ async function runLocalReminderSync(showToast, topUp) {
   // phone holds (a build without the limit) can't be trusted to be there, so
   // that, like any other sync, starts again from nothing.
   const adding = topUp && stored.length <= standaloneReminderLimit();
+  let toSchedule = notifications;
   if (adding) {
-    await keepOnlyScheduledReminders(stored, new Set(notifications.map((notification) => notification.id)));
+    const kept = await keepScheduledReminders(stored, new Set(notifications.map((notification) => notification.id)));
+    toSchedule = notifications.filter((notification) => !kept.has(notification.id));
   } else {
     await cancelStoredLocalReminders();
   }
-  const toSchedule = adding ? logged : notifications;
   try {
     if (toSchedule.length > 0) {
       await LocalNotifications.schedule({ notifications: toSchedule });

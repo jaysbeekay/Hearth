@@ -947,7 +947,8 @@ test.beforeEach(async ({ page }, testInfo) => {
             scheduledNotifications.splice(0, scheduledNotifications.length, ...kept);
             return {};
           },
-          getPending: async () => ({ notifications: [] }),
+          // "hearth-test-pending" = "lost": the phone dropped them all.
+          getPending: async () => ({ notifications: testFlag("hearth-test-pending") === "lost" ? [] : [...scheduledNotifications] }),
           // A test taps a Reminder with __hearthStandaloneTest.tapNotification.
           addListener: async (event: string, listener: (action: { notification: unknown }) => void) => {
             if (event === "localNotificationActionPerformed") notificationTapped = listener;
@@ -2194,10 +2195,20 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   expect(await logs()).toBe(before);
 
   // A month on, the earlier ones have passed: opening the app adds the rest.
+  // The phone has also lost the ones it held (a force-stop, a restore to a
+  // new phone) while the list of them survived: the top-up puts those back.
+  await page.evaluate(() => {
+    localStorage.setItem("hearth-test-pending", "lost");
+    (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length = 0;
+  });
   await page.clock.setFixedTime(new Date("2099-07-20T09:00:00"));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(many).toContain("2099-08-19");
+  await page.evaluate(() => localStorage.removeItem("hearth-test-pending"));
   expect(await total()).toBeLessThanOrEqual(60);
+  expect(await total()).toBe(
+    await page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number),
+  );
   // Only the ones it added went in the history, not all 60 again.
   expect((await logs()) - before).toBeLessThan(60);
 
