@@ -36,6 +36,7 @@ test.beforeEach(async ({ page }, testInfo) => {
     const preferences = new Map<string, string>();
     const sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] = [];
     const scheduledNotifications: unknown[] = [];
+    let notificationTapped: ((action: { notification: unknown }) => void) | null = null;
     const fileWrites: { directory?: string; path?: string; data?: string }[] = [];
     const fileDeletes: { directory?: string; path?: string }[] = [];
     // Files written through the Filesystem mock, by "DIRECTORY:path" (#226).
@@ -657,6 +658,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       nativeClipboard,
       sqliteRuns,
       scheduledNotifications,
+      tapNotification: (notification: unknown) => notificationTapped?.({ notification }),
       fileWrites,
       fileDeletes,
       files,
@@ -934,6 +936,8 @@ test.beforeEach(async ({ page }, testInfo) => {
           },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
+            // "hearth-test-schedule" = "error": the phone refuses.
+            if (testFlag("hearth-test-schedule") === "error") throw new Error("Could not schedule");
             scheduledNotifications.push(...notifications);
             return {};
           },
@@ -944,6 +948,11 @@ test.beforeEach(async ({ page }, testInfo) => {
             return {};
           },
           getPending: async () => ({ notifications: [] }),
+          // A test taps a Reminder with __hearthStandaloneTest.tapNotification.
+          addListener: async (event: string, listener: (action: { notification: unknown }) => void) => {
+            if (event === "localNotificationActionPerformed") notificationTapped = listener;
+            return { remove: async () => undefined };
+          },
         },
         // On-device scanning/OCR (HearthScanPlugin), only for the tests that
         // ask (withHearthScan): without it the shell hides Scan and Read text.
@@ -2140,6 +2149,136 @@ test("standalone says when notifications are off in the phone's Settings, and re
   await expect.poll(scheduled).toBe(before);
   await openReminders();
   await expect(badge).toHaveText("On");
+});
+
+// iOS keeps only the soonest 64 pending notifications and drops the rest
+// without saying. So the app schedules the soonest 60, and adds the later
+// ones as the earlier ones pass, when it's next opened.
+test("standalone schedules the soonest 60 reminders, and the rest once there's room", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const plan = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "30,14,7,1", updated_at: "2099-01-01T00:00:00.000Z" };
+    // 20 plans, 4 Reminders each: one ends each day from 1 August.
+    for (let i = 0; i < 20; i += 1) {
+      rows.contracts.push({ ...plan, id: `many-${i}`, title: `Many Plan ${i}`, end_date: `2099-08-${String(i + 1).padStart(2, "0")}` });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const many = () =>
+    page.evaluate(() =>
+      ((window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { schedule: { at: string | Date }; extra?: { recordId?: string } }[] } }).__hearthStandaloneTest.scheduledNotifications)
+        .filter((n) => (n.extra?.recordId ?? "").startsWith("many-"))
+        .map((n) => new Date(n.schedule.at).toISOString().slice(0, 10))
+        .sort(),
+    );
+  const total = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("60 reminders scheduled.");
+  expect(await total()).toBe(60);
+  // The 1-day Reminders of the last plans are the latest, so they wait.
+  const first = await many();
+  expect(first).not.toContain("2099-08-19");
+  expect(first.at(-1)! < "2099-08-19").toBe(true);
+
+  // Coming back with nothing passed schedules nothing again.
+  const logs = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs")).length);
+  const before = await logs();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  expect(await logs()).toBe(before);
+
+  // A month on, the earlier ones have passed: opening the app adds the rest.
+  await page.clock.setFixedTime(new Date("2099-07-20T09:00:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(many).toContain("2099-08-19");
+  expect(await total()).toBeLessThanOrEqual(60);
+  // Only the ones it added went in the history, not all 60 again.
+  expect((await logs()) - before).toBeLessThan(60);
+
+  // A build without the limit asked for all of them and kept every id, though
+  // the phone held 64: that is put right the next time the app is opened.
+  const storedIds = () =>
+    page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number);
+  await page.evaluate(() => {
+    const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+    const ids = JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[];
+    preferences.set("hearth.mobile.scheduledReminderIds", JSON.stringify([...ids, ...Array.from({ length: 20 }, (_, i) => 5000 + i)]));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(storedIds).toBeLessThanOrEqual(60);
+
+  // A top-up the phone refuses is tried once, not each time the app comes back.
+  await page.evaluate(() => localStorage.setItem("hearth-test-schedule", "error"));
+  await page.clock.setFixedTime(new Date("2099-07-30T09:00:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
+  const failed = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
+  const failedOnce = await failed();
+  expect(failedOnce).toBeGreaterThan(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  expect(await failed()).toBe(failedOnce);
+});
+
+// Android's own limit is 500 alarms, so it keeps far more.
+test("standalone schedules every reminder on Android when there are 80", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const plan = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "30,14,7,1", updated_at: "2099-01-01T00:00:00.000Z" };
+    for (let i = 0; i < 20; i += 1) {
+      rows.contracts.push({ ...plan, id: `many-${i}`, title: `Many Plan ${i}`, end_date: `2099-08-${String(i + 1).padStart(2, "0")}` });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page, { "hearth-test-platform": "android" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("reminders scheduled.");
+  const many = await page.evaluate(() =>
+    ((window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { extra?: { recordId?: string } }[] } }).__hearthStandaloneTest.scheduledNotifications).filter((n) => (n.extra?.recordId ?? "").startsWith("many-")).length,
+  );
+  expect(many).toBe(80);
+});
+
+test("tapping a standalone reminder opens its record", async ({ page }) => {
+  const tap = (extra: Record<string, unknown>) =>
+    page.evaluate((extra) => (window as unknown as { __hearthStandaloneTest: { tapNotification: (n: unknown) => void } }).__hearthStandaloneTest.tapNotification({ id: 1, extra }), extra);
+  const heading = page.locator("#mobile-view .hero-card h2");
+
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "contract-1" });
+  await expect(heading).toHaveText("Broadband Plan");
+
+  // Not one of this app's, or a record that has gone: the screen stays.
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  const more = await page.locator("#mobile-view").innerHTML();
+  await tap({ source: "hearth-server", url: "/contracts/contract-1" });
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "gone" });
+  await tap({ source: "hearth-standalone", recordType: "nonsense", recordId: "contract-1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  expect(await page.locator("#mobile-view").innerHTML()).toBe(more);
+
+  // A Lease's opens its Property, also one from a build that didn't say so.
+  await tap({ source: "hearth-standalone", recordType: "rentalAgreements", recordId: "rental-agreement-1" });
+  await expect(heading).toHaveText("Home");
+  // Back goes to the Dashboard, not a list it didn't come from.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+
+  // A half-filled form stays.
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
+  const title = page.locator('#mobile-view form[data-save-type] input[name="title"]');
+  await title.fill("Half typed");
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "contract-1" });
+  await expect(title).toHaveValue("Half typed");
 });
 
 test("standalone reminder setup states are neutral and counted once (#412)", async ({ page }) => {
