@@ -42,6 +42,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app, standalone: a refused reminder top-up no longer clears the
+  phone's reminders** (#1101). When the app came back and tried to add the
+  Reminders that hadn't fitted, it first cancelled every one already
+  scheduled. If the phone then refused, none were left until the app was
+  restarted or something was saved. A top-up now leaves what is scheduled
+  where it is and only adds the rest.
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real
