@@ -16,7 +16,7 @@ interface Option {
   icon: typeof FileText;
 }
 
-export function AddEntryPicker({ enabledModules }: { enabledModules: string[] }) {
+export function AddEntryPicker({ enabledModules, itemsCanonical = false }: { enabledModules: string[]; itemsCanonical?: boolean }) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
 
@@ -33,15 +33,23 @@ export function AddEntryPicker({ enabledModules }: { enabledModules: string[] })
       href: "/contracts/new",
       icon: FileText,
     },
-    {
-      label: "A warranty",
-      description: "Something you bought, tracked by its warranty end date.",
-      href: "/products/new",
-      icon: ShieldCheck,
-    },
+    // #380: once Items are switched on, one entry covers warranties and what you own.
+    itemsCanonical
+      ? {
+          label: "An item",
+          description: "Something you own, with or without a warranty.",
+          href: "/items/new",
+          icon: MODULE_REGISTRY.INVENTORY.icon,
+        }
+      : {
+          label: "A warranty",
+          description: "Something you bought, tracked by its warranty end date.",
+          href: "/products/new",
+          icon: ShieldCheck,
+        },
   ];
 
-  if (enabledModules.includes("INVENTORY")) {
+  if (!itemsCanonical && enabledModules.includes("INVENTORY")) {
     options.push({
       label: "An item you own",
       description: "Catalogue what you own, without warranty tracking.",

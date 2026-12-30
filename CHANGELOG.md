@@ -42,17 +42,22 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **Inbox: adding a document to an existing record waits for its parent to be
-  chosen (#1092).** With more than one Vehicle, Property, Trip or Holding, the
-  record list was filled with the first one's records while the parent list
-  still said "Choose…", so a document could be filed under a parent nobody
-  picked. The record list now stays disabled until a parent is chosen.
-
+- **Phone app, standalone: a refused reminder top-up no longer clears the
+  phone's reminders** (#1101). When the app came back and tried to add the
+  Reminders that hadn't fitted, it first cancelled every one already
+  scheduled. If the phone then refused, none were left until the app was
+  restarted or something was saved. A top-up now leaves what is scheduled
+  where it is and only adds the rest.
 - **Phone app, iPhone: the standalone unlock can be bought** (#399). The
   iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
   it couldn't load the price and Buy stayed disabled. It now has the real
   public key. Android still has its placeholder until the Play product is
   set up.
+- **Inbox: adding a document to an existing record waits for its parent to be
+  chosen (#1092).** With more than one Vehicle, Property, Trip or Holding, the
+  record list was filled with the first one's records while the parent list
+  still said "Choose…", so a document could be filed under a parent nobody
+  picked. The record list now stays disabled until a parent is chosen.
 - **Phone app, standalone: reminders past the phone's limit are no longer
   lost** (#1080). An iPhone keeps only the soonest 64 notifications an app
   has waiting and drops the rest without saying, and the app scheduled every
