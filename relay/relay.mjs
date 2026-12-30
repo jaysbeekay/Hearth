@@ -7,6 +7,7 @@
 // Reminder to keys that never leave the phone (RFC 8291, aes128gcm), so the
 // relay can't read one, and nothing here says which household or server sent
 // it. Nothing is stored.
+import { isIP } from "node:net";
 
 /** APNs allows 4096 bytes for the whole payload; base64 adds a third. */
 export const MAX_BODY_BYTES = 2800;
@@ -23,8 +24,10 @@ const TOKEN = {
 
 /**
  * At most `limit` hits per key in each window. It remembers at most `maxKeys`
- * keys: old ones are swept once a minute at most, and while it is full a key
- * it hasn't seen is refused, so made-up keys can't grow it without end.
+ * keys, so made-up keys can't grow it without end: old ones are swept once a
+ * minute at most, and while it is still full a new key takes the place of the
+ * one whose window began longest ago. Filling it can then reset a count early,
+ * but can't shut out a sender it hasn't seen.
  */
 export function rateLimiter(limit, windowMs, now = Date.now, maxKeys = 50_000) {
   const hits = new Map();
@@ -37,7 +40,9 @@ export function rateLimiter(limit, windowMs, now = Date.now, maxKeys = 50_000) {
     }
     const entry = hits.get(key);
     if (!entry || at - entry.start >= windowMs) {
-      if (!entry && hits.size >= maxKeys) return false;
+      // Deleting first keeps the map in the order the windows began.
+      hits.delete(key);
+      if (hits.size >= maxKeys) hits.delete(hits.keys().next().value);
       hits.set(key, { start: at, count: 1 });
       return true;
     }
@@ -56,6 +61,13 @@ export function senderKey(ip) {
   return [...groups, ...after].slice(0, 4).join(":");
 }
 
+/** Some proxies write "address:port" or "[address]:port". */
+function withoutPort(address) {
+  if (isIP(address)) return address;
+  const bare = /^\[(.+)\](?::\d+)?$/.exec(address)?.[1] ?? address.replace(/:\d+$/, "");
+  return isIP(bare) ? bare : address;
+}
+
 /**
  * The caller's address. Behind a proxy (`trustProxy`) it is the last entry of
  * X-Forwarded-For, the one that proxy added: earlier entries are the caller's
@@ -63,7 +75,7 @@ export function senderKey(ip) {
  */
 export function clientIp(headers, remoteAddress, trustProxy) {
   const forwarded = trustProxy ? String(headers["x-forwarded-for"] ?? "").split(",").pop()?.trim() : "";
-  return forwarded || remoteAddress || "unknown";
+  return withoutPort(forwarded ?? "") || remoteAddress || "unknown";
 }
 
 /**
@@ -118,8 +130,10 @@ export function createRelay({ send, allowToken, allowIp, log = () => {} }) {
     const match = /^\/push\/(ios|android)\/([^/?#]+)$/.exec(path);
     if (!match) return text(404, "Not found");
     if (method !== "POST") return text(405, "Use POST", { allow: "POST" });
-    const [, platform, token] = match;
-    if (!TOKEN[platform].test(token)) return text(404, "Unknown device");
+    const platform = match[1];
+    if (!TOKEN[platform].test(match[2])) return text(404, "Unknown device");
+    // One spelling per iOS token (hex), so its case can't get it a second limit.
+    const token = platform === "ios" ? match[2].toLowerCase() : match[2];
     // Checked before anything is sent on, so a flood never reaches Apple or Google.
     if (!allowIp(senderKey(ip)) || !allowToken(token)) return text(429, "Too many pushes", { "retry-after": "3600" });
     if (String(headers["content-encoding"] ?? "").toLowerCase() !== "aes128gcm") {

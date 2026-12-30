@@ -150,19 +150,31 @@ describe("rateLimiter", () => {
     expect(allow("a")).toBe(true);
   });
 
-  it("refuses new keys while it is full, and takes them again once old ones have expired", () => {
+  it("never holds more keys than its limit, and never shuts out a key it hasn't seen", () => {
     let now = 0;
-    const allow = rateLimiter(5, 1000, () => now, 2);
+    const allow = rateLimiter(1, 100_000, () => now, 2);
     expect(allow("a")).toBe(true);
+    now = 1;
     expect(allow("b")).toBe(true);
-    expect(allow("c")).toBe(false);
-    expect(allow("a")).toBe(true);
-    now = 60_000;
+    // Full: "c" is let in, in place of "a", whose window began first.
     expect(allow("c")).toBe(true);
+    expect(allow("b")).toBe(false);
+    expect(allow("c")).toBe(false);
+    // "a" was forgotten, so it starts again, in place of "b".
+    expect(allow("a")).toBe(true);
+    expect(allow("c")).toBe(false);
   });
 });
 
 describe("who a sender is", () => {
+  it("limits an iOS token once, however its hex is cased", async () => {
+    const allowToken = vi.fn(() => true);
+    const { post, ios } = relay({ allowToken });
+    await post(`/push/ios/${IOS_TOKEN.toUpperCase()}`);
+    expect(allowToken).toHaveBeenCalledWith(IOS_TOKEN);
+    expect(ios.mock.calls[0][0].token).toBe(IOS_TOKEN);
+  });
+
   it("limits an IPv6 sender by its /64, and an IPv4 one by its address", () => {
     expect(senderKey("203.0.113.9")).toBe("203.0.113.9");
     expect(senderKey("::ffff:203.0.113.9")).toBe("::ffff:203.0.113.9");
@@ -187,6 +199,10 @@ describe("who a sender is", () => {
     expect(clientIp(headers, "10.0.0.2", true)).toBe("203.0.113.9");
     expect(clientIp({}, "10.0.0.2", true)).toBe("10.0.0.2");
     expect(clientIp({}, undefined, false)).toBe("unknown");
+    // A proxy that adds the port: the same sender whatever port it came from.
+    expect(clientIp({ "x-forwarded-for": "203.0.113.9:51234" }, "10.0.0.2", true)).toBe("203.0.113.9");
+    expect(clientIp({ "x-forwarded-for": "[2001:db8::1]:443" }, "10.0.0.2", true)).toBe("2001:db8::1");
+    expect(clientIp({ "x-forwarded-for": "2001:db8::1" }, "10.0.0.2", true)).toBe("2001:db8::1");
   });
 });
 
@@ -362,14 +378,16 @@ describe("signing in to the push services", () => {
 describe("apnsSender", () => {
   // A stand-in for the HTTP/2 connection to APNs.
   function apns(answer: { status?: number; body?: string }) {
-    const sessions: (EventEmitter & { closed: boolean; destroyed: boolean; destroy: () => void; request: ReturnType<typeof vi.fn> })[] = [];
+    const sessions: (EventEmitter & { closed: boolean; destroyed: boolean; close: () => void; idle?: () => void; request: ReturnType<typeof vi.fn> })[] = [];
     const sent: { headers: Record<string, string>; payload: string }[] = [];
     const timeouts: (() => void)[] = [];
     const connectTo = vi.fn(() => {
       const session = Object.assign(new EventEmitter(), {
         closed: false,
         destroyed: false,
-        destroy: () => void (session.destroyed = true),
+        close: () => void (session.closed = true),
+        idle: undefined as (() => void) | undefined,
+        setTimeout: (_ms: number, onIdle: () => void) => void (session.idle = onIdle),
         request: vi.fn((headers: Record<string, string>) => {
           const request = Object.assign(new EventEmitter(), {
             setEncoding: () => {},
@@ -421,9 +439,20 @@ describe("apnsSender", () => {
     await vi.waitFor(() => expect(timeouts).toHaveLength(1));
     timeouts[0]();
     await expect(push).rejects.toThrow("APNs didn't answer");
-    expect(sessions[0].destroyed).toBe(true);
+    // Closed, not destroyed: other pushes on it are left to finish.
+    expect(sessions[0].closed).toBe(true);
+    expect(sessions[0].destroyed).toBe(false);
     void send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 }).catch(() => {});
     await vi.waitFor(() => expect(connectTo).toHaveBeenCalledTimes(2));
+  });
+
+  it("closes a connection left idle, so the next push isn't lost on a dead one", async () => {
+    const { send, sessions, connectTo } = apns({ status: 200 });
+    await send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 });
+    sessions[0].idle?.();
+    expect(sessions[0].closed).toBe(true);
+    expect(await send({ token: IOS_TOKEN, ciphertext: "abc", ttl: 60 })).toBe("sent");
+    expect(connectTo).toHaveBeenCalledTimes(2);
   });
 
   it("signs a new provider token after APNs refuses one", async () => {

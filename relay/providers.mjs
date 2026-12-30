@@ -40,6 +40,7 @@ export function cached(make, maxAgeMs, now = Date.now) {
 
 /** Shorter than the 10 seconds a Hearth server waits, so it hears the relay's answer and doesn't send twice. */
 const UPSTREAM_TIMEOUT_MS = 6000;
+const IDLE_CLOSE_MS = 60_000;
 
 /**
  * Sends through APNs with a provider token (a .p8 key). `topic` is the app's
@@ -51,9 +52,14 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
   let session = null;
   const connect = () => {
     if (session && !session.closed && !session.destroyed) return session;
-    session = connectTo(`https://${host}`);
+    const opened = connectTo(`https://${host}`);
     // An idle connection APNs closed: the next push opens another.
-    session.on("error", () => {});
+    opened.on("error", () => {});
+    // A connection left idle can be dropped on the way without either end
+    // hearing of it, and the next push would be lost on it. So it is closed
+    // after a minute with nothing sent.
+    opened.setTimeout(IDLE_CLOSE_MS, () => opened.close());
+    session = opened;
     return session;
   };
   return async ({ token, ciphertext, ttl }) => {
@@ -73,9 +79,11 @@ export function apnsSender({ keyPem, keyId, teamId, topic, host = "api.push.appl
       let body = "";
       request.setTimeout(timeoutMs, () => {
         request.close(http2.constants.NGHTTP2_CANCEL);
-        // No answer usually means a connection that died without saying so
-        // (a dropped idle one), so the next push opens another.
-        used.destroy();
+        // No answer can mean a connection that died without saying so, so
+        // later pushes open another. Pushes already on this one are left to
+        // finish: `close` waits for them.
+        if (session === used) session = null;
+        used.close();
       });
       request.on("response", (headers) => (status = Number(headers[":status"])));
       request.setEncoding("utf8");
