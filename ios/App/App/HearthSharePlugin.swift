@@ -1,0 +1,139 @@
+import Capacitor
+import Foundation
+import UniformTypeIdentifiers
+
+/// #1112: the one file last sent to Hearth from another app ("Open in
+/// Hearth"), kept in the app's caches until a page takes it. A newer one
+/// replaces it. The details file is written last, so a copy that was cut
+/// short is never handed out. The Android copy is SharedInbox.java.
+enum SharedInbox {
+    /// MAX_UPLOAD_BYTES in ios-shell/www/app.js.
+    static let maxBytes = 15 * 1024 * 1024
+
+    private static let queue = DispatchQueue(label: "com.cjak.hearth.shared-inbox")
+    private static var folder: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("shared-inbox", isDirectory: true)
+    }
+    private static var file: URL { folder.appendingPathComponent("file") }
+    private static var details: URL { folder.appendingPathComponent("details.json") }
+
+    /// Takes the file iOS handed the app, then tells the open page.
+    static func receive(_ url: URL) {
+        queue.async {
+            save(url)
+            DispatchQueue.main.async { HearthSharePlugin.current?.fileArrived() }
+        }
+    }
+
+    /// name, mimeType and data (base64), or error, or nothing.
+    static func pending(_ done: @escaping ([String: Any]) -> Void) {
+        queue.async {
+            guard let saved = try? Data(contentsOf: details) else {
+                done([:])
+                return
+            }
+            guard var info = (try? JSONSerialization.jsonObject(with: saved)) as? [String: String] else {
+                removeAll()
+                done(["error": "unreadable"])
+                return
+            }
+            if info["error"] == nil {
+                guard let data = try? Data(contentsOf: file), data.count <= maxBytes else {
+                    removeAll()
+                    done(["error": "unreadable"])
+                    return
+                }
+                info["data"] = data.base64EncodedString()
+            }
+            done(info)
+        }
+    }
+
+    static func clear(_ done: @escaping () -> Void) {
+        queue.async {
+            removeAll()
+            done()
+        }
+    }
+
+    private static func removeAll() {
+        try? FileManager.default.removeItem(at: details)
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    /// A file that can't be kept leaves only the reason.
+    private static func save(_ url: URL) {
+        removeAll()
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            removeDelivered(url)
+        }
+        var info: [String: String]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            if size > maxBytes {
+                info = ["error": "too-large"]
+            } else {
+                try FileManager.default.copyItem(at: url, to: file)
+                info = [
+                    "name": url.lastPathComponent,
+                    "mimeType": UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+                ]
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            info = ["error": "unreadable"]
+        }
+        guard let json = try? JSONSerialization.data(withJSONObject: info),
+              (try? json.write(to: details, options: .atomic)) != nil else {
+            removeAll()
+            return
+        }
+    }
+
+    /// iOS hands over a copy in an "Inbox" folder inside the app and never
+    /// removes it. Anything elsewhere isn't Hearth's to delete.
+    private static func removeDelivered(_ url: URL) {
+        let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        let delivered = url.resolvingSymlinksInPath()
+        guard delivered.path.hasPrefix(home + "/"),
+              delivered.deletingLastPathComponent().lastPathComponent.hasSuffix("Inbox") else { return }
+        try? FileManager.default.removeItem(at: delivered)
+    }
+}
+
+/// Hands the page the file another app sent to Hearth. iOS counterpart of
+/// HearthSharePlugin.java. Only the app's own pages may call it
+/// (PageMessageHandler in MainViewController.swift).
+@objc(HearthSharePlugin)
+public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "HearthSharePlugin"
+    public let jsName = "HearthShare"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "pending", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise)
+    ]
+
+    /// The live bridge's instance; a new bridge's takes over in load().
+    static weak var current: HearthSharePlugin?
+
+    public override func load() {
+        Self.current = self
+    }
+
+    /// With no page listening, the next one asks on its own.
+    func fileArrived() {
+        notifyListeners("sharedFile", data: [:])
+    }
+
+    @objc func pending(_ call: CAPPluginCall) {
+        SharedInbox.pending { call.resolve($0) }
+    }
+
+    @objc func clear(_ call: CAPPluginCall) {
+        SharedInbox.clear { call.resolve() }
+    }
+}
