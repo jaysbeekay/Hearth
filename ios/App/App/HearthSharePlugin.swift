@@ -18,6 +18,10 @@ enum SharedInbox {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("shared-inbox", isDirectory: true)
     }
+    /// The saved server's origin, or nil in standalone mode or before setup.
+    static var savedServer: String? {
+        ServerConfigPlugin.normalisedOrigin(UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey))
+    }
     private static var file: URL { folder.appendingPathComponent("file") }
     private static var details: URL { folder.appendingPathComponent("details.json") }
 
@@ -39,6 +43,12 @@ enum SharedInbox {
             guard var info = (try? JSONSerialization.jsonObject(with: saved)) as? [String: String] else {
                 removeAll()
                 done(["id": "", "error": "unreadable"])
+                return
+            }
+            // Sent while connected to another server: not this one's to take.
+            if let server = info.removeValue(forKey: "server"), !server.isEmpty, server != savedServer {
+                removeAll()
+                done([:])
                 return
             }
             if info["error"] == nil {
@@ -101,6 +111,8 @@ enum SharedInbox {
             info = ["error": "unreadable"]
         }
         info["id"] = UUID().uuidString
+        // The address can also be changed in the Settings app, with no alert.
+        info["server"] = savedServer ?? ""
         guard let json = try? JSONSerialization.data(withJSONObject: info),
               (try? json.write(to: details, options: .atomic)) != nil else {
             removeAll()
@@ -121,8 +133,9 @@ enum SharedInbox {
 }
 
 /// Hands the page the file another app sent to Hearth. iOS counterpart of
-/// HearthSharePlugin.java. Only the app's own pages may call it
-/// (PageMessageHandler in MainViewController.swift).
+/// HearthSharePlugin.java. The app's own pages take it in standalone mode,
+/// and the saved server's pages in connected mode (PageMessageHandler in
+/// MainViewController.swift).
 @objc(HearthSharePlugin)
 public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "HearthSharePlugin"
@@ -145,8 +158,11 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     /// after app lock has heard of the return: it says then whether Hearth
     /// locks, and the page mustn't take the file before it knows.
     func fileArrived() {
-        // Connected mode can't take a file yet, and its pages can't be told.
-        if onServerPage {
+        // A page off the saved server's address isn't given the file and
+        // can't discard it either, so it is dropped rather than left here.
+        if let page = bridge?.webView?.url, let local = bridge?.config.localURL,
+           page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased(),
+           !ServerConfigPlugin.isSavedOrigin(page.absoluteString) {
             SharedInbox.clear(id: nil) {}
             return
         }
@@ -165,11 +181,6 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func tell() {
         notifyListeners("sharedFile", data: [:])
-    }
-
-    private var onServerPage: Bool {
-        guard let page = bridge?.webView?.url, let local = bridge?.config.localURL else { return false }
-        return page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased()
     }
 
     @objc func pending(_ call: CAPPluginCall) {
