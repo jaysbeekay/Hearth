@@ -81,6 +81,8 @@ describe("moving a Warranty contract to an Item", () => {
     expect(await db.prisma.notificationLog.findMany({ where: { ownerType: "ITEM", ownerId: itemId } })).toMatchObject([
       { field: "warrantyEndDate", channel: "EMAIL", thresholdDays: 30, dueDate: day("2031-03-01") },
     ]);
+    // Moved, not copied: one delivery stays one row in the household's reminder health.
+    expect(await db.prisma.notificationLog.count()).toBe(1);
     const moved = await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id }, include: { documents: true } });
     expect(moved.deletedAt).toBeInstanceOf(Date);
     expect(moved.documents).toHaveLength(3);

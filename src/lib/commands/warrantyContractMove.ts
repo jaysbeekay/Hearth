@@ -175,12 +175,12 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
         const supersedesId = doc.supersedesId && newIds.get(doc.supersedesId);
         if (supersedesId) await tx.itemDocument.update({ where: { id: newIds.get(doc.id) }, data: { supersedesId } });
       }
-      // Reminders already sent for the end date aren't sent again for the Warranty.
-      const sent = await tx.notificationLog.findMany({ where: { ownerType: "CONTRACT", ownerId: contractId, field: "endDate" } });
-      await tx.notificationLog.createMany({
-        data: sent.map(({ channel, thresholdDays, status, error, sentAt, dueDate }) => ({
-          ownerType: "ITEM" as const, ownerId: itemId, field: "warrantyEndDate", channel, thresholdDays, status, error, sentAt, dueDate,
-        })),
+      // Reminders already sent for the end date aren't sent again for the
+      // Warranty. The rows move, as at the Items switch-over: a copy would
+      // count each delivery twice in the household's reminder health.
+      await tx.notificationLog.updateMany({
+        where: { ownerType: "CONTRACT", ownerId: contractId, field: "endDate" },
+        data: { ownerType: "ITEM", ownerId: itemId, field: "warrantyEndDate" },
       });
     });
   } catch (error) {
