@@ -15,8 +15,8 @@ import java.util.concurrent.Executors;
 /**
  * #1112: hands the page the file another app sent to Hearth
  * (ShareReceiverActivity, SharedInbox). Android counterpart of
- * HearthSharePlugin.swift. Only the app's own pages may call it
- * (ServerUrlRules.mayCallPlugin).
+ * HearthSharePlugin.swift. The app's own pages take it in standalone mode,
+ * and the saved server's pages in connected mode (ServerUrlRules.mayCallPlugin).
  */
 @CapacitorPlugin(name = "HearthShare")
 public class HearthSharePlugin extends Plugin {
@@ -41,11 +41,12 @@ public class HearthSharePlugin extends Plugin {
     }
 
     private void arrived() {
-        // Connected mode can't take a file yet, and its pages can't be told.
+        // A server page that may not take the file (see mayTake) can't discard
+        // it either, so it is dropped here rather than left on the phone.
         String page = getBridge().getWebView().getUrl();
-        if (page != null && !ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())) {
+        if (page != null && !PageMessageHandler.mayTake(getBridge(), page)) {
             executor.execute(() -> SharedInbox.clear(getContext()));
-            Toast.makeText(getContext(), "Hearth can't take files in connected mode yet.", Toast.LENGTH_LONG).show();
+            Toast.makeText(getContext(), "Hearth can't take files on this page. Nothing was added.", Toast.LENGTH_LONG).show();
             return;
         }
         if (inFront) tell();

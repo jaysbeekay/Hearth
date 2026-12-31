@@ -9,8 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
-- **Send a file to Hearth from another app (#1112; mobile shell, standalone
-  mode).** Hearth is now offered when a file is shared on Android, or shared
+- **Send a file to Hearth from another app (#1112; mobile shell, both
+  modes).** Hearth is now offered when a file is shared on Android, or shared
   or opened on iPhone, for example a warranty that arrived as an email
   attachment. The file is added to Documents → Inbox with the same checks as
   a picked file (15MB, contents must be a supported type), and one that is
@@ -19,7 +19,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   documents and for opening PDFs and Word documents; it reads only an address
   the sending app granted, never a file path or one of Hearth's own files.
   With app lock on, the file is added after unlocking. One file at a time.
-  Connected mode doesn't take files yet and drops one sent to it.
+  In connected mode the file is uploaded to the server's Documents → Inbox
+  once a member is signed in, and kept on the phone for another try if the
+  upload doesn't get through, with a Discard button; update the server before
+  the app, since an older server leaves the file waiting on the phone.
+  Switching the app to another server drops a waiting file.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers

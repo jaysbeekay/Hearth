@@ -1388,7 +1388,7 @@ The code is in `ios/App/App/AppLockPlugin.swift`, `AppLockPlugin.java` and
 
 ## Mobile app: send a file to Hearth
 
-In standalone mode, Hearth is offered when another app shares a file, such as
+Hearth is offered when another app shares a file, such as
 an attachment opened from an email. Choosing it adds the file to Documents →
 Inbox, ready to file.
 
@@ -1404,11 +1404,26 @@ Inbox, ready to file.
 - With app lock on, the file is added after Hearth is unlocked.
 - Before a mode is chosen, or on the purchase screen, the file waits, and a
   newer file replaces it.
-- Connected mode doesn't take files yet: Hearth opens and the file is
-  dropped (Android says so).
+- In connected mode the file is uploaded to your server's Documents → Inbox,
+  by the member signed in on the phone, once they are signed in. The Inbox
+  then opens, or is offered on a page with a form or fields, so that nothing typed is
+  lost. A file that member already has waiting in the Inbox isn't added a
+  second time. The server
+  runs the same checks, and a member with read-only access is told the file
+  wasn't added. If the upload doesn't get through, the phone keeps the file
+  and tries again when Hearth next opens or comes back into view; the message
+  has a Discard button for a file that will never get through (a reverse
+  proxy's upload limit below 15MB, for example). Only pages on the saved
+  server's own address (scheme, host and port) are given the file; on any
+  other page, and on an Android WebView too old to say which page is asking,
+  the file is dropped (Android says so). Switching the app to another server
+  drops a waiting file. The server has to
+  be on a version with this feature; an older one leaves the file waiting on
+  the phone, without a message.
 
 The code is in `ios/App/App/HearthSharePlugin.swift`,
-`ShareReceiverActivity.java`, `SharedInbox.java` and `ios-shell/www/app.js`.
+`ShareReceiverActivity.java`, `SharedInbox.java`, `ios-shell/www/app.js`
+(standalone) and `src/lib/nativeShare.ts` (connected).
 
 ## Mobile app: Siri and Shortcuts (iOS)
 

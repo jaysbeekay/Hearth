@@ -3509,8 +3509,6 @@ async function openStandaloneRecords() {
 
 async function openConnected() {
   show("connected");
-  // #1112: connected mode can't take a file sent from another app yet.
-  HearthShare?.clear?.().catch(() => undefined);
   // #543 covers answering from the server.
   await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
@@ -3603,8 +3601,8 @@ AppLifecycle?.addListener?.("resume", onIntentWake);
 // The native side keeps the one file last shared to Hearth, or opened with
 // it, until something takes it. Standalone takes it here once its records
 // are open and Hearth is unlocked; on the mode picker, the purchase screen
-// and the lock screen it waits. Connected mode can't take it yet, so it is
-// dropped there rather than kept for a later switch of mode.
+// and the lock screen it waits. In connected mode the server's pages take it
+// (src/lib/nativeShare.ts), and switching to another server drops it.
 
 const SHARED_FILE_ERRORS = {
   "too-large": "That file is too large (15MB max). Nothing was added.",
