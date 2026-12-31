@@ -138,8 +138,9 @@ gone, the dates start from the new day, and everyone is signed out. It also
 moves the demo to a new release once its image is out. The new image is
 built, and started once on its own, before the container is replaced, so if
 either fails, last night's demo keeps running and the script exits with an
-error, which the log shows. After a good run it removes the previous demo
-image and any Docker build cache on the server that is more than a day old.
+error, which the log shows. Each run, failed or not, ends by removing old
+demo images and any Docker build cache on the server that is more than a day
+old.
 
 The container is named `hearth-demo`: `docker logs hearth-demo` shows its
 log and `docker rm -f hearth-demo` stops the demo. `docker compose` commands
@@ -160,6 +161,8 @@ unless `.env` sets them. It needs:
 The certificate is kept in the `hearth-demo_caddy_data` volume and Caddy
 keeps running through the nightly reset, so it isn't requested again each
 night. If no certificate arrives, `docker logs hearth-demo-caddy` says why.
+`DEMO_DOMAIN` is the bare name, with no `https://` or port. Taking it out of
+`.env` stops Caddy at the next run.
 
 If the server already has a reverse proxy, leave `DEMO_DOMAIN` unset, point
 that proxy at `127.0.0.1:3000`, and set `APP_URL`, `AUTH_TRUST_HOST=true`
