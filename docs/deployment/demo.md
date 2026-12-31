@@ -15,8 +15,10 @@ Prices come from each host's pricing page. Check them before relying on them.
 - **Seed.** `scripts/demo/seed.ts` writes one household through the app's own
   record commands: two users, every module on, about 10 Contracts and 8
   Warranties, 3 Trips, 2 Properties (one rented), 2 Vehicles, 11 Inventory
-  items, 2 portfolios with trades, and 2 PDFs. All dates are offsets from the
-  day it runs, so the Due list always has overdue and due-soon entries.
+  items, 2 portfolios with trades, and 2 PDFs. It ends with the household's
+  move to Items, so the demo lists 18 Items, 8 of them with a Warranty. All
+  dates are offsets from the day it runs, so the Due list always has overdue
+  and due-soon entries.
 - **Image.** `docker/demo/Dockerfile` runs the seed at build time and copies
   the database and uploads into `/app/data` of a released Hearth image.
   Nothing demo-specific is added to the public image.
@@ -104,6 +106,42 @@ host's dashboard.
 Once the first deploy checks out, add the repo variable `DEMO_DEPLOY_AUTO`
 with the value `true`. Until then the nightly and release-triggered runs
 are skipped, and only manual runs deploy.
+
+## Host it yourself
+
+To run the demo on your own server instead of (or as well as) Fly.io and
+Render, use `docker/demo/docker-compose.yml` and `docker/demo/refresh.sh`.
+The server needs Docker with Compose, `git` and `openssl`. It doesn't need
+this repository: the build fetches the release's source from GitHub.
+
+1. Copy the two files into a folder on the server, for example
+   `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
+2. Optional: add a `.env` file next to them. The compose file lists the
+   settings: `DEMO_PORT`, `APP_URL`, `AUTH_TRUST_HOST`, `TRUST_PROXY`,
+   `DEMO_ADMIN_PASSWORD` and `HEARTH_VERSION`. Put a value with spaces or a
+   `$` in single quotes.
+3. Run `./refresh.sh`. It finds the latest release, builds the demo image
+   from it with today's dates, and replaces the container. The first build
+   takes a few minutes. The demo is then on port 3000 (or `DEMO_PORT`).
+4. Run it every night from cron (`crontab -e`), here at 02:30:
+
+   ```cron
+   30 2 * * * /opt/hearth-demo/refresh.sh >> /var/log/hearth-demo.log 2>&1
+   ```
+
+Each run is the reset: the container has no volume, so visitors' changes are
+gone, the dates start from the new day, and everyone is signed out. It also
+moves the demo to a new release once one is out. The build finishes before
+the container is replaced, so if it fails, last night's demo keeps running
+and the script exits with an error, which the log shows. Old images can be
+cleared with `docker image prune -f`.
+
+For visitors from the internet, put a reverse proxy with HTTPS in front and
+set `APP_URL`, as for any Hearth install (`docker-compose.https.yml` shows
+one way). The logins and their limits are the ones under Logins above.
+
+The demo shows what the release it is built from has, so a change to the
+sample household appears once a release includes it.
 
 ## Run the seed locally
 

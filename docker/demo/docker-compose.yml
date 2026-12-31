@@ -1,0 +1,51 @@
+# A demo of Hearth on your own server: a released Hearth image with the
+# sample household from scripts/demo baked in. See docs/deployment/demo.md.
+#
+# Run it through refresh.sh, which sits next to this file. It picks the
+# latest release, rebuilds the image so the sample dates start from today,
+# and replaces the container:
+#   ./refresh.sh
+#
+# There is no volume on purpose. Replacing the container is the reset: what
+# visitors changed is gone, and everyone is signed out.
+#
+# Optional settings go in a .env file next to this one:
+#   DEMO_PORT             port on this server (default 3000)
+#   APP_URL               the demo's public address, e.g. https://demo.example.com
+#   AUTH_TRUST_HOST       true when a reverse proxy sits in front
+#   TRUST_PROXY           true when that proxy sets X-Forwarded-For
+#   DEMO_ADMIN_PASSWORD   the maintainer login; unusable when unset
+#   HEARTH_VERSION        a release tag (vX.Y.Z) to stay on, instead of the latest
+name: hearth-demo
+
+services:
+  demo:
+    build:
+      # The seed is built from the same release as the image, so its records
+      # match that version's database.
+      context: https://github.com/jaysbeekay/Hearth.git#${HEARTH_VERSION:?Run refresh.sh, or set HEARTH_VERSION to a release tag such as v0.23.0}
+      dockerfile: docker/demo/Dockerfile
+      args:
+        HEARTH_IMAGE: jaysbeekay/hearth:${HEARTH_VERSION}
+      secrets:
+        - demo_admin_password
+    image: hearth-demo:local
+    ports:
+      - "${DEMO_PORT:-3000}:3000"
+    environment:
+      AUTH_SECRET: ${AUTH_SECRET:?Run refresh.sh, or set AUTH_SECRET (openssl rand -base64 32)}
+      APP_URL: ${APP_URL:-}
+      AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+secrets:
+  # Passed to the build only. The image keeps its bcrypt hash, not the password.
+  demo_admin_password:
+    environment: DEMO_ADMIN_PASSWORD
