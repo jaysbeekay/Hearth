@@ -1,7 +1,7 @@
 // #204 — the Add sheet's blank forms: each enabled record type, with every
 // choice leading to a form or to the page that asks for its parent.
 import { describe, expect, it } from "vitest";
-import { ADD_PARENTS, blankFormChoices, hidesAdd, isAddParentKind } from "@/lib/addChoices";
+import { ADD_PARENTS, addParent, blankFormChoices, hidesAdd, isAddParentKind } from "@/lib/addChoices";
 
 const hrefs = (modules: string[], itemsOn: boolean) => blankFormChoices(modules, itemsOn).map((choice) => choice.href);
 
@@ -33,6 +33,8 @@ describe("the Add sheet's blank forms", () => {
     expect(isAddParentKind("repair")).toBe(true);
     expect(isAddParentKind("toString")).toBe(false);
     expect(isAddParentKind("contract")).toBe(false);
+    expect(addParent("service")).toBe(ADD_PARENTS.service);
+    expect(addParent("toString")).toBeNull();
   });
 });
 

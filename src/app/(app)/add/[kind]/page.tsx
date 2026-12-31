@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirectIfReadOnly } from "@/lib/readOnly";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
-import { ADD_PARENTS, isAddParentKind, type AddParentKind } from "@/lib/addChoices";
+import { addParent, isAddParentKind, type AddParentKind } from "@/lib/addChoices";
 import { BackLink } from "@/components/BackLink";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
@@ -28,8 +28,8 @@ async function parentsOf(kind: AddParentKind): Promise<{ id: string; label: stri
 // is nothing to pick, and with none this says what to add first.
 export default async function AddUnderParentPage({ params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
-  if (!isAddParentKind(kind)) notFound();
-  const config = ADD_PARENTS[kind];
+  const config = addParent(kind);
+  if (!config || !isAddParentKind(kind)) notFound();
   await requireModuleEnabled(config.module);
   redirectIfReadOnly(await auth(), "/dashboard");
 

@@ -25,6 +25,14 @@ export function isAddParentKind(kind: string): kind is AddParentKind {
   return Object.hasOwn(ADD_PARENTS, kind);
 }
 
+/** The parent a nested record is added under, or null for a kind that has none. */
+export function addParent(kind: string) {
+  if (kind === "repair") return ADD_PARENTS.repair;
+  if (kind === "service") return ADD_PARENTS.service;
+  if (kind === "booking") return ADD_PARENTS.booking;
+  return null;
+}
+
 export function blankFormChoices(enabledModules: readonly string[], itemsCanonical: boolean): AddChoice[] {
   const on = (key: string) => enabledModules.includes(key);
   const choices: (AddChoice | false)[] = [

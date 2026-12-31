@@ -38,12 +38,18 @@ export function AddSheet({ enabledModules, itemsCanonical }: { enabledModules: s
   // Forgotten once the page changes, so coming back to that page doesn't reopen it.
   if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
   const open = openedOn === pathname;
-  const close = () => setOpenedOn(null);
+  const close = () => {
+    setOpenedOn(null);
+  };
 
   useEffect(() => {
-    const onOpen = () => setOpenedOn(pathname);
+    const onOpen = () => {
+      setOpenedOn(pathname);
+    };
     window.addEventListener(ADD_OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(ADD_OPEN_EVENT, onOpen);
+    return () => {
+      window.removeEventListener(ADD_OPEN_EVENT, onOpen);
+    };
   }, [pathname]);
 
   const startWith: AddChoice[] = [
