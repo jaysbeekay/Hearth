@@ -73,10 +73,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   lists how many are waiting. **Move to items** makes an item with a warranty
   from it, with its dates, cost, notes, reminder settings, a running snooze
   and a copy of every document; writes what an item has no field for (the
-  contract number, contact, a recurring cost, renewal, notice period, tax
-  and vehicle) into the item's notes; and puts the contract in Recently
-  deleted. **Keep as a contract** files it under Other. A cancelled contract
-  can only be kept. Nothing is moved without a tap.
+  contract number, contact, renewal, notice period, tax and vehicle) into the
+  item's notes; and puts the contract in Recently deleted. Nothing is cut to
+  fit: if the notes would be too long, the move says by how much. **Keep as
+  a contract** files it under Other. A cancelled contract, and cover that is
+  billed regularly, can only be kept. Nothing is moved without a tap.
 
 ### Fixed
 

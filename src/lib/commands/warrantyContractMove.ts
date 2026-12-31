@@ -1,6 +1,4 @@
 import { randomUUID } from "crypto";
-import fs from "fs/promises";
-import path from "path";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { documentStoreFor, itemDocumentStore } from "@/lib/storage";
@@ -9,7 +7,6 @@ import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/li
 import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
 import { updateContractCommand } from "@/lib/commands/contracts";
 import { snoozeKey } from "@/lib/snooze";
-import { formatCurrency } from "@/lib/utils";
 
 // #458 — the Warranty Contract Category is retired: a warranty is kept on an
 // Item. This moves one such Contract across, when someone asks for it.
@@ -45,23 +42,40 @@ function readWarrantyContract(id: string) {
 const documentsKey = (documents: { id: string; storedName: string; deletedAt: Date | null; extractionStatus: string; category: string | null; isImportant: boolean }[]) =>
   documents.map((doc) => [doc.id, doc.storedName, doc.deletedAt?.getTime() ?? "", doc.extractionStatus, doc.category ?? "", doc.isImportant].join("|")).sort().join("\n");
 
-// One-off cover's cost is the Item's price. Recurring cover has no price to
-// give, so what it costs is kept in the notes.
+/**
+ * Why a Warranty contract can only be kept, or null when it can be moved. A
+ * cancelled one sends no Reminders, and a Warranty made from it would start
+ * to. Cover that is billed regularly is a Contract (#458): an Item has no
+ * billing or renewal to keep it in.
+ */
+export function warrantyContractStays(contract: { status: string; billingFrequency: string | null }): "cancelled" | "recurring" | null {
+  if (contract.status !== "ACTIVE") return "cancelled";
+  if (contract.billingFrequency != null && contract.billingFrequency !== "ONE_OFF") return "recurring";
+  return null;
+}
+
+function staysMessage(stays: "cancelled" | "recurring"): string {
+  if (stays === "cancelled") return "A cancelled contract can't be moved to items. Keep it as a contract instead.";
+  return "Cover that is billed regularly can't be moved to items. Keep it as a contract instead.";
+}
+
+// What an Item has no field for goes into its notes. Nothing is cut to make
+// room: notes that would run past the limit refuse the move instead.
 function itemNotes(contract: MovedContract): string | null {
-  const recurring = contract.cost != null && contract.billingFrequency != null && contract.billingFrequency !== "ONE_OFF";
   const contact = [contract.contactName, contract.contactPhone, contract.contactEmail].filter(Boolean).join(", ");
-  const added = [
+  const notes = [
+    contract.notes,
     contract.contractNumber && `Contract number: ${contract.contractNumber}`,
     contact && `Contact: ${contact}`,
-    recurring && `Cost: ${formatCurrency(contract.cost ?? 0, contract.currency)} ${contract.billingFrequency?.toLowerCase()}`,
     contract.renewalType === "AUTO_RENEW" && "Renews automatically",
     contract.noticePeriodDays != null && `Notice period: ${contract.noticePeriodDays} days`,
     contract.isTaxDeductible && "Tax deductible",
     contract.vehicle && `Vehicle: ${contract.vehicle.label}`,
   ].filter(Boolean).join("\n");
-  // Long notes give way to the added lines, which are kept nowhere else.
-  const own = (contract.notes ?? "").slice(0, Math.max(0, NOTES_MAX - added.length - 1));
-  return [own, added].filter(Boolean).join("\n") || null;
+  if (notes.length > NOTES_MAX) {
+    throw new RecordValidationError(`This contract's notes are too long to move. Shorten them by ${notes.length - NOTES_MAX} characters, or keep it as a contract.`);
+  }
+  return notes || null;
 }
 
 // A Snooze still running on the Contract carries on, against the Warranty's
@@ -80,12 +94,8 @@ function carriedSnooze(contract: MovedContract) {
 // Copies, never moves: the Contract keeps its files while it is in Trash. A
 // file that is already missing stays missing; its row is carried over as it is.
 async function copyFiles(contract: MovedContract, itemId: string) {
-  const from = documentStoreFor("CONTRACT").dir(contract.id);
-  const to = itemDocumentStore().dir(itemId);
-  await fs.mkdir(to, { recursive: true });
   for (const doc of contract.documents) {
-    const name = path.basename(doc.storedName);
-    await fs.copyFile(path.join(from, name), path.join(to, name)).catch((error: NodeJS.ErrnoException) => {
+    await documentStoreFor("CONTRACT").copyTo(contract.id, doc.storedName, itemDocumentStore(), itemId).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
       console.error(`[contracts] document ${doc.id} has no file to move to the item`);
     });
@@ -98,11 +108,11 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
   const contract = typeof contractId === "string" ? await readWarrantyContract(contractId) : null;
   if (!contract) throw new RecordNotFoundError("Contract");
   if (contract.category !== "WARRANTY") throw new RecordValidationError("Only a contract in the warranty category can be moved to items.");
-  // A cancelled Contract sends no Reminders; a Warranty made from it would start to.
-  if (contract.status !== "ACTIVE") throw new RecordValidationError("A cancelled contract can't be moved to items. Keep it as a contract instead.");
+  const stays = warrantyContractStays(contract);
+  if (stays) throw new RecordValidationError(staysMessage(stays));
+  const notes = itemNotes(contract);
 
   const itemId = randomUUID();
-  const oneOff = contract.billingFrequency == null || contract.billingFrequency === "ONE_OFF";
   const newIds = new Map(contract.documents.map((doc) => [doc.id, randomUUID()]));
   try {
     await copyFiles(contract, itemId);
@@ -121,9 +131,9 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
           description: contract.title,
           vendor: contract.provider,
           purchaseDate: contract.startDate,
-          price: oneOff ? contract.cost : null,
+          price: contract.cost,
           currency: contract.currency,
-          notes: itemNotes(contract),
+          notes,
           // A Property in Trash isn't linked to, as on the Item form.
           propertyId: contract.property && !contract.property.deletedAt ? contract.propertyId : null,
           createdById: actorId,

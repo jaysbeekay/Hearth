@@ -52,6 +52,13 @@ export class DocumentStore {
     await fs.rm(path.join(this.dirFor(ownerId), path.basename(storedName)), { force: true });
   }
 
+  /** Copies one stored file to another owner, which may be in another store. The original stays. */
+  async copyTo(ownerId: string, storedName: string, target: DocumentStore, targetOwnerId: string): Promise<void> {
+    const dir = target.dirFor(targetOwnerId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.copyFile(path.join(this.dirFor(ownerId), path.basename(storedName)), path.join(dir, path.basename(storedName)));
+  }
+
   async removeAll(ownerId: string): Promise<void> {
     await fs.rm(this.dirFor(ownerId), { recursive: true, force: true });
   }

@@ -10,7 +10,7 @@ import { keepWarrantyContract, moveWarrantyContractToItem } from "@/lib/actions/
 import { setAppSetting } from "@/lib/appSettings";
 import { restoreContractCommand } from "@/lib/commands/contracts";
 import { RecordNotFoundError, StaleEditError } from "@/lib/commands/shared";
-import { moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
+import { moveWarrantyContractToItemCommand, warrantyContractStays } from "@/lib/commands/warrantyContractMove";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
 import { buildWarrantyContractsItem } from "@/lib/needsAttention";
 
@@ -86,10 +86,22 @@ describe("moving a Warranty contract to an Item", () => {
     expect(moved.documents).toHaveLength(3);
   });
 
-  it("keeps recurring cover's cost in the notes, not as the price", async () => {
-    const contract = await warrantyContract({ billingFrequency: "MONTHLY", cost: 12.5, notes: null, contractNumber: null, contactPhone: null });
+  it("is refused for cover that is billed regularly, which stays a Contract", async () => {
+    const contract = await warrantyContract({ billingFrequency: "MONTHLY", cost: 12.5 });
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "Cover that is billed regularly can't be moved to items. Keep it as a contract instead." });
+    expect(await db.prisma.item.count()).toBe(0);
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).deletedAt).toBeNull();
+  });
+
+  it("is refused, with nothing cut, when the notes wouldn't fit on the Item", async () => {
+    const contract = await warrantyContract({ notes: "x".repeat(5000) });
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "This contract's notes are too long to move. Shorten them by 44 characters, or keep it as a contract." });
+    expect(await db.prisma.item.count()).toBe(0);
+    await db.prisma.contract.update({ where: { id: contract.id }, data: { notes: "x".repeat(4956) } });
     await moveWarrantyContractToItemCommand(contract.id, actorId);
-    expect((await items())[0]).toMatchObject({ price: null, notes: "Cost: $12.50 monthly" });
+    const [item] = await items();
+    expect(item.notes).toHaveLength(5000);
+    expect(item.notes?.endsWith("x\nContract number: W-77\nContact: 1300 000 000")).toBe(true);
   });
 
   it("carries a Document whose file is already missing", async () => {
@@ -132,7 +144,7 @@ describe("moving a Warranty contract to an Item", () => {
     const lost = await db.prisma.property.create({ data: { label: "Old flat", deletedAt: new Date(), createdById: actorId } });
     const until = new Date(Date.now() + 5 * 86_400_000);
     const contract = await warrantyContract({
-      notes: "x".repeat(6000), renewalType: "AUTO_RENEW", noticePeriodDays: 30, isTaxDeductible: true, vehicleId: vehicle.id, propertyId: lost.id,
+      notes: "Kept", renewalType: "AUTO_RENEW", noticePeriodDays: 30, isTaxDeductible: true, vehicleId: vehicle.id, propertyId: lost.id,
       snoozedUntil: until, snoozedFor: "contract:2031-03-01:30", snoozedById: actorId,
     });
     await document(contract.id, "front.jpg", { category: "PHOTO" });
@@ -140,9 +152,7 @@ describe("moving a Warranty contract to an Item", () => {
 
     const [item] = await items();
     expect(item.warranty).toMatchObject({ snoozedUntil: until, snoozedFor: "warranty:2031-03-01", snoozedById: actorId });
-    // Long notes are cut, not the lines added for what would otherwise be lost.
-    expect(item.notes).toHaveLength(5000);
-    expect(item.notes?.endsWith("Contract number: W-77\nContact: 1300 000 000\nRenews automatically\nNotice period: 30 days\nTax deductible\nVehicle: Ute")).toBe(true);
+    expect(item.notes).toBe("Kept\nContract number: W-77\nContact: 1300 000 000\nRenews automatically\nNotice period: 30 days\nTax deductible\nVehicle: Ute");
     expect([item.propertyId, item.documents[0].kind]).toEqual([null, "PHOTO"]);
   });
 
@@ -223,6 +233,15 @@ describe("the two answers on a Warranty contract", () => {
     await expect(keepWarrantyContract(contract.id)).rejects.toThrow("Not signed in");
     expect(await db.prisma.item.count()).toBe(0);
     expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).category).toBe("WARRANTY");
+  });
+});
+
+describe("which Warranty contracts can only be kept", () => {
+  it("is a cancelled one, and cover billed regularly", () => {
+    expect(warrantyContractStays({ status: "ACTIVE", billingFrequency: "ONE_OFF" })).toBeNull();
+    expect(warrantyContractStays({ status: "ACTIVE", billingFrequency: null })).toBeNull();
+    expect(warrantyContractStays({ status: "ACTIVE", billingFrequency: "ANNUALLY" })).toBe("recurring");
+    expect(warrantyContractStays({ status: "CANCELLED", billingFrequency: "ANNUALLY" })).toBe("cancelled");
   });
 });
 
