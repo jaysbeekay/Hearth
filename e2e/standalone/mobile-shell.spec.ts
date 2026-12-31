@@ -7339,13 +7339,15 @@ test("a second file sent to Hearth while the first is being added is added too",
   expect(await sharedFileCalls(page)).toEqual(["pending", "clear", "pending", "clear"]);
 });
 
-test("connected mode drops a file sent to Hearth instead of keeping it for later", async ({ page }) => {
+// Connected mode: the server's pages upload it (src/lib/nativeShare.ts).
+test("connected mode leaves a file sent to Hearth for the server's pages", async ({ page }) => {
   const url = new URL(page.url());
   url.searchParams.set("hearth-test-shared-file", "pdf");
   await page.goto(url.toString());
   await page.locator("#choose-connected").click();
   await expect(page.locator("#connected-screen")).toBeVisible();
-  await expect.poll(() => sharedFileCalls(page)).toEqual(["clear"]);
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  expect(await sharedFileCalls(page)).toEqual([]);
 });
 
 // Hermes review of #1113: the native copy is the only one once the sender's

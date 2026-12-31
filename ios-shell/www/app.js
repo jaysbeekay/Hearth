@@ -3509,8 +3509,6 @@ async function openStandaloneRecords() {
 
 async function openConnected() {
   show("connected");
-  // #1112: connected mode can't take a file sent from another app yet.
-  HearthShare?.clear?.().catch(() => undefined);
   // #543 covers answering from the server.
   await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");

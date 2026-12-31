@@ -10,6 +10,7 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { OfflineSyncManager } from "@/components/OfflineSyncManager";
 import { OfflineSessionGuard } from "@/components/OfflineSessionGuard";
 import { DeviceReminderSync } from "@/components/DeviceReminderSync";
+import { SharedFileIntake } from "@/components/SharedFileIntake";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { ToastContainer } from "@/components/Toast";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
@@ -75,6 +76,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           expires={session.expires}
         />
         <DeviceReminderSync userId={session.user.id} />
+        <SharedFileIntake canWrite={canWrite(session)} />
         <OfflineSyncManager />
         <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8 md:pt-[calc(2rem+env(safe-area-inset-top))]">
           {children}

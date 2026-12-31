@@ -141,6 +141,7 @@ public class ServerUrlRulesTest {
         for (String server : new String[] {"http://hearth.local:3000", "https://hearth.example.com", "https://localhost:3000", "http://localhost", "null", null}) {
             assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local));
             assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local));
+            assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", server, local));
             for (String plugin : new String[] {"CapacitorSQLite", "Filesystem", "Preferences", "WebView", "CapacitorHttp", "ServerConfig", "SecureClipboard", "Purchases", "AnythingNew", null}) {
                 assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local));
             }

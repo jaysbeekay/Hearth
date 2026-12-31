@@ -1,0 +1,53 @@
+import { test, expect } from "@playwright/test";
+import { MEMBER_AUTH_FILE } from "../env";
+import { shareFile, sharedFileWaiting, stubPhoneApp } from "../phoneApp";
+import { textPdfBytes } from "../textPdf";
+
+// As the member, like the other Inbox specs: scans are rate limited per user.
+test.use({ storageState: MEMBER_AUTH_FILE });
+
+// #1112 — in the phone app connected to this server, a file sent to Hearth
+// from another app is uploaded to the Inbox by the page that is open.
+
+test("a file sent to the phone app is uploaded to the Inbox, which then opens", async ({ page }) => {
+  const filename = `shared-warranty-${Date.now()}.pdf`;
+  await stubPhoneApp(page);
+  await page.goto("/dashboard");
+
+  await shareFile(page, { name: filename, mimeType: "application/pdf", buffer: textPdfBytes(["Warranty certificate"]) });
+
+  await expect(page.getByText(`${filename} added to the Inbox.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/documents\/inbox$/);
+  await expect(page.getByText(filename).first()).toBeVisible();
+  expect(await sharedFileWaiting(page)).toBe(false);
+});
+
+test("a file the server refuses is reported and not kept on the phone", async ({ page }) => {
+  await stubPhoneApp(page);
+  await page.goto("/dashboard");
+
+  await shareFile(page, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("#!/bin/sh\necho hi\n") });
+
+  await expect(page.getByText("notes.pdf wasn't added. That file's contents don't match any supported format.")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(await sharedFileWaiting(page)).toBe(false);
+});
+
+test("a file whose upload fails stays on the phone and is uploaded on the next return to the app", async ({ page }) => {
+  const filename = `shared-retry-${Date.now()}.pdf`;
+  await stubPhoneApp(page);
+  await page.goto("/dashboard");
+  await page.route("**/*", (route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+
+  await shareFile(page, { name: filename, mimeType: "application/pdf", buffer: textPdfBytes(["Warranty certificate"]) });
+  await expect(page.getByText(`${filename} couldn't be uploaded. Hearth will try again when it next opens.`)).toBeVisible();
+  expect(await sharedFileWaiting(page)).toBe(true);
+
+  await page.unroute("**/*");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText(`${filename} added to the Inbox.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/documents\/inbox$/);
+  expect(await sharedFileWaiting(page)).toBe(false);
+});

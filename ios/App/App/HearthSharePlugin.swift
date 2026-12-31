@@ -121,8 +121,9 @@ enum SharedInbox {
 }
 
 /// Hands the page the file another app sent to Hearth. iOS counterpart of
-/// HearthSharePlugin.java. Only the app's own pages may call it
-/// (PageMessageHandler in MainViewController.swift).
+/// HearthSharePlugin.java. The app's own pages take it in standalone mode,
+/// and the saved server's pages in connected mode (PageMessageHandler in
+/// MainViewController.swift).
 @objc(HearthSharePlugin)
 public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "HearthSharePlugin"
@@ -145,11 +146,6 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     /// after app lock has heard of the return: it says then whether Hearth
     /// locks, and the page mustn't take the file before it knows.
     func fileArrived() {
-        // Connected mode can't take a file yet, and its pages can't be told.
-        if onServerPage {
-            SharedInbox.clear(id: nil) {}
-            return
-        }
         guard UIApplication.shared.applicationState != .active else {
             tell()
             return
@@ -165,11 +161,6 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func tell() {
         notifyListeners("sharedFile", data: [:])
-    }
-
-    private var onServerPage: Bool {
-        guard let page = bridge?.webView?.url, let local = bridge?.config.localURL else { return false }
-        return page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased()
     }
 
     @objc func pending(_ call: CAPPluginCall) {

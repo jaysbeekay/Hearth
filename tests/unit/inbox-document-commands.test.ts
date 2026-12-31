@@ -308,6 +308,26 @@ it("refuses a READONLY member every Inbox write", async () => {
   await expectInbox(doc.storedName);
 });
 
+// #1112 — the phone app uploads a file another app sent it through this
+// action, so what it refuses is what a shared file can't get past.
+it("refuses an Inbox upload that is signed out, empty, too large or not a document", async () => {
+  vi.mocked(auth).mockResolvedValue(null as never);
+  await expect(saveToInbox(form({ file: pdf() }))).rejects.toThrow("Not signed in");
+
+  signIn("MEMBER");
+  expect(await saveToInbox(form({}))).toEqual({ error: "Choose a file to upload." });
+  expect(await saveToInbox(form({ file: new File([], "empty.pdf", { type: "application/pdf" }) }))).toEqual({
+    error: "Choose a file to upload.",
+  });
+  const big = new File([PDF, new Uint8Array(15 * 1024 * 1024)], "big.pdf", { type: "application/pdf" });
+  expect(await saveToInbox(form({ file: big }))).toEqual({ error: "File is too large (15MB max)." });
+  const script = new File(["#!/bin/sh\necho hi\n"], "warranty.pdf", { type: "application/pdf" });
+  expect(await saveToInbox(form({ file: script }))).toEqual({
+    error: "That file's contents don't match any supported format. Use PDF, Word, or image files.",
+  });
+  await expectInbox();
+});
+
 describe("the text extraction job", () => {
   const queue = (doc: { id: string; storedName: string; mimeType: string }) =>
     queueDocumentExtraction({ kind: "inbox", id: doc.id, storedName: doc.storedName, mimeType: doc.mimeType });

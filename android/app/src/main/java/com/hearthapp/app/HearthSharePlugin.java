@@ -2,7 +2,6 @@ package com.hearthapp.app;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.widget.Toast;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -15,8 +14,8 @@ import java.util.concurrent.Executors;
 /**
  * #1112: hands the page the file another app sent to Hearth
  * (ShareReceiverActivity, SharedInbox). Android counterpart of
- * HearthSharePlugin.swift. Only the app's own pages may call it
- * (ServerUrlRules.mayCallPlugin).
+ * HearthSharePlugin.swift. The app's own pages take it in standalone mode,
+ * and the saved server's pages in connected mode (ServerUrlRules.mayCallPlugin).
  */
 @CapacitorPlugin(name = "HearthShare")
 public class HearthSharePlugin extends Plugin {
@@ -41,13 +40,6 @@ public class HearthSharePlugin extends Plugin {
     }
 
     private void arrived() {
-        // Connected mode can't take a file yet, and its pages can't be told.
-        String page = getBridge().getWebView().getUrl();
-        if (page != null && !ServerUrlRules.isBundledPage(page, getBridge().getLocalUrl())) {
-            executor.execute(() -> SharedInbox.clear(getContext()));
-            Toast.makeText(getContext(), "Hearth can't take files in connected mode yet.", Toast.LENGTH_LONG).show();
-            return;
-        }
         if (inFront) tell();
         else tellOnResume = true;
     }
