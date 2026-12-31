@@ -5293,6 +5293,57 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
   await expect(leaseCard()).toHaveCount(0);
 });
 
+test("standalone Archive takes an Item out of the counts and Upcoming, and Restore brings it back (#355)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const open = async (target: string) => {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${target}"]`).click();
+  };
+  // Once Items are on, the Laptop's Warranty and its linked Camera entry are one Item.
+  const camera = () => page.locator(".record-card").filter({ hasText: "Camera" });
+
+  // Before Items are on, a Warranty has no Archive.
+  await nav.getByRole("button", { name: "Warranties", exact: true }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(page.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0);
+
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await expect(view).toContainText("1 item");
+  const figures = view.locator("[data-dashboard-figures]");
+  const worthBefore = await figures.innerText();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Archived");
+  await expect(page.getByText(/Archived on/)).toBeVisible();
+  const stored = () => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.find((row) => row.id === "product-1")?.archived_at ?? null);
+  expect(await stored()).not.toBeNull();
+
+  // Gone from the dashboard's count and its net worth, and from Upcoming.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("0 items");
+  expect(await figures.innerText()).not.toBe(worthBefore);
+  await open("calendar");
+  await expect(camera()).toHaveCount(0);
+
+  // Still listed, under the Archived filter only.
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toHaveCount(0);
+  await page.locator('.chip[data-record-filter="archived"]').click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toContainText("Archived");
+  await page.getByRole("button", { name: /Camera/ }).click();
+
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  expect(await stored()).toBeNull();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+});
+
 test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
   await expect(page.getByRole("button", { name: /warrant(y|ies) missing key details/ })).toContainText("No end date, or no serial number or barcode");
   await page.getByRole("button", { name: /warrant(y|ies) missing key details/ }).click();

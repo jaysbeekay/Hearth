@@ -436,6 +436,7 @@ CREATE TABLE IF NOT EXISTS items (
   legacy_product_id TEXT,
   legacy_inventory_ids TEXT,
   merge_conflict_fields TEXT,
+  archived_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -701,8 +702,8 @@ function isSecondaryRoute(route) {
   return ["more", "search", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
 }
 
-// #355 — Archived: the household no longer has this Vehicle or Property (sold,
-// or its lease ended). Set deliberately, never by a date passing. An Archived
+// #355 — Archived: the household no longer has this Vehicle, Property or Item (sold,
+// given away, or its lease ended). Set deliberately, never by a date passing. An Archived
 // record keeps its Documents and history but has no Due entries or
 // Reminders, and leaves Needs attention, Upcoming and the dashboard counts.
 function isArchived(row) {
@@ -1021,6 +1022,7 @@ async function ensureStandaloneSchema() {
   // #355 — Archived: a Vehicle or Property the household no longer has.
   await ensureColumn("vehicles", "archived_at", "TEXT");
   await ensureColumn("properties", "archived_at", "TEXT");
+  await ensureColumn("items", "archived_at", "TEXT");
   // #914 — a Snooze: the day it ends, and the dates it was set against.
   for (const table of SNOOZE_TYPES) {
     await ensureColumn(table, "snoozed_until", "TEXT");
@@ -2168,7 +2170,7 @@ const ITEM_COLUMNS = [
   "id", "description", "category", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "price",
   "currency", "location", "notes", "property_id", "has_warranty", "warranty_end_date", "reminder_days_before",
   "warranty_registered", "warranty_extended", "snoozed_until", "snoozed_for", "extraction_pending", "extraction_confirmed_at",
-  "legacy_product_id", "legacy_inventory_ids", "merge_conflict_fields", "created_at", "updated_at", "deleted_at", "version",
+  "legacy_product_id", "legacy_inventory_ids", "merge_conflict_fields", "archived_at", "created_at", "updated_at", "deleted_at", "version",
 ];
 
 // The Items this device's Warranties and Inventory items become, as the
@@ -2350,7 +2352,8 @@ function contractDueRecord(row) {
 function warrantyDueRecord(row) {
   return {
     kind: "warranty",
-    warrantyEndDate: rowDueDate(row.warranty_end_date),
+    // An Archived Item is never Due (#355).
+    warrantyEndDate: isArchived(row) ? null : rowDueDate(row.warranty_end_date),
     reminderDaysBefore: row.reminder_days_before,
     extractionPending: Number(row.extraction_pending ?? 0) === 1,
     ...snoozeFields(row),
@@ -2560,7 +2563,7 @@ const ATTENTION_TONE_ORDER = { danger: 0, warning: 1, neutral: 2 };
 function buildAttentionItems() {
   const rows = [
     ...cache.contracts.map((row) => ({ type: "contracts", row })),
-    ...cache.products.map((row) => ({ type: "products", row })),
+    ...activeRows(cache.products).map((row) => ({ type: "products", row })),
     ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).map((row) => ({ type: "vehicles", row })) : []),
     ...(moduleEnabled("properties") ? cache.rentalAgreements.map((row) => ({ type: "rentalAgreements", row })) : []),
   ];
@@ -3996,7 +3999,7 @@ function renderDashboard() {
   // Once Items are on, every Item still owned counts, with or without a Warranty (#380).
   const showItemValue = itemsOn || moduleEnabled("inventoryItems");
   const inventoryValue = itemsOn
-    ? cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0)
+    ? activeRows(cache.products).reduce((sum, row) => sum + (Number(row.price) || 0), 0)
     : moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
   const propertyValue = moduleEnabled("properties") ? activeRows(cache.properties).reduce((sum, row) => sum + (Number(row.estimated_value) || 0), 0) : 0;
   const holdingsValue = moduleEnabled("portfolios") ? cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0) : 0;
@@ -4006,13 +4009,13 @@ function renderDashboard() {
   // off, so adding the three matches exactly the parts the tiles list.
   const netWorthTotal = holdingsValue + propertyValue + inventoryValue;
   const contractsMissingInfo = activeContracts.filter((row) => missingInfo("contracts", row)).length;
-  const productsMissingInfo = cache.products.filter((row) => missingInfo("products", row)).length;
+  const productsMissingInfo = activeRows(cache.products).filter((row) => missingInfo("products", row)).length;
   const vehiclesMissingInfo = moduleEnabled("vehicles") ? activeRows(cache.vehicles).filter((row) => missingInfo("vehicles", row)).length : 0;
   const currency = defaultCurrency();
   const amount = (value) => money(value, currency) ?? `${currency} 0`;
   const counts = [
     countLabel(activeContracts.length, "active contract"),
-    itemsOn ? countLabel(cache.products.length, "item") : countLabel(cache.products.length, "warranty", "warranties"),
+    itemsOn ? countLabel(activeRows(cache.products).length, "item") : countLabel(cache.products.length, "warranty", "warranties"),
     moduleEnabled("vehicles") ? countLabel(activeRows(cache.vehicles).length, "vehicle") : null,
     moduleEnabled("properties") ? countLabel(activeRows(cache.properties).length, "property", "properties") : null,
     moduleEnabled("inventoryItems") ? countLabel(cache.inventoryItems.length, "item") : null,
@@ -4226,7 +4229,7 @@ function calendarEvents() {
     }
   };
   for (const row of cache.contracts) addEntries("contracts", row);
-  for (const row of cache.products) addEntries("products", row);
+  for (const row of activeRows(cache.products)) addEntries("products", row);
   // #456 — a Covered rego/insurance date is the Covering Contract's, which
   // has its own event, so the Vehicle lists only its own.
   if (moduleEnabled("vehicles")) {
@@ -4351,7 +4354,7 @@ function renderReminderCard(target) {
 function reminderTargets(ctx = dueContext()) {
   return [
     ...cache.contracts.flatMap((row) => recordReminderTargets("contracts", row, "Contract", ctx)),
-    ...cache.products.flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
+    ...activeRows(cache.products).flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
     // #674 — none while the Vehicles module is off, as on the web.
     ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).flatMap((row) => vehicleReminderTargets("vehicles", row, ctx)) : []),
     ...leaseReminderTargets(ctx),
@@ -6294,7 +6297,7 @@ function filteredRecords() {
   return cache[state.recordType].filter((row) => {
     if (!recordTypeEnabled(state.recordType)) return false;
     if (queryText && !recordSearchText(state.recordType, row).includes(queryText)) return false;
-    // Archived Vehicles and Properties are listed under their own filter (#355).
+    // Archived Vehicles, Properties and Items are listed under their own filter (#355).
     if (canArchive(state.recordType) && isArchived(row) !== (state.recordFilter === "archived")) return false;
     if (state.recordFilter === "attention" && !attentionForRecord(state.recordType, row)) return false;
     if (state.recordFilter === "missing-docs" && hasDocument(state.recordType, row.id)) return false;
@@ -6346,7 +6349,7 @@ function recordMissingParts(type, row) {
   // web's itemMissingParts has it (#380).
   if (itemWithoutWarranty(type, row)) {
     const identified = value("serial_number") !== null || value("barcode") !== null;
-    return identified || value("deleted_at") !== null ? [] : ["No serial number or barcode"];
+    return identified || value("deleted_at") !== null || isArchived(row) ? [] : ["No serial number or barcode"];
   }
   return missingParts({
     kind,
@@ -7108,7 +7111,7 @@ function renderDocumentVersionHistory(doc) {
 function filingTargets() {
   return [
     ...cache.contracts.map((row) => filingTarget("contract", row.id, "Contract", recordTitle("contracts", row))),
-    ...cache.products.map((row) => filingTarget("product", row.id, typeLabel("product"), recordTitle("products", row))),
+    ...cache.products.map((row) => filingTarget("product", row.id, typeLabel("product"), archivedTitle("products", row))),
     ...(moduleEnabled("vehicles") ? cache.vehicles.map((row) => filingTarget("vehicle", row.id, "Vehicle", archivedTitle("vehicles", row))) : []),
     ...(moduleEnabled("vehicles") ? cache.vehicleItems.map((row) => filingTarget("vehicle_item", row.id, "Service record", recordTitle("vehicleItems", row))) : []),
     ...(moduleEnabled("properties") ? cache.properties.map((row) => filingTarget("property", row.id, "Property", archivedTitle("properties", row))) : []),
@@ -8367,10 +8370,10 @@ async function deleteRecord(type, id) {
 }
 
 function canArchive(type) {
-  return type === "vehicles" || type === "properties";
+  return type === "vehicles" || type === "properties" || (itemsOn && type === "products");
 }
 
-// #355 — Archive or restore a Vehicle or Property. Not a delete: the record,
+// #355 — Archive or restore a Vehicle, a Property or, once Items are on, an Item. Not a delete: the record,
 // its Documents and its history stay; it just stops being Due, so local
 // Reminders are rescheduled without it.
 async function setRecordArchived(type, id, archived) {
@@ -8378,7 +8381,7 @@ async function setRecordArchived(type, id, archived) {
   const row = getRecord(type, id);
   if (!row || isArchived(row) === archived) return;
   const now = nowIso();
-  const table = type === "vehicles" ? "vehicles" : "properties";
+  const table = type === "vehicles" ? "vehicles" : type === "properties" ? "properties" : "items";
   await run(`UPDATE ${table} SET archived_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [archived ? now : null, now, id]);
   await loadData();
   if (state.localRemindersEnabled) {
