@@ -43,22 +43,21 @@ export function SharedFileIntake({ canWrite }: { canWrite: boolean }) {
             showToast(outcome.message, "error");
             return;
           }
+          // The Inbox keeps its own list while it is open, so from there the
+          // page is loaded again to show the new file.
           const { href } = outcome;
+          const open = () => {
+            if (window.location.pathname === href) window.location.reload();
+            else router.push(href);
+          };
           // Coming back to the app is what starts the upload, so the member
           // may be halfway through a form: leave them there, with a way over.
           if (document.querySelector(EDITING)) {
-            showToast(outcome.message, "success", {
-              action: {
-                label: "Open Inbox",
-                onClick: () => {
-                  router.push(href);
-                },
-              },
-            });
+            showToast(outcome.message, "success", { action: { label: "Open Inbox", onClick: open } });
             return;
           }
           showToast(outcome.message, "success");
-          router.push(href);
+          open();
         });
       }),
     [canWrite, router],

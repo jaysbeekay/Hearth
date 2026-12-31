@@ -82,3 +82,18 @@ test("on a page with a form, the Inbox is offered instead of opened", async ({ p
   await page.getByRole("button", { name: "Open Inbox" }).click();
   await expect(page).toHaveURL(/\/documents\/inbox$/);
 });
+
+// The Inbox page keeps its own list while it is open.
+test("a file sent while the Inbox is open shows up there", async ({ page }) => {
+  const filename = `shared-open-inbox-${Date.now()}.pdf`;
+  await stubPhoneApp(page);
+  await page.goto("/documents/inbox");
+
+  await shareFile(page, { name: filename, mimeType: "application/pdf", buffer: textPdfBytes([`Warranty ${filename}`]) });
+  const added = page.getByText(`${filename} added to the Inbox.`);
+  await expect(added).toBeVisible();
+  // With other files waiting the page has fields, so the Inbox is offered.
+  const offer = page.getByRole("button", { name: "Open Inbox" });
+  if (await offer.isVisible()) await offer.click();
+  await expect(page.locator("main").getByText(filename).first()).toBeVisible();
+});

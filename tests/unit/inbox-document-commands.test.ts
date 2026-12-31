@@ -324,6 +324,18 @@ describe("a file shared from the phone app", () => {
     expect(await rows()).toHaveLength(2);
   });
 
+  it("is saved once when the phone sends it again before the first upload has finished", async () => {
+    const [first, second] = await Promise.all([
+      saveSharedFileToInbox(form({ file: pdf("warranty.pdf") })),
+      saveSharedFileToInbox(form({ file: pdf("warranty.pdf") })),
+    ]);
+    expect(second).toEqual(first);
+    expect(await rows()).toHaveLength(1);
+    // Nothing is left claimed: a different file goes in as usual.
+    await saveSharedFileToInbox(form({ file: new File([PDF, "other"], "receipt.pdf", { type: "application/pdf" }) }));
+    expect(await rows()).toHaveLength(2);
+  });
+
   it("tells a READONLY member instead of throwing, and throws when signed out", async () => {
     signIn("READONLY");
     expect(await saveSharedFileToInbox(form({ file: pdf() }))).toEqual({ error: "Your account has read-only access." });

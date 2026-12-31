@@ -275,14 +275,27 @@ export async function saveSharedFileToInbox(formData: FormData): Promise<ImportR
   if (session.user.role === "READONLY") return { error: "Your account has read-only access." };
 
   const file = formData.get("file");
-  if (file instanceof File && file.size > 0 && file.size <= MAX_UPLOAD_BYTES) {
-    const sha256 = createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex");
-    const waiting = await prisma.inboxDocument.findFirst({
-      where: { sha256, uploadedById: session.user.id, source: "WEB" },
-      select: { id: true },
-    });
-    if (waiting) return { success: "Saved to inbox.", id: waiting.id, href: "/documents/inbox" };
-  }
+  if (!(file instanceof File) || file.size === 0 || file.size > MAX_UPLOAD_BYTES) return saveToInbox(formData);
+
+  // The phone can send the file again while the first upload is still being
+  // read for its text, before there is a row to find: that one joins the first.
+  const sha256 = createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex");
+  const key = `${session.user.id}:${sha256}`;
+  const underway = sharedUploadsUnderway.get(key);
+  if (underway) return underway;
+  const upload = saveSharedFileOnce(formData, sha256, session.user.id).finally(() => sharedUploadsUnderway.delete(key));
+  sharedUploadsUnderway.set(key, upload);
+  return upload;
+}
+
+const sharedUploadsUnderway = new Map<string, Promise<ImportResult>>();
+
+async function saveSharedFileOnce(formData: FormData, sha256: string, userId: string): Promise<ImportResult> {
+  const waiting = await prisma.inboxDocument.findFirst({
+    where: { sha256, uploadedById: userId, source: "WEB" },
+    select: { id: true },
+  });
+  if (waiting) return { success: "Saved to inbox.", id: waiting.id, href: "/documents/inbox" };
   return saveToInbox(formData);
 }
 
