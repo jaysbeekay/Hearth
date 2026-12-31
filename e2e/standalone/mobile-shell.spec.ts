@@ -50,6 +50,22 @@ test.beforeEach(async ({ page }, testInfo) => {
     const folderEvents: { op: string; path?: string; paths?: string[]; ifExists?: boolean }[] = [];
     // Every Dialog, Action Sheet and Haptics call (#950).
     const nativeCalls: { plugin: string; options: unknown }[] = [];
+    // A file another app sent to Hearth (HearthSharePlugin, #1112), for the
+    // tests that set "hearth-test-shared-file": the file waiting at launch
+    // ("none" for nothing yet), and every call the shell makes.
+    type SharedFile = { id?: string; name?: string; mimeType?: string; data?: string; error?: string };
+    const sharedFiles: Record<string, SharedFile> = {
+      pdf: { name: "warranty.pdf", mimeType: "application/pdf", data: btoa("%PDF-1.7\n% from an email\n") },
+      "too-large": { error: "too-large" },
+      empty: { name: "empty.pdf", mimeType: "application/pdf", data: "" },
+      "not-a-document": { name: "notes.pdf", mimeType: "application/pdf", data: btoa("just some text") },
+    };
+    let sharedFileCount = 0;
+    const sharedFileNamed = (name: string): SharedFile | null => (sharedFiles[name] ? { id: `shared-${(sharedFileCount += 1)}`, ...sharedFiles[name] } : null);
+    let sharedFile = sharedFileNamed(testFlag("hearth-test-shared-file") === "two" ? "pdf" : testFlag("hearth-test-shared-file") ?? "");
+    let sharedFileArrived: (() => void) | null = null;
+    const sharedFileCalls: string[] = [];
+    let sharedFileClearFails = false;
     let renames = 0;
     const fileKey = (args: { directory?: string; path?: string }) => `${args.directory ?? ""}:${args.path ?? ""}`;
     // See Filesystem.stat in the mock.
@@ -667,6 +683,14 @@ test.beforeEach(async ({ page }, testInfo) => {
       backupExclusions,
       folderEvents,
       nativeCalls,
+      sharedFileCalls,
+      shareFile: (name: string) => {
+        sharedFile = sharedFileNamed(name);
+        sharedFileArrived?.();
+      },
+      // The native side says again that the same file is waiting.
+      sharedFileStillWaiting: () => sharedFileArrived?.(),
+      failSharedFileClear: (fail: boolean) => (sharedFileClearFails = fail),
       preferences,
       get renames() {
         return renames;
@@ -730,6 +754,8 @@ test.beforeEach(async ({ page }, testInfo) => {
         },
         Filesystem: {
           writeFile: async (args: { directory?: string; path?: string; data?: string }) => {
+            // "hearth-test-inbox-write-error": an Inbox file can't be saved.
+            if (testFlag("hearth-test-inbox-write-error") && String(args.path).includes("/inbox/")) throw new Error("Disk full");
             // "hearth-test-pause-at-staging": a restore's first staged file
             // waits until the test calls __hearthResumeStaging(), so the test
             // can act while the backup is being checked (#491).
@@ -989,6 +1015,30 @@ test.beforeEach(async ({ page }, testInfo) => {
                 });
               }
               return { text: `Recognised ${mimeType} text` };
+            },
+          },
+        }),
+        ...(!testFlag("hearth-test-shared-file") ? {} : {
+          HearthShare: {
+            pending: async () => {
+              sharedFileCalls.push("pending");
+              const waiting = sharedFile ?? {};
+              // "two": another file replaces the first just after it is read.
+              if (testFlag("hearth-test-shared-file") === "two" && sharedFileCalls.length === 1) {
+                sharedFile = sharedFileNamed("pdf");
+                sharedFileArrived?.();
+              }
+              return waiting;
+            },
+            // As the native side: with an id, only that file is forgotten.
+            clear: async ({ id }: { id?: string } = {}) => {
+              sharedFileCalls.push("clear");
+              if (sharedFileClearFails) throw new Error("Bridge timed out");
+              if (id === undefined || id === sharedFile?.id) sharedFile = null;
+            },
+            addListener: async (_event: string, listener: () => void) => {
+              sharedFileArrived = listener;
+              return { remove: async () => undefined };
             },
           },
         }),
@@ -7200,4 +7250,141 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
     expect(await fontSize(page, "#mobile-view input")).toBe(16);
     expect(await fontSize(page, "#mobile-view label")).toBeLessThan(13);
   });
+});
+
+// ---- A file sent to Hearth from another app (#1112) -----------------------
+
+type SharedFileTest = {
+  sharedFileCalls: string[];
+  shareFile: (name: string) => void;
+  sharedFileStillWaiting: () => void;
+  failSharedFileClear: (fail: boolean) => void;
+};
+
+function sharedFileCalls(page: import("@playwright/test").Page) {
+  return page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.sharedFileCalls ?? []);
+}
+
+async function inboxInserts(page: import("@playwright/test").Page) {
+  return (await standaloneRuns(page)).filter((run) => run.statement.includes("INSERT INTO inbox_documents"));
+}
+
+test("a file sent to Hearth before it opens lands in the Inbox", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "pdf" });
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  await expect(page.locator("#view-title")).toHaveText("Documents");
+  await expect(page.locator("[data-file-inbox-id]")).toHaveCount(1);
+  const inserts = await inboxInserts(page);
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0].values).toEqual(expect.arrayContaining(["warranty.pdf", "application/pdf", "NEEDS_REVIEW"]));
+  // Forgotten once it is stored, and not asked for again without a new share.
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth while it is open lands in the Inbox, and leaves a half-filled form alone", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  expect(await inboxInserts(page)).toHaveLength(0);
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  await page.locator("form[data-save-type='contracts'] input[name='title']").fill("Half typed");
+
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  await expect(page.locator("form[data-save-type='contracts'] input[name='title']")).toHaveValue("Half typed");
+});
+
+test("a file sent to Hearth that is too large is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "too-large" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large (15MB max). Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth whose contents aren't a supported type is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "not-a-document" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file's contents don't match a supported format.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("an empty file sent to Hearth is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "empty" });
+
+  await expect(page.locator("#standalone-status")).toContainText("Hearth couldn't read the file that was sent to it. Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth waits on the mode picker", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  expect(await sharedFileCalls(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+});
+
+test("a second file sent to Hearth while the first is being added is added too", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "two" });
+
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(2);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear", "pending", "clear"]);
+});
+
+test("connected mode drops a file sent to Hearth instead of keeping it for later", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await page.locator("#choose-connected").click();
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["clear"]);
+});
+
+// Hermes review of #1113: the native copy is the only one once the sender's
+// is gone, so it is kept until the Inbox has the file.
+test("a file sent to Hearth that couldn't be saved is kept and added on the next try, once", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate(() => localStorage.setItem("hearth-test-inbox-write-error", "1"));
+
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.shareFile("pdf"), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf couldn't be added to the Inbox (Disk full). Hearth will try again when it next opens.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending"]);
+
+  await page.evaluate(() => localStorage.removeItem("hearth-test-inbox-write-error"));
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.sharedFileStillWaiting(), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending", "pending", "clear"]);
+});
+
+test("a file sent to Hearth that was added but couldn't be forgotten isn't added twice", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(true);
+    test.shareFile("pdf");
+  }, shell.toString());
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(1);
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear"]);
+
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(false);
+    test.sharedFileStillWaiting();
+  }, shell.toString());
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear", "pending", "clear"]);
+  expect(await inboxInserts(page)).toHaveLength(1);
 });

@@ -26,6 +26,8 @@ const BackupFormat = window.HearthBackupFormat;
 // Absent outside the native apps, so every caller treats it as optional.
 const HearthScan = Plugins.HearthScan;
 const Intents = Plugins.Intents;
+// A file sent to Hearth from another app (HearthSharePlugin, #1112).
+const HearthShare = Plugins.HearthShare;
 const AppLifecycle = Plugins.App;
 // ios/App/App/AppLockPlugin.swift and its Android counterpart (#841).
 const AppLock = Plugins.AppLock;
@@ -3459,6 +3461,7 @@ async function excludeLegacyBackupFolderFromBackup() {
 }
 
 async function enterStandaloneApp() {
+  standaloneRecordsOpen = false;
   await checkScannerAvailability();
   if (await appLockEnabled()) await lockApp();
   show("standalone");
@@ -3500,10 +3503,14 @@ async function openStandaloneRecords() {
   await loadBackupState().catch(() => undefined);
   await render();
   await openTappedReminder();
+  standaloneRecordsOpen = true;
+  takeSharedFileNow();
 }
 
 async function openConnected() {
   show("connected");
+  // #1112: connected mode can't take a file sent from another app yet.
+  HearthShare?.clear?.().catch(() => undefined);
   // #543 covers answering from the server.
   await writeDueSummary({}, 'Hearth is connected to your server. Say "Show what\'s due in Hearth" to open it.');
   await prefSet(MODE_KEY, "connected");
@@ -3590,6 +3597,91 @@ function onIntentWake() {
 
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
+
+// ---- A file sent to Hearth from another app (#1112) ----------------------
+//
+// The native side keeps the one file last shared to Hearth, or opened with
+// it, until something takes it. Standalone takes it here once its records
+// are open and Hearth is unlocked; on the mode picker, the purchase screen
+// and the lock screen it waits. Connected mode can't take it yet, so it is
+// dropped there rather than kept for a later switch of mode.
+
+const SHARED_FILE_ERRORS = {
+  "too-large": "That file is too large (15MB max). Nothing was added.",
+  unreadable: "Hearth couldn't read the file that was sent to it. Nothing was added.",
+};
+// The id of the last sent file added to the Inbox.
+const SHARED_FILE_ADDED_KEY = "hearth.mobile.sharedFileAdded";
+let standaloneRecordsOpen = false;
+let takingSharedFile = false;
+// Another file arrived while one was being taken.
+let sharedFileArrivedSince = false;
+
+async function takeSharedFile() {
+  if (!HearthShare || appLocked || standaloneScreen.hidden || !standaloneRecordsOpen) return;
+  if (takingSharedFile) {
+    sharedFileArrivedSince = true;
+    return;
+  }
+  takingSharedFile = true;
+  sharedFileArrivedSince = false;
+  try {
+    const shared = await HearthShare.pending();
+    // An empty file has empty data, and is refused below.
+    if (!shared || (shared.data === undefined && !shared.error)) return;
+    // Only this file is forgotten: a newer one that has replaced it stays.
+    const forget = () => HearthShare.clear({ id: shared.id });
+    // Already in the Inbox: it was added, but couldn't be forgotten then.
+    if (shared.id && shared.id === (await prefGet(SHARED_FILE_ADDED_KEY))) {
+      await forget();
+      return;
+    }
+    let file = null;
+    try {
+      if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
+      file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
+      if (file.size === 0) throw new Error(SHARED_FILE_ERRORS.unreadable);
+      await validateFile(file);
+    } catch (error) {
+      // A file Hearth won't take is no better next time.
+      await forget();
+      throw error;
+    }
+    // A file that couldn't be saved stays with the native side, and is tried
+    // again the next time Hearth opens or comes back.
+    try {
+      await storeInboxFile(file);
+    } catch (error) {
+      throw new Error(`${file.name} couldn't be added to the Inbox (${error.message || "it couldn't be saved"}). Hearth will try again when it next opens.`);
+    }
+    // Noted first, so a file that can't be forgotten isn't added twice.
+    if (shared.id) await prefSet(SHARED_FILE_ADDED_KEY, shared.id).catch(() => undefined);
+    await forget().catch(() => undefined);
+    showStandaloneStatus(`${file.name} added to the Inbox.`, true);
+    // A half-filled form stays; the file is in the Inbox when it is done.
+    if (state.route === "form" && state.formDirty) return;
+    state.documentFilter = "inbox";
+    routeTo("documents");
+  } finally {
+    takingSharedFile = false;
+    if (sharedFileArrivedSince) takeSharedFileNow();
+  }
+}
+
+function takeSharedFileNow() {
+  takeSharedFile().catch((error) => showStandaloneStatus(error.message || "Hearth couldn't add the file that was sent to it."));
+}
+
+// With app lock on, coming back is onAppReturned()'s to handle: it locks
+// first when Hearth was away too long, and this could run before it.
+async function onSharedFileWake() {
+  if (!(await appLockEnabled())) takeSharedFileNow();
+}
+
+// The native side sends this once Hearth is back in front and app lock has
+// had its say, so a locked app leaves the file for the unlock.
+HearthShare?.addListener?.("sharedFile", takeSharedFileNow);
+AppLifecycle?.addListener?.("resume", onSharedFileWake);
 
 // ---- App lock (#841) -----------------------------------------------------
 //
@@ -3678,10 +3770,12 @@ function showStatusesWhileLocked() {
 async function onAppReturned({ awayMs } = {}) {
   if (appLocked || standaloneScreen.hidden || awayMs < APP_LOCK_AFTER_MS) {
     uncoverApp();
+    takeSharedFileNow();
     return;
   }
   await lockApp();
   onIntentWake();
+  takeSharedFileNow();
 }
 
 async function loadAppLock() {
