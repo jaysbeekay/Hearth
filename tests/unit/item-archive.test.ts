@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { archiveItem, unarchiveItem } from "@/lib/actions/items";
 import { getDueContext, setAppSetting } from "@/lib/appSettings";
-import { archiveItemCommand, createItemCommand, deleteItemCommand, unarchiveItemCommand } from "@/lib/commands/items";
+import { archiveItemCommand, createItemCommand, deleteItemCommand, restoreItemCommand, unarchiveItemCommand, updateItemCommand } from "@/lib/commands/items";
 import { RecordNotFoundError, StaleEditError } from "@/lib/commands/shared";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
 import { archivedItemRows, itemListRows } from "@/lib/items/itemList";
@@ -69,6 +69,14 @@ describe("archiving an Item", () => {
     expect((await load(itemId)).archivedAt).toBeNull();
   });
 
+  it("stays archived through an edit, and through Trash and back", async () => {
+    await archiveItemCommand(itemId, actorId);
+    await updateItemCommand(itemId, { description: "Older telly" }, actorId);
+    await deleteItemCommand(itemId);
+    await restoreItemCommand(itemId);
+    expect(await load(itemId)).toMatchObject({ description: "Older telly", deletedAt: null, archivedAt: expect.any(Date) });
+  });
+
   it("is refused before Items are switched on", async () => {
     await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_CANONICAL_SETTING } });
     await expect(archiveItemCommand(itemId, actorId)).rejects.toThrow(ItemsNotCanonicalError);
@@ -87,11 +95,18 @@ describe("the Archive actions", () => {
   });
 
   it("refuse a read-only member and a signed-out caller", async () => {
+    const member = session.user;
     for (const user of [{ id: actorId, role: "READONLY" }, null]) {
       session.user = user;
       await expect(archiveItem(itemId)).rejects.toThrow();
-      await expect(unarchiveItem(itemId)).rejects.toThrow();
     }
     expect((await load(itemId)).archivedAt).toBeNull();
+    session.user = member;
+    await archiveItem(itemId);
+    for (const user of [{ id: actorId, role: "READONLY" }, null]) {
+      session.user = user;
+      await expect(unarchiveItem(itemId)).rejects.toThrow();
+    }
+    expect((await load(itemId)).archivedAt).not.toBeNull();
   });
 });

@@ -171,10 +171,11 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
             ? { kind: "warranty", recordId: id, title: item.description, until: view.snooze.until, byName: view.snooze.byName }
             : undefined
         }
-        needsReview={view.needsConfirm ? { onConfirm: confirmItemExtraction.bind(null, id) } : undefined}
+        needsReview={view.needsConfirm && !item.archivedAt ? { onConfirm: confirmItemExtraction.bind(null, id) } : undefined}
       />
 
-      {view.pendingReview.length > 0 && (
+      {/* An Archived Item needs nothing, as on Quick check. */}
+      {view.pendingReview.length > 0 && !item.archivedAt && (
         <ExtractionReviewPanel fields={view.pendingReview} action={reviewItemExtraction.bind(null, id)} />
       )}
 

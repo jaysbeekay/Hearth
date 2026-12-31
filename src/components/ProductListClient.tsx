@@ -300,7 +300,7 @@ export function ProductListClient({
         pendingOps.length === 0 && (
           <div className={emptyStateClass("flex flex-col items-center gap-3")}>
             <p className="text-sm text-muted">
-              {filtered ? copy.noMatch : copy.nothingYet}
+              {filtered ? copy.noMatch : archived.length > 0 ? `Every ${copy.one} here is archived.` : copy.nothingYet}
             </p>
             {!filtered && <TrashHint count={trashCount} singular={copy.one} plural={copy.many} />}
             {!filtered && canWrite && (
