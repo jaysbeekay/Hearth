@@ -122,6 +122,7 @@ async function ItemDetail({ id, docFallback }: { id: string; docFallback?: strin
                   undo={{ action: restoreItem.bind(null, id), href: `/items/${id}` }}
                   confirmText="Delete this item? Its documents are kept, and you can restore it within 30 days from Household settings → Recently deleted."
                   className={menuItemClass({ destructive: true })}
+                  offline={{ entity: "item", entityId: id, label: `Delete item: ${item.description}` }}
                 >
                   <Trash2 size={16} />
                   Delete

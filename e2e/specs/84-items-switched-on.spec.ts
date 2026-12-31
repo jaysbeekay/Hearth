@@ -16,8 +16,10 @@ const NAME = "Switched-on kettle";
 const OLD = { name: "Switched-on old warranty", itemId: "e2e-item-from-warranty", productId: "e2e-old-warranty" };
 
 const SCANNED = "Switched-on scanned toaster";
+const OFFLINE = "Switched-on offline lamp";
+const PENDING = "Switched-on pending toaster";
 
-const CLEAN_UP = [NAME, OLD.name, SCANNED].flatMap((name) => [
+const CLEAN_UP = [NAME, OLD.name, SCANNED, OFFLINE, PENDING].flatMap((name) => [
   { sql: `DELETE FROM extraction_review_fields WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM item_documents WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
   { sql: `DELETE FROM warranties WHERE itemId IN (SELECT id FROM items WHERE description = ?)`, args: [name] },
@@ -129,6 +131,58 @@ test("a scanned Item can be saved for later review, and waits on Quick check", a
 
   await page.getByRole("button", { name: "Save for later review" }).click();
   await expect(page).toHaveURL(/\/items\/(?!new)[^/?]+$/);
+  // The Item's Document can be shared by link, like any other record's.
+  await page.getByRole("button", { name: "More actions for receipt.pdf" }).click();
+  await expect(page.getByRole("dialog", { name: "More actions for receipt.pdf" }).getByText("Share", { exact: true })).toBeVisible();
   await page.goto("/review");
   await expect(page.getByRole("region", { name: SCANNED })).toBeVisible();
+});
+
+test("an Item added while offline waits on the list, and is saved on reconnecting", async ({ page, context }) => {
+  await page.goto("/items/new");
+  await expect(page.locator('main button[type="submit"]').last()).toBeEnabled();
+  await page.locator("#description").fill(OFFLINE);
+  await context.setOffline(true);
+  // Reconnecting sends the queue; leaving the page before the answer would cut it off.
+  const synced = page.waitForResponse((response) => response.url().includes("/api/sync"));
+  try {
+    await page.getByRole("button", { name: "Add item" }).click();
+    await expect(page.getByText("Saved offline. It will sync when you reconnect.").first()).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  expect((await synced).ok()).toBe(true);
+  await page.goto("/items");
+  await expect(page.getByRole("link", { name: new RegExp(OFFLINE) }).filter({ visible: true }).first()).toBeVisible();
+});
+
+test("an Item waiting to sync keeps its warranty when it is edited before syncing", async ({ page }) => {
+  // As spec 08: the app's own offline decision, without cutting the network.
+  await page.addInitScript(() => {
+    Object.defineProperty(window.navigator, "onLine", { get: () => false });
+  });
+  await page.goto("/items/new");
+  await page.waitForLoadState("networkidle");
+  await page.locator("#description").fill(PENDING);
+  await page.getByLabel("This item has a warranty").check();
+  await page.locator("#warrantyEndDate").fill("2031-05-01");
+  await page.getByRole("button", { name: "Add item" }).click();
+  // Leaving before the queue has the change would lose it.
+  await expect(page.getByText("Saved offline. It will sync when you reconnect.").first()).toBeVisible();
+
+  await page.goto("/items");
+  await expect(page.getByText("Pending sync").first()).toBeVisible();
+  for (const description of [`${PENDING} edited`, `${PENDING} again`]) {
+    await page.getByRole("link", { name: "Edit" }).first().click();
+    await expect(page).toHaveURL(/pendingOpId=/);
+    await expect(page.getByLabel("This item has a warranty")).toBeChecked();
+    await expect(page.locator("#warrantyEndDate")).toHaveValue("2031-05-01");
+    await page.locator("#description").fill(description);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(/\/items$/);
+  }
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Discard" }).first().click();
+  await expect(page.getByText("Pending sync")).toHaveCount(0);
 });

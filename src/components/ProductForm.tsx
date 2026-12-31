@@ -111,8 +111,8 @@ export function ProductForm({
   const offlineAwareAction = makeOfflineAwareAction(
     action,
     () => ({
-      label: product ? `Update warranty: ${product.description}` : "Add warranty",
-      entity: "product",
+      label: `${product ? "Update" : "Add"} ${item ? "item" : "warranty"}${product ? `: ${product.description}` : ""}`,
+      entity: item ? "item" : "product",
       operation: product ? "update" : "create",
       entityId: product?.id,
       baseUpdatedAt: product?.updatedAt?.toISOString(),
@@ -120,15 +120,7 @@ export function ProductForm({
     { success: "Saved offline. It will sync when you reconnect." },
   );
 
-  // Items can't be saved offline yet: nothing replays a queued Item write.
-  // The form says so and keeps what was typed.
-  const itemAction = async (prev: ActionState, formData: FormData): Promise<ActionState> => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      return { error: "You're offline. Items can't be saved until you reconnect.", values: serializeFormData(formData).values };
-    }
-    return action(prev, formData);
-  };
-  const [state, formAction] = useActionState<ActionState, FormData>(item ? itemAction : offlineAwareAction, null);
+  const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -142,9 +134,7 @@ export function ProductForm({
   const [autoFilled, setAutoFilled] = useState<AutoFilledField[]>([]);
 
   const router = useRouter();
-  // No Item write is ever queued, so a pending entry in the address is another record's.
-  const queuedOpId = useSearchParams().get("pendingOpId");
-  const pendingOpId = item ? null : queuedOpId;
+  const pendingOpId = useSearchParams().get("pendingOpId");
   const [pendingOp, setPendingOp] = useState<QueuedOperation | null | undefined>(
     pendingOpId ? undefined : null,
   );
@@ -157,14 +147,14 @@ export function ProductForm({
 
   // #380 — a Warranty always has its fields; an Item only while the box is ticked.
   const [warrantyTicked, setWarrantyTicked] = useState<boolean>();
-  const hasWarranty = !item || (warrantyTicked ?? (state?.values ? state.values.hasWarranty === "on" : item.hasWarranty));
+  const hasWarranty = !item || (warrantyTicked ?? (effectiveValues ? effectiveValues.hasWarranty === "on" : item.hasWarranty));
 
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!pendingOp) return;
     const { values } = serializeFormData(new FormData(e.currentTarget));
     await updateOperationFormValues(pendingOp.id, values);
-    router.push("/products");
+    router.push(item ? "/items" : "/products");
   }
 
   const descriptionRef = useRef<HTMLInputElement>(null);
@@ -604,7 +594,7 @@ export function ProductForm({
             <input
               type="checkbox"
               name="warrantyRegistered"
-              defaultChecked={state?.values ? state.values.warrantyRegistered === "on" : item.warrantyRegistered}
+              defaultChecked={effectiveValues ? effectiveValues.warrantyRegistered === "on" : item.warrantyRegistered}
             />
             Warranty registered
           </label>
@@ -612,7 +602,7 @@ export function ProductForm({
             <input
               type="checkbox"
               name="warrantyExtended"
-              defaultChecked={state?.values ? state.values.warrantyExtended === "on" : item.warrantyExtended}
+              defaultChecked={effectiveValues ? effectiveValues.warrantyExtended === "on" : item.warrantyExtended}
             />
             Extended warranty purchased
           </label>
