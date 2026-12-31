@@ -35,6 +35,8 @@ export function AddSheet({ enabledModules, itemsCanonical }: { enabledModules: s
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const titleId = useId();
   const pathname = usePathname();
+  // Forgotten once the page changes, so coming back to that page doesn't reopen it.
+  if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
   const open = openedOn === pathname;
   const close = () => setOpenedOn(null);
 

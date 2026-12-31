@@ -156,6 +156,10 @@ security notes.
 | --- | --- |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Contracts list](docs/screenshots/contracts-list.png) |
 
+| Add, from any page |
+| --- |
+| ![Add sheet](docs/screenshots/add-sheet.png) |
+
 | Contract detail | Travel — trips |
 | --- | --- |
 | ![Contract detail](docs/screenshots/contract-detail.png) | ![Travel list](docs/screenshots/travel-list.png) |

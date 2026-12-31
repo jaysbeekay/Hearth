@@ -34,6 +34,11 @@ test.describe("on a desktop", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/documents$/);
     await expect(sheet).toHaveCount(0);
+    // And it stays closed on the way back to the page it was opened on.
+    await page.goForward();
+    await expect(page).toHaveURL(/\/contracts$/);
+    await page.waitForLoadState("networkidle");
+    await expect(sheet).toHaveCount(0);
   });
 
   test("a blank form opens, and Add is not offered on the form", async ({ page }) => {
@@ -59,6 +64,18 @@ test.describe("on a desktop", () => {
     if (await chooser.isVisible()) await page.getByRole("link", { name: "E2E Trip A" }).first().click();
     await expect(page).toHaveURL(/\/travel\/[^/]+\/segments\/new$/);
     await expect(page.getByRole("heading", { name: "Add a segment" })).toBeVisible();
+  });
+
+  test("Scan a barcode opens the form with the scanner ready", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" && /hydrat/i.test(message.text())) errors.push(message.text());
+    });
+    await page.goto("/products/new?scan=1");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/camera/i).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel" }).first()).toBeVisible();
+    expect(errors).toEqual([]);
   });
 
   test("an unknown kind of record is not found", async ({ page }) => {
