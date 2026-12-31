@@ -1,5 +1,6 @@
 "use client";
 
+import { useHasMounted } from "@/lib/useHasMounted";
 import { moneyInputValue } from "@/lib/utils";
 import {
   ExtractionReviewNote,
@@ -89,6 +90,7 @@ export function ProductForm({
   properties = [],
   homeEnabled = false,
   barcodeLookupEnabled = false,
+  startScanning = false,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   /** Where Cancel goes: the same place as the page's BackLink. */
@@ -107,6 +109,8 @@ export function ProductForm({
   homeEnabled?: boolean;
   /** #349 — only offer "Look up barcode" when the server can do it. */
   barcodeLookupEnabled?: boolean;
+  /** #204 — arriving from Add's "Scan a barcode": the scanner opens with the form. */
+  startScanning?: boolean;
 }) {
   const offlineAwareAction = makeOfflineAwareAction(
     action,
@@ -123,7 +127,8 @@ export function ProductForm({
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(startScanning);
+  const hasMounted = useHasMounted();
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupMessage, setLookupMessage] = useState<string | null>(null);
   // #200: same pattern as ContractForm — see extractionFieldsFromForm in
@@ -439,7 +444,7 @@ export function ProductForm({
       <FormSection
         title="More details"
         hint={item ? "Category, location, model, serial, retailer, notes" : "Model, serial, retailer, notes"}
-        defaultOpen={hasAnyValue([
+        defaultOpen={startScanning || hasAnyValue([
           effectiveValues?.category ?? item?.category,
           effectiveValues?.location ?? item?.location,
           effectiveValues?.model ?? product?.model,
@@ -637,7 +642,8 @@ export function ProductForm({
         {extractionUsed && <SaveForLaterButton />}
       </FormActions>
 
-      {scannerOpen && (
+      {/* Opened from Add's Scan a barcode, it starts open: shown once the page has hydrated, since the server can't tell whether there is a camera. */}
+      {scannerOpen && hasMounted && (
         <BarcodeScanner
           onDetected={handleBarcodeDetected}
           onClose={() => setScannerOpen(false)}

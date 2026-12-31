@@ -68,6 +68,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   workflow and the pull request iOS check now run on GitHub's `xcode-27`
   image. From April 2027 this also means the App Store listing needs iPhone
   Duo screenshots; see `docs/deployment/app-store.md`.
+
+- **Add is on every page (#204).** One Add sheet opens from the sidebar on a
+  desktop and from the top bar on a phone, as well as from the dashboard, and
+  leaves the page behind it where it was. It starts with what you have: take
+  a photo (phones; it waits in the Inbox), upload a document, or scan a
+  barcode, which opens the item or warranty form with the scanner ready.
+  Below that is a blank form for every record type the household has switched
+  on, now including properties, vehicles, trips and portfolios. A repair, a
+  vehicle service record and a trip booking ask which property, vehicle or
+  trip they belong to, go straight to the form when there is only one, and
+  say what to add first when there is none, so no choice ends on a list. Add
+  is not shown on a create, edit or renew screen, on Upload, or to read-only
+  members.
 - **Warranty is no longer a contract category (#458).** A warranty belongs on
   an item, so the category is gone from the contract form, Upload, the Inbox,
   the Assistant, MCP import proposals and the phone app, and a scan that reads

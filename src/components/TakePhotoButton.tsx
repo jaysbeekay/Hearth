@@ -17,7 +17,7 @@ import { buttonClass } from "@/lib/ui";
 // directly, in mobile browsers and in the Capacitor shell's WebView alike.
 // The photo goes straight to the Inbox via saveToInbox (#299), so it gets
 // the same type guess as an emailed document before anyone files it.
-export function TakePhotoButton() {
+export function TakePhotoButton({ onCapture }: { /** Called once a photo is chosen, before it uploads (the Add sheet closes). */ onCapture?: () => void } = {}) {
   const router = useRouter();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -68,6 +68,7 @@ export function TakePhotoButton() {
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) {
+              onCapture?.();
               void handleCapture(file);
             }
           }}

@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: "Add item" };
 // #380 — once Items are switched on: one form for anything the household
 // owns, with or without a Warranty. `?warranty=1` starts with the Warranty
 // section on, for "Add a warranty".
-async function NewItem({ withWarranty }: { withWarranty: boolean }) {
+async function NewItem({ withWarranty, startScanning }: { withWarranty: boolean; startScanning: boolean }) {
   redirectIfReadOnly(await auth(), "/items");
   const [{ preferredCurrency }, enabledModules, barcodeLookupEnabled, { defaultDays }] = await Promise.all([
     getUserPreferences(),
@@ -52,14 +52,16 @@ async function NewItem({ withWarranty }: { withWarranty: boolean }) {
           properties={properties}
           homeEnabled={homeEnabled}
           barcodeLookupEnabled={barcodeLookupEnabled}
+          startScanning={startScanning}
         />
       </Card>
     </PageShell>
   );
 }
 
-export default async function NewItemPage({ searchParams }: { searchParams: Promise<{ warranty?: string }> }) {
-  if (await itemsAreCanonical()) return <NewItem withWarranty={(await searchParams).warranty === "1"} />;
+export default async function NewItemPage({ searchParams }: { searchParams: Promise<{ warranty?: string; scan?: string }> }) {
+  const { warranty, scan } = await searchParams;
+  if (await itemsAreCanonical()) return <NewItem withWarranty={warranty === "1"} startScanning={scan === "1"} />;
   if (process.env.ITEMS_PREVIEW !== "1" || !(await itemCutoverReadiness()).ready) redirect("/products");
   await requireModuleEnabled("INVENTORY");
   redirectIfReadOnly(await auth(), "/items");

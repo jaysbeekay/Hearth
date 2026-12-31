@@ -2,10 +2,11 @@ import { Search } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { TopBarBackLink } from "@/components/BackLink";
 import { openGlobalSearch } from "@/components/GlobalSearch";
+import { AddButton } from "@/components/AddButton";
 import { buttonClass } from "@/lib/ui";
 
 // Phones only. Navigation lives in the bottom bar and its More sheet (#407),
-// so this bar carries just the name and Search. On a page with a BackLink, Back
+// so this bar carries just the name, Search and Add (#204). On a page with a BackLink, Back
 // takes the name's place (#816).
 export function TopBar() {
   return (
@@ -25,6 +26,7 @@ export function TopBar() {
         >
           <Search size={20} />
         </button>
+        <AddButton iconOnly className={buttonClass("quiet", { icon: true }, "text-muted")} />
       </div>
     </header>
   );
