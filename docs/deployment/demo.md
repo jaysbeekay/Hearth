@@ -117,12 +117,15 @@ this repository: the build fetches the release's source from GitHub.
 1. Copy the two files into a folder on the server, for example
    `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
 2. Optional: add a `.env` file next to them. The compose file lists the
-   settings: `DEMO_PORT`, `APP_URL`, `AUTH_TRUST_HOST`, `TRUST_PROXY`,
-   `DEMO_ADMIN_PASSWORD` and `HEARTH_VERSION`. Put a value with spaces or a
-   `$` in single quotes.
-3. Run `./refresh.sh`. It finds the latest release, builds the demo image
-   from it with today's dates, and replaces the container. The first build
-   takes a few minutes. The demo is then on port 3000 (or `DEMO_PORT`).
+   settings: `DEMO_PORT`, `DEMO_BIND`, `APP_URL`, `AUTH_TRUST_HOST`,
+   `TRUST_PROXY`, `DEMO_ADMIN_PASSWORD` and `HEARTH_VERSION`. Put a value
+   with spaces or a `$` in single quotes.
+3. Run `./refresh.sh`. It finds the newest release that has a published
+   image, builds the demo image from it with today's dates, and replaces the
+   container. The first build takes a few minutes. The demo is then on
+   `http://127.0.0.1:3000` (or `DEMO_PORT`), reachable from the server
+   itself. Set `DEMO_BIND=0.0.0.0` to open the port to other machines, for
+   example on a home network with no reverse proxy.
 4. Run it every night from cron (`crontab -e`), here at 02:30:
 
    ```cron
@@ -131,14 +134,21 @@ this repository: the build fetches the release's source from GitHub.
 
 Each run is the reset: the container has no volume, so visitors' changes are
 gone, the dates start from the new day, and everyone is signed out. It also
-moves the demo to a new release once one is out. The build finishes before
-the container is replaced, so if it fails, last night's demo keeps running
-and the script exits with an error, which the log shows. Old images can be
-cleared with `docker image prune -f`.
+moves the demo to a new release once its image is out. The new image is
+built, and started once on its own, before the container is replaced, so if
+either fails, last night's demo keeps running and the script exits with an
+error, which the log shows. After a good run it removes the previous demo
+image and any Docker build cache on the server that is more than a day old.
 
-For visitors from the internet, put a reverse proxy with HTTPS in front and
-set `APP_URL`, as for any Hearth install (`docker-compose.https.yml` shows
-one way). The logins and their limits are the ones under Logins above.
+The container is named `hearth-demo`: `docker logs hearth-demo` shows its
+log and `docker rm -f hearth-demo` stops the demo. `docker compose` commands
+in the folder need the values the script sets, so use those two instead.
+
+For visitors from the internet, put a reverse proxy with HTTPS on the same
+server in front and set `APP_URL`, as for any Hearth install
+(`docker-compose.https.yml` shows one way). Leave `DEMO_BIND` unset, so the
+plain port can't be reached around the proxy. The logins and their limits
+are the ones under Logins above.
 
 The demo shows what the release it is built from has, so a change to the
 sample household appears once a release includes it.

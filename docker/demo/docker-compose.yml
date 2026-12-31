@@ -8,9 +8,12 @@
 #
 # There is no volume on purpose. Replacing the container is the reset: what
 # visitors changed is gone, and everyone is signed out.
+# To read its logs or stop it: docker logs hearth-demo, docker rm -f hearth-demo.
 #
 # Optional settings go in a .env file next to this one:
 #   DEMO_PORT             port on this server (default 3000)
+#   DEMO_BIND             address the port listens on (default 127.0.0.1, for a
+#                         reverse proxy on this server; 0.0.0.0 opens it to the network)
 #   APP_URL               the demo's public address, e.g. https://demo.example.com
 #   AUTH_TRUST_HOST       true when a reverse proxy sits in front
 #   TRUST_PROXY           true when that proxy sets X-Forwarded-For
@@ -29,9 +32,15 @@ services:
         HEARTH_IMAGE: jaysbeekay/hearth:${HEARTH_VERSION}
       secrets:
         - demo_admin_password
+      # refresh.sh clears old demo images by this label.
+      labels:
+        hearth.demo: "true"
     image: hearth-demo:local
+    container_name: hearth-demo
+    # Only this server can reach the port unless DEMO_BIND says otherwise, so
+    # visitors come in through the reverse proxy and not around it.
     ports:
-      - "${DEMO_PORT:-3000}:3000"
+      - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-3000}:3000"
     environment:
       AUTH_SECRET: ${AUTH_SECRET:?Run refresh.sh, or set AUTH_SECRET (openssl rand -base64 32)}
       APP_URL: ${APP_URL:-}
