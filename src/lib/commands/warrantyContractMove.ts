@@ -6,7 +6,9 @@ import { assertItemsCanonical } from "@/lib/items/canonical";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
 import { updateContractCommand } from "@/lib/commands/contracts";
-import { snoozeKey } from "@/lib/snooze";
+import { activeSnoozeUntil, snoozeKey } from "@/lib/snooze";
+import { getDueContext } from "@/lib/appSettings";
+import type { CalendarDay } from "@/lib/duePolicy";
 
 // #458 — the Warranty Contract Category is retired: a warranty is kept on an
 // Item. This moves one such Contract across, when someone asks for it.
@@ -79,17 +81,19 @@ function itemNotes(contract: MovedContract): string | null {
 }
 
 // A Snooze still running on the Contract carries on, against the Warranty's
-// end date. One that already ended, by its date or because a date it was set
-// against has changed since, stays ended.
-function carriedSnooze(contract: MovedContract) {
-  if (!contract.snoozedUntil || contract.snoozedUntil <= new Date()) return {};
-  if (contract.snoozedFor !== snoozeKey({ kind: "contract", ...contract })) return {};
+// end date. One that already ended, by the household's day or because a date
+// it was set against has changed since, stays ended.
+function carriedSnooze(contract: MovedContract, today: CalendarDay) {
+  if (!activeSnoozeUntil({ kind: "contract", ...contract }, today)) return {};
   return {
     snoozedUntil: contract.snoozedUntil,
     snoozedFor: snoozeKey({ kind: "warranty", warrantyEndDate: contract.endDate }),
     snoozedById: contract.snoozedById,
   };
 }
+
+// A Snooze doesn't touch the Contract's updatedAt, so it is compared by itself.
+const snoozeState = (row: { snoozedUntil: Date | null; snoozedFor: string | null }) => `${row.snoozedUntil?.getTime() ?? ""}|${row.snoozedFor ?? ""}`;
 
 // Copies, never moves: the Contract keeps its files while it is in Trash. A
 // file that is already missing stays missing; its row is carried over as it is.
@@ -110,7 +114,10 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
   if (contract.category !== "WARRANTY") throw new RecordValidationError("Only a contract in the warranty category can be moved to items.");
   const stays = warrantyContractStays(contract);
   if (stays) throw new RecordValidationError(staysMessage(stays));
+  // The scanned fields waiting to be checked belong to the Contract and have no Item equivalent to carry them to.
+  if (contract.extractionPending) throw new RecordValidationError("Check this contract's scanned details first, then move it.");
   const notes = itemNotes(contract);
+  const { today } = await getDueContext();
 
   const itemId = randomUUID();
   const newIds = new Map(contract.documents.map((doc) => [doc.id, randomUUID()]));
@@ -119,9 +126,10 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
     await prisma.$transaction(async (tx) => {
       // To Trash only while it is still the Contract that was read: live, a
       // Warranty, unedited, with the same Documents.
-      const now = await tx.contract.findFirst({ where: { id: contractId, deletedAt: null, category: "WARRANTY" }, select: { updatedAt: true } });
+      const now = await tx.contract.findFirst({ where: { id: contractId, deletedAt: null, category: "WARRANTY" }, select: { updatedAt: true, snoozedUntil: true, snoozedFor: true } });
       const documents = await tx.document.findMany({ where: { contractId } });
-      if (now?.updatedAt.getTime() !== contract.updatedAt.getTime() || documentsKey(documents) !== documentsKey(contract.documents)) throw new StaleEditError();
+      if (now?.updatedAt.getTime() !== contract.updatedAt.getTime() || snoozeState(now) !== snoozeState(contract)) throw new StaleEditError();
+      if (documentsKey(documents) !== documentsKey(contract.documents)) throw new StaleEditError();
       // Out of the retired Category too: restored from Trash, it isn't offered the move again.
       await tx.contract.update({ where: { id: contractId }, data: { deletedAt: new Date(), category: "OTHER" } });
 
@@ -137,9 +145,8 @@ export async function moveWarrantyContractToItemCommand(contractId: string, acto
           // A Property in Trash isn't linked to, as on the Item form.
           propertyId: contract.property && !contract.property.deletedAt ? contract.propertyId : null,
           createdById: actorId,
-          extractionPending: contract.extractionPending,
           extractionConfirmedAt: contract.extractionConfirmedAt,
-          warranty: { create: { endDate: contract.endDate, reminderDaysBefore: contract.reminderDaysBefore, ...carriedSnooze(contract) } },
+          warranty: { create: { endDate: contract.endDate, reminderDaysBefore: contract.reminderDaysBefore, ...carriedSnooze(contract, today) } },
         },
       });
       await tx.itemDocument.createMany({

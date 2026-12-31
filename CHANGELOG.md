@@ -77,7 +77,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   item's notes; and puts the contract in Recently deleted. Nothing is cut to
   fit: if the notes would be too long, the move says by how much. **Keep as
   a contract** files it under Other. A cancelled contract, and cover that is
-  billed regularly, can only be kept. Nothing is moved without a tap.
+  billed regularly, can only be kept, and scanned details still waiting to
+  be checked are checked first. Nothing is moved without a tap.
 
 ### Fixed
 

@@ -162,6 +162,42 @@ describe("moving a Warranty contract to an Item", () => {
     expect((await items())[0].warranty).toMatchObject({ snoozedUntil: null, snoozedFor: null, snoozedById: null });
   });
 
+  it("carries a Snooze that is still running on the household's day, and not one that ended on it", async () => {
+    // 00:30 UTC on 2 Jan is still 1 Jan in Los Angeles, so a Snooze until 2 Jan is running there.
+    await setAppSetting("household.timezone", "America/Los_Angeles");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2029-01-02T00:30:00Z") });
+    try {
+      const running = await warrantyContract({ snoozedUntil: day("2029-01-02"), snoozedFor: "contract:2031-03-01:", snoozedById: actorId });
+      const ended = await warrantyContract({ title: "Ended", snoozedUntil: day("2029-01-01"), snoozedFor: "contract:2031-03-01:", snoozedById: actorId });
+      const runningId = await moveWarrantyContractToItemCommand(running.id, actorId);
+      const endedId = await moveWarrantyContractToItemCommand(ended.id, actorId);
+      expect(await db.prisma.warranty.findUniqueOrThrow({ where: { itemId: runningId } })).toMatchObject({ snoozedUntil: day("2029-01-02"), snoozedFor: "warranty:2031-03-01" });
+      expect(await db.prisma.warranty.findUniqueOrThrow({ where: { itemId: endedId } })).toMatchObject({ snoozedUntil: null, snoozedFor: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is refused as stale when the Contract is Snoozed while its files are copied", async () => {
+    const contract = await warrantyContract();
+    await document(contract.id, "a.pdf");
+    const copyFile = fs.copyFile.bind(fs);
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      // As the Snooze command does: the Contract's updatedAt stays as it was.
+      await db.prisma.contract.update({ where: { id: contract.id }, data: { snoozedUntil: day("2030-01-01"), snoozedFor: "contract:2031-03-01:", updatedAt: contract.updatedAt } });
+      return copyFile(...args);
+    });
+    await expect(moveWarrantyContractToItemCommand(contract.id, actorId)).rejects.toThrow(StaleEditError);
+    spy.mockRestore();
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
+  it("is refused while the Contract's scanned details are waiting to be checked", async () => {
+    const contract = await warrantyContract({ extractionPending: true });
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "Check this contract's scanned details first, then move it." });
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
   it("is refused as stale when a Document changes while its files are copied", async () => {
     const contract = await warrantyContract();
     const doc = await document(contract.id, "a.pdf");
