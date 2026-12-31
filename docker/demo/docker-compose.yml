@@ -1,0 +1,85 @@
+# A demo of Hearth on your own server: a released Hearth image with the
+# sample household from scripts/demo baked in. See docs/deployment/demo.md.
+#
+# Run it through refresh.sh, which sits next to this file. It picks the
+# latest release, rebuilds the image so the sample dates start from today,
+# and replaces the container:
+#   ./refresh.sh
+#
+# There is no volume on purpose. Replacing the container is the reset: what
+# visitors changed is gone, and everyone is signed out.
+# To read its logs or stop it: docker logs hearth-demo, docker rm -f hearth-demo
+# (and hearth-demo-caddy when DEMO_DOMAIN is set).
+#
+# Optional settings go in a .env file next to this one:
+#   DEMO_PORT             port on this server (default 3000)
+#   DEMO_BIND             address the port listens on (default 127.0.0.1, for a
+#                         reverse proxy on this server; 0.0.0.0 opens it to the network)
+#   DEMO_DOMAIN           a name such as demo.example.com: also runs Caddy with a
+#                         Let's Encrypt certificate for it, on ports 80 and 443
+#   APP_URL               the demo's public address (set for you with DEMO_DOMAIN)
+#   AUTH_TRUST_HOST       true when a reverse proxy sits in front (set with DEMO_DOMAIN)
+#   TRUST_PROXY           true when that proxy sets X-Forwarded-For (set with DEMO_DOMAIN)
+#   DEMO_ADMIN_PASSWORD   the maintainer login; unusable when unset
+#   HEARTH_VERSION        a release tag (vX.Y.Z) to stay on, instead of the latest
+name: hearth-demo
+
+services:
+  demo:
+    build:
+      # The seed is built from the same release as the image, so its records
+      # match that version's database.
+      context: https://github.com/jaysbeekay/Hearth.git#${HEARTH_VERSION:?Run refresh.sh, or set HEARTH_VERSION to a release tag such as v0.23.0}
+      dockerfile: docker/demo/Dockerfile
+      args:
+        HEARTH_IMAGE: jaysbeekay/hearth:${HEARTH_VERSION}
+      secrets:
+        - demo_admin_password
+      # refresh.sh clears old demo images by this label.
+      labels:
+        hearth.demo: "true"
+    image: hearth-demo:local
+    container_name: hearth-demo
+    # Only this server can reach the port unless DEMO_BIND says otherwise, so
+    # visitors come in through the reverse proxy and not around it.
+    ports:
+      - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-3000}:3000"
+    environment:
+      AUTH_SECRET: ${AUTH_SECRET:?Run refresh.sh, or set AUTH_SECRET (openssl rand -base64 32)}
+      APP_URL: ${APP_URL:-}
+      AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # Optional HTTPS: started by refresh.sh when DEMO_DOMAIN is set. Caddy gets
+  # a Let's Encrypt certificate for that name, renews it, and passes visitors
+  # on to the demo. The name's DNS must point at this server, and ports 80 and
+  # 443 must be reachable from the internet.
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    container_name: hearth-demo-caddy
+    command: caddy reverse-proxy --from "${DEMO_DOMAIN:-}" --to demo:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Kept across the nightly reset, so the certificate isn't requested
+      # again each night (Let's Encrypt limits how often it can be).
+      - caddy_data:/data
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+
+secrets:
+  # Passed to the build only. The image keeps its bcrypt hash, not the password.
+  demo_admin_password:
+    environment: DEMO_ADMIN_PASSWORD
