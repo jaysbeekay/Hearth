@@ -211,6 +211,27 @@ describe("taking files one at a time", () => {
     expect(saved).not.toHaveBeenCalled();
   });
 
+  it("takes a newer file that replaced one whose upload failed meanwhile", async () => {
+    const report = vi.fn();
+    let fail = () => {};
+    const upload = vi
+      .fn<(form: FormData) => Promise<{ href?: string }>>()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("Failed to fetch")))))
+      .mockResolvedValue({ href: "/documents/inbox" });
+    const first = takeSharedFiles(upload, true, report);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    waiting = { ...pdf, id: "c3", name: "receipt.pdf" };
+    await takeSharedFiles(upload, true, report);
+    fail();
+    await first;
+    expect(report.mock.calls.map(([outcome]) => outcome.message)).toEqual([
+      "warranty.pdf couldn't be uploaded. Hearth will try again when it next opens.",
+      "receipt.pdf added to the Inbox.",
+    ]);
+    expect((upload.mock.calls[1][0].get("file") as File).name).toBe("receipt.pdf");
+    expect(waiting).toEqual({});
+  });
+
   it("says so when the phone can't hand the file over, and takes the next one", async () => {
     const report = vi.fn();
     plugin.pending.mockRejectedValueOnce(new Error("Hearth couldn't read the file that was sent to it. Nothing was added."));

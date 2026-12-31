@@ -1406,7 +1406,7 @@ Inbox, ready to file.
   newer file replaces it.
 - In connected mode the file is uploaded to your server's Documents → Inbox,
   by the member signed in on the phone, once they are signed in. The Inbox
-  then opens, or is offered on a page with a form, so that nothing typed is
+  then opens, or is offered on a page with a form or fields, so that nothing typed is
   lost. A file that member already has waiting in the Inbox isn't added a
   second time. The server
   runs the same checks, and a member with read-only access is told the file

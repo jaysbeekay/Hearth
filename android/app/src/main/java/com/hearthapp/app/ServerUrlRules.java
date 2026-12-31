@@ -47,8 +47,26 @@ final class ServerUrlRules {
         if (isBundledPage(pageUrl, localUrl)) return true;
         if (!SERVER_PAGE_PLUGINS.contains(pluginId)) return false;
         if (!"HearthShare".equals(pluginId)) return true;
-        String page = originOf(pageUrl);
-        return page != null && page.equals(originOf(savedServerUrl));
+        String page = asciiOrigin(pageUrl);
+        return page != null && page.equals(asciiOrigin(savedServerUrl));
+    }
+
+    /**
+     * originOf with an international name in the xn-- form the WebView
+     * reports, so a server saved as typed still matches its own pages.
+     */
+    private static String asciiOrigin(String url) {
+        URL parsed = parse(url);
+        String host = parsed == null ? null : normaliseHost(parsed.getHost());
+        if (host == null) return null;
+        if (!host.contains(":")) {
+            try {
+                host = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).toLowerCase(Locale.ROOT);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        return parsed.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + ":" + portOf(url);
     }
 
     private static URL parse(String value) {

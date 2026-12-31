@@ -162,7 +162,7 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
         // can't discard it either, so it is dropped rather than left here.
         if let page = bridge?.webView?.url, let local = bridge?.config.localURL,
            page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased(),
-           ServerConfigPlugin.normalisedOrigin(page.absoluteString) != SharedInbox.savedServer {
+           !ServerConfigPlugin.isSavedOrigin(page.absoluteString) {
             SharedInbox.clear(id: nil) {}
             return
         }

@@ -121,10 +121,7 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
         let origin = frame.securityOrigin
         let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
         let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
-        guard frame.isMainFrame,
-              let saved = ServerConfigPlugin.normalisedOrigin(
-                UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey)) else { return false }
-        return ServerConfigPlugin.normalisedOrigin(page) == saved
+        return frame.isMainFrame && ServerConfigPlugin.isSavedOrigin(page)
     }
 
     private func isBundled(_ origin: WKSecurityOrigin, _ local: URL) -> Bool {

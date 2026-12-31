@@ -147,6 +147,9 @@ public class ServerUrlRulesTest {
         for (String page : new String[] {"https://nas.local", "https://nas.local:3000", "http://nas.local", "http://nas.local:8443", "http://other.local:3000", "null", null}) {
             assertFalse(page, ServerUrlRules.mayCallPlugin("HearthShare", page, local, saved));
         }
+        // Saved as typed; the WebView reports the xn-- form.
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://xn--bcher-kva.example", local, "https://b\u00fccher.example"));
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "https://bucher.example", local, "https://b\u00fccher.example"));
         // An old WebView, or no saved server.
         assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, null));
         assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, ""));

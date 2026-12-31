@@ -208,6 +208,16 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         return components.string
     }
 
+    // #1112: whether `page` is on the saved server's own origin. The web view
+    // reports an international name in its xn-- form, which URL(string:)
+    // gives too, so the saved address is tried as typed and in that form.
+    static func isSavedOrigin(_ page: String?) -> Bool {
+        guard let page = normalisedOrigin(page),
+              let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return page == normalisedOrigin(saved) || page == normalisedOrigin(URL(string: saved)?.absoluteString)
+    }
+
     static func normalise(host: String) -> String? {
         var h = host.lowercased()
         if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }

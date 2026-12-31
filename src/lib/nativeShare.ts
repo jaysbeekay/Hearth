@@ -72,7 +72,7 @@ export type SharedFileOutcome =
   /** Not added, and the app no longer has it. */
   | { kind: "refused"; message: string }
   /** Not added yet; the app still has it for the next try, or to discard. */
-  | { kind: "kept"; message: string; discard: () => Promise<void> };
+  | { kind: "kept"; id: string; message: string; discard: () => Promise<void> };
 
 export type SharedFileUpload = (formData: FormData) => Promise<{ error?: string; href?: string }>;
 
@@ -80,11 +80,19 @@ export type SharedFileUpload = (formData: FormData) => Promise<{ error?: string;
  * Uploads the file the app is holding, if any. The app's copy is the only
  * one once the sender's is gone, so it is cleared only when the server has
  * the file or has refused it; an upload that didn't get an answer keeps it.
+ *
+ * `skipId` is a file that was just kept: it is left alone, and only a newer
+ * one that replaced it is taken.
  */
-export async function takeSharedFile(upload: SharedFileUpload, canWrite: boolean): Promise<SharedFileOutcome> {
+export async function takeSharedFile(
+  upload: SharedFileUpload,
+  canWrite: boolean,
+  skipId?: string,
+): Promise<SharedFileOutcome> {
   if (!sharedFilesAvailable()) return { kind: "none" };
   const shared = await hearthShare().pending();
   const id = shared.id;
+  if (id && id === skipId) return { kind: "none" };
   // A failed clear leaves the file for the next time, which says the same again.
   const forget = () => (id ? hearthShare().clear({ id }).catch(() => undefined) : Promise.resolve());
 
@@ -118,6 +126,7 @@ export async function takeSharedFile(upload: SharedFileUpload, canWrite: boolean
     // in between. It may never work, so the member can also discard the file.
     return {
       kind: "kept",
+      id,
       message: `${file.name} couldn't be uploaded. Hearth will try again when it next opens.`,
       discard: forget,
     };
@@ -150,20 +159,22 @@ export async function takeSharedFiles(
   }
   taking = true;
   try {
+    let kept: string | undefined;
     do {
       askedSince = false;
       // The app rejects with its own message when it couldn't read the file.
       // Any other rejection is the app refusing this page the plugin (an old
       // WebView, a page off the saved address), with or without a file.
-      const outcome = await takeSharedFile(upload, canWrite).catch(
+      const outcome = await takeSharedFile(upload, canWrite, kept).catch(
         (error: unknown): SharedFileOutcome =>
           error instanceof Error && error.message.includes("couldn't read the file")
             ? { kind: "refused", message: UNREADABLE }
             : { kind: "none" },
       );
       if (outcome.kind !== "none") report(outcome);
-      // A file that was kept is still there: looking again would only fail again.
-      if (outcome.kind === "kept") break;
+      // A file that was kept is still there, and trying it again now would
+      // only fail again. A newer one may have replaced it meanwhile, though.
+      if (outcome.kind === "kept") kept = outcome.id;
     } while (askedSince);
   } finally {
     taking = false;
