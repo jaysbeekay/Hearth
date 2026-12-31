@@ -10,7 +10,7 @@ import {
   keepInboxDocumentSeparate,
   attachInboxDocumentAsVersion,
 } from "@/lib/actions/import";
-import { BILLING_LABELS, CATEGORY_LABELS, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
+import { BILLING_LABELS, contractCategoryChoices, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
@@ -914,7 +914,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(false)}
                     >
-                      {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                      {contractCategoryChoices().map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>

@@ -68,6 +68,21 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   workflow and the pull request iOS check now run on GitHub's `xcode-27`
   image. From April 2027 this also means the App Store listing needs iPhone
   Duo screenshots; see `docs/deployment/app-store.md`.
+- **Warranty is no longer a contract category (#458).** A warranty belongs on
+  an item, so the category is gone from the contract form, Upload, the Inbox,
+  the Assistant, MCP import proposals and the phone app, and a scan that reads
+  as a warranty no longer suggests it. A contract already in the category
+  keeps it and stays editable. Once your household has moved to items, each
+  one shows a notice with two answers, and the dashboard's Needs attention
+  lists how many are waiting. **Move to items** makes an item with a warranty
+  from it, with its dates, cost, notes, reminder settings, a running snooze
+  and a copy of every document; writes what an item has no field for (the
+  contract number, contact, renewal, notice period, tax and vehicle) into the
+  item's notes; and puts the contract in Recently deleted. Nothing is cut to
+  fit: if the notes would be too long, the move says by how much. **Keep as
+  a contract** files it under Other. A cancelled contract, and cover that is
+  billed regularly, can only be kept, and scanned details still waiting to
+  be checked are checked first. Nothing is moved without a tap.
 
 ### Fixed
 
