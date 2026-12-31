@@ -71,12 +71,10 @@ export type SharedFileOutcome =
   | { kind: "added"; message: string; href: string }
   /** Not added, and the app no longer has it. */
   | { kind: "refused"; message: string }
-  /** Not added yet; the app still has it for the next try. */
-  | { kind: "kept"; message: string };
+  /** Not added yet; the app still has it for the next try, or to discard. */
+  | { kind: "kept"; message: string; discard: () => Promise<void> };
 
 export type SharedFileUpload = (formData: FormData) => Promise<{ error?: string; href?: string }>;
-
-let taking = false;
 
 /**
  * Uploads the file the app is holding, if any. The app's copy is the only
@@ -84,47 +82,83 @@ let taking = false;
  * the file or has refused it; an upload that didn't get an answer keeps it.
  */
 export async function takeSharedFile(upload: SharedFileUpload, canWrite: boolean): Promise<SharedFileOutcome> {
-  if (!sharedFilesAvailable() || taking) return { kind: "none" };
+  if (!sharedFilesAvailable()) return { kind: "none" };
+  const shared = await hearthShare().pending();
+  const id = shared.id;
+  // A failed clear leaves the file for the next time, which says the same again.
+  const forget = () => (id ? hearthShare().clear({ id }).catch(() => undefined) : Promise.resolve());
+
+  // The app has already dropped one it couldn't read, and that one has no id.
+  if (shared.error) {
+    await forget();
+    return { kind: "refused", message: shared.error === "too-large" ? TOO_LARGE : UNREADABLE };
+  }
+  if (!id || shared.data === undefined) return { kind: "none" };
+  if (lastAdded() === id) {
+    await forget();
+    return { kind: "none" };
+  }
+  const file = toFile(shared);
+  if (!file) {
+    await forget();
+    return { kind: "refused", message: UNREADABLE };
+  }
+  if (!canWrite) {
+    await forget();
+    return { kind: "refused", message: `Your account has read-only access, so ${file.name} wasn't added.` };
+  }
+
+  const formData = new FormData();
+  formData.set("file", file);
+  let result: Awaited<ReturnType<SharedFileUpload>>;
+  try {
+    result = await upload(formData);
+  } catch {
+    // No answer, or one that isn't the server's: offline, signed out, a proxy
+    // in between. It may never work, so the member can also discard the file.
+    return {
+      kind: "kept",
+      message: `${file.name} couldn't be uploaded. Hearth will try again when it next opens.`,
+      discard: forget,
+    };
+  }
+  if (result.error) {
+    await forget();
+    return { kind: "refused", message: `${file.name} wasn't added. ${result.error}` };
+  }
+  noteAdded(id);
+  await forget();
+  return { kind: "added", message: `${file.name} added to the Inbox.`, href: result.href ?? "/documents/inbox" };
+}
+
+let taking = false;
+let askedSince = false;
+
+/**
+ * Takes what is waiting, one at a time, and reports each outcome that has
+ * something to say. Asked again while it is busy, it looks once more when it
+ * is done: a newer file may have arrived meanwhile.
+ */
+export async function takeSharedFiles(
+  upload: SharedFileUpload,
+  canWrite: boolean,
+  report: (outcome: SharedFileOutcome) => void,
+): Promise<void> {
+  if (taking) {
+    askedSince = true;
+    return;
+  }
   taking = true;
   try {
-    const shared = await hearthShare().pending();
-    const id = shared.id;
-    if (!id || (shared.data === undefined && !shared.error)) return { kind: "none" };
-    const forget = () => hearthShare().clear({ id });
-
-    if (shared.error) {
-      await forget();
-      return { kind: "refused", message: shared.error === "too-large" ? TOO_LARGE : UNREADABLE };
-    }
-    if (lastAdded() === id) {
-      await forget();
-      return { kind: "none" };
-    }
-    const file = toFile(shared);
-    if (!file) {
-      await forget();
-      return { kind: "refused", message: UNREADABLE };
-    }
-    if (!canWrite) {
-      await forget();
-      return { kind: "refused", message: `Your account has read-only access, so ${file.name} wasn't added.` };
-    }
-
-    const formData = new FormData();
-    formData.set("file", file);
-    let result: Awaited<ReturnType<SharedFileUpload>>;
-    try {
-      result = await upload(formData);
-    } catch {
-      return { kind: "kept", message: `${file.name} couldn't be uploaded. Hearth will try again when it next opens.` };
-    }
-    if (result.error) {
-      await forget();
-      return { kind: "refused", message: `${file.name} wasn't added. ${result.error}` };
-    }
-    noteAdded(id);
-    await forget().catch(() => undefined);
-    return { kind: "added", message: `${file.name} added to the Inbox.`, href: result.href ?? "/documents/inbox" };
+    do {
+      askedSince = false;
+      const outcome = await takeSharedFile(upload, canWrite).catch(
+        (): SharedFileOutcome => ({ kind: "refused", message: UNREADABLE }),
+      );
+      if (outcome.kind !== "none") report(outcome);
+      // A file that was kept is still there: looking again would only fail again.
+      if (outcome.kind === "kept") break;
+    } while (askedSince);
   } finally {
     taking = false;
   }

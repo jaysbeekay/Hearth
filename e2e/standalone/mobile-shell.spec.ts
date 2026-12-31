@@ -7346,7 +7346,8 @@ test("connected mode leaves a file sent to Hearth for the server's pages", async
   await page.goto(url.toString());
   await page.locator("#choose-connected").click();
   await expect(page.locator("#connected-screen")).toBeVisible();
-  await expect(page.locator("#connected-screen")).toBeVisible();
+  // openConnected() has finished once it has saved the mode.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("hearth.mobile.runtimeMode"))).toBe("connected");
   expect(await sharedFileCalls(page)).toEqual([]);
 });
 

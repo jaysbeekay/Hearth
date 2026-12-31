@@ -1,5 +1,6 @@
 package com.hearthapp.app;
 
+import android.content.Context;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.webkit.JavaScriptReplyProxy;
@@ -100,7 +101,14 @@ final class PageMessageHandler extends MessageHandler {
                 replies.values().removeIf(other -> other != reply);
                 replies.put(callbackId, reply);
             }
-            if (!ServerUrlRules.mayCallPlugin(pluginId, page, bridge.getLocalUrl())) {
+            // An old WebView can't say which frame or page sent the message, so
+            // there no server page gets the plugin that needs the saved server.
+            String saved = fallback
+                    ? null
+                    : bridge.getContext()
+                            .getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                            .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+            if (!ServerUrlRules.mayCallPlugin(pluginId, page, bridge.getLocalUrl(), saved)) {
                 Logger.warn("Refused a server page's call to " + pluginId);
                 call.reject("Not available to a server's pages.");
                 return;

@@ -51,3 +51,18 @@ test("a file whose upload fails stays on the phone and is uploaded on the next r
   await expect(page).toHaveURL(/\/documents\/inbox$/);
   expect(await sharedFileWaiting(page)).toBe(false);
 });
+
+test("a file that can't be uploaded can be discarded", async ({ page }) => {
+  await stubPhoneApp(page);
+  await page.goto("/dashboard");
+  await page.route("**/*", (route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 413 }) : route.fallback(),
+  );
+
+  await shareFile(page, { name: "big-scan.pdf", mimeType: "application/pdf", buffer: textPdfBytes(["Warranty certificate"]) });
+  await expect(page.getByText("big-scan.pdf couldn't be uploaded.")).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+
+  await expect(page.getByText("File discarded.")).toBeVisible();
+  expect(await sharedFileWaiting(page)).toBe(false);
+});

@@ -86,7 +86,10 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
                 message: "Connect this app to \(newOrigin ?? url) instead of \(savedOrigin)?",
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
-            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in save() })
+            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in
+                // #1112: a file sent to Hearth was meant for the server it left.
+                SharedInbox.clear(id: nil) { DispatchQueue.main.async { save() } }
+            })
             viewController.present(alert, animated: true)
         }
     }

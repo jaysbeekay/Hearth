@@ -3601,8 +3601,8 @@ AppLifecycle?.addListener?.("resume", onIntentWake);
 // The native side keeps the one file last shared to Hearth, or opened with
 // it, until something takes it. Standalone takes it here once its records
 // are open and Hearth is unlocked; on the mode picker, the purchase screen
-// and the lock screen it waits. Connected mode can't take it yet, so it is
-// dropped there rather than kept for a later switch of mode.
+// and the lock screen it waits. In connected mode the server's pages take it
+// (src/lib/nativeShare.ts), and switching to another server drops it.
 
 const SHARED_FILE_ERRORS = {
   "too-large": "That file is too large (15MB max). Nothing was added.",

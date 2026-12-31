@@ -30,11 +30,13 @@ export async function stubPhoneApp(page: Page) {
             ],
           },
         ],
-        nativePromise: async (plugin: string, method: string) =>
+        nativePromise: async (plugin: string, method: string, options?: { id?: string }) =>
 {
           if (plugin === "HearthShare") {
-            if (method === "clear") sessionStorage.removeItem("e2e-shared-file");
-            return JSON.parse(sessionStorage.getItem("e2e-shared-file") ?? "{}");
+            const waiting = JSON.parse(sessionStorage.getItem("e2e-shared-file") ?? "{}");
+            // Like the app: an id forgets only that file.
+            if (method === "clear" && (!options?.id || options.id === waiting.id)) sessionStorage.removeItem("e2e-shared-file");
+            return method === "clear" ? {} : waiting;
           }
           if (!method.endsWith("Permissions")) return { notifications: [] };
           const display = sessionStorage.getItem("e2e-permission") ?? "granted";

@@ -12,8 +12,9 @@ const listeners: (() => void)[] = [];
 const removeListener = vi.fn(async () => {});
 const plugin = {
   pending: vi.fn<() => Promise<Shared>>(async () => waiting),
-  clear: vi.fn<(options: { id?: string }) => Promise<void>>(async () => {
-    waiting = {};
+  // Like the app: an id forgets only that file.
+  clear: vi.fn<(options: { id?: string }) => Promise<void>>(async ({ id }) => {
+    if (!id || id === waiting.id) waiting = {};
   }),
   addListener: vi.fn(async (_event: string, listener: () => void) => {
     listeners.push(listener);
@@ -26,7 +27,7 @@ vi.mock("@capacitor/core", () => ({
   registerPlugin: () => plugin,
 }));
 
-const { sharedFilesAvailable, takeSharedFile, watchSharedFiles } = await import("@/lib/nativeShare");
+const { sharedFilesAvailable, takeSharedFile, takeSharedFiles, watchSharedFiles } = await import("@/lib/nativeShare");
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -73,7 +74,7 @@ describe("a file sent to Hearth in connected mode", () => {
     const offline = vi.fn(async () => {
       throw new Error("Failed to fetch");
     });
-    expect(await takeSharedFile(offline, true)).toEqual({
+    expect(await takeSharedFile(offline, true)).toMatchObject({
       kind: "kept",
       message: "warranty.pdf couldn't be uploaded. Hearth will try again when it next opens.",
     });
@@ -123,17 +124,92 @@ describe("a file sent to Hearth in connected mode", () => {
     expect(waiting).toEqual({});
   });
 
-  it("uploads once when asked twice at the same moment", async () => {
-    const [first, second] = await Promise.all([takeSharedFile(saved, true), takeSharedFile(saved, true)]);
-    expect([first.kind, second.kind].sort()).toEqual(["added", "none"]);
-    expect(saved).toHaveBeenCalledTimes(1);
+  // An upload that never works (a proxy's size limit, a full disk) would
+  // otherwise be tried on every return to the app, with no way out.
+  it("lets the member discard a file that couldn't be uploaded", async () => {
+    const outcome = await takeSharedFile(async () => {
+      throw new Error("413");
+    }, true);
+    if (outcome.kind !== "kept") throw new Error(outcome.kind);
+    await outcome.discard();
+    expect(plugin.clear).toHaveBeenCalledWith({ id: "a1" });
+    expect(await takeSharedFile(saved, true)).toEqual({ kind: "none" });
+    expect(saved).not.toHaveBeenCalled();
   });
 
-  it("lets the next file through after a failed read", async () => {
-    plugin.pending.mockRejectedValueOnce(new Error("Hearth couldn't read the file"));
-    await expect(takeSharedFile(saved, true)).rejects.toThrow("couldn't read");
-    expect((await takeSharedFile(saved, true)).kind).toBe("added");
+  it("reports a file the phone had already dropped as unreadable, which comes without an id", async () => {
+    waiting = { id: "", error: "unreadable" };
+    expect(await takeSharedFile(saved, true)).toEqual({
+      kind: "refused",
+      message: "Hearth couldn't read the file that was sent to it. Nothing was added.",
+    });
+    expect(plugin.clear).not.toHaveBeenCalled();
   });
+
+  it("still gives the server's reason when the phone fails to clear a refused file", async () => {
+    plugin.clear.mockRejectedValueOnce(new Error("busy"));
+    expect(await takeSharedFile(async () => ({ error: "File is too large (15MB max)." }), true)).toEqual({
+      kind: "refused",
+      message: "warranty.pdf wasn't added. File is too large (15MB max).",
+    });
+  });
+});
+
+describe("taking files one at a time", () => {
+  const kinds = (report: ReturnType<typeof vi.fn>) => report.mock.calls.map(([outcome]) => outcome.kind);
+
+  it("uploads once when asked twice at the same moment", async () => {
+    const report = vi.fn();
+    await Promise.all([takeSharedFiles(saved, true, report), takeSharedFiles(saved, true, report)]);
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(kinds(report)).toEqual(["added"]);
+  });
+
+  it("takes a file that arrived while another was uploading", async () => {
+    const report = vi.fn();
+    let release = () => {};
+    const slow = vi.fn<(form: FormData) => Promise<{ href?: string }>>(
+      () => new Promise((resolve) => (release = () => resolve({ href: "/documents/inbox" }))),
+    );
+    const first = takeSharedFiles(slow, true, report);
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    waiting = { ...pdf, id: "c3", name: "receipt.pdf" };
+    await takeSharedFiles(slow, true, report);
+    release();
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+    release();
+    await first;
+    expect(report.mock.calls.map(([outcome]) => outcome.message)).toEqual([
+      "warranty.pdf added to the Inbox.",
+      "receipt.pdf added to the Inbox.",
+    ]);
+    expect(waiting).toEqual({});
+  });
+
+  it("reports a file that couldn't be uploaded once, without trying again at once", async () => {
+    const report = vi.fn();
+    const offline = vi.fn(async () => {
+      throw new Error("Failed to fetch");
+    });
+    const first = takeSharedFiles(offline, true, report);
+    await takeSharedFiles(offline, true, report);
+    await first;
+    expect(offline).toHaveBeenCalledTimes(1);
+    expect(kinds(report)).toEqual(["kept"]);
+    // Not stuck: the next return to the app tries again.
+    await takeSharedFiles(saved, true, report);
+    expect(kinds(report)).toEqual(["kept", "added"]);
+  });
+
+  it("says so when the phone can't hand the file over, and takes the next one", async () => {
+    const report = vi.fn();
+    plugin.pending.mockRejectedValueOnce(new Error("out of memory"));
+    await takeSharedFiles(saved, true, report);
+    expect(report).toHaveBeenCalledWith({ kind: "refused", message: "Hearth couldn't read the file that was sent to it. Nothing was added." });
+    await takeSharedFiles(saved, true, report);
+    expect(kinds(report)).toEqual(["refused", "added"]);
+  });
+
 });
 
 describe("watching for a file", () => {

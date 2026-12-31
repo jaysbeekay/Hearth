@@ -39,9 +39,16 @@ final class ServerUrlRules {
     /**
      * Whether a page may call a native plugin: any for the app's own page, only
      * the ones above for a server's. The rest reach data kept on the phone.
+     * HearthShare hands over a document, so it also needs the page to be on
+     * the saved server itself: the WebView lets the same host open on another
+     * port or scheme, which can be a different service.
      */
-    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl) {
-        return isBundledPage(pageUrl, localUrl) || SERVER_PAGE_PLUGINS.contains(pluginId);
+    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl, String savedServerUrl) {
+        if (isBundledPage(pageUrl, localUrl)) return true;
+        if (!SERVER_PAGE_PLUGINS.contains(pluginId)) return false;
+        if (!"HearthShare".equals(pluginId)) return true;
+        String page = originOf(pageUrl);
+        return page != null && page.equals(originOf(savedServerUrl));
     }
 
     private static URL parse(String value) {

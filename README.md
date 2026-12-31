@@ -1408,9 +1408,13 @@ Inbox, ready to file.
   by the member signed in on the phone, once they are signed in. The server
   runs the same checks, and a member with read-only access is told the file
   wasn't added. If the upload doesn't get through, the phone keeps the file
-  and tries again when Hearth next opens or comes back into view. The server
-  has to be on a version with this feature; an older one leaves the file
-  waiting on the phone.
+  and tries again when Hearth next opens or comes back into view; the message
+  has a Discard button for a file that will never get through (a reverse
+  proxy's upload limit below 15MB, for example). Only pages on the saved
+  server's own address (scheme, host and port) are given the file, and
+  switching the app to another server drops a waiting file. The server has to
+  be on a version with this feature; an older one leaves the file waiting on
+  the phone, without a message.
 
 The code is in `ios/App/App/HearthSharePlugin.swift`,
 `ShareReceiverActivity.java`, `SharedInbox.java`, `ios-shell/www/app.js`

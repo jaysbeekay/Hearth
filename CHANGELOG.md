@@ -21,8 +21,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   With app lock on, the file is added after unlocking. One file at a time.
   In connected mode the file is uploaded to the server's Documents → Inbox
   once a member is signed in, and kept on the phone for another try if the
-  upload doesn't get through; update the server before the app, since an
-  older server leaves the file waiting on the phone.
+  upload doesn't get through, with a Discard button; update the server before
+  the app, since an older server leaves the file waiting on the phone.
+  Switching the app to another server drops a waiting file.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers

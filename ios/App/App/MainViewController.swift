@@ -104,13 +104,27 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
         let type = body["type"] as? String ?? ""
         let plugin = body["pluginId"] as? String ?? ""
         if type == "js.error" || isBundled(message.frameInfo.securityOrigin, bridge.config.localURL)
-            || (type == "message" && Self.serverPagePlugins.contains(plugin)) {
+            || (type == "message" && Self.serverPagePlugins.contains(plugin)
+                && (plugin != "HearthShare" || isSavedServer(message.frameInfo))) {
             bridge.webViewDelegationHandler.userContentController(controller, didReceive: message)
             return
         }
         CAPLog.print("Refused a server page's call to \(plugin)")
         // Capacitor takes no calls from an embedded frame, so it gets no answer.
         if message.frameInfo.isMainFrame { refuse(body, in: message.webView) }
+    }
+
+    // #1112: HearthShare hands over a document, so its caller must be the
+    // saved server itself. The web view lets the same host open on another
+    // port or scheme, which can be a different service.
+    private func isSavedServer(_ frame: WKFrameInfo) -> Bool {
+        let origin = frame.securityOrigin
+        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
+        let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
+        guard frame.isMainFrame,
+              let saved = ServerConfigPlugin.normalisedOrigin(
+                UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey)) else { return false }
+        return ServerConfigPlugin.normalisedOrigin(page) == saved
     }
 
     private func isBundled(_ origin: WKSecurityOrigin, _ local: URL) -> Bool {
