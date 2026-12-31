@@ -31,6 +31,7 @@ import {
   classifyInboxDocument,
   discardInboxDocument,
   keepInboxDocumentSeparate,
+  saveSharedFileToInbox,
   saveToInbox,
 } from "@/lib/actions/import";
 import { addDocumentCommand } from "@/lib/commands/documents";
@@ -308,8 +309,40 @@ it("refuses a READONLY member every Inbox write", async () => {
   await expectInbox(doc.storedName);
 });
 
-// #1112 — the phone app uploads a file another app sent it through this
-// action, so what it refuses is what a shared file can't get past.
+// #1112 — the phone app's upload of a file another app sent it.
+describe("a file shared from the phone app", () => {
+  it("is saved to the Inbox once, however often the same upload is repeated", async () => {
+    const first = await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }));
+    expect(first).toMatchObject({ success: "Saved to inbox.", href: "/documents/inbox" });
+    // The answer was lost, so the phone sends it again.
+    expect(await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }))).toEqual(first);
+    expect(await rows()).toHaveLength(1);
+    // Another member's copy, or one picked in the browser, is its own Document.
+    const other = await createTestUser();
+    vi.mocked(auth).mockResolvedValue({ user: { id: other.id, role: "MEMBER" } } as never);
+    expect((await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }))).id).not.toBe(first.id);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("tells a READONLY member instead of throwing, and throws when signed out", async () => {
+    signIn("READONLY");
+    expect(await saveSharedFileToInbox(form({ file: pdf() }))).toEqual({ error: "Your account has read-only access." });
+    vi.mocked(auth).mockResolvedValue(null as never);
+    await expect(saveSharedFileToInbox(form({ file: pdf() }))).rejects.toThrow("Not signed in");
+    await expectInbox();
+  });
+
+  it("refuses what the Inbox refuses", async () => {
+    expect(await saveSharedFileToInbox(form({}))).toEqual({ error: "Choose a file to upload." });
+    const big = new File([PDF, new Uint8Array(15 * 1024 * 1024)], "big.pdf", { type: "application/pdf" });
+    expect(await saveSharedFileToInbox(form({ file: big }))).toEqual({ error: "File is too large (15MB max)." });
+    const script = new File(["#!/bin/sh\necho hi\n"], "warranty.pdf", { type: "application/pdf" });
+    expect((await saveSharedFileToInbox(form({ file: script }))).error).toContain("don't match any supported format");
+    await expectInbox();
+  });
+});
+
+// What that upload can't get past is what this action refuses.
 it("refuses an Inbox upload that is signed out, empty, too large or not a document", async () => {
   vi.mocked(auth).mockResolvedValue(null as never);
   await expect(saveToInbox(form({ file: pdf() }))).rejects.toThrow("Not signed in");

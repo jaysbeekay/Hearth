@@ -152,8 +152,14 @@ export async function takeSharedFiles(
   try {
     do {
       askedSince = false;
+      // The app rejects with its own message when it couldn't read the file.
+      // Any other rejection is the app refusing this page the plugin (an old
+      // WebView, a page off the saved address), with or without a file.
       const outcome = await takeSharedFile(upload, canWrite).catch(
-        (): SharedFileOutcome => ({ kind: "refused", message: UNREADABLE }),
+        (error: unknown): SharedFileOutcome =>
+          error instanceof Error && error.message.includes("couldn't read the file")
+            ? { kind: "refused", message: UNREADABLE }
+            : { kind: "none" },
       );
       if (outcome.kind !== "none") report(outcome);
       // A file that was kept is still there: looking again would only fail again.

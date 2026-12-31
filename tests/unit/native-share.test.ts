@@ -201,9 +201,19 @@ describe("taking files one at a time", () => {
     expect(kinds(report)).toEqual(["kept", "added"]);
   });
 
+  // An old WebView, or a page off the saved address: asked on every page
+  // load, so a refusal must not look like a file that went wrong.
+  it("stays quiet when the app refuses this page the plugin", async () => {
+    const report = vi.fn();
+    plugin.pending.mockRejectedValueOnce(new Error("Not available to a server's pages."));
+    await takeSharedFiles(saved, true, report);
+    expect(report).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it("says so when the phone can't hand the file over, and takes the next one", async () => {
     const report = vi.fn();
-    plugin.pending.mockRejectedValueOnce(new Error("out of memory"));
+    plugin.pending.mockRejectedValueOnce(new Error("Hearth couldn't read the file that was sent to it. Nothing was added."));
     await takeSharedFiles(saved, true, report);
     expect(report).toHaveBeenCalledWith({ kind: "refused", message: "Hearth couldn't read the file that was sent to it. Nothing was added." });
     await takeSharedFiles(saved, true, report);

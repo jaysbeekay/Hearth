@@ -66,3 +66,19 @@ test("a file that can't be uploaded can be discarded", async ({ page }) => {
   await expect(page.getByText("File discarded.")).toBeVisible();
   expect(await sharedFileWaiting(page)).toBe(false);
 });
+
+// Coming back to the app starts the upload, so a half-filled form is left alone.
+test("on a page with a form, the Inbox is offered instead of opened", async ({ page }) => {
+  const filename = `shared-form-${Date.now()}.pdf`;
+  await stubPhoneApp(page);
+  await page.goto("/contracts/new");
+  await page.locator("#title").fill("Half-written contract");
+
+  await shareFile(page, { name: filename, mimeType: "application/pdf", buffer: textPdfBytes([`Warranty ${filename}`]) });
+  await expect(page.getByText(`${filename} added to the Inbox.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/contracts\/new$/);
+  await expect(page.locator("#title")).toHaveValue("Half-written contract");
+
+  await page.getByRole("button", { name: "Open Inbox" }).click();
+  await expect(page).toHaveURL(/\/documents\/inbox$/);
+});

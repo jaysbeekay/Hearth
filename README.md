@@ -1405,14 +1405,19 @@ Inbox, ready to file.
 - Before a mode is chosen, or on the purchase screen, the file waits, and a
   newer file replaces it.
 - In connected mode the file is uploaded to your server's Documents → Inbox,
-  by the member signed in on the phone, once they are signed in. The server
+  by the member signed in on the phone, once they are signed in. The Inbox
+  then opens, or is offered on a page with a form, so that nothing typed is
+  lost. A file that member already has waiting in the Inbox isn't added a
+  second time. The server
   runs the same checks, and a member with read-only access is told the file
   wasn't added. If the upload doesn't get through, the phone keeps the file
   and tries again when Hearth next opens or comes back into view; the message
   has a Discard button for a file that will never get through (a reverse
   proxy's upload limit below 15MB, for example). Only pages on the saved
-  server's own address (scheme, host and port) are given the file, and
-  switching the app to another server drops a waiting file. The server has to
+  server's own address (scheme, host and port) are given the file; on any
+  other page, and on an Android WebView too old to say which page is asking,
+  the file is dropped (Android says so). Switching the app to another server
+  drops a waiting file. The server has to
   be on a version with this feature; an older one leaves the file waiting on
   the phone, without a message.
 

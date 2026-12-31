@@ -18,6 +18,10 @@ enum SharedInbox {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("shared-inbox", isDirectory: true)
     }
+    /// The saved server's origin, or nil in standalone mode or before setup.
+    static var savedServer: String? {
+        ServerConfigPlugin.normalisedOrigin(UserDefaults.standard.string(forKey: ServerConfigPlugin.serverUrlDefaultsKey))
+    }
     private static var file: URL { folder.appendingPathComponent("file") }
     private static var details: URL { folder.appendingPathComponent("details.json") }
 
@@ -39,6 +43,12 @@ enum SharedInbox {
             guard var info = (try? JSONSerialization.jsonObject(with: saved)) as? [String: String] else {
                 removeAll()
                 done(["id": "", "error": "unreadable"])
+                return
+            }
+            // Sent while connected to another server: not this one's to take.
+            if let server = info.removeValue(forKey: "server"), !server.isEmpty, server != savedServer {
+                removeAll()
+                done([:])
                 return
             }
             if info["error"] == nil {
@@ -101,6 +111,8 @@ enum SharedInbox {
             info = ["error": "unreadable"]
         }
         info["id"] = UUID().uuidString
+        // The address can also be changed in the Settings app, with no alert.
+        info["server"] = savedServer ?? ""
         guard let json = try? JSONSerialization.data(withJSONObject: info),
               (try? json.write(to: details, options: .atomic)) != nil else {
             removeAll()
@@ -146,6 +158,14 @@ public class HearthSharePlugin: CAPPlugin, CAPBridgedPlugin {
     /// after app lock has heard of the return: it says then whether Hearth
     /// locks, and the page mustn't take the file before it knows.
     func fileArrived() {
+        // A page off the saved server's address isn't given the file and
+        // can't discard it either, so it is dropped rather than left here.
+        if let page = bridge?.webView?.url, let local = bridge?.config.localURL,
+           page.scheme?.lowercased() != local.scheme?.lowercased() || page.host?.lowercased() != local.host?.lowercased(),
+           ServerConfigPlugin.normalisedOrigin(page.absoluteString) != SharedInbox.savedServer {
+            SharedInbox.clear(id: nil) {}
+            return
+        }
         guard UIApplication.shared.applicationState != .active else {
             tell()
             return

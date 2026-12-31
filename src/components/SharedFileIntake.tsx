@@ -3,13 +3,14 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { showToast } from "@/components/Toast";
-import { saveToInbox } from "@/lib/actions/import";
+import { saveSharedFileToInbox } from "@/lib/actions/import";
 import { takeSharedFiles, watchSharedFiles } from "@/lib/nativeShare";
 
 /**
  * #1112 — in the phone app, uploads a file sent to Hearth from another app
- * ("Open in Hearth", Share) to the Inbox, says so, and opens the Inbox. One
- * that couldn't be uploaded stays on the phone, with the choice to discard it.
+ * ("Open in Hearth", Share) to the Inbox, says so, and opens the Inbox, or
+ * offers to on a page with a form. One that couldn't be uploaded stays on
+ * the phone, with the choice to discard it.
  */
 export function SharedFileIntake({ canWrite }: { canWrite: boolean }) {
   const router = useRouter();
@@ -17,7 +18,7 @@ export function SharedFileIntake({ canWrite }: { canWrite: boolean }) {
   useEffect(
     () =>
       watchSharedFiles(() => {
-        void takeSharedFiles(saveToInbox, canWrite, (outcome) => {
+        void takeSharedFiles(saveSharedFileToInbox, canWrite, (outcome) => {
           if (outcome.kind === "none") return;
           if (outcome.kind === "kept") {
             const { discard } = outcome;
@@ -33,8 +34,19 @@ export function SharedFileIntake({ canWrite }: { canWrite: boolean }) {
             });
             return;
           }
-          showToast(outcome.message, outcome.kind === "added" ? "success" : "error");
-          if (outcome.kind === "added") router.push(outcome.href);
+          if (outcome.kind === "refused") {
+            showToast(outcome.message, "error");
+            return;
+          }
+          const { href } = outcome;
+          // Coming back to the app is what starts the upload, so the member
+          // may be halfway through a form: leave them there, with a way over.
+          if (document.querySelector("main form")) {
+            showToast(outcome.message, "success", { action: { label: "Open Inbox", onClick: () => router.push(href) } });
+            return;
+          }
+          showToast(outcome.message, "success");
+          router.push(href);
         });
       }),
     [canWrite, router],

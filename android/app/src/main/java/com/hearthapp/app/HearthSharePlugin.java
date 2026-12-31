@@ -2,6 +2,7 @@ package com.hearthapp.app;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -40,6 +41,14 @@ public class HearthSharePlugin extends Plugin {
     }
 
     private void arrived() {
+        // A server page that may not take the file (see mayTake) can't discard
+        // it either, so it is dropped here rather than left on the phone.
+        String page = getBridge().getWebView().getUrl();
+        if (page != null && !PageMessageHandler.mayTake(getBridge(), page)) {
+            executor.execute(() -> SharedInbox.clear(getContext()));
+            Toast.makeText(getContext(), "Hearth can't take files on this page. Nothing was added.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (inFront) tell();
         else tellOnResume = true;
     }
