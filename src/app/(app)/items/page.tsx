@@ -40,7 +40,7 @@ export default async function ItemsPage({
 
   const [items, archived, counts, { dateFormat, region }, session, trashCount, inventoryModule] = await Promise.all([
     itemListRows(q, filters, dueSelection),
-    archivedItemRows(),
+    archivedItemRows(q),
     itemListCounts(q, filters, dueSelection),
     getUserPreferences(),
     auth(),

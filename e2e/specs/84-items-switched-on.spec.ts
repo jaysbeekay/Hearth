@@ -123,6 +123,9 @@ test("an Item with a Warranty is added, listed, opened and deleted", async ({ pa
   await archived.locator("summary").click();
   await expect(archived.getByRole("link", { name: new RegExp(NAME) })).toBeVisible();
   await expect(page.getByRole("link", { name: new RegExp(NAME) }).filter({ visible: true })).toHaveCount(1);
+  // A search of the list still finds it, with the section already open.
+  await page.goto(`/items?q=${encodeURIComponent(NAME)}`);
+  await expect(page.getByTestId("archived-section").getByRole("link", { name: new RegExp(NAME) })).toBeVisible();
   await page.goto(itemUrl);
   await page.getByTestId("archived-notice").getByRole("button", { name: "Restore" }).click();
   await expect(page.getByTestId("archived-notice")).toHaveCount(0);

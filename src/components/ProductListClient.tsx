@@ -342,10 +342,11 @@ export function ProductListClient({
       )}
 
       {/* #355 — hidden while a filter is on, since the filters are about
-          what the household still has. An Archived Item is never Due, so its
-          card carries no end date. */}
-      {!filtered && archived.length > 0 && (
-        <details data-testid="archived-section">
+          what the household still has. A search narrows it, and opens it, so
+          an Archived Item is still found by name. An Archived Item is never
+          Due, so its card carries no end date. */}
+      {!hasListFilters(filters) && archived.length > 0 && (
+        <details data-testid="archived-section" open={Boolean(q)}>
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted hover:text-foreground">
             Archived ({archived.length})
           </summary>

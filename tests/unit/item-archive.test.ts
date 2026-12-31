@@ -54,6 +54,8 @@ describe("archiving an Item", () => {
     expect(await listed()).toEqual([]);
     expect((await ownedItemRows()).length).toBe(0);
     expect((await archivedItemRows()).map((row) => [row.description, row.item.href])).toEqual([["Old telly", `/items/${itemId}`]]);
+    // A search of the list narrows the Archived section too.
+    expect([(await archivedItemRows("telly")).length, (await archivedItemRows("kettle")).length]).toEqual([1, 0]);
 
     await unarchiveItemCommand(itemId, actorId);
     expect(await listed()).toEqual(["Old telly"]);
