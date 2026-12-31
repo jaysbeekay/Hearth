@@ -25,25 +25,28 @@ export const ITEM_CHIPS: ToggleableFilter[] = ["dueSoon", "lapsed", "review", "n
 
 const INCLUDE = { warranty: true, _count: DOCUMENT_COUNT } as const satisfies Prisma.ItemInclude;
 
+/** The list's search box: the text a row is found by. */
+function textMatch(q: string): Prisma.ItemWhereInput {
+  return {
+    OR: [
+      { description: { contains: q } },
+      { manufacturer: { contains: q } },
+      { model: { contains: q } },
+      { vendor: { contains: q } },
+      { serialNumber: { contains: q } },
+      { barcode: { contains: q } },
+    ],
+  };
+}
+
 // `?due=soon` and `?due=lapsed` are the Due record loader's Warranties,
 // checked in memory. Its ids are Item ids once Items are switched on and the
 // Warranties' own before that (the preview), so a row matches by either.
 // Missing key details narrows in the query and `matches` decides (ADR 0007).
-// An Archived Item stays out until the list has its Archived section (#355).
+// An Archived Item is on the list's own Archived section (archivedItemRows, #355).
 function itemListQuery(q: string | undefined, filters: ListFilters, due: DueSelection) {
   const and: Prisma.ItemWhereInput[] = [];
-  if (q) {
-    and.push({
-      OR: [
-        { description: { contains: q } },
-        { manufacturer: { contains: q } },
-        { model: { contains: q } },
-        { vendor: { contains: q } },
-        { serialNumber: { contains: q } },
-        { barcode: { contains: q } },
-      ],
-    });
-  }
+  if (q) and.push(textMatch(q));
   and.push(...itemFilterWheres(filters));
   const selected = filters.due && due.matches("warranty", filters.due);
   const matches = bothMatch(
@@ -75,7 +78,11 @@ export async function itemListRows(q: string | undefined, filters: ListFilters, 
     include: INCLUDE,
     orderBy: [{ warranty: { endDate: { sort: "asc", nulls: "last" } } }, { description: "asc" }],
   });
-  return (matches ? items.filter(matches) : items).map(({ warranty, ...item }) => ({
+  return (matches ? items.filter(matches) : items).map(listRow);
+}
+
+function listRow({ warranty, ...item }: Prisma.ItemGetPayload<{ include: typeof INCLUDE }>) {
+  return {
     ...item,
     warrantyEndDate: warranty?.endDate ?? null,
     reminderDaysBefore: warranty?.reminderDaysBefore ?? null,
@@ -83,5 +90,11 @@ export async function itemListRows(q: string | undefined, filters: ListFilters, 
     snoozedFor: warranty?.snoozedFor ?? null,
     snoozedById: warranty?.snoozedById ?? null,
     item: { href: `/items/${item.id}`, hasWarranty: warranty !== null, missing: itemMissingParts({ ...item, warranty }) as string[] },
-  }));
+  };
+}
+
+/** #355 — the Archived Items, latest archived first, for the list's own section below the rest. A search narrows them as it does the list. */
+export async function archivedItemRows(q?: string) {
+  const items = await prisma.item.findMany({ where: { deletedAt: null, archivedAt: { not: null }, ...(q ? textMatch(q) : {}) }, include: INCLUDE, orderBy: { archivedAt: "desc" } });
+  return items.map(listRow);
 }

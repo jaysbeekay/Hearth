@@ -42,6 +42,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   why `android:allowBackup` stays `false`. Changes are in
   `ios-shell/www/app.js`, `index.html`, `style.css` and
   `ios/App/App/BackupExclusionPlugin.swift`.
+- **Archive an item you no longer have** (#355). Once your household has
+  moved to items, an item's page has Archive, as a vehicle or property does.
+  An archived item leaves the list, its counts, reminders and Needs
+  attention, and waits under "Archived" at the foot of the list, where
+  Restore brings it back. Search still finds it, marked as archived.
 - **Move to items** (#380). An admin can now move the household's warranties
   and inventory into one list of items, under Household settings → Move to
   items. A warranty and the inventory record linked to it become a single
