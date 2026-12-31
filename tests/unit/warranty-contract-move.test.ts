@@ -146,6 +146,12 @@ describe("moving a Warranty contract to an Item", () => {
     expect([item.propertyId, item.documents[0].kind]).toEqual([null, "PHOTO"]);
   });
 
+  it("doesn't bring back a Snooze that ended when the Contract's end date moved", async () => {
+    const contract = await warrantyContract({ snoozedUntil: new Date(Date.now() + 5 * 86_400_000), snoozedFor: "contract:2030-01-01:30", snoozedById: actorId });
+    await moveWarrantyContractToItemCommand(contract.id, actorId);
+    expect((await items())[0].warranty).toMatchObject({ snoozedUntil: null, snoozedFor: null, snoozedById: null });
+  });
+
   it("is refused as stale when a Document changes while its files are copied", async () => {
     const contract = await warrantyContract();
     const doc = await document(contract.id, "a.pdf");

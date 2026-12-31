@@ -8,7 +8,7 @@ import { assertItemsCanonical } from "@/lib/items/canonical";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { parseDocumentCategory, productKindFromCategory } from "@/lib/documents/categories";
 import { updateContractCommand } from "@/lib/commands/contracts";
-import { calendarDayOf } from "@/lib/duePolicy";
+import { snoozeKey } from "@/lib/snooze";
 import { formatCurrency } from "@/lib/utils";
 
 // #458 — the Warranty Contract Category is retired: a warranty is kept on an
@@ -64,10 +64,17 @@ function itemNotes(contract: MovedContract): string | null {
   return [own, added].filter(Boolean).join("\n") || null;
 }
 
-// A Snooze still set on the Contract carries on, against the Warranty's end date.
+// A Snooze still running on the Contract carries on, against the Warranty's
+// end date. One that already ended, by its date or because a date it was set
+// against has changed since, stays ended.
 function carriedSnooze(contract: MovedContract) {
-  if (!contract.snoozedUntil || !contract.snoozedFor || contract.snoozedUntil <= new Date()) return {};
-  return { snoozedUntil: contract.snoozedUntil, snoozedFor: `warranty:${calendarDayOf(contract.endDate) ?? ""}`, snoozedById: contract.snoozedById };
+  if (!contract.snoozedUntil || contract.snoozedUntil <= new Date()) return {};
+  if (contract.snoozedFor !== snoozeKey({ kind: "contract", ...contract })) return {};
+  return {
+    snoozedUntil: contract.snoozedUntil,
+    snoozedFor: snoozeKey({ kind: "warranty", warrantyEndDate: contract.endDate }),
+    snoozedById: contract.snoozedById,
+  };
 }
 
 // Copies, never moves: the Contract keeps its files while it is in Trash. A
