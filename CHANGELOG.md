@@ -12,7 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 - **A demo you can host yourself.** `docker/demo/docker-compose.yml` and
   `docker/demo/refresh.sh` run the sample household on your own server and
   rebuild it from the latest release each night, so its dates stay current
-  and visitors' changes are cleared (see `docs/deployment/demo.md`). The
+  and visitors' changes are cleared (see `docs/deployment/demo.md`). With
+  `DEMO_DOMAIN` set it is served over HTTPS with a Let's Encrypt certificate. The
   sample household now ends with the move to Items, so the demo shows Items.
 - **Send a file to Hearth from another app (#1112; mobile shell, both
   modes).** Hearth is now offered when a file is shared on Android, or shared

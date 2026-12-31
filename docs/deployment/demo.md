@@ -117,8 +117,9 @@ this repository: the build fetches the release's source from GitHub.
 1. Copy the two files into a folder on the server, for example
    `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
 2. Optional: add a `.env` file next to them. The compose file lists the
-   settings: `DEMO_PORT`, `DEMO_BIND`, `APP_URL`, `AUTH_TRUST_HOST`,
-   `TRUST_PROXY`, `DEMO_ADMIN_PASSWORD` and `HEARTH_VERSION`. Put a value
+   settings: `DEMO_DOMAIN`, `DEMO_PORT`, `DEMO_BIND`, `APP_URL`,
+   `AUTH_TRUST_HOST`, `TRUST_PROXY`, `DEMO_ADMIN_PASSWORD` and
+   `HEARTH_VERSION`. Put a value
    with spaces or a `$` in single quotes.
 3. Run `./refresh.sh`. It finds the newest release that has a published
    image, builds the demo image from it with today's dates, and replaces the
@@ -144,11 +145,28 @@ The container is named `hearth-demo`: `docker logs hearth-demo` shows its
 log and `docker rm -f hearth-demo` stops the demo. `docker compose` commands
 in the folder need the values the script sets, so use those two instead.
 
-For visitors from the internet, put a reverse proxy with HTTPS on the same
-server in front and set `APP_URL`, as for any Hearth install
-(`docker-compose.https.yml` shows one way). Leave `DEMO_BIND` unset, so the
-plain port can't be reached around the proxy. The logins and their limits
-are the ones under Logins above.
+### HTTPS with a Let's Encrypt certificate
+
+Set `DEMO_DOMAIN` in `.env` to the demo's name, for example
+`DEMO_DOMAIN=demo.example.com`, and run `./refresh.sh`. It then also starts
+Caddy (`hearth-demo-caddy`), which gets a Let's Encrypt certificate for that
+name, renews it, sends `http://` visitors to `https://`, and passes them on
+to the demo. `APP_URL`, `AUTH_TRUST_HOST` and `TRUST_PROXY` are set to match
+unless `.env` sets them. It needs:
+
+- a DNS record for the name that points at this server;
+- ports 80 and 443 reachable from the internet, and free on the server.
+
+The certificate is kept in the `hearth-demo_caddy_data` volume and Caddy
+keeps running through the nightly reset, so it isn't requested again each
+night. If no certificate arrives, `docker logs hearth-demo-caddy` says why.
+
+If the server already has a reverse proxy, leave `DEMO_DOMAIN` unset, point
+that proxy at `127.0.0.1:3000`, and set `APP_URL`, `AUTH_TRUST_HOST=true`
+and, when the proxy sets `X-Forwarded-For`, `TRUST_PROXY=true` yourself.
+Either way leave `DEMO_BIND` unset, so the plain port can't be reached
+around the proxy. The logins and their limits are the ones under Logins
+above.
 
 The demo shows what the release it is built from has, so a change to the
 sample household appears once a release includes it.

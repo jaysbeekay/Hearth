@@ -41,6 +41,15 @@ export DEMO_ADMIN_PASSWORD="${DEMO_ADMIN_PASSWORD:-}"
 AUTH_SECRET=$(openssl rand -base64 32)
 export AUTH_SECRET
 
+# With a domain, Caddy serves the demo over HTTPS with a Let's Encrypt
+# certificate, and the demo is told it sits behind that proxy.
+if [ -n "${DEMO_DOMAIN:-}" ]; then
+  export COMPOSE_PROFILES=https
+  export APP_URL="${APP_URL:-https://$DEMO_DOMAIN}"
+  export AUTH_TRUST_HOST="${AUTH_TRUST_HOST:-true}"
+  export TRUST_PROXY="${TRUST_PROXY:-true}"
+fi
+
 echo "[demo-refresh] Building the demo from Hearth $HEARTH_VERSION"
 # No cache: a cached seed step would keep yesterday's dates.
 docker compose build --no-cache --pull
@@ -65,7 +74,9 @@ if [ -z "$started" ]; then
 fi
 docker rm -f hearth-demo-check > /dev/null
 
-docker compose up -d --force-recreate --wait
+docker compose up -d --force-recreate --wait demo
+# Caddy, when it is on, is only started or updated: it keeps running through the reset.
+docker compose up -d
 # Each run leaves the last demo image and its build steps behind. Clear the
 # old demo images, and build cache (of any build on this server) over a day old.
 docker image prune -f --filter label=hearth.demo=true > /dev/null

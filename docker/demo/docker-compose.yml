@@ -8,15 +8,18 @@
 #
 # There is no volume on purpose. Replacing the container is the reset: what
 # visitors changed is gone, and everyone is signed out.
-# To read its logs or stop it: docker logs hearth-demo, docker rm -f hearth-demo.
+# To read its logs or stop it: docker logs hearth-demo, docker rm -f hearth-demo
+# (and hearth-demo-caddy when DEMO_DOMAIN is set).
 #
 # Optional settings go in a .env file next to this one:
 #   DEMO_PORT             port on this server (default 3000)
 #   DEMO_BIND             address the port listens on (default 127.0.0.1, for a
 #                         reverse proxy on this server; 0.0.0.0 opens it to the network)
-#   APP_URL               the demo's public address, e.g. https://demo.example.com
-#   AUTH_TRUST_HOST       true when a reverse proxy sits in front
-#   TRUST_PROXY           true when that proxy sets X-Forwarded-For
+#   DEMO_DOMAIN           a name such as demo.example.com: also runs Caddy with a
+#                         Let's Encrypt certificate for it, on ports 80 and 443
+#   APP_URL               the demo's public address (set for you with DEMO_DOMAIN)
+#   AUTH_TRUST_HOST       true when a reverse proxy sits in front (set with DEMO_DOMAIN)
+#   TRUST_PROXY           true when that proxy sets X-Forwarded-For (set with DEMO_DOMAIN)
 #   DEMO_ADMIN_PASSWORD   the maintainer login; unusable when unset
 #   HEARTH_VERSION        a release tag (vX.Y.Z) to stay on, instead of the latest
 name: hearth-demo
@@ -53,6 +56,28 @@ services:
       retries: 3
       start_period: 60s
     restart: unless-stopped
+
+  # Optional HTTPS: started by refresh.sh when DEMO_DOMAIN is set. Caddy gets
+  # a Let's Encrypt certificate for that name, renews it, and passes visitors
+  # on to the demo. The name's DNS must point at this server, and ports 80 and
+  # 443 must be reachable from the internet.
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    container_name: hearth-demo-caddy
+    command: caddy reverse-proxy --from "${DEMO_DOMAIN:-}" --to demo:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Kept across the nightly reset, so the certificate isn't requested
+      # again each night (Let's Encrypt limits how often it can be).
+      - caddy_data:/data
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
 
 secrets:
   # Passed to the build only. The image keeps its bcrypt hash, not the password.
