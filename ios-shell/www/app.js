@@ -4044,6 +4044,7 @@ function renderDashboard() {
       <h2>On this phone</h2>
       <p class="muted" data-dashboard-counts>${escapeHtml(counts)}</p>
       <div class="list">
+        ${warrantyContractsRow()}
         ${missingDetailsRow(contractsMissingInfo, "contract", "contracts", "No end date, or a cost with no billing frequency")}
         ${itemsOn
           ? missingDetailsRow(productsMissingInfo, "item", "products", "No warranty end date, or no serial number or barcode")
@@ -6300,6 +6301,7 @@ function filteredRecords() {
     if (queryText && !recordSearchText(state.recordType, row).includes(queryText)) return false;
     // Archived Vehicles, Properties and Items are listed under their own filter (#355).
     if (canArchive(state.recordType) && isArchived(row) !== (state.recordFilter === "archived")) return false;
+    if (state.recordFilter === "warranty-category" && row.category !== "WARRANTY") return false;
     if (state.recordFilter === "attention" && !attentionForRecord(state.recordType, row)) return false;
     if (state.recordFilter === "missing-docs" && hasDocument(state.recordType, row.id)) return false;
     if (state.recordFilter === "missing-info" && !missingInfo(state.recordType, row)) return false;
@@ -6478,6 +6480,7 @@ function renderDetail() {
       <p>${escapeHtml(recordMeta(type, row) || "Saved on this phone")}</p>
     </section>
     ${renderNeedsReviewBanner(type, row)}
+    ${renderWarrantyContractNotice(type, row)}
     ${renderSnoozedNotice(type, row)}
     <section class="card form-card">
       <div class="actions">
@@ -8393,6 +8396,138 @@ async function setRecordArchived(type, id, archived) {
   await render();
 }
 
+// ─── #458: a Warranty-category Contract moves to an Item ─────────────────────
+// The Warranty Contract Category is retired: a warranty is kept on an Item.
+// Once Items are on, a Contract still in that Category is flagged, and one
+// tap moves it. As the web's warrantyContractMove.ts, with one difference:
+// this phone has no way to bring a deleted Contract back, so its Documents
+// move to the Item (the web copies them) and the move asks first.
+
+const ITEM_NOTES_MAX = 5000;
+
+// Why a Warranty contract can only be kept, or null when it can be moved.
+function warrantyContractStays(row) {
+  if (row.status !== "ACTIVE") return "cancelled";
+  if (row.billing_frequency != null && row.billing_frequency !== "" && row.billing_frequency !== "ONE_OFF") return "recurring";
+  return null;
+}
+
+function flaggedWarrantyContract(type, row) {
+  return itemsOn && type === "contracts" && row.category === "WARRANTY";
+}
+
+function renderWarrantyContractNotice(type, row) {
+  if (!flaggedWarrantyContract(type, row)) return "";
+  const stays = warrantyContractStays(row);
+  const copy =
+    stays === "cancelled" ? "This looks like a warranty. A cancelled contract stays a contract: keep it under Other."
+    : stays === "recurring" ? "This looks like a warranty. Cover that is billed regularly stays a contract: keep it under Other."
+    : "This looks like a warranty. Warranties are kept on items now. Move it and it becomes an item with its documents, and this contract is deleted. Or keep it as a contract under Other.";
+  return `
+    <section class="record-card" data-warranty-contract-notice>
+      <p>${escapeHtml(copy)}</p>
+      <div class="actions">
+        ${stays ? "" : `<button data-move-warranty-contract="${escapeAttr(row.id)}">Move to items</button>`}
+        <button class="secondary" data-keep-warranty-contract="${escapeAttr(row.id)}">Keep as a contract</button>
+      </div>
+    </section>
+  `;
+}
+
+// A dashboard row into the Contracts still in the retired Category.
+function warrantyContractsRow() {
+  const count = itemsOn ? cache.contracts.filter((row) => row.category === "WARRANTY").length : 0;
+  if (count === 0) return "";
+  return `
+    <button class="record-card" data-nav="records" data-record-type="contracts" data-record-filter="warranty-category">
+      <h3>${escapeHtml(countLabel(count, "contract"))} in the old warranty category</h3>
+      <p class="card-meta">Move each to items, or keep it as a contract</p>
+    </button>
+  `;
+}
+
+// What an Item has no field for goes into its notes. Nothing is cut to make
+// room: notes that would run past the limit refuse the move instead.
+function movedContractNotes(row) {
+  const vehicle = row.vehicle_id ? getRecord("vehicles", row.vehicle_id) : null;
+  const contact = [row.contact_name, row.contact_phone, row.contact_email].filter(Boolean).join(", ");
+  const notes = [
+    row.notes,
+    row.contract_number && `Contract number: ${row.contract_number}`,
+    contact && `Contact: ${contact}`,
+    row.renewal_type === "AUTO_RENEW" && "Renews automatically",
+    row.notice_period_days != null && row.notice_period_days !== "" && `Notice period: ${row.notice_period_days} days`,
+    Number(row.is_tax_deductible ?? 0) === 1 && "Tax deductible",
+    vehicle && `Vehicle: ${recordTitle("vehicles", vehicle)}`,
+  ].filter(Boolean).join("\n");
+  if (notes.length > ITEM_NOTES_MAX) {
+    throw new Error(`This contract's notes are too long to move. Shorten them by ${notes.length - ITEM_NOTES_MAX} characters, or keep it as a contract.`);
+  }
+  return notes || null;
+}
+
+async function moveWarrantyContractToItem(id) {
+  const row = getRecord("contracts", id);
+  if (!row || !flaggedWarrantyContract("contracts", row)) return;
+  const stays = warrantyContractStays(row);
+  if (stays) throw new Error(stays === "cancelled" ? "A cancelled contract can't be moved to items. Keep it as a contract instead." : "Cover that is billed regularly can't be moved to items. Keep it as a contract instead.");
+  // The scanned fields waiting to be checked belong to the Contract.
+  if (Number(row.extraction_pending ?? 0) === 1) throw new Error("Check this contract's scanned details first, then move it.");
+  const notes = movedContractNotes(row);
+  const confirmed = await confirmAction({
+    title: `Move "${recordTitle("contracts", row)}" to items?`,
+    message: "It becomes an item with a warranty and takes its documents with it. The contract is deleted, and this phone can't bring it back.",
+    confirmLabel: "Move to items",
+  });
+  if (!confirmed) return;
+
+  const itemId = localId("product");
+  const now = nowIso();
+  // A Snooze still running carries on, against the Warranty's end date.
+  const snoozed = activeSnoozeUntil(contractDueRecord(row), dueContext()) !== null;
+  const property = row.property_id ? getRecord("properties", row.property_id) : null;
+  const item = [
+    ["id", itemId], ["description", row.title], ["vendor", row.provider], ["purchase_date", row.start_date ?? null], ["price", row.cost ?? null],
+    ["currency", row.currency || defaultCurrency()], ["notes", notes], ["property_id", property ? property.id : null],
+    ["has_warranty", 1], ["warranty_end_date", row.end_date ?? null], ["reminder_days_before", row.reminder_days_before ?? null],
+    ["snoozed_until", snoozed ? row.snoozed_until : null],
+    ["snoozed_for", snoozed ? snoozeKey({ kind: "warranty", warrantyEndDate: rowDueDate(row.end_date) }) : null],
+    ["extraction_confirmed_at", row.extraction_confirmed_at ?? null], ["created_at", now], ["updated_at", now],
+  ];
+  // One transaction: the Item, its Documents (Trash and versions included),
+  // the Reminders already scheduled for the end date, and the Contract's delete.
+  await runSet([
+    { statement: `INSERT INTO items (${item.map(([column]) => column).join(", ")}, version) VALUES (${item.map(() => "?").join(", ")}, 1)`, values: item.map(([, value]) => value) },
+    { statement: "UPDATE documents SET owner_type = ?, owner_id = ?, version = version + 1 WHERE owner_type = ? AND owner_id = ?", values: ["product", itemId, "contract", id] },
+    { statement: "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ?, field = ? WHERE owner_type = ? AND owner_id = ? AND field = ?", values: ["PRODUCT", itemId, "warrantyEndDate", "CONTRACT", id, "endDate"] },
+    // Out of the retired Category too, so a restored backup doesn't flag it again.
+    { statement: "UPDATE contracts SET deleted_at = ?, category = ?, updated_at = ?, version = version + 1 WHERE id = ?", values: [now, "OTHER", now, id] },
+    ...linksToRecord("contracts").map(([linkTable, column]) => ({ statement: `UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, values: [id] })),
+  ]);
+  await loadData();
+  if (state.localRemindersEnabled) {
+    await syncLocalReminders(false).catch((error) => showStandaloneStatus(error.message || "Moved, but reminders could not be rescheduled."));
+  }
+  state.recordType = "products";
+  state.detail = { type: "products", id: itemId };
+  state.detailBack = null;
+  state.backTo = "records";
+  showStandaloneStatus("Moved to items.", true);
+  hapticSuccess();
+  await render();
+}
+
+// The other answer: the Contract stays a Contract, under Other.
+async function keepWarrantyContract(id) {
+  const row = getRecord("contracts", id);
+  if (!row || row.category !== "WARRANTY") return;
+  const now = nowIso();
+  await run("UPDATE contracts SET category = ?, updated_at = ?, version = version + 1 WHERE id = ?", ["OTHER", now, id]);
+  await loadData();
+  showStandaloneStatus("Kept as a contract, under Other.", true);
+  await render();
+}
+
 // #1038: the links that point at a record, cleared when it is deleted. The
 // web clears the same ones (onDelete: SetNull); the shell can't bring a
 // deleted record back, so its delete is the point to do it.
@@ -9681,6 +9816,14 @@ mobileView.addEventListener("click", async (event) => {
   if (button.dataset.snoozeDays) {
     const until = dueAddDays(localTermToday(), Number(button.dataset.snoozeDays));
     await snoozeFromForm(button.closest("form"), until).catch((error) => showStandaloneStatus(error.message || "Could not snooze."));
+    return;
+  }
+  if (button.dataset.moveWarrantyContract) {
+    await moveWarrantyContractToItem(button.dataset.moveWarrantyContract).catch((error) => showStandaloneStatus(error.message || "Could not move it."));
+    return;
+  }
+  if (button.dataset.keepWarrantyContract) {
+    await keepWarrantyContract(button.dataset.keepWarrantyContract).catch((error) => showStandaloneStatus(error.message || "Could not keep it."));
     return;
   }
   if (button.dataset.unsnoozeRecord) {
