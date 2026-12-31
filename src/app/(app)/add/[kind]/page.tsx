@@ -46,7 +46,7 @@ export default async function AddUnderParentPage({ params }: { params: Promise<{
       {parents.length === 0 ? (
         <Card className="space-y-3">
           <p className="text-sm text-muted">
-            You have no {config.parents} yet. Add the {config.parent} first, then add this from its page.
+            You have no {config.parents} in use. Add the {config.parent} first, then add this from its page.
           </p>
           <Link href={config.newParentHref} className={buttonClass("primary")}>
             Add a {config.parent}

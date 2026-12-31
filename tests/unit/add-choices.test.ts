@@ -38,7 +38,7 @@ describe("the Add sheet's blank forms", () => {
 
 describe("where Add is hidden", () => {
   it("is hidden on a form screen and on Upload, and shown elsewhere", () => {
-    for (const path of ["/contracts/new", "/items/abc/edit", "/contracts/abc/renew", "/import", "/add/repair", "/home/p1/items/new"]) expect(hidesAdd(path)).toBe(true);
-    for (const path of ["/dashboard", "/contracts", "/contracts/abc", "/documents", "/news"]) expect(hidesAdd(path)).toBe(false);
+    for (const path of ["/contracts/new", "/items/abc/edit", "/contracts/abc/renew", "/import", "/add/repair", "/home/p1/items/new", "/wealth/portfolios/p1/import"]) expect(hidesAdd(path)).toBe(true);
+    for (const path of ["/dashboard", "/contracts", "/contracts/abc", "/documents", "/news", "/documents/imports", "/important"]) expect(hidesAdd(path)).toBe(false);
   });
 });

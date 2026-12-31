@@ -69,7 +69,7 @@ export function blankFormChoices(enabledModules: readonly string[], itemsCanonic
   return choices.filter((choice) => choice !== false);
 }
 
-/** Add isn't offered on a screen that is already a form: a create, edit or renew page, or Upload. */
+/** Add isn't offered on a screen that is already a form: a create, edit, renew or import page, or Upload. */
 export function hidesAdd(pathname: string): boolean {
-  return /\/(new|edit|renew)$/.test(pathname) || pathname.startsWith("/import") || pathname.startsWith("/add/");
+  return /\/(new|edit|renew|import)$/.test(pathname) || pathname.startsWith("/add/");
 }

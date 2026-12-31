@@ -24,6 +24,18 @@ test.describe("on a desktop", () => {
     await expect(add).toBeFocused();
   });
 
+  test("going back a page closes the sheet", async ({ page }) => {
+    await page.goto("/documents");
+    await page.goto("/contracts");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Add", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "What are you adding?" });
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/documents$/);
+    await expect(sheet).toHaveCount(0);
+  });
+
   test("a blank form opens, and Add is not offered on the form", async ({ page }) => {
     await page.goto("/calendar");
     await page.waitForLoadState("networkidle");

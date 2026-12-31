@@ -30,16 +30,19 @@ function ChoiceLink({ choice, onChoose }: { choice: AddChoice; onChoose: () => v
 // Dialog (#297): Escape closes it, focus is kept inside and goes back to the
 // button that opened it, and the page behind stays where it was.
 export function AddSheet({ enabledModules, itemsCanonical }: { enabledModules: string[]; itemsCanonical: boolean }) {
-  const [open, setOpen] = useState(false);
+  // Open only on the page it was opened from, so any change of page closes
+  // it: Back, or Search opened over it, as well as its own links.
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
   const titleId = useId();
   const pathname = usePathname();
-  const close = () => setOpen(false);
+  const open = openedOn === pathname;
+  const close = () => setOpenedOn(null);
 
   useEffect(() => {
-    const onOpen = () => setOpen(true);
+    const onOpen = () => setOpenedOn(pathname);
     window.addEventListener(ADD_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(ADD_OPEN_EVENT, onOpen);
-  }, []);
+  }, [pathname]);
 
   const startWith: AddChoice[] = [
     {
@@ -50,7 +53,7 @@ export function AddSheet({ enabledModules, itemsCanonical }: { enabledModules: s
     },
     {
       label: "Scan a barcode",
-      description: itemsCanonical ? "Look up a product and add it as an item." : "Look up a product and add its warranty.",
+      description: itemsCanonical ? "Scan a product's barcode and add it as an item." : "Scan a product's barcode and add its warranty.",
       href: itemsCanonical ? "/items/new?scan=1" : "/products/new?scan=1",
       icon: ScanBarcode,
     },
