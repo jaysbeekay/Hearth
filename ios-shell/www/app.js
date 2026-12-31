@@ -2355,7 +2355,7 @@ function warrantyDueRecord(row) {
     // An Archived Item is never Due (#355).
     warrantyEndDate: isArchived(row) ? null : rowDueDate(row.warranty_end_date),
     reminderDaysBefore: row.reminder_days_before,
-    extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    extractionPending: !isArchived(row) && Number(row.extraction_pending ?? 0) === 1,
     ...snoozeFields(row),
   };
 }
@@ -4126,6 +4126,7 @@ function renderSpend() {
   const currency = defaultCurrency();
   const activeContracts = cache.contracts.filter((row) => row.status === "ACTIVE");
   const monthly = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
+  // An Archived Item still counts: the money was spent.
   const oneOffProducts = cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0);
   const homeCosts = cache.homeItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
   const vehicleCosts = cache.vehicleItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
@@ -6496,7 +6497,7 @@ function renderDetail() {
     ${type === "vehicles" ? renderVehicleContracts(row) : ""}
     ${type === "vehicles" ? renderChildRecords("Service records", "vehicleItems", cache.vehicleItems.filter((item) => item.vehicle_id === row.id), row.id, "No service records", "Track services, repairs and roadworthies here.") : ""}
     ${type === "properties" ? renderPropertyRentalSummary(row.id) : ""}
-    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", cache.products.filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
+    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", activeRows(cache.products).filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
     ${type === "properties" ? renderChildRecords("Tenancies", "rentalAgreements", cache.rentalAgreements.filter((item) => item.property_id === row.id), row.id, "No tenancies", "Track the tenant, rent, bond and lease dates for this property.") : ""}
     ${type === "properties" ? renderChildRecords("Rental statements", "rentalStatements", cache.rentalStatements.filter((item) => item.property_id === row.id), row.id, "No rental statements", "Track rental income, fees, deductions and attached statements.") : ""}
     ${type === "properties" ? renderChildRecords("Maintenance records", "homeItems", cache.homeItems.filter((item) => item.property_id === row.id), row.id, "No maintenance records", "Track maintenance, repairs and improvements here.") : ""}
@@ -6543,7 +6544,8 @@ function renderPropertyRentalSummary(propertyId) {
 }
 
 function renderNeedsReviewBanner(type, row) {
-  if (!["contracts", "products"].includes(type) || Number(row.extraction_pending ?? 0) !== 1) return "";
+  // An Archived Item asks for nothing, its scan review included (#355).
+  if (!["contracts", "products"].includes(type) || isArchived(row) || Number(row.extraction_pending ?? 0) !== 1) return "";
   return `
     <section class="record-card">
       <div class="badge-row">
@@ -6776,7 +6778,7 @@ function describeThresholds(days) {
 
 // Left out when no Reminder can go out: the reminder card says why (#806).
 function thresholdsLine(type, row) {
-  if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
+  if (isArchived(row) || reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
   const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
   return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
 }

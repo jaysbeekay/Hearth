@@ -5308,6 +5308,11 @@ test("standalone Archive takes an Item out of the counts and Upcoming, and Resto
   await page.getByRole("button", { name: /Laptop/ }).click();
   await expect(page.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0);
 
+  // Scanned details still waiting for a check, to show an Archived Item stops asking for it.
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    Object.assign(rows.products.find((row) => row.id === "product-1") ?? {}, { extraction_pending: 1 });
+  });
   await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
   await expect(view).toContainText("1 item");
   const figures = view.locator("[data-dashboard-figures]");
@@ -5317,6 +5322,7 @@ test("standalone Archive takes an Item out of the counts and Upcoming, and Resto
 
   await nav.getByRole("button", { name: "Items", exact: true }).click();
   await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).toContainText("Reminders held");
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(page.locator("#standalone-status")).toContainText("Archived");
   await expect(page.getByText(/Archived on/)).toBeVisible();
@@ -5335,7 +5341,16 @@ test("standalone Archive takes an Item out of the counts and Upcoming, and Resto
   await expect(page.getByRole("button", { name: /Camera/ })).toHaveCount(0);
   await page.locator('.chip[data-record-filter="archived"]').click();
   await expect(page.getByRole("button", { name: /Camera/ })).toContainText("Archived");
+  await expect(page.getByRole("button", { name: /Camera/ })).not.toContainText("Needs review");
+  // Search still finds it.
+  await open("search");
+  await page.locator("#global-search").fill("camera");
+  await expect(view.locator("#search-results")).toContainText("Camera");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.locator('.chip[data-record-filter="archived"]').click();
   await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).not.toContainText("Reminders held");
+  await expect(view).not.toContainText("Reminds you");
 
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.locator("#standalone-status")).toContainText("Restored");
