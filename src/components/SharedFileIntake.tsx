@@ -42,7 +42,14 @@ export function SharedFileIntake({ canWrite }: { canWrite: boolean }) {
           // Coming back to the app is what starts the upload, so the member
           // may be halfway through a form: leave them there, with a way over.
           if (document.querySelector("main form")) {
-            showToast(outcome.message, "success", { action: { label: "Open Inbox", onClick: () => router.push(href) } });
+            showToast(outcome.message, "success", {
+              action: {
+                label: "Open Inbox",
+                onClick: () => {
+                  router.push(href);
+                },
+              },
+            });
             return;
           }
           showToast(outcome.message, "success");
