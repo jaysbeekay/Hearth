@@ -2,13 +2,14 @@
 // Item when someone asks: details, Documents and sent Reminders go across,
 // and the Contract goes to Trash so nothing is lost.
 import { existsSync } from "fs";
-import { mkdir, readdir, readFile, writeFile } from "fs/promises";
+import fs, { mkdir, readdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser } from "../helpers/testDb";
 import { keepWarrantyContract, moveWarrantyContractToItem } from "@/lib/actions/contracts";
 import { setAppSetting } from "@/lib/appSettings";
-import { RecordNotFoundError } from "@/lib/commands/shared";
+import { restoreContractCommand } from "@/lib/commands/contracts";
+import { RecordNotFoundError, StaleEditError } from "@/lib/commands/shared";
 import { moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
 import { ITEMS_CANONICAL_SETTING, ItemsNotCanonicalError } from "@/lib/items/canonical";
 import { buildWarrantyContractsItem } from "@/lib/needsAttention";
@@ -111,6 +112,57 @@ describe("moving a Warranty contract to an Item", () => {
     expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: live.id } })).deletedAt).toBeNull();
   });
 
+  it("can't be moved twice: restored from Trash, the Contract is under Other", async () => {
+    const contract = await warrantyContract();
+    await document(contract.id, "a.pdf");
+    await moveWarrantyContractToItemCommand(contract.id, actorId);
+    await restoreContractCommand(contract.id);
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "Only a contract in the warranty category can be moved to items." });
+    expect(await db.prisma.item.count()).toBe(1);
+  });
+
+  it("is refused for a cancelled Contract, which sends no Reminders", async () => {
+    const contract = await warrantyContract({ status: "CANCELLED" });
+    expect(await moveWarrantyContractToItem(contract.id)).toEqual({ error: "A cancelled contract can't be moved to items. Keep it as a contract instead." });
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
+  it("carries a running Snooze, what an Item has no field for, and each Document's kind", async () => {
+    const vehicle = await db.prisma.vehicle.create({ data: { label: "Ute", createdById: actorId } });
+    const lost = await db.prisma.property.create({ data: { label: "Old flat", deletedAt: new Date(), createdById: actorId } });
+    const until = new Date(Date.now() + 5 * 86_400_000);
+    const contract = await warrantyContract({
+      notes: "x".repeat(6000), renewalType: "AUTO_RENEW", noticePeriodDays: 30, isTaxDeductible: true, vehicleId: vehicle.id, propertyId: lost.id,
+      snoozedUntil: until, snoozedFor: "contract:2031-03-01:30", snoozedById: actorId,
+    });
+    await document(contract.id, "front.jpg", { category: "PHOTO" });
+    await moveWarrantyContractToItemCommand(contract.id, actorId);
+
+    const [item] = await items();
+    expect(item.warranty).toMatchObject({ snoozedUntil: until, snoozedFor: "warranty:2031-03-01", snoozedById: actorId });
+    // Long notes are cut, not the lines added for what would otherwise be lost.
+    expect(item.notes).toHaveLength(5000);
+    expect(item.notes?.endsWith("Contract number: W-77\nContact: 1300 000 000\nRenews automatically\nNotice period: 30 days\nTax deductible\nVehicle: Ute")).toBe(true);
+    expect([item.propertyId, item.documents[0].kind]).toEqual([null, "PHOTO"]);
+  });
+
+  it("is refused as stale when a Document changes while its files are copied", async () => {
+    const contract = await warrantyContract();
+    const doc = await document(contract.id, "a.pdf");
+    const itemFolders = () => readdir(path.join(db.uploadsDir, "items")).catch(() => []);
+    const before = await itemFolders();
+    const copyFile = fs.copyFile.bind(fs);
+    const spy = vi.spyOn(fs, "copyFile").mockImplementationOnce(async (...args) => {
+      await db.prisma.document.update({ where: { id: doc.id }, data: { deletedAt: new Date() } });
+      return copyFile(...args);
+    });
+    await expect(moveWarrantyContractToItemCommand(contract.id, actorId)).rejects.toThrow(StaleEditError);
+    spy.mockRestore();
+    expect(await db.prisma.item.count()).toBe(0);
+    expect(await itemFolders()).toEqual(before);
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).deletedAt).toBeNull();
+  });
+
   it("leaves the Contract as it was, and no files behind, when the write fails", async () => {
     const contract = await warrantyContract();
     const doc = await document(contract.id, "a.pdf");
@@ -146,6 +198,13 @@ describe("the two answers on a Warranty contract", () => {
     const contract = await warrantyContract();
     expect(await keepWarrantyContract(contract.id)).toEqual({ success: "Kept as a contract." });
     expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).category).toBe("OTHER");
+  });
+
+  it("Keep as a contract is only an answer for a Warranty contract", async () => {
+    const other = await warrantyContract({ category: "CAR_INSURANCE" });
+    expect(await keepWarrantyContract(other.id)).toEqual({ error: "This contract isn't in the warranty category." });
+    expect(await keepWarrantyContract("no-such-id")).toEqual({ error: "Contract not found." });
+    expect((await db.prisma.contract.findUniqueOrThrow({ where: { id: other.id } })).category).toBe("CAR_INSURANCE");
   });
 
   it("refuses a read-only member and a signed-out request", async () => {

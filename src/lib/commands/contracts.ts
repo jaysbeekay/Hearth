@@ -98,6 +98,14 @@ interface ContractWrite {
   alsoInTransaction?: (tx: Prisma.TransactionClient) => Promise<unknown>;
 }
 
+/** #458 — a Contract can't be given the Warranty Category any more; one that has it keeps it. */
+export class WarrantyCategoryRetiredError extends RecordValidationError {
+  constructor() {
+    super("Add this as a warranty, not a contract.");
+    this.name = "WarrantyCategoryRetiredError";
+  }
+}
+
 // The one write behind every update: refuses a missing or trashed Contract,
 // a stale edit and an end date before the start date, then runs
 // `alsoInTransaction` (extraction review's bookkeeping) in the same
@@ -107,14 +115,6 @@ interface ContractWrite {
 // `alsoInTransaction`, must use `tx`, never the global `prisma`: the libsql
 // adapter runs one transaction at a time, so a query on `prisma` would wait
 // for this transaction to finish while it waits for that query (a deadlock).
-/** #458 — a Contract can't be given the Warranty Category any more; one that has it keeps it. */
-export class WarrantyCategoryRetiredError extends RecordValidationError {
-  constructor() {
-    super("Add this as a warranty, not a contract.");
-    this.name = "WarrantyCategoryRetiredError";
-  }
-}
-
 async function writeContract(id: string, actorId: string, options: UpdateOptions, write: ContractWrite) {
   await prisma.$transaction(async (tx) => {
     const existing = await findLiveContract(id, tx);

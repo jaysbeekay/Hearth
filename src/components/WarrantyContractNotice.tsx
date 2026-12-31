@@ -12,7 +12,7 @@ export function WarrantyContractNotice({
   move,
   keep,
 }: {
-  /** Left out until Items are switched on (#380). */
+  /** Left out for a cancelled Contract, which can't be moved. */
   move?: () => Promise<ActionState>;
   keep: () => Promise<ActionState>;
 }) {
@@ -28,8 +28,8 @@ export function WarrantyContractNotice({
     <Banner role="status" data-testid="warranty-contract-notice" className="flex flex-wrap items-center justify-between gap-3">
       <p>
         {move
-          ? "This looks like a warranty. Warranties are kept on items now: move it, with its documents, or keep it as a contract."
-          : "This looks like a warranty. Contracts no longer have a warranty category: you can keep it as a contract under Other."}
+          ? "This looks like a warranty. Warranties are kept on items now. Move it and it becomes an item with its documents, and this contract goes to Recently deleted. Or keep it as a contract under Other."
+          : "This looks like a warranty. A cancelled contract stays a contract: keep it under Other."}
       </p>
       <div className="flex flex-wrap gap-2">
         {move && (

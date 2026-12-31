@@ -39,7 +39,7 @@ import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/li
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
 import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
-import { moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
+import { keepWarrantyContractCommand, moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
 import { ItemsNotCanonicalError } from "@/lib/items/canonical";
 
 export type ActionState = {
@@ -476,7 +476,7 @@ export async function moveWarrantyContractToItem(contractId: string): Promise<Ac
 export async function keepWarrantyContract(contractId: string): Promise<ActionState> {
   const user = await requireUser();
   try {
-    await updateContractCommand(contractId, { category: "OTHER" }, user.id);
+    await keepWarrantyContractCommand(contractId, user.id);
   } catch (error) {
     return commandError(error);
   }

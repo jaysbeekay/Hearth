@@ -154,9 +154,10 @@ export default async function ContractDetailPage({
 
       <DocFallbackBanner docFallback={docFallback} />
 
-      {canWrite && contract.category === "WARRANTY" && (
+      {/* Only once Items are switched on (#380): before that there is nowhere to move it. */}
+      {canWrite && itemsOn && contract.category === "WARRANTY" && (
         <WarrantyContractNotice
-          move={itemsOn ? moveWarrantyContractToItem.bind(null, contract.id) : undefined}
+          move={contract.status === "ACTIVE" ? moveWarrantyContractToItem.bind(null, contract.id) : undefined}
           keep={keepWarrantyContract.bind(null, contract.id)}
         />
       )}

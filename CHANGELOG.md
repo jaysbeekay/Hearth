@@ -68,13 +68,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   an item, so the category is gone from the contract form, Upload, the Inbox,
   the Assistant, MCP import proposals and the phone app, and a scan that reads
   as a warranty no longer suggests it. A contract already in the category
-  keeps it and stays editable. Each one shows a notice with two answers, and
-  the dashboard's Needs attention lists how many are waiting: **Move to
-  items** (once items are switched on) makes an item with a warranty from it,
-  with its dates, cost, notes, reminder settings and a copy of every document,
-  writes the contract number, contact and any recurring cost into the item's
-  notes, and puts the contract in Recently deleted; **Keep as a contract**
-  files it under Other. Nothing is moved without a tap.
+  keeps it and stays editable. Once your household has moved to items, each
+  one shows a notice with two answers, and the dashboard's Needs attention
+  lists how many are waiting. **Move to items** makes an item with a warranty
+  from it, with its dates, cost, notes, reminder settings, a running snooze
+  and a copy of every document; writes what an item has no field for (the
+  contract number, contact, a recurring cost, renewal, notice period, tax
+  and vehicle) into the item's notes; and puts the contract in Recently
+  deleted. **Keep as a contract** files it under Other. A cancelled contract
+  can only be kept. Nothing is moved without a tap.
 
 ### Fixed
 
