@@ -6,7 +6,7 @@ itself, its sample data and its logins are described in [demo.md](demo.md).
 `docker/demo/setup-ubuntu.sh` does the work:
 
 1. installs updates, and turns on automatic security updates, with a restart
-   at 04:00 when one needs it;
+   at 04:00 when one needs it (Docker and Claude Code are kept up to date too);
 2. installs Docker from Docker's own repository;
 3. adds 2 GB of swap if the server has under 2 GB of memory and no swap;
 4. turns on the firewall: SSH, 80 and 443 in, nothing else;

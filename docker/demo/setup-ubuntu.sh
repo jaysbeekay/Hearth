@@ -60,12 +60,12 @@ install_base() {
   local apt=(apt-get -o DPkg::Lock::Timeout=600 -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
   apt_update
   "${apt[@]}" upgrade
-  "${apt[@]}" install ca-certificates curl git openssl sudo ufw iproute2 unattended-upgrades
-  # Security updates from now on, Docker's included. A restart that one needs
+  "${apt[@]}" install ca-certificates curl git gnupg openssl sudo ufw iproute2 unattended-upgrades
+  # Security updates from now on, with Docker's and Claude Code's own updates. A restart that one needs
   # is done at 04:00, after the nightly reset.
   printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
   cat > /etc/apt/apt.conf.d/52hearth-demo <<'APT_CONF'
-Unattended-Upgrade::Origins-Pattern { "site=download.docker.com"; };
+Unattended-Upgrade::Origins-Pattern { "site=download.docker.com"; "site=downloads.claude.ai"; };
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:00";
 APT_CONF
@@ -206,8 +206,17 @@ install_claude() {
 SETTINGS
   echo 'claude ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/hearth-demo-claude
   chmod 440 /etc/sudoers.d/hearth-demo-claude
-  [ -x /home/claude/.local/bin/claude ] ||
-    curl -fsSL https://claude.ai/install.sh | sudo -iu claude bash > /dev/null
+  # From Anthropic's signed package repository, once its key is checked
+  # against the fingerprint published at https://code.claude.com/docs/en/setup.
+  local key=/etc/apt/keyrings/claude-code.asc
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://downloads.claude.ai/keys/claude-code.asc -o "$key"
+  chmod a+r "$key"
+  [ "$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" {print $10}' | head -n 1)" = 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE ] ||
+    die "The Claude Code signing key isn't the one expected, so it wasn't installed."
+  echo "deb [signed-by=$key] https://downloads.claude.ai/claude-code/apt/stable stable main" > /etc/apt/sources.list.d/claude-code.list
+  apt_update
+  apt-get -o DPkg::Lock::Timeout=600 -q -y install claude-code
 
   cat > "$DIR/CLAUDE.md" <<NOTES
 # Hearth demo server
@@ -234,7 +243,7 @@ After=network-online.target
 [Service]
 User=claude
 WorkingDirectory=$DIR
-ExecStart=/home/claude/.local/bin/claude remote-control --name "Hearth demo server" --spawn same-dir --permission-mode default
+ExecStart=/usr/bin/claude remote-control --name "Hearth demo server" --spawn same-dir --permission-mode default
 # It gives up after about ten minutes without a network.
 Restart=always
 RestartSec=30
@@ -246,7 +255,7 @@ UNIT_FILE
 }
 
 connect_claude() {
-  if sudo -iu claude .local/bin/claude auth status > /dev/null 2>&1; then
+  if sudo -iu claude claude auth status > /dev/null 2>&1; then
     systemctl enable --now hearth-demo-claude
     # It stops within seconds if the folder or Remote Control wasn't agreed to.
     sleep 15
