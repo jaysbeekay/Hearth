@@ -106,8 +106,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (the Docker image ships Node 26). The release also fixes a path traversal in
   `downloadDir()`, which Hearth never calls. Three type packages that only
   duplicated types their libraries now ship were removed, and Dependabot no
-  longer proposes Prisma 8, which is a different ORM whose SQLite support is
-  still Early Access.
+  longer proposes Prisma 8: it drops `prisma generate` and the generated
+  client, and its SQLite support is still Early Access.
 
 ### Fixed
 
