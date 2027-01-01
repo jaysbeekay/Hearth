@@ -5496,15 +5496,21 @@ async function buildRestoreStatements(tables, mode) {
       return rows;
     };
     // Each Item carries its record's own version (stagedItemRows), so a Merge still knows which copy is newer.
-    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems"));
+    let inventoryItems = legacyRows("inventoryItems");
+    const inside = new Set();
     if (mode === "merge") {
-      // An Inventory item already inside another Item on this phone isn't added
-      // again as an Item of its own. One that is its own Item here is merged as usual.
-      const inside = new Set(
-        (await query("SELECT id, legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]").filter((id) => id !== row.id)),
-      );
-      items = items.filter((row) => !inside.has(row.id));
+      const own = new Set();
+      for (const row of await query("SELECT id, legacy_inventory_ids FROM items")) {
+        for (const id of JSON.parse(row.legacy_inventory_ids ?? "[]")) (id === row.id ? own : inside).add(id);
+      }
+      // An Inventory item that is an Item of its own here stays one, whatever
+      // Warranty the backup links it to: folded into that Warranty's Item it
+      // would be on this phone twice.
+      inventoryItems = inventoryItems.map((row) => (own.has(row.id) ? { ...row, warranty_product_id: null } : row));
     }
+    // An Inventory item already inside another Item on this phone isn't added
+    // again as an Item of its own. One that is its own Item here is merged as usual.
+    const items = switchedItemRows(legacyRows("products"), inventoryItems).filter((row) => !inside.has(row.id));
     tables = { ...tables, items };
   }
   // A backup that holds Items can't be read while this phone is on the old records.

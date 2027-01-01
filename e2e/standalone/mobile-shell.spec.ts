@@ -4828,6 +4828,32 @@ test("standalone with Items switched on restores an older backup as Items, and b
   );
   expect(withHeader).toBe("read");
 
+  // The reverse of the case above: the older backup links two records this
+  // phone holds as two Items. Each stays one Item, brought up to date; the
+  // Inventory item isn't also folded into the Warranty's Item as a duplicate.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "tv", description: "TV", has_warranty: 1, legacy_inventory_ids: "[]", version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "speaker", description: "Speaker", has_warranty: 0, legacy_inventory_ids: '["speaker"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  const linkedInBackup = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+      .buildRestoreStatements(
+        {
+          products: [{ id: "tv", description: "TV", currency: "AUD", serial_number: null, version: 9 }],
+          inventoryItems: [{ id: "speaker", label: "Speaker, newer", serial_number: "SPK-1", warranty_product_id: "tv", version: 9 }],
+        },
+        "merge",
+      )
+      .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+  );
+  expect(linkedInBackup.map((values) => values[0]).sort()).toEqual(["speaker", "tv"]);
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain("SPK-1");
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain('["speaker"]');
+  expect(linkedInBackup.find((values) => values[0] === "speaker")).toContain("Speaker, newer");
+
   // A damaged list of Warranties is refused, not read as none.
   const damaged = await page.evaluate(() =>
     (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> }).buildRestoreStatements({ products: {} }, "replace").then(
