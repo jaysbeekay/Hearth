@@ -1,6 +1,7 @@
 package com.hearthapp.app;
 
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
@@ -27,10 +28,14 @@ public class MainActivity extends BridgeActivity {
         // Null for a malformed URL — fall back to default config from assets
         String[] allowed = ServerUrlRules.allowedNavigation(serverUrl);
         if (allowed != null) {
+            // The builder logs in release builds too, unlike the config from
+            // assets, and Capacitor's log includes the records plugins return.
+            boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
             config = new CapConfig.Builder(this)
                     .setAndroidScheme("https")
                     .setErrorPath("index.html")
                     .setAllowNavigation(allowed)
+                    .setLoggingEnabled(debuggable)
                     .create();
         }
 

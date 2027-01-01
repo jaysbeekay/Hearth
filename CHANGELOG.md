@@ -143,6 +143,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Android app: release builds no longer write record contents to the
+  system log** (#1219). Once a server address had been saved, Capacitor's
+  logging stayed on in release builds, in standalone mode too. It is now on in
+  debug builds only, as it already was before an address was saved.
 - **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
   such an address, but iOS then blocked the connection.
 - **Docker Compose passes on every documented setting, and starts with the
