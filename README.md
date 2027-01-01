@@ -17,8 +17,9 @@ you before something expires, renews or needs a service.
 | --- | --- |
 | `demo@example.com` | `hearth-demo` |
 
-It's a made-up household, so change anything you like: the demo resets every
-day. Other visitors see what you add, so keep real details and documents out.
+It's a made-up household, so change any record you like: the demo resets every
+day. Everyone shares this login, so keep real details and documents out, and
+leave its password and sign-in settings alone.
 
 ## What it does
 
