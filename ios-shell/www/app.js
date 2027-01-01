@@ -5080,10 +5080,16 @@ function matchesWords(text, words) {
   });
 }
 
+// The Property a record belongs to. A Contract can be linked to one only
+// through the Tenancy it covers.
+function propertyIdOf(type, row) {
+  return row.property_id ?? (type === "contracts" ? cache.rentalAgreements.find((tenancy) => tenancy.contract_id === row.id)?.property_id : null) ?? null;
+}
+
 function recordMatches(type, row, words) {
   const kinds = { vehicles: "car", properties: "home house", rentalAgreements: "lease tenancy rental" };
   // What it belongs to counts too: a Vehicle's Contract is found by the Vehicle.
-  const owners = [["vehicles", row.vehicle_id], ["properties", row.property_id], ["trips", row.trip_id]].flatMap(([ownerType, id]) => {
+  const owners = [["vehicles", row.vehicle_id], ["properties", propertyIdOf(type, row)], ["trips", row.trip_id]].flatMap(([ownerType, id]) => {
     const owner = id && moduleEnabled(ownerType) ? cache[ownerType].find((candidate) => candidate.id === id) : null;
     return owner ? [recordTitle(ownerType, owner), kinds[ownerType] ?? ""] : [];
   });
@@ -5095,7 +5101,7 @@ function recordMatches(type, row, words) {
 function isOfKind({ type, row }, records) {
   if (!records) return true;
   if (records === "vehicles") return type === "vehicles" || Boolean(row.vehicle_id);
-  if (records === "properties") return Boolean(row.property_id);
+  if (records === "properties") return Boolean(propertyIdOf(type, row));
   if (records === "trips") return type === "trips" || type === "tripSegments";
   return type === (records === "contracts" ? "contracts" : "products");
 }
@@ -5251,10 +5257,11 @@ function dateAnswer(query) {
   const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview"), query);
   let facts = about(datedFacts());
   if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
-  // "When is my trip" is about the one to come, if there is one.
+  // "When is my trip" is about the one to come, and "when was" about one gone by.
   const today = localTermToday();
   const isTravel = (fact) => fact.type === "trips" || fact.type === "tripSegments";
-  if (facts.some((fact) => isTravel(fact) && fact.date >= today)) facts = facts.filter((fact) => !isTravel(fact) || fact.date >= today);
+  const asked = (fact) => (query.past ? fact.date < today : fact.date >= today);
+  if (facts.some((fact) => isTravel(fact) && asked(fact))) facts = facts.filter((fact) => !isTravel(fact) || asked(fact));
   // A Covered date and its Contract's end date are one date.
   const covering = new Set(facts.map((fact) => fact.coveredBy?.id).filter(Boolean));
   facts = facts.filter((fact) => fact.type !== "contracts" || fact.field !== "endDate" || !covering.has(fact.row.id));
@@ -5274,7 +5281,7 @@ function spendingAnswer({ group, period }) {
   const counted = contracts.filter((row) => monthlyEquivalent(Number(row.cost), row.billing_frequency) > 0);
   const totals = new Map();
   for (const row of counted) {
-    const amount = monthlyEquivalent(Number(row.cost), row.billing_frequency) * (period === "year" ? 12 : 1);
+    const amount = monthlyEquivalent(Number(row.cost), row.billing_frequency) * ({ year: 12, week: 12 / 52 }[period] ?? 1);
     const currency = currencyOrDefault(row.currency);
     totals.set(currency, (totals.get(currency) ?? 0) + amount);
   }

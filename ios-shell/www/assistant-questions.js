@@ -7,8 +7,8 @@
 //
 //   { type: "due", from, to, ended, upcoming, records, field, word, subject }   dates in a range
 //   { type: "due", state, records, field, word, subject }   state "due" (due soon or overdue) or "overdue"
-//   { type: "date", field, word, subject }     when something ends; field null: any date
-//   { type: "spending", group, period }        a monthly or yearly total; group null: all
+//   { type: "date", field, word, past, subject } when something ends; field null: any date
+//   { type: "spending", group, period }        a weekly, monthly or yearly total; group null: all
 //   { type: "cost", subject }                  what one thing costs
 //   { type: "list", records, missing, active } records of a kind, or those missing a detail
 //   { type: "find", subject }                  a record or Document
@@ -253,9 +253,9 @@
 
   function spendingQuestion(text, today) {
     // Hearth keeps what things cost, not what was paid on a day or what is owed.
-    if (/\b(?:due|overdue|last|past|previous|ago|since|yesterday|so far|worth|value|owe|earn|save|saved)\b/.test(text)) return null;
+    if (/\b(?:due|overdue|last|past|previous|ago|since|yesterday|so far|worth|value|owe|earn|save|saved|daily|days?|fortnights?|fortnightly)\b/.test(text)) return null;
     if (readRange(text.replace(/\b(?:this|next) (?:week|month|year)\b/, " "), today).range) return null;
-    const period = /\b(?:year|yearly|annual|annually)\b/.test(text) ? "year" : "month";
+    const period = /\b(?:year|yearly|annual|annually)\b/.test(text) ? "year" : /\b(?:week|weekly)\b/.test(text) ? "week" : "month";
     const group = SPENDING_GROUPS.find(([pattern]) => pattern.test(text));
     // A total is of one group, so two are a question this can't read.
     if (group && /\b(?:and|or|plus)\b/.test(text) && SPENDING_GROUPS.some(([pattern]) => pattern.test(text.replace(group[0], " ")))) return null;
@@ -314,6 +314,8 @@
       const to = range && range.to < yesterday ? range.to : yesterday;
       return { type: "due", from, to: from && from > to ? from : to, ended: true, ...about };
     }
+    // Overdue is a state of now, which a range can't narrow.
+    if (range && /\boverdue\b/.test(text)) return null;
     if (range) return { type: "due", ...range, ...about };
     if (kind === "trips") return { type: "due", from: today, to: dayOf(Date.parse(today) + MAX_DAYS * DAY_MS), ...about };
     delete about.upcoming;
@@ -365,7 +367,7 @@
       const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
       if (subject.some(isTimeWord)) return null;
       if (/\bwhens?\b|\bhow (?:long|many)\b/.test(text) ? subject.length > 0 || field : field) {
-        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), subject };
+        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(past || /\b(?:was|were)\b/.test(text) ? { past: true } : {}), subject };
       }
     }
 

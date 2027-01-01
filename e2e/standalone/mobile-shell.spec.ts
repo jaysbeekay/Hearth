@@ -2065,6 +2065,7 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
       { ...contract, id: "stream", title: "Streaming service", cost: 20, billing_frequency: "MONTHLY", end_date: "2099-09-05" },
       { ...contract, id: "utilities", title: "Utilities Direct", end_date: null },
       { ...contract, id: "quit", title: "Netflix", status: "CANCELLED", cost: 15, billing_frequency: "MONTHLY", end_date: "2099-09-06" },
+      { ...contract, id: "papers", title: "Lease papers", end_date: "2099-06-25" },
       { ...contract, id: "gymrenewal", title: "Gym renewal form", end_date: "2097-01-31" },
     ];
     rows.products = [
@@ -2072,9 +2073,9 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
       { id: "kettle", description: "Kettle", warranty_end_date: "2097-02-01", updated_at: "2099-01-01T00:00:00.000Z" },
     ];
     rows.vehicles = [{ id: "ute", label: "Ute", next_service_due: "2099-06-02", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.rental_agreements = [{ id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }, { id: "shack", label: "Shack", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.rental_agreements = [{ id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2098-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
   });
   // A Monday.
@@ -2097,10 +2098,15 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     ["which warranties expired before March", "1 warranty date up to 28 Feb 2099", [/Kettle/]],
     ["which warranties are still active", "1 warranty not past the end date", [/Fridge/]],
     ["what is due this week", "2 dates from 8 Jun 2099 to 14 Jun 2099", [/VicRoads/, /QF25/]],
-    ["how many contracts are due this month", "1 contract date from 1 Jun 2099 to 30 Jun 2099", [/VicRoads/]],
+    ["how many contracts are due this month", "2 contract dates from 1 Jun 2099 to 30 Jun 2099", [/VicRoads/, /Lease papers/]],
     ["When is my trip to Japan?", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
     ["when is my next trip", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
     ["when was my trip to Bali", "Bali: trip starts 12 Jun 2098, 361 days ago", [/Bali/]],
+    ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2098, 514 days ago", [/Japan skiing/]],
+    ["how much do I spend a week", "About $4.62 a week", [/Streaming service/]],
+    // A lease whose Contract is linked only from the Tenancy is still the Property's.
+    ["what is due for Shack this month", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack”", [/Lease papers/]],
+    ["what properties are due this month", "2 property dates from 1 Jun 2099 to 30 Jun 2099", [/Beach House/, /Lease papers/]],
     ["when did Netflix end", "Netflix (cancelled): contract ends 6 Sep 2099, in 90 days", [/Netflix \(cancelled\)/]],
     ["how much did Beach House cost", "No cost saved for “beach house”", [/./, /./]],
     ["When does the streaming service end?", "Streaming service: contract ends 5 Sep 2099, in 89 days", [/Streaming service/]],

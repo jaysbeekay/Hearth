@@ -104,6 +104,11 @@
     {"question": "when is my next trip", "expected": {"type": "date", "field": null, "subject": ["trip"]}},
     {"question": "price list", "expected": null},
     {"question": "Pay TV", "expected": null},
-    {"question": "which solar batteries are due", "expected": {"type": "due", "state": "due", "subject": ["solar", "batteries"]}}
+    {"question": "which solar batteries are due", "expected": {"type": "due", "state": "due", "subject": ["solar", "batteries"]}},
+    {"question": "How much do I spend per week?", "expected": {"type": "spending", "group": null, "period": "week"}},
+    {"question": "what do I spend weekly on insurance", "expected": {"type": "spending", "group": "insurance", "period": "week"}},
+    {"question": "how much do I spend a day", "expected": null},
+    {"question": "Which contracts are overdue this month?", "expected": null},
+    {"question": "When was my trip to Japan?", "expected": {"type": "date", "field": null, "past": true, "subject": ["trip", "japan"]}}
   ]
 }
