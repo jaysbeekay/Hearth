@@ -267,9 +267,13 @@ for (const [source, marker, label] of [
 }
 
 if (checkAndroid) {
+  const apkPath = process.env.HEARTH_ANDROID_APK_PATH || join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
+  // The manifest of the same build as the APK.
   const mergedManifestPath = join(
     root,
-    "android/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml",
+    "android/app/build/intermediates/merged_manifests",
+    apkPath.includes("release") ? "release/processReleaseManifest" : "debug/processDebugManifest",
+    "AndroidManifest.xml",
   );
   const mergedManifest = text(mergedManifestPath);
   for (const marker of [
@@ -310,7 +314,6 @@ if (checkAndroid) {
     assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
   }
 
-  const apkPath = process.env.HEARTH_ANDROID_APK_PATH || join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
   const failuresBefore = failures.length;
   requireFile(apkPath);
   if (failures.length === failuresBefore) {
