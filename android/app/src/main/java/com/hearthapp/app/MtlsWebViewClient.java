@@ -51,6 +51,10 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
             return new WebResourceResponse("text/plain", "utf-8", 403, "Refused", Collections.emptyMap(),
                     new ByteArrayInputStream(new byte[0]));
         }
+        // On a WebView too old for document-start scripts, Capacitor would fetch
+        // the page itself and follow redirects to any address, unseen by
+        // shouldOverrideUrlLoading. Let the WebView load http pages instead.
+        if ("http".equalsIgnoreCase(request.getUrl().getScheme())) return null;
         return super.shouldInterceptRequest(view, request);
     }
 

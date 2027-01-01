@@ -164,10 +164,12 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // allows the saved server's host on any port and scheme, but the person was
     // warned about one http address only, so a server can't send the app to
     // another: that ends on the app's own page, as a page that can't load does.
+    // Other hosts are left to Capacitor, which opens them in Safari.
     public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
         guard let url = navigationAction.request.url, ServerUrlRules.isHomeNetworkHttp(url),
+              let host = url.host, let config = bridge?.config, config.shouldAllowNavigation(to: host),
               !Self.isSavedOrigin(url.absoluteString) else { return nil }
-        if navigationAction.targetFrame?.isMainFrame != false, let errorURL = bridge?.config.errorPathURL {
+        if navigationAction.targetFrame?.isMainFrame != false, let errorURL = config.errorPathURL {
             bridge?.webView?.load(URLRequest(url: errorURL))
         }
         return true
