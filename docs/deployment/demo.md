@@ -58,8 +58,8 @@ else.
 
 ### 3. First build
 
-Run **Actions > Demo deploy > Run workflow**, start the demo as described under
-"Host it yourself" below, and check that:
+Run **Actions > Demo deploy > Run workflow**. When it has finished, set up the
+server as described under "Host it yourself" below, and check that:
 
 - the landing page goes to the login page, not first-run setup;
 - `demo@example.com` / `hearth-demo` signs in and the Due list has overdue
@@ -80,8 +80,9 @@ are skipped, and only manual runs build.
 To run the demo on a server, use `docker/demo/docker-compose.yml` and
 `docker/demo/refresh.sh`.
 The server needs an x86 (amd64) processor, 1 GB of memory, Docker with Compose,
-and `openssl`. It downloads the image GitHub builds every night, so do steps 1,
-3 and 4 above first.
+and `openssl`. It downloads the image GitHub builds, so run the workflow (step 3
+above) and make the image public (step 1) first. Turn on the nightly build
+(step 4) once the demo checks out.
 
 Starting with a new Ubuntu server? [demo-server.md](demo-server.md) does all of
 this, and the server's own setup, with one command.
