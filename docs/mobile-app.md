@@ -2,6 +2,19 @@
 
 [Back to the README](../README.md)
 
+The iPhone and Android apps work in one of two modes, chosen when you first
+open them:
+
+- **Connected mode** opens your own Hearth server. It is free. Enter the
+  address you open Hearth on; it must use HTTPS unless it is `localhost` or a
+  `.local` or `.home.arpa` name.
+- **Standalone mode** ("Use on this device") keeps everything on the phone,
+  with no server. It is a one-time purchase, which isn't available on Android
+  yet.
+
+The apps aren't in the App Store or Google Play yet. The Android APK is
+attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest).
+
 ## Mobile app: standalone unlock
 
 Standalone mode in the iOS/Android shell is a one-time purchase handled by

@@ -387,7 +387,7 @@ Only the repository owner can do these:
    `jaysbeekay/hearth:latest` and health-checks `/api/health`, which only
    exists from this PR on. Until a release containing it is published,
    Render's health check gets a 404 and the deploy fails. After that release,
-   a test deploy from the README button confirms the end-to-end flow. That
+   a test deploy from the button in `docs/self-hosting.md` confirms the end-to-end flow. That
    needs a Render account and costs a few cents for a short test.
 2. **Licence: done.** Hearth is AGPL-3.0-only. Note for the PikaPods
    conversation: the AGPL allows a paid host to run Hearth, but a host that

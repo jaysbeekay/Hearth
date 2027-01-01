@@ -50,8 +50,9 @@ Open <http://localhost:3000> and create the first admin account. If other
 people can reach the server before you do that, set
 [`SETUP_TOKEN`](docs/self-hosting.md#security-notes) first.
 
-Your database and documents are in `./data`, so back up that folder. To
-update, read the [changelog](CHANGELOG.md), then run `docker compose pull` and
+Your database and documents are in `./data`. To back up, run
+`docker compose stop`, then copy `./data` and `.env` (or set up
+[automatic backups](docs/self-hosting.md#database-backups)). To update, read the [changelog](CHANGELOG.md), then run `docker compose pull` and
 `docker compose up -d`.
 
 Everything else is optional. Invitations, passkeys and the links in reminders
@@ -67,12 +68,13 @@ Hearth works in a phone browser and can be added to the home screen. There are
 also iPhone and Android apps, which work in two ways:
 
 - **Connected** to your own Hearth server, free.
-- **On this device**, with no server: records stay encrypted on the phone,
-  for a one-time purchase.
+- **On this device**, with no server: records are kept in an encrypted
+  database on the phone, for a one-time purchase.
 
 The apps aren't in the App Store or Google Play yet. The Android APK is
-attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest).
-See [Phone app](docs/mobile-app.md).
+attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest);
+for now it works only connected to your server, because the on-device purchase
+isn't available on Android yet. See [Phone app](docs/mobile-app.md).
 
 ## Documentation
 
