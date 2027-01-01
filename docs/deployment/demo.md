@@ -111,8 +111,10 @@ are skipped, and only manual runs deploy.
 
 To run the demo on your own server instead of (or as well as) Fly.io and
 Render, use `docker/demo/docker-compose.yml` and `docker/demo/refresh.sh`.
-The server needs Docker with Compose, `git` and `openssl`. It doesn't need
-this repository: the build fetches the release's source from GitHub.
+The server needs an x86 (amd64) processor, 1 GB of memory, Docker with Compose,
+and `openssl`. It downloads the image GitHub builds every night, so do steps 1,
+5 and 6 above first. It needs none of the host accounts: a host whose secret
+isn't set is skipped.
 
 Starting with a new Ubuntu server? [demo-server.md](demo-server.md) does all of
 this, and the server's own setup, with one command.
@@ -121,12 +123,10 @@ this, and the server's own setup, with one command.
    `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
 2. Optional: add a `.env` file next to them. The compose file lists the
    settings: `DEMO_DOMAIN`, `DEMO_PORT`, `DEMO_BIND`, `APP_URL`,
-   `AUTH_TRUST_HOST`, `TRUST_PROXY`, `DEMO_ADMIN_PASSWORD` and
-   `HEARTH_VERSION`. Put a value
-   with spaces or a `$` in single quotes.
-3. Run `./refresh.sh`. It finds the newest release that has a published
-   image, builds the demo image from it with today's dates, and replaces the
-   container. The first build takes a few minutes. The demo is then on
+   `AUTH_TRUST_HOST`, `TRUST_PROXY` and `DEMO_IMAGE`. Put a value with spaces
+   or a `$` in single quotes.
+3. Run `./refresh.sh`. It downloads the newest demo image and replaces the
+   container. The demo is then on
    `http://127.0.0.1:3000` (or `DEMO_PORT`), reachable from the server
    itself. Set `DEMO_BIND=0.0.0.0` to open the port to other machines, for
    example on a home network with no reverse proxy.
@@ -137,13 +137,18 @@ this, and the server's own setup, with one command.
    ```
 
 Each run is the reset: the container has no volume, so visitors' changes are
-gone, the dates start from the new day, and everyone is signed out. It also
-moves the demo to a new release once its image is out. The new image is
-built, and started once on its own, before the container is replaced, so if
-either fails, last night's demo keeps running and the script exits with an
-error, which the log shows. Each run, failed or not, ends by removing old
-demo images and any Docker build cache on the server that is more than a day
-old.
+gone, the dates move on to the day the image was built, and everyone is signed
+out. It also moves the demo to a new release. The new image is started once on
+its own before the container is replaced, so if the download or that start
+fails, last night's demo keeps running and the script exits with an error,
+which the log shows. It warns when the image is more than two days old. Each
+run, failed or not, ends by removing old demo images.
+
+GitHub often starts scheduled runs hours late, so the image can be from the day
+before. The maintainer login is unusable unless the image was built with
+`DEMO_ADMIN_PASSWORD` (step 4);
+`docker exec hearth-demo node scripts/reset-password.mjs admin@example.com`
+prints a link that sets a password until the next reset.
 
 The container is named `hearth-demo`: `docker logs hearth-demo` shows its
 log and `docker rm -f hearth-demo` stops the demo. `docker compose` commands
