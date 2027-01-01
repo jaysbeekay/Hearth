@@ -84,8 +84,16 @@ jobs:
       - uses: ./.github/actions/setup
       - run: npm run build
 
-  e2e:
+  # The e2e suite in parts that run at the same time, each on its own machine
+  # with its own server and freshly seeded database. Playwright splits it by
+  # spec file, so a spec can't rely on records another file made.
+  e2e-part:
+    name: e2e (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -103,18 +111,29 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
 
       - name: Run e2e suite
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/4
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           # The html report, plus test-results/ for each failed test's trace.
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # The required check. It passes only if every part did: without `always()` a
+  # failed part would leave this skipped, which GitHub counts as passing.
+  e2e:
+    needs: e2e-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.e2e-part.result }}
 
   # The Capacitor shell's standalone mode (ios-shell/www/app.js), driven in
   # Chromium with mocked native plugins.
