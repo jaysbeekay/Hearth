@@ -9,7 +9,7 @@
 //   { type: "due", state, records, field, word, subject }   state "due" (due soon or overdue) or "overdue"
 //   { type: "date", from, to, field, word, past, ends, subject }   when something is, in a range if given; field null: any date
 //   { type: "spending", group, period }        a weekly, monthly or yearly total; group null: all
-//   { type: "cost", subject }                  what one thing costs
+//   { type: "cost", period, subject }          what one thing costs; period only when asked for
 //   { type: "list", records, missing, active } records of a kind, or those missing a detail
 //   { type: "find", subject }                  a record or Document
 //
@@ -297,7 +297,8 @@
     if (subjectWords(group ? text.replace(group[0], " ") : text, ...words).length === 0) return { type: "spending", group: group ? group[1] : null, period };
     // Nor does it compare them: "which costs the most".
     if (/\b(?:most|least|more|less|highest|lowest)\b/.test(text)) return null;
-    return { type: "cost", subject: subjectWords(text, ...words) };
+    const named = period !== "month" || /\b(?:month|monthly)\b/.test(text);
+    return { type: "cost", ...(named ? { period } : {}), subject: subjectWords(text, ...words) };
   }
 
   const MISSING = /\b(?:no|without|missing|have|need|needs) (?:(?:a|an|any|the|their) )?(end date|end dates|document|documents|file|files|paperwork)\b/;

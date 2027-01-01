@@ -159,6 +159,8 @@
     {"question": "find the June invoice", "expected": {"type": "find", "subject": ["june", "invoice"]}},
     {"question": "which contract costs the most", "expected": null},
     {"question": "which contracts renew automatically", "expected": null},
-    {"question": "which notice deadlines are coming up", "expected": {"type": "due", "state": "due", "field": "noticeDeadline", "word": "notice", "subject": []}}
+    {"question": "which notice deadlines are coming up", "expected": {"type": "due", "state": "due", "field": "noticeDeadline", "word": "notice", "subject": []}},
+    {"question": "How much does Netflix cost per year?", "expected": {"type": "cost", "period": "year", "subject": ["netflix"]}},
+    {"question": "what does Netflix cost a month", "expected": {"type": "cost", "period": "month", "subject": ["netflix"]}}
   ]
 }

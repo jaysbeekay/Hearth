@@ -5296,13 +5296,18 @@ function dateAnswer(query) {
   return found?.cards ? { ...found, lead: none, notes: ["These match what you asked about."] } : found;
 }
 
+// What a Contract comes to over a week, month or year; 0 with no regular cost.
+function costOver(row, period) {
+  return monthlyEquivalent(Number(row.cost), row.billing_frequency) * ({ year: 12, week: 12 / 52 }[period] ?? 1);
+}
+
 function spendingAnswer({ group, period }) {
   const [name, categories] = group ? SPENDING_GROUPS[group] : [null, null];
   const contracts = cache.contracts.filter((row) => row.status === "ACTIVE" && (!categories || categories.includes(row.category)));
   const counted = contracts.filter((row) => monthlyEquivalent(Number(row.cost), row.billing_frequency) > 0);
   const totals = new Map();
   for (const row of counted) {
-    const amount = monthlyEquivalent(Number(row.cost), row.billing_frequency) * ({ year: 12, week: 12 / 52 }[period] ?? 1);
+    const amount = costOver(row, period);
     const currency = currencyOrDefault(row.currency);
     totals.set(currency, (totals.get(currency) ?? 0) + amount);
   }
@@ -5324,7 +5329,7 @@ function recordCost(type, row) {
   return money({ products: row.price, inventoryItems: row.purchase_price }[type] ?? row.cost, row.currency);
 }
 
-function costAnswer({ subject }) {
+function costAnswer({ period, subject }) {
   const priced = new Set(["contracts", "products", "inventoryItems", "vehicleItems", "homeItems", "tripSegments"]);
   const matches = searchableRecords().filter(({ type, row }) => priced.has(type) && recordMatches(type, row, subject));
   const priceable = matches.filter(({ type, row }) => recordCost(type, row));
@@ -5340,7 +5345,10 @@ function costAnswer({ subject }) {
   if (withCost.length === 0) return { lead: `No cost saved for ${about}`, cards };
   if (withCost.length > 1) return { lead: `${withCost.length} costs match ${about}`, cards };
   const [{ type, row }] = withCost;
-  return { lead: `${recordTitle(type, row)}: ${recordCost(type, row)}${cancelled(withCost[0]) ? " (cancelled)" : ""}`, cards };
+  const cost = recordCost(type, row);
+  // Billed by the month but asked for by the year: both.
+  const over = period && type === "contracts" && !cost.endsWith(` a ${period}`) ? costOver(row, period) : 0;
+  return { lead: `${recordTitle(type, row)}: ${cost}${over > 0 ? `, about ${money(over, row.currency)} a ${period}` : ""}${cancelled(withCost[0]) ? " (cancelled)" : ""}`, cards };
 }
 
 function hiddenAnswer(type) {
