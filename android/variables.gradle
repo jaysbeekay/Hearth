@@ -22,4 +22,6 @@ ext {
     mlkitDocumentScannerVersion = '16.0.0'
     mlkitTextRecognitionVersion = '16.0.1'
     androidxWindowVersion = '1.5.1'
+    // True push (HearthPushPlugin.java, HearthPushService.java)
+    firebaseMessagingVersion = '26.0.3'
 }

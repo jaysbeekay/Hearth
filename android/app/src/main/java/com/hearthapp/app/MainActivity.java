@@ -16,6 +16,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ServerConfigPlugin.class);
         registerPlugin(HearthScanPlugin.class);
         registerPlugin(AppLockPlugin.class);
+        // #1082: only a build with a push relay and a Firebase project offers
+        // true push. In any other, the pages see no HearthPush plugin and
+        // keep scheduling Reminders on the phone.
+        if (HearthPushPlugin.configured(this)) {
+            registerPlugin(HearthPushPlugin.class);
+        }
         registerPlugin(HearthSharePlugin.class);
 
         // Read the stored server URL and inject its hostname into the bridge config

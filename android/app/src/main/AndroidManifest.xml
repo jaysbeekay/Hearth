@@ -101,6 +101,25 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- True push (#1082). The relay is named at build time
+             (HEARTH_PUSH_RELAY_URL); with none, or with no
+             google-services.json, HearthPushPlugin isn't registered and this
+             service never runs. -->
+        <meta-data
+            android:name="com.cjak.hearth.PUSH_RELAY_URL"
+            android:value="${hearthPushRelayUrl}" />
+        <!-- No push token is made until a member turns push on. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <service
+            android:name=".HearthPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 
     <!-- Permissions -->
