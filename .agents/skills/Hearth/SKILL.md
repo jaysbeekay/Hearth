@@ -12,10 +12,9 @@ Before changing code, read these sections of `CLAUDE.md`:
 - **Engineering rules and Definition of Done**: workflow, risk class, test-first bug
   fixes, sibling sweep, quality-gate rules, security negative-path tests, and the DoD
   checklist that goes in every PR body.
-- **Architecture** and **Conventions**: server actions, auth and roles, opt-in
-  modules, storage, and the mobile shell parity rule.
-- **Commands**: type-check, lint, unit tests with coverage, e2e and the standalone
-  suite.
+- **Read before changing** and **Conventions**: what to read in `docs/architecture.md` for
+  each part of the app, and the rules the code follows.
+- **Commands**: how to set up a worktree and run the checks.
 
 Tests:
 - Unit: Vitest, in `tests/unit/**/*.test.ts`. Run with `npm run test:unit` or

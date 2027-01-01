@@ -3,11 +3,10 @@
 Gatekeeper is the self-hosted review bot (Hermes, `pr-gatekeeper` and `qa-issue-review` profiles)
 that also reviews jaysbeekay/sure. It posts as the GitHub App `thebotkeeper[bot]`.
 
-**Status on Hearth: not verified.** This repository now has the `@codebot` workflow, but nothing
-here shows Hermes is set up to receive Hearth's requests or to review Hearth's PRs on its own.
-Treat the automatic reviews below as what Gatekeeper does on jaysbeekay/sure, and as the goal for
-Hearth, until the checks in "Before relying on it" have been run and recorded here. Last verified:
-not yet.
+**Status on Hearth:** Hermes reviews each draft PR once, as a comment from the owner's account that
+names the Hermes agent. Seen on every draft PR opened on 1 January 2027. The reviews posted by
+`thebotkeeper[bot]`, and the ones for new issues and ready PRs described below, have not been seen
+here: that is what Gatekeeper does on jaysbeekay/sure, and the goal for Hearth.
 
 What Gatekeeper does, where it is set up:
 
