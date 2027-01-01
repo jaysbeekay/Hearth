@@ -15,6 +15,12 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(BackupExclusionPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
         bridge?.registerPluginInstance(AppLockPlugin())
+        // #1082: only a build that names a push relay offers true push. In
+        // any other, the pages see no HearthPush plugin and keep scheduling
+        // Reminders on the phone.
+        if HearthPushPlugin.relayURL != nil {
+            bridge?.registerPluginInstance(HearthPushPlugin())
+        }
         bridge?.registerPluginInstance(HearthSharePlugin())
 
         // instanceDescriptor() names a plain-http server as the bridge's
