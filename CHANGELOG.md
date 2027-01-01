@@ -15,6 +15,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   and visitors' changes are cleared (see `docs/deployment/demo.md`). With
   `DEMO_DOMAIN` set it is served over HTTPS with a Let's Encrypt certificate. The
   sample household now ends with the move to Items, so the demo shows Items.
+- **One command sets up a demo server.** `docker/demo/setup-ubuntu.sh` takes a
+  new Ubuntu server to a running demo with HTTPS, a firewall, automatic
+  security updates and the nightly reset. With `--claude` it also installs
+  Claude Code, so the server can be looked after from the Claude app (see
+  `docs/deployment/demo-server.md`).
 - **Send a file to Hearth from another app (#1112; mobile shell, both
   modes).** Hearth is now offered when a file is shared on Android, or shared
   or opened on iPhone, for example a warranty that arrived as an email

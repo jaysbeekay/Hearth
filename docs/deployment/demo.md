@@ -114,6 +114,9 @@ Render, use `docker/demo/docker-compose.yml` and `docker/demo/refresh.sh`.
 The server needs Docker with Compose, `git` and `openssl`. It doesn't need
 this repository: the build fetches the release's source from GitHub.
 
+Starting with a new Ubuntu server? [demo-server.md](demo-server.md) does all of
+this, and the server's own setup, with one command.
+
 1. Copy the two files into a folder on the server, for example
    `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
 2. Optional: add a `.env` file next to them. The compose file lists the
