@@ -143,6 +143,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **A change refused at sync goes through once you correct it** (#1173). If a
+  record saved offline was refused, for a missing value say, correcting it and
+  syncing again gave the same error every time, and the only way out was to
+  discard it and start over.
 - **A file added to a record that hasn't synced is kept** (#1171). Opening a
   record saved offline and adding a file before it synced kept the other
   changes but dropped the file without a message. It is now sent with the

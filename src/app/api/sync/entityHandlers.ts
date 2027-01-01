@@ -95,6 +95,7 @@ import {
   findDocument,
   findDocumentAnyKind,
 } from "@/lib/commands/documents";
+import { RecordValidationError } from "@/lib/commands/shared";
 import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { saveExtractionReviewFieldsFromForm, type ExtractionReviewOwnerType } from "@/lib/documents/extractionReview";
@@ -201,7 +202,7 @@ export function parseSyncFormValues(
   if (!config.schema) throw new Error("This record type doesn't support this offline");
   const schema = (operation === "update" && config.editSchema?.(formValues)) || config.schema;
   const parsed = schema.safeParse(config.input ? config.input(toFormData(formValues)) : formValues);
-  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid data");
+  if (!parsed.success) throw new RecordValidationError(parsed.error.issues[0]?.message ?? "Invalid data");
   if (operation !== "update") return parsed.data;
   return config.patch ? config.patch(parsed.data, toFormData(formValues)) : fullFormUpdate(config.schema, parsed.data, formValues);
 }
