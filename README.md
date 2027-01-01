@@ -96,7 +96,7 @@ isn't available on Android yet. See [Phone app](docs/mobile-app.md).
 | [Configuration](docs/configuration.md) | Every main setting, reminders, webhooks, barcode lookup |
 | [Document scanning and AI](docs/document-scanning-and-ai.md) | What is read, where it is sent, your own AI key, AI firewall |
 | [MCP server](docs/mcp.md) | Asking an AI agent about your household data |
-| [Phone app](docs/mobile-app.md) | On-device mode, app lock, sharing files, Siri |
+| [Phone app](docs/mobile-app.md) | On-device mode, app lock, sharing files, true push, Siri |
 | [Development](docs/development.md) | Running from source, tech stack, releasing |
 | [Privacy](PRIVACY.md) | What data Hearth handles and where it goes |
 

@@ -9,6 +9,16 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **Phone app: true push, for builds set up for it** (#1082). In connected
+  mode, "Notify this phone" can register the phone as a push device, so a
+  Reminder arrives through Apple or Google when it's due, without the app
+  having been opened since a date moved. The server encrypts each Reminder
+  to keys that never leave the phone, and a small relay (`relay/`) passes it
+  on without being able to read it. A build offers this only when it names a
+  relay; others keep scheduling Reminders on the phone, as before. On iPhone
+  a Reminder that arrives while the app is closed shows as "Hearth reminder"
+  and opens its record when tapped. Setup is in `docs/mobile/push.md`, and
+  the privacy policy says what the relay, Apple and Google see.
 - **The phone app connects to a home network IP address over http** (#799),
   such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
   encrypted, so others on the same network could read it, and asks again each

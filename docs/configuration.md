@@ -89,6 +89,10 @@ when it was turned on doesn't notify. These Reminders aren't in the sent log
 or the delivery health card, since the server never sends them. The sign-in
 page cancels them, and another member signing in on the phone turns them off.
 
+A build of the app that is set up for true push registers the phone as a
+push device instead, and Reminders then reach it through Apple or Google
+without the app being opened. See [Phone app: true push](mobile-app.md#mobile-app-true-push).
+
 Rolling back to a release from before Web Push: delete the push rows from the
 sent log first (`DELETE FROM notification_logs WHERE channel = 'PUSH';`),
 since older builds don't know that channel and fail reading those rows.

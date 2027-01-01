@@ -109,6 +109,16 @@ The code is in `ios/App/App/HearthSharePlugin.swift`,
 `ShareReceiverActivity.java`, `SharedInbox.java`, `ios-shell/www/app.js`
 (standalone) and `src/lib/nativeShare.ts` (connected).
 
+## Mobile app: true push
+
+In connected mode, a build of the app that names a push relay takes Reminders
+as real push notifications. The phone is saved on the server as an ordinary
+push device, the server encrypts each Reminder to keys that never leave the
+phone, and a small relay (`relay/`) passes the ciphertext to Apple or Google,
+which can't read it either. Builds without a relay keep scheduling Reminders
+on the phone. How it works, what each party sees, its limits and how to set
+up a build are in [`mobile/push.md`](mobile/push.md).
+
 ## Mobile app: Siri and Shortcuts (iOS)
 
 The iOS app (iOS 16 or later) offers four App Shortcuts. They show up in the

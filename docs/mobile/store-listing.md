@@ -122,6 +122,13 @@ Rules for any edit:
   standalone data is stored on the device only, is deleted by uninstalling
   the app, and that backups are the user's responsibility (App Store
   guideline 5.1.1(i)).
+- Push reminders (#1082), only in a build that names a push relay: the
+  phone's push token and each encrypted reminder pass through your relay and
+  through Apple's or Google's push service. The relay keeps neither and can't
+  read a reminder. Check each store's current definition of collected data
+  (both set aside data that is only passed on and not kept) before answering,
+  and declare a device identifier if it applies. Apple's form is covered in
+  [`app-store.md`](../deployment/app-store.md#14-app-privacy-answers).
 - Google Play Data safety: standalone records are processed on the device
   only. A backup the user shares through the share sheet is a user-initiated
   share. Declare what the purchase SDK (RevenueCat) and connected mode send,
