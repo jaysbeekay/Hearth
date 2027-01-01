@@ -1,28 +1,21 @@
 name: Demo deploy
 
 # Builds the public demo image (docker/demo/Dockerfile: a Hearth release plus
-# the sample household from scripts/demo) and redeploys it to Fly.io and
-# Render (#553). Neither host has a volume, so each deploy is also the reset:
-# visitors' changes are gone and the seed's dates move to today. A demo on your
-# own server (docker/demo/refresh.sh) downloads the same image.
+# the sample household from scripts/demo) and publishes it (#553). The demo
+# server (docker/demo/refresh.sh) downloads it every night. That is the reset:
+# visitors' changes are gone and the seed's dates move on.
 #
 # One-time setup, all in the repo's Settings (see docs/deployment/demo.md):
-#   - secret FLY_API_TOKEN: turns on the Fly.io deploy. The app is created on
-#     the first run if it doesn't exist.
-#   - secret RENDER_DEPLOY_HOOK_URL: turns on the Render deploy (the service
-#     is created once from docker/demo/render.yaml).
 #   - secret DEMO_ADMIN_PASSWORD (optional): the maintainer login. Without it
 #     the admin account is unusable, which is fine for a demo.
-#   - variables FLY_DEMO_APP / FLY_ORG (optional): default hearth-demo / personal.
 #   - variable DEMO_DEPLOY_AUTO = true: turns on the nightly and release
-#     redeploys. Set it after a manual run has deployed and been checked.
-# A host whose secret isn't set is skipped, so either can be set up first.
+#     builds. Set it after a manual run has been checked.
 
 on:
-  # Nightly reset, 00:30 UTC (02:30 in Johannesburg).
+  # Nightly build, 00:30 UTC (02:30 in Johannesburg).
   schedule:
     - cron: "30 0 * * *"
-  # Redeploy as soon as a release's image is published.
+  # Build again as soon as a release's image is published.
   workflow_run:
     workflows: ["Publish Docker image"]
     types: [completed]
@@ -46,8 +39,8 @@ env:
 jobs:
   deploy:
     # Manual runs always go. The nightly and release triggers stay off until
-    # the repo variable DEMO_DEPLOY_AUTO is "true", so the first deploy is a
-    # watched manual run. A release redeploy needs a successful v* publish.
+    # the repo variable DEMO_DEPLOY_AUTO is "true", so the first build is a
+    # watched manual run. A release build needs a successful v* publish.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (vars.DEMO_DEPLOY_AUTO == 'true' && (
@@ -110,7 +103,7 @@ jobs:
             -t "$DEMO_IMAGE:$TAG" -t "$DEMO_IMAGE:latest" .
 
       # Boot it once before anything is pushed: a broken image never reaches
-      # either host.
+      # the demo server.
       - name: Smoke-test the demo image
         env:
           TAG: ${{ steps.version.outputs.tag }}
@@ -133,50 +126,3 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push "$DEMO_IMAGE:$TAG"
           docker push "$DEMO_IMAGE:latest"
-
-      # A step's `if` can't read secrets, so record which hosts are set up.
-      - name: Check which hosts are set up
-        id: hosts
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: |
-          echo "fly=${FLY_API_TOKEN:+true}" >> "$GITHUB_OUTPUT"
-          echo "render=${RENDER_DEPLOY_HOOK_URL:+true}" >> "$GITHUB_OUTPUT"
-          [ -n "$FLY_API_TOKEN" ] || echo "Fly.io skipped: no FLY_API_TOKEN secret" >> "$GITHUB_STEP_SUMMARY"
-          [ -n "$RENDER_DEPLOY_HOOK_URL" ] || echo "Render skipped: no RENDER_DEPLOY_HOOK_URL secret" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Set up flyctl
-        if: steps.hosts.outputs.fly == 'true'
-        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
-
-      - name: Deploy to Fly.io
-        if: steps.hosts.outputs.fly == 'true'
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          APP: ${{ vars.FLY_DEMO_APP || 'hearth-demo' }}
-          ORG: ${{ vars.FLY_ORG || 'personal' }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          if ! flyctl status --app "$APP" > /dev/null 2>&1; then
-            flyctl apps create "$APP" --org "$ORG"
-          fi
-          # A fresh session secret each night: everyone is signed out at the
-          # reset anyway, because the users are re-seeded.
-          flyctl secrets set --app "$APP" --stage AUTH_SECRET="$(openssl rand -base64 32)"
-          flyctl deploy --app "$APP" --config docker/demo/fly.toml \
-            --image "$DEMO_IMAGE:$TAG" --env APP_URL="https://$APP.fly.dev" \
-            --ha=false --strategy immediate --wait-timeout 5m
-          echo "Fly.io: https://$APP.fly.dev" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Deploy to Render
-        if: steps.hosts.outputs.render == 'true'
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          # imgURL pins this night's image, so Render can't redeploy a cached
-          # `latest`.
-          IMG=$(printf '%s' "$DEMO_IMAGE:$TAG" | jq -sRr @uri)
-          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL&imgURL=$IMG" > /dev/null
-          echo "Render: deploy of $DEMO_IMAGE:$TAG requested" >> "$GITHUB_STEP_SUMMARY"

@@ -23,7 +23,7 @@ itself, its sample data and its logins are described in [demo.md](demo.md).
   of disk. With `--claude` it needs 4 GB of memory, which is Claude Code's own
   requirement, and the script stops if there is less.
 - **The demo image**, built and public on GitHub, with its nightly build turned
-  on: steps 1, 5 and 6 under "One-time setup" in [demo.md](demo.md).
+  on: steps 1, 3 and 4 under "One-time setup" in [demo.md](demo.md).
 - **A name** such as `demo.example.com`, with a DNS `A` record pointing at the
   server's address. If you add an `AAAA` record, it must be right too.
 - **Ports 22, 80 and 443** open in your provider's firewall, if it has one.

@@ -463,12 +463,10 @@ reviewer can't get into is rejected.
    network over `https://`, on a phone on mobile data.
 2. Sign in with the visitor login from `demo.md` and check the seeded records
    and documents are there.
-3. The Render copy takes about a minute to wake from idle, and a reviewer may
-   give up before then. Give the reviewer the Fly.io address, and say in the
-   notes that the first load can take a few seconds.
+3. Give the reviewer the address <https://hearth.cjak.com.au> and that login.
 4. Keep it running from submission until the app is approved, and afterwards:
    every update is reviewed again against the same notes.
-5. The demo resets when it restarts, which suits review. Say so in the notes
+5. The demo resets every night, which suits review. Say so in the notes
    so a reviewer isn't surprised when their test record disappears.
 
 ## 13. Fill in the listing
