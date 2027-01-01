@@ -173,23 +173,33 @@ export class DeviceAppNotAnswering extends Error {
 export const NATIVE_ANSWER_MS = 5000;
 
 /**
- * The notification permission, or null if the app can't say. #787: Capacitor
- * drops a call from a page it doesn't trust without settling its promise, so
- * this is asked, with a time limit, before anything that would wait on it.
+ * `call`'s answer, or DeviceAppNotAnswering once it has taken too long. #787:
+ * Capacitor drops a call from a page it doesn't trust without settling its
+ * promise. Every call made while holding the queue goes through this, or one
+ * dropped call would hold every schedule and cancel behind it (#1096).
  */
-async function nativePermission(): Promise<string | null> {
+async function inTime<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const answer = localNotifications()
-    .checkPermissions()
-    .then(({ display }) => display, () => null);
   const tooLong = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new DeviceAppNotAnswering(answer)), NATIVE_ANSWER_MS);
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
   });
   try {
-    return await Promise.race([answer, tooLong]);
+    return await Promise.race([call, tooLong]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The notification permission, or null if the app can't say. Asked, with the
+ * time limit, before anything that would wait on the app.
+ */
+function nativePermission(): Promise<string | null> {
+  return inTime(
+    localNotifications()
+      .checkPermissions()
+      .then(({ display }) => display, () => null),
+  );
 }
 
 /**
@@ -212,21 +222,40 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * The pending notifications this page scheduled, by their tag. Covers ids
  * that never made it into storage (blocked, cleared, a write that failed).
- * Empty if the plugin can't list them; the stored ids still go.
+ * Empty if the plugin can't list them; the stored ids still go. Throws
+ * DeviceAppNotAnswering if the app doesn't answer.
  */
 async function pendingOwnIds(): Promise<number[]> {
   try {
-    const { notifications } = await localNotifications().getPending();
+    const { notifications } = await inTime(localNotifications().getPending());
     return notifications
       .filter((n) => (n.extra as { source?: unknown } | undefined)?.source === SOURCE)
       .map((n) => n.id);
-  } catch {
+  } catch (error) {
+    if (error instanceof DeviceAppNotAnswering) throw error;
     return [];
   }
 }
 
 async function cancelIds(ids: number[]): Promise<void> {
-  if (ids.length > 0) await localNotifications().cancel({ notifications: ids.map((id) => ({ id })) });
+  if (ids.length > 0) await inTime(localNotifications().cancel({ notifications: ids.map((id) => ({ id })) }));
+}
+
+/**
+ * A schedule that outlasted its time limit may still land. By then a cancel
+ * may have gone through (a sign-out, Turn off), and would have missed it. So
+ * once it lands, whichever of its ids nothing tracks any more are cancelled.
+ * The ones still tracked stay for the next sync or cancel.
+ */
+function cancelUntrackedOnceLanded(landed: Promise<unknown>, ids: number[]): void {
+  void landed
+    .then(() =>
+      serial(async () => {
+        const tracked = storedIds();
+        await cancelIds(ids.filter((id) => !tracked.includes(id)));
+      }),
+    )
+    .catch(() => {});
 }
 
 /**
@@ -278,8 +307,6 @@ export function deviceNotificationsOff(): boolean {
  * the last answer stands. Throws DeviceAppNotAnswering if the app doesn't answer.
  */
 async function checkNotificationsOff(): Promise<boolean> {
-  // With the time limit: a sync asks this while it holds the queue, and a
-  // call the app dropped there would hold every schedule and cancel behind it (#1096).
   return noteNotificationsOff(await nativePermission());
 }
 
@@ -348,9 +375,11 @@ export function scheduleDeviceReminders(
     // Android would ask for the permission here, in the middle of anything.
     if (await checkNotificationsOff()) throw new DeviceNotificationsOff();
     const ln = localNotifications();
-    await ln
-      .createChannel({ id: CHANNEL_ID, name: "Hearth reminders", description: "Reminders before things come due.", importance: 4, visibility: 1 })
-      .catch(() => {});
+    await inTime(
+      ln
+        .createChannel({ id: CHANNEL_ID, name: "Hearth reminders", description: "Reminders before things come due.", importance: 4, visibility: 1 })
+        .catch(() => {}),
+    );
     const notifications = notificationsFor(reminders, new Date());
     const ids = notifications.map((n) => n.id);
     // Tagged ones too, in case an earlier ids write didn't stick.
@@ -359,7 +388,12 @@ export function scheduleDeviceReminders(
     await cancelIds(previous.filter((id) => !ids.includes(id)));
     // Until the schedule is done, both sets count as this page's.
     write(IDS_KEY, JSON.stringify([...new Set([...previous, ...ids])]));
-    if (notifications.length > 0) await ln.schedule({ notifications });
+    if (notifications.length > 0) {
+      await inTime(ln.schedule({ notifications })).catch((error: unknown) => {
+        if (error instanceof DeviceAppNotAnswering) cancelUntrackedOnceLanded(error.answered, ids);
+        throw error;
+      });
+    }
     // Cancelled while scheduling: that cancel is queued behind this and takes
     // every id tracked, these included.
     if (superseded(ticket)) throw new DeviceRemindersSuperseded();
