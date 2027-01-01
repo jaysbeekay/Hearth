@@ -5114,8 +5114,9 @@ function factTitle({ type, row, gone }) {
 
 // Every date on a live record, whether or not it is Due. `coveredBy` is the
 // Contract a Vehicle's or Tenancy's date comes from, which has the date too.
-// `past` adds Tenancies that are over, and `gone` what is cancelled or archived.
-function datedFacts({ past = false, gone = false } = {}) {
+// `past` adds Tenancies that are over, `gone` what is cancelled or archived, and
+// `ends` gives when travel ends rather than starts.
+function datedFacts({ past = false, gone = false, ends = false } = {}) {
   const archived = (row) => (isArchived(row) ? { gone: "archived" } : {});
   const shown = (rows) => (gone ? rows : activeRows(rows));
   const facts = [];
@@ -5149,8 +5150,8 @@ function datedFacts({ past = false, gone = false } = {}) {
     }
   }
   if (moduleEnabled("trips")) {
-    for (const row of cache.trips) add("trips", row, "tripStart", row.start_date, { label: "Trip starts" });
-    for (const row of cache.tripSegments) add("tripSegments", row, "segmentStart", row.start_date, { label: typeLabel(row.type) });
+    for (const row of cache.trips) add("trips", row, "tripDate", ends ? row.end_date : row.start_date, { label: ends ? "Trip ends" : "Trip starts" });
+    for (const row of cache.tripSegments) add("tripSegments", row, "segmentDate", ends ? row.end_date : row.start_date, { label: ends ? `${typeLabel(row.type)} ends` : typeLabel(row.type) });
   }
   return sortFacts(facts);
 }
@@ -5207,9 +5208,9 @@ function noMatchAnswer(subject) {
 
 // The dates a question asks for. Only "due" and "coming up" mean every date:
 // a service, a cost review or a flight doesn't end or expire.
-function factsInRange({ from, to, ended, upcoming, records, field }) {
+function factsInRange({ from, to, ended, ends, upcoming, records, field }) {
   const ending = new Set(ended ? ["endDate", "warrantyEndDate", "regoExpiry", "insuranceExpiry", "leaseEnd"] : ["endDate", "noticeDeadline", "warrantyEndDate", "regoExpiry", "insuranceExpiry", "leaseEnd"]);
-  return datedFacts({ past: ended })
+  return datedFacts({ past: ended, ends })
     .filter((fact) => (!from || fact.date >= from) && fact.date <= to && !fact.coveredBy)
     .filter((fact) => upcoming || field || ending.has(fact.field))
     // Upcoming lists a Trip by its segments; only a question about Trips adds the Trip.
@@ -5225,7 +5226,12 @@ function factsAbout(facts, { field, word, subject }) {
   const matching = (words) => (fact) => recordMatches(fact.type, fact.row, words);
   if (!field) return facts.filter(matching(subject));
   const kind = DATE_FIELD_WORDS[field];
-  const found = facts.filter((fact) => (fact.field === field ? matching(subject)(fact) : kind != null && fact.type === "contracts" && fact.field === "endDate" && matching([...subject, kind])(fact)));
+  const covering = new Set(datedFacts().filter((fact) => fact.field === field && fact.coveredBy).map((fact) => fact.coveredBy.id));
+  const found = facts.filter((fact) => {
+    if (fact.field === field) return matching(subject)(fact);
+    if (fact.type !== "contracts" || fact.field !== "endDate") return false;
+    return (covering.has(fact.row.id) && matching(subject)(fact)) || (kind != null && matching([...subject, kind])(fact));
+  });
   return found.length > 0 || subject.length === 0 ? found : facts.filter(matching([...subject, word]));
 }
 
@@ -5255,7 +5261,7 @@ const DATE_FIELD_WORDS = { regoExpiry: "registration", insuranceExpiry: "insuran
 function dateAnswer(query) {
   const { subject } = query;
   const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview"), query);
-  let facts = about(datedFacts());
+  let facts = about(datedFacts({ ends: query.ends }));
   if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
   // "When is my trip" is about the one to come, and "when was" about one gone by.
   const today = localTermToday();

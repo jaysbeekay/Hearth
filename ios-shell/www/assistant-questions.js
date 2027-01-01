@@ -5,9 +5,9 @@
 // record and never answers: app.js looks the answer up with the same rules the
 // other screens use.
 //
-//   { type: "due", from, to, ended, upcoming, records, field, word, subject }   dates in a range
+//   { type: "due", from, to, ended, ends, upcoming, records, field, word, subject }   dates in a range
 //   { type: "due", state, records, field, word, subject }   state "due" (due soon or overdue) or "overdue"
-//   { type: "date", field, word, past, subject } when something ends; field null: any date
+//   { type: "date", field, word, past, ends, subject }   when something ends; field null: any date
 //   { type: "spending", group, period }        a weekly, monthly or yearly total; group null: all
 //   { type: "cost", subject }                  what one thing costs
 //   { type: "list", records, missing, active } records of a kind, or those missing a detail
@@ -15,7 +15,7 @@
 //
 // `ended` asks for what has already ended (from null: any earlier day), and
 // `upcoming` for everything dated, not only what ends. `records` keeps to one
-// kind, `word` is the word `field` was read from, and `active` leaves out what
+// kind, `ends` means a Trip's end rather than its start, `word` is the word `field` was read from, and `active` leaves out what
 // has lapsed. A time or a "not" this can't read makes the question a search:
 // an answer to a different question is worse than none.
 //
@@ -84,13 +84,14 @@
   const ENDING_WORD = /^(?:due|overdue|expir\w*|renew\w*|end|ends|ended|ending|laps\w*|runs?|running|finish\w*|coming|upcoming)$/;
   // Words that make it a question rather than part of a name, such as "Gym renewal".
   const ASKING = /\b(?:what|whats|which|whichs|is|are|any|anything|does|do|did|have|show|list|how|due|overdue|expires|expired|expiring|renews|ends|ending|upcoming)\b/;
+  const ENDS = /\b(?:end|ends|ended|ending|finish|finishes|finished|finishing)\b/;
   const ENDED = /\b(?:expired|ended|lapsed|finished)\b/;
   const NEGATED = /\b(?:not|dont|doesnt|didnt|wont|isnt|arent|wasnt|havent|hasnt|cant|cannot|never|except|excluding|unless)\b/;
   const MONEY = /\b(?:spend|spending|spent|cost|costs|pay|paying|paid|price)\b/;
 
   // Left over once the range is read, these mean it wasn't all understood.
   const TIME_WORDS = new Set(
-    "weekend weekends day days week weeks fortnight fortnights month months year years quarter last past previous ago since after before between few couple later earlier yesterday tonight".split(" "),
+    "weekend weekends day days week weeks fortnight fortnights month months year years decade decades century quarter last past previous ago since after before between few couple later earlier yesterday tonight".split(" "),
   );
 
   function isTimeWord(word) {
@@ -182,6 +183,8 @@
     }
     const step = STEPS.get(word(at));
     if (step !== undefined) at += 1;
+    // What has ended can't have done so next Friday.
+    if (WEEKDAYS.has(word(at)) && ended && step === 1) return give(at + 1, null);
     if (WEEKDAYS.has(word(at))) return step === -1 ? give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), 0, now, true)) : give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), step, now, ended));
     if (word(at) === "weekend") return give(at + 1, unitDays("weekend", step ?? 0, now));
     if (step !== undefined && UNITS.has(word(at))) return give(at + 1, unitDays(word(at), step, now));
@@ -234,7 +237,12 @@
       if (first.loose && !led && !(words.at(index) !== "may" && ENDING_WORD.test(before))) continue;
       const start = led ? index - 1 : index;
       const { from, to } = first.days;
-      if (before === "after") return found(start, end, { from: dayOf(Date.parse(to) + DAY_MS), to: dayOf(now.now + MAX_DAYS * DAY_MS) });
+      if (before === "after") {
+        const range = { from: dayOf(Date.parse(to) + DAY_MS), to: dayOf(now.now + MAX_DAYS * DAY_MS) };
+        // Further ahead than a question can look.
+        if (range.from > range.to) break;
+        return found(start, end, range);
+      }
       if (before === "before" || before === "by" || before === "until" || first.endOf) {
         const until = before === "before" ? dayOf(Date.parse(from) - DAY_MS) : to;
         // "Due before today" has no days ahead to look at.
@@ -306,7 +314,7 @@
     if (numbers > 0 && (range || numbers === subject.length)) return null;
     if (subject.length > 0 && !range && !ASKING.test(text)) return null;
     const upcoming = kind === "trips" || /\b(?:due|coming|upcoming)\b/.test(text);
-    const about = { ...(upcoming ? { upcoming } : {}), ...(kind ? { records: kind } : {}), ...(field ? { field: field.name, word: field.word } : {}), subject };
+    const about = { ...(upcoming ? { upcoming } : {}), ...(kind === "trips" && ENDS.test(text) ? { ends: true } : {}), ...(kind ? { records: kind } : {}), ...(field ? { field: field.name, word: field.word } : {}), subject };
     if (ended) {
       const yesterday = dayOf(Date.parse(today) - DAY_MS);
       const from = range ? range.from : null;
@@ -367,7 +375,7 @@
       const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
       if (subject.some(isTimeWord)) return null;
       if (/\bwhens?\b|\bhow (?:long|many)\b/.test(text) ? subject.length > 0 || field : field) {
-        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(past || /\b(?:was|were)\b/.test(text) ? { past: true } : {}), subject };
+        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(past || /\b(?:was|were)\b/.test(text) ? { past: true } : {}), ...(ENDS.test(text) ? { ends: true } : {}), subject };
       }
     }
 
