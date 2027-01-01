@@ -245,17 +245,23 @@ async function cancelIds(ids: number[]): Promise<void> {
  * A schedule that outlasted its time limit may still land. By then a cancel
  * may have gone through (a sign-out, Turn off), and would have missed it. So
  * once it lands, whichever of its ids nothing tracks any more are cancelled.
- * The ones still tracked stay for the next sync or cancel.
+ * The ones still tracked stay for the next sync or cancel. If nobody's are on
+ * here (a first Turn on that ran out of time), none of them is wanted.
  */
 function cancelUntrackedOnceLanded(landed: Promise<unknown>, ids: number[]): void {
-  void landed
-    .then(() =>
-      serial(async () => {
-        const tracked = storedIds();
+  void landed.then(async () => {
+    try {
+      await serial(async () => {
+        const off = deviceRemindersUser() === null;
+        const tracked = off ? [] : storedIds();
         await cancelIds(ids.filter((id) => !tracked.includes(id)));
-      }),
-    )
-    .catch(() => {});
+        if (off) write(IDS_KEY, JSON.stringify(storedIds().filter((id) => !ids.includes(id))));
+      });
+    } catch {
+      // Still on the phone: tracked again, for the next cancel or sync to take.
+      write(IDS_KEY, JSON.stringify([...new Set([...storedIds(), ...ids])]));
+    }
+  }, () => {});
 }
 
 /**
@@ -282,7 +288,8 @@ export function cancelDeviceReminders(onLateCancel?: () => void): Promise<void> 
   const done = cancel().then(() => {});
   done.catch(async (error: unknown) => {
     if (!(error instanceof DeviceAppNotAnswering)) return;
-    await error.answered;
+    // Answered late with a failure counts too: the app is answering again.
+    await error.answered.catch(() => {});
     // A later cancel makes its own; what a later sync scheduled is wanted.
     // Checked when its turn comes, so a sync ahead of it in the queue counts.
     if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
