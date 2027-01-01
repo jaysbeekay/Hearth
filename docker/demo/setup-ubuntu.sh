@@ -17,6 +17,8 @@ DIR=/opt/hearth-demo
 REPO=jaysbeekay/Hearth
 REF=${DEMO_REF:-main}
 UNIT=hearth-demo-refresh
+# The image refresh.sh downloads from ghcr.io.
+IMAGE=jaysbeekay/hearth-demo
 
 say() { echo "[demo-setup] $*"; }
 die() { echo "[demo-setup] $*" >&2; exit 1; }
@@ -37,6 +39,18 @@ check_memory() {
   local mb=$(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024))
   [ "$mb" -ge 3400 ] ||
     die "Claude Code needs a server with 4 GB of memory and this one has $mb MB. Run this again without --claude."
+}
+
+# Anyone has to be able to download the demo image, or nothing below ends in a
+# running demo. An image chosen in .env is left for refresh.sh to check.
+check_image() {
+  grep -qs '^DEMO_IMAGE=.' "$DIR/.env" && return
+  local token
+  token=$(curl -fsS "https://ghcr.io/token?scope=repository:$IMAGE:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p') || true
+  curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/$IMAGE/manifests/latest" ||
+    die "Couldn't get the demo image ghcr.io/$IMAGE, so nothing was installed. Check this server's network, and that the image is built and public: see \"One-time setup\" in docs/deployment/demo.md."
 }
 
 # Ports 80 and 443 have to be free, unless it is our own Caddy that has them.
@@ -342,6 +356,7 @@ main() {
 
   check_server
   [ -z "$with_claude" ] || check_memory
+  check_image
   install_base
   [ -z "$DOMAIN" ] || check_ports
   add_swap
