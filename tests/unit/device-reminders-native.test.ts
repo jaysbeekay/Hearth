@@ -726,6 +726,41 @@ describe("keepDeviceRemindersCurrent", () => {
     stop();
   });
 
+  // A call that ran out of time can land after a newer sync, and undo part of
+  // it: an old schedule puts old content back, an old cancel takes Reminders away.
+  it.each([
+    ["schedule", () => plugin.schedule],
+    ["cancel", () => plugin.cancel],
+  ])("syncs again when a %s that ran out of time lands after a newer sync", async (_call, mock) => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    fetchReminders.mockResolvedValue({ reminders: [reminder("a", 2)] });
+    const landing = deferred();
+    mock().mockImplementationOnce(() => landing.promise);
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS); // ran out of time: retry in a minute
+    await vi.advanceTimersByTimeAsync(MIN); // the newer sync
+    expect(fetchReminders).toHaveBeenCalledTimes(2);
+    expect(native.deviceRemindersUser()).toBe("u1");
+
+    landing.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchReminders).toHaveBeenCalledTimes(3);
+    expect(scheduledIds(plugin.schedule.mock.calls.length - 1)).toEqual([id("a")]);
+    stop();
+  });
+
+  it("doesn't sync again when a call that ran out of time lands with no newer sync since", async () => {
+    fetchReminders.mockResolvedValue({ reminders: [reminder("a", 2)] });
+    const landing = deferred();
+    plugin.schedule.mockImplementationOnce(() => landing.promise);
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    landing.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchReminders).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("stops retrying once stopped, or once turned off here", async () => {
     const sync = vi.fn(async () => ({ error: "offline" }));
     const stop = native.keepDeviceRemindersCurrent("u1", sync);

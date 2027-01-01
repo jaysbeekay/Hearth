@@ -188,7 +188,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   The same limit now covers everything else asked of the app during an update
   or a cancel (listing, cancelling and scheduling reminders), so no dropped
   call can hold up the ones after it. If a schedule that ran out of time
-  still lands after a sign-out or Turn off, it is cancelled again.
+  still lands after a sign-out or Turn off, it is cancelled again, and if a
+  late call lands after a newer update, the phone's reminders are updated
+  once more.
 - **Phone app: the unlock screen only ever sells the unlock** (#399). If the
   store's current offering didn't contain the standalone unlock, the app
   offered whatever product came first under the unlock's name. It now says

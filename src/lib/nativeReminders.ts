@@ -237,8 +237,30 @@ async function pendingOwnIds(): Promise<number[]> {
   }
 }
 
+/** Syncs kept current here (keepDeviceRemindersCurrent), to be run again now. */
+const resyncs = new Set<() => void>();
+
+/**
+ * A cancel or schedule that outlasted its time limit may land after a newer
+ * sync and undo part of it: an old schedule puts old content back, an old
+ * cancel takes its Reminders away. So if a sync has finished in between,
+ * what's kept current here is synced again once the call lands.
+ */
+function resyncIfOvertaken<T>(call: Promise<T>): Promise<T> {
+  return call.catch((error: unknown) => {
+    if (error instanceof DeviceAppNotAnswering) {
+      const before = committed;
+      void error.answered.then(() => {
+        if (committed !== before) resyncs.forEach((resync) => resync());
+      }, () => {});
+    }
+    throw error;
+  });
+}
+
 async function cancelIds(ids: number[]): Promise<void> {
-  if (ids.length > 0) await inTime(localNotifications().cancel({ notifications: ids.map((id) => ({ id })) }));
+  if (ids.length === 0) return;
+  await resyncIfOvertaken(inTime(localNotifications().cancel({ notifications: ids.map((id) => ({ id })) })));
 }
 
 /**
@@ -408,7 +430,7 @@ export function scheduleDeviceReminders(
     // Until the schedule is done, both sets count as this page's.
     write(IDS_KEY, JSON.stringify([...new Set([...previous, ...ids])]));
     if (notifications.length > 0) {
-      await inTime(ln.schedule({ notifications })).catch((error: unknown) => {
+      await resyncIfOvertaken(inTime(ln.schedule({ notifications }))).catch((error: unknown) => {
         if (error instanceof DeviceAppNotAnswering) cancelUntrackedOnceLanded(error.answered, ids);
         throw error;
       });
@@ -512,12 +534,18 @@ export function keepDeviceRemindersCurrent(
   function onVisible() {
     if (document.visibilityState === "visible") run();
   }
+  function resync() {
+    nextAt = 0;
+    run();
+  }
   run();
   document.addEventListener("visibilitychange", onVisible);
+  resyncs.add(resync);
   return () => {
     stopped = true;
     clearTimeout(retry);
     document.removeEventListener("visibilitychange", onVisible);
+    resyncs.delete(resync);
   };
 }
 
