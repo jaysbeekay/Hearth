@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 /**
  * True when the request carries an Origin header naming a different host
  * than the one it was actually sent to. Next.js's Server Actions (the app's
- * primary write path per CLAUDE.md) already enforce the equivalent check
+ * primary write path per docs/architecture.md) already enforce the equivalent check
  * automatically; this covers the REST route handlers that sit outside that
  * mechanism and authenticate with a session cookie instead of a bearer
  * token — src/proxy.ts applies it centrally to state-changing requests

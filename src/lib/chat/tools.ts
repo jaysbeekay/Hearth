@@ -46,7 +46,7 @@ export interface ToolContext {
 interface RegisteredTool {
   definition: ToolDefinition;
   // Omitted for the always-on tools (contracts/products aren't module-gated
-  // — see CLAUDE.md); present tools are only offered to the model, and only
+  // — see docs/architecture.md); present tools are only offered to the model, and only
   // runnable, while that module is enabled.
   moduleKey?: ModuleKey;
   // Guarded write ("propose_*") tools — never offered to or runnable by a

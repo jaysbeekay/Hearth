@@ -7,6 +7,8 @@
 Next.js (App Router) + TypeScript, Prisma 7 (SQLite via `@prisma/adapter-libsql`),
 NextAuth v5 (credentials + JWT sessions), Tailwind CSS v4, Zod, node-cron.
 
+How the parts fit together is in [Architecture](architecture.md).
+
 ## Running locally
 
 Requires Node.js 22.19+ (the Docker image uses Node 26).

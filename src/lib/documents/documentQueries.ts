@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
-// A single read layer across all 9 document tables (see CLAUDE.md's
-// "document AI-extraction pipeline" note — each domain has its own document
+// A single read layer across all 9 document tables (see docs/architecture.md's
+// "Document scanning" section — each domain has its own document
 // model). Without this, every cross-cutting document feature (duplicate
 // detection, version history, "important" filtering) would need to be
 // implemented and tested once per table. This module is deliberately
