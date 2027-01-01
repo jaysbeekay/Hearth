@@ -64,7 +64,7 @@ describe("native plugin registration", () => {
   // the iOS app.
   it("undoes the side effects of trusting an http server on iOS", () => {
     const controller = read(path.join(iosDir, "MainViewController.swift"));
-    expect(controller).toContain("ServerConfigPlugin.cleartextOrigin(saved)");
+    expect(controller).toContain("ServerUrlRules.cleartextOrigin(saved)");
     expect(controller).toContain("startURL = bridge.config.localURL");
     expect(controller).toContain("webViewAssetHandler.setServerUrl(bridge.config.localURL)");
   });
@@ -117,7 +117,7 @@ describe("native plugin registration", () => {
     const ios = names(swift, /serverPagePlugins: Set<String> = \[([^\]]*)\]/);
     // HearthPush (#1082): "Notify this phone" registers the phone for push.
     // What it hands a page is the phone's push address and public key.
-    expect(ios).toEqual(["Console", "HearthPush", "LocalNotifications", "Network"]);
+    expect(ios).toEqual(["Console", "HearthPush", "HearthShare", "LocalNotifications", "Network"]);
     expect(names(java, /SERVER_PAGE_PLUGINS = Arrays\.asList\(([^)]*)\)/)).toEqual(ios);
 
     const packages = new Set<string>();
@@ -129,7 +129,7 @@ describe("native plugin registration", () => {
       for (const m of source.matchAll(/registerPlugin(?:<[^(]*>)?\("(\w+)"/g)) registered.add(m[1]);
     }
     expect([...packages].sort()).toEqual(["@capacitor/core", "@capacitor/local-notifications", "@capacitor/network"]);
-    expect([...registered].sort()).toEqual(["HearthPush", "LocalNotifications"]);
+    expect([...registered].sort()).toEqual(["HearthPush", "HearthShare", "LocalNotifications"]);
   });
 
   // The guard replaces Capacitor's own handler, so it has to be installed, and

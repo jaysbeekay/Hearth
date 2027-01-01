@@ -70,8 +70,6 @@ export function DocumentList({
   const typedAtUpload = kind === "PRODUCT" || kind === "ITEM";
   const productKind = (doc: Row) => (typedAtUpload ? doc.kind : undefined);
   const fileHref = (id: string) => listedDocumentHref(kind, id);
-  // An Item's Document has no share link yet, so its preview offers none.
-  const shareId = (id: string) => (kind === "ITEM" ? undefined : id);
   const star = (doc: Row) => (
     <ImportantToggle
       isImportant={doc.isImportant}
@@ -138,7 +136,7 @@ export function DocumentList({
                     />
                   )}
                   <DocumentPreviewButton
-                    documentId={shareId(doc.id)}
+                    documentId={doc.id}
                     href={href}
                     filename={doc.filename}
                     mimeType={doc.mimeType}
@@ -181,7 +179,7 @@ export function DocumentList({
                       </DocumentLink>
                       <div className="flex flex-wrap items-center pointer-coarse:gap-2 @xl:shrink-0">
                         <DocumentPreviewButton
-                          documentId={shareId(v.id)}
+                          documentId={v.id}
                           href={fileHref(v.id)}
                           filename={v.filename}
                           mimeType={v.mimeType}

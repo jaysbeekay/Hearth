@@ -33,15 +33,15 @@ describe("guessContractCategory", () => {
     expect(guessContractCategory("Big Bank", "Home loan")).toBe("LOAN");
   });
 
-  it("calls a warranty a warranty, whatever it covers (#519 review)", () => {
-    expect(guessContractCategory("Samsung", "Mobile phone warranty")).toBe("WARRANTY");
-    expect(guessContractCategory("Bosch", "Power drill extended warranty")).toBe("WARRANTY");
+  it("doesn't guess a warranty as whatever it covers (#519 review); a warranty isn't a Category any more (#458)", () => {
+    expect(guessContractCategory("Samsung", "Mobile phone warranty")).toBeUndefined();
+    expect(guessContractCategory("Bosch", "Power drill extended warranty")).toBeUndefined();
   });
 
   it("keeps a named service's plan in its own category (#532 review)", () => {
     expect(guessContractCategory("Telstra", "Internet service plan")).toBe("TELECOM");
     expect(guessContractCategory("Netflix", "Netflix service plan")).toBe("SUBSCRIPTION");
-    expect(guessContractCategory("Apple", "Laptop service plan")).toBe("WARRANTY");
+    expect(guessContractCategory("Apple", "Laptop service plan")).toBeUndefined();
   });
 
   it("leaves the choice to the person when nothing matches", () => {

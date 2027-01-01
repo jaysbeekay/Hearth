@@ -114,13 +114,16 @@ const AMOUNT_PATTERN =
 // An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
 // straight after the code, which the code may belong to instead ("2 USD 45.00").
 // It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
+// A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
 const AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*))?)/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
 
 const SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
 // An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567", "CHF 1'23'456").
 const MALFORMED_TAIL = /[.,'\u2019]\d/y;
+// "EUR 8.1% VAT": a rate, not an amount (#1090).
+const PERCENT_TAIL = /[^\S\r\n]?%/y;
 // "R2D2", "R2 D2": a reference, not an amount in rand.
 const REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
 // "CAD 2D", "SEK 14/11/2026": a name or a date, not a whole amount.
@@ -134,7 +137,7 @@ const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG 
 
 // "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
 // with another number ("$45.00 USD 30.00").
-const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
+const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*(?:[$£€¥]|\d(?![\d.,]*[^\S\r\n]?%)))/y;
 const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
 
 // How sure it is that a number is an amount. The surest one in a line wins,
@@ -236,9 +239,17 @@ function currencyOfMark(mark: string, text: string, at: number, end: number): st
 function amountsAfterMarks(text: string): Amount[] {
   const amounts: Amount[] = [];
   for (const match of text.matchAll(AMOUNT_PATTERN)) {
-    const [whole, mark, number] = match;
+    const [whole, mark] = match;
     const at = match.index;
-    const end = at + whole.length;
+    let number = match[2];
+    let end = at + whole.length;
+    if (followedBy(PERCENT_TAIL, text, end)) {
+      // "$45 100% refundable": the amount ends before the rate.
+      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
+      if (!lead) continue;
+      end -= number.length - lead.length;
+      number = lead;
+    }
     if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end)) continue;
     const rank = rankAfterMark(mark, number, text, end);
     if (rank === undefined) continue;
@@ -254,8 +265,9 @@ function isYearOrRun(number: string, text: string, start: number): boolean {
   if (/[.,'\u2019]/.test(number)) return false;
   if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
   const before = text.slice(Math.max(0, start - 12), start);
-  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+) $/.test(before)) return false;
-  return /(?:\d\)? |\+)$/.test(before);
+  // The spaces a number can be grouped with all count (#1090).
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+)[ \u00A0\u2009\u202F]$/.test(before)) return false;
+  return /(?:\d\)?[ \u00A0\u2009\u202F]|\+)$/.test(before);
 }
 
 function amountsBeforeCodes(text: string): Amount[] {

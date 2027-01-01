@@ -176,23 +176,33 @@ export class DeviceAppNotAnswering extends Error {
 export const NATIVE_ANSWER_MS = 5000;
 
 /**
- * The notification permission, or null if the app can't say. #787: Capacitor
- * drops a call from a page it doesn't trust without settling its promise, so
- * this is asked, with a time limit, before anything that would wait on it.
+ * `call`'s answer, or DeviceAppNotAnswering once it has taken too long. #787:
+ * Capacitor drops a call from a page it doesn't trust without settling its
+ * promise. Every call made while holding the queue goes through this, or one
+ * dropped call would hold every schedule and cancel behind it (#1096).
  */
-async function nativePermission(): Promise<string | null> {
+async function inTime<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const answer = localNotifications()
-    .checkPermissions()
-    .then(({ display }) => display, () => null);
   const tooLong = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new DeviceAppNotAnswering(answer)), NATIVE_ANSWER_MS);
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
   });
   try {
-    return await Promise.race([answer, tooLong]);
+    return await Promise.race([call, tooLong]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The notification permission, or null if the app can't say. Asked, with the
+ * time limit, before anything that would wait on the app.
+ */
+function nativePermission(): Promise<string | null> {
+  return inTime(
+    localNotifications()
+      .checkPermissions()
+      .then(({ display }) => display, () => null),
+  );
 }
 
 /**
@@ -215,21 +225,74 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * The pending notifications this page scheduled, by their tag. Covers ids
  * that never made it into storage (blocked, cleared, a write that failed).
- * Empty if the plugin can't list them; the stored ids still go.
+ * Empty if the plugin can't list them; the stored ids still go. Throws
+ * DeviceAppNotAnswering if the app doesn't answer.
  */
 async function pendingOwnIds(): Promise<number[]> {
   try {
-    const { notifications } = await localNotifications().getPending();
+    const { notifications } = await inTime(localNotifications().getPending());
     return notifications
       .filter((n) => (n.extra as { source?: unknown } | undefined)?.source === SOURCE)
       .map((n) => n.id);
-  } catch {
+  } catch (error) {
+    if (error instanceof DeviceAppNotAnswering) throw error;
     return [];
   }
 }
 
+/** Syncs kept current here (keepDeviceRemindersCurrent), to be run again now. */
+const resyncs = new Set<() => void>();
+
+/**
+ * A cancel or schedule that outlasted its time limit may land after a newer
+ * sync and undo part of it: an old schedule puts old content back, an old
+ * cancel takes its Reminders away. So if a sync has finished in between,
+ * what's kept current here is synced again once the call lands.
+ */
+function resyncIfOvertaken<T>(call: Promise<T>): Promise<T> {
+  return call.catch((error: unknown) => {
+    if (error instanceof DeviceAppNotAnswering) {
+      const before = committed;
+      void error.answered.then(() => {
+        if (committed !== before) resyncs.forEach((resync) => resync());
+      }, () => {});
+    }
+    throw error;
+  });
+}
+
 async function cancelIds(ids: number[]): Promise<void> {
-  if (ids.length > 0) await localNotifications().cancel({ notifications: ids.map((id) => ({ id })) });
+  if (ids.length === 0) return;
+  await resyncIfOvertaken(inTime(localNotifications().cancel({ notifications: ids.map((id) => ({ id })) })));
+}
+
+/**
+ * A schedule that outlasted its time limit may still land. By then a cancel
+ * may have gone through (a sign-out, Turn off), and would have missed it. So
+ * once it lands, whichever of its ids nothing tracks any more are cancelled.
+ * The ones still tracked stay for the next sync or cancel. If nobody's are on
+ * here (a first Turn on that ran out of time), none of them is wanted. If the
+ * app is too slow for this too, it's tried again once the app answers.
+ */
+function cancelUntrackedOnceLanded(landed: Promise<unknown>, ids: number[]): void {
+  const cleanUp = async (): Promise<void> => {
+    try {
+      await serial(async () => {
+        const off = deviceRemindersUser() === null;
+        const tracked = off ? [] : storedIds();
+        await cancelIds(ids.filter((id) => !tracked.includes(id)));
+        if (off) write(IDS_KEY, JSON.stringify(storedIds().filter((id) => !ids.includes(id))));
+      });
+    } catch (error) {
+      if (error instanceof DeviceAppNotAnswering) {
+        await error.answered.catch(() => {});
+        return cleanUp();
+      }
+      // Still on the phone: tracked again, for the next cancel or sync to take.
+      write(IDS_KEY, JSON.stringify([...new Set([...storedIds(), ...ids])]));
+    }
+  };
+  void landed.then(cleanUp, () => {});
 }
 
 /**
@@ -254,13 +317,20 @@ export function cancelDeviceReminders(onLateCancel?: () => void): Promise<void> 
   const asked = generation;
   const before = committed;
   const done = cancel().then(() => {});
-  done.catch(async (error: unknown) => {
+  const lateCancel = async (error: unknown): Promise<void> => {
     if (!(error instanceof DeviceAppNotAnswering)) return;
-    await error.answered;
-    // A later cancel makes its own; what a later sync scheduled is wanted.
-    // Checked when its turn comes, so a sync ahead of it in the queue counts.
-    if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
-  }).catch(() => {});
+    // Answered late with a failure counts too: the app is answering again.
+    await error.answered.catch(() => {});
+    try {
+      // A later cancel makes its own; what a later sync scheduled is wanted.
+      // Checked when its turn comes, so a sync ahead of it in the queue counts.
+      if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
+    } catch (again) {
+      // Too slow again: once more when that answers.
+      return lateCancel(again);
+    }
+  };
+  done.catch(lateCancel).catch(() => {});
   return done;
 }
 
@@ -278,12 +348,13 @@ export function deviceNotificationsOff(): boolean {
 /**
  * Asks the phone. Anything but "granted" is off: Android answers "prompt" for
  * a permission taken away in Settings. A check that fails says nothing new, so
- * the last answer stands.
+ * the last answer stands. Throws DeviceAppNotAnswering if the app doesn't answer.
  */
 async function checkNotificationsOff(): Promise<boolean> {
-  const display = await localNotifications()
-    .checkPermissions()
-    .then((status) => status.display, () => null);
+  return noteNotificationsOff(await nativePermission());
+}
+
+function noteNotificationsOff(display: string | null): boolean {
   const off = display ? display !== "granted" : notificationsOff;
   if (off !== notificationsOff) {
     notificationsOff = off;
@@ -296,7 +367,13 @@ async function checkNotificationsOff(): Promise<boolean> {
 export function watchDeviceNotifications(onChange: () => void): () => void {
   if (!deviceRemindersAvailable()) return () => {};
   function onVisible() {
-    if (document.visibilityState === "visible") void checkNotificationsOff();
+    if (document.visibilityState !== "visible") return;
+    void checkNotificationsOff().catch(async (error: unknown) => {
+      // No answer says nothing new. A late one still counts: nothing waits on the watcher.
+      if (!(error instanceof DeviceAppNotAnswering)) return;
+      const late = await error.answered;
+      noteNotificationsOff(typeof late === "string" ? late : null);
+    });
   }
   offListeners.add(onChange);
   onVisible();
@@ -342,9 +419,11 @@ export function scheduleDeviceReminders(
     // Android would ask for the permission here, in the middle of anything.
     if (await checkNotificationsOff()) throw new DeviceNotificationsOff();
     const ln = localNotifications();
-    await ln
-      .createChannel({ id: CHANNEL_ID, name: "Hearth reminders", description: "Reminders before things come due.", importance: 4, visibility: 1 })
-      .catch(() => {});
+    await inTime(
+      ln
+        .createChannel({ id: CHANNEL_ID, name: "Hearth reminders", description: "Reminders before things come due.", importance: 4, visibility: 1 })
+        .catch(() => {}),
+    );
     const notifications = notificationsFor(reminders, new Date());
     const ids = notifications.map((n) => n.id);
     // Tagged ones too, in case an earlier ids write didn't stick.
@@ -353,7 +432,12 @@ export function scheduleDeviceReminders(
     await cancelIds(previous.filter((id) => !ids.includes(id)));
     // Until the schedule is done, both sets count as this page's.
     write(IDS_KEY, JSON.stringify([...new Set([...previous, ...ids])]));
-    if (notifications.length > 0) await ln.schedule({ notifications });
+    if (notifications.length > 0) {
+      await resyncIfOvertaken(inTime(ln.schedule({ notifications }))).catch((error: unknown) => {
+        if (error instanceof DeviceAppNotAnswering) cancelUntrackedOnceLanded(error.answered, ids);
+        throw error;
+      });
+    }
     // Cancelled while scheduling: that cancel is queued behind this and takes
     // every id tracked, these included.
     if (superseded(ticket)) throw new DeviceRemindersSuperseded();
@@ -453,12 +537,18 @@ export function keepDeviceRemindersCurrent(
   function onVisible() {
     if (document.visibilityState === "visible") run();
   }
+  function resync() {
+    nextAt = 0;
+    run();
+  }
   run();
   document.addEventListener("visibilitychange", onVisible);
+  resyncs.add(resync);
   return () => {
     stopped = true;
     clearTimeout(retry);
     document.removeEventListener("visibilitychange", onVisible);
+    resyncs.delete(resync);
   };
 }
 

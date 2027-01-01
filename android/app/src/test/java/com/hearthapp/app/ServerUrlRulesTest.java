@@ -3,9 +3,16 @@ package com.hearthapp.app;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.Test;
 
 /** #712: native server URL and client-certificate checks. */
@@ -135,21 +142,106 @@ public class ServerUrlRulesTest {
                 ServerUrlRules.allowedNavigation("https://b\u00fccher.example"));
     }
 
+    // #1112: the plugin that hands over a shared file.
+    @Test
+    public void onlyTheSavedServerItselfMayTakeASharedFile() {
+        String local = "https://localhost";
+        String saved = "http://nas.local:3000";
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, saved));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "http://NAS.local:3000/documents/inbox", local, saved + "/"));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://hearth.example.com", local, "https://hearth.example.com:443"));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://localhost/index.html", local, null));
+        for (String page : new String[] {"https://nas.local", "https://nas.local:3000", "http://nas.local", "http://nas.local:8443", "http://other.local:3000", "null", null}) {
+            assertFalse(page, ServerUrlRules.mayCallPlugin("HearthShare", page, local, saved));
+        }
+        // Saved as typed; the WebView reports the xn-- form.
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://xn--bcher-kva.example", local, "https://b\u00fccher.example"));
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "https://bucher.example", local, "https://b\u00fccher.example"));
+        // An old WebView, or no saved server.
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, null));
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, ""));
+    }
+
     @Test
     public void aServerPageMayCallOnlyThePluginsItUses() {
         String local = "https://localhost";
         for (String server : new String[] {"http://hearth.local:3000", "https://hearth.example.com", "https://localhost:3000", "http://localhost", "null", null}) {
-            assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local));
-            assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local));
+            assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local, null));
+            assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local, null));
             for (String plugin : new String[] {"CapacitorSQLite", "Filesystem", "Preferences", "WebView", "CapacitorHttp", "ServerConfig", "SecureClipboard", "Purchases", "AnythingNew", null}) {
-                assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local));
+                assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local, server));
             }
         }
     }
 
     @Test
     public void theAppsOwnPageMayCallEveryPlugin() {
-        assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost"));
-        assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost"));
+        assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost", null));
+        assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost", null));
+    }
+
+    /** #799: the addresses the shell's and the iPhone app's copies are tested with too. */
+    private static List<String> addressCases(String list) throws Exception {
+        String json;
+        // build.gradle adds tests/fixtures to the test resources.
+        try (InputStream cases = ServerUrlRulesTest.class.getResourceAsStream("/server-address-cases.json")) {
+            assertNotNull("server-address-cases.json is a test resource", cases);
+            json = new String(cases.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String block = json.substring(json.indexOf("\"" + list + "\": ["));
+        List<String> urls = new ArrayList<>();
+        Matcher line = Pattern.compile("\n    \"([^\"]+)\"").matcher(block.substring(0, block.indexOf("\n  ]")));
+        while (line.find()) urls.add(line.group(1));
+        assertTrue(list + " has cases", urls.size() > 10);
+        return urls;
+    }
+
+    @Test
+    public void allowsHttpToHomeNetworkAddresses() throws Exception {
+        for (String url : addressCases("allowed")) {
+            assertEquals(url, ServerUrlRules.validServerUrl(url));
+            assertFalse(url, ServerUrlRules.refusesLoad(url, url));
+        }
+    }
+
+    @Test
+    public void refusesHttpToOtherAddresses() throws Exception {
+        List<String> urls = addressCases("refused");
+        urls.add("http://example.com\\.local");
+        urls.add("http://192.168.1.20\\@example.com");
+        for (String url : urls) {
+            assertNull(url, ServerUrlRules.validServerUrl(url));
+            assertTrue(url, ServerUrlRules.refusesLoad(url, "https://hearth.example.com"));
+        }
+    }
+
+    // Android's settings allow http everywhere, so this is what refuses it.
+    @Test
+    public void refusesToLoadHttpPagesThatArentLocal() {
+        for (String url : new String[] {
+            "http://hearth.example.com/login", "HTTP://hearth.example.com/", "http://8.8.8.8/", "http://172.32.0.1:3000/",
+            "http://169.254.1.1/", "http://[fe80::1]/", "http://192.168.1.20@example.com/", "http://",
+            // Not the address the person was warned about.
+            "http://192.168.1.20/", "http://192.168.1.20:3001/", "http://192.168.1.21:3000/", "http://[fd00::1]/"
+        }) {
+            assertTrue(url, ServerUrlRules.refusesLoad(url, "http://192.168.1.20:3000/hearth"));
+        }
+        for (String url : new String[] {
+            "http://192.168.1.20:3000/login?next=1", "http://hearth.local/", "http://localhost:3000/",
+            "https://hearth.example.com/", "https://localhost/index.html", "data:text/plain,x", "blob:https://localhost/1", null
+        }) {
+            assertFalse(url, ServerUrlRules.refusesLoad(url, "http://192.168.1.20:3000/hearth"));
+        }
+    }
+
+    // #799: http is opened only after a warning, so a server can't move the app to it.
+    @Test
+    public void aServerCantSendTheAppToAnotherHomeNetworkAddress() {
+        assertTrue(ServerUrlRules.refusesLoad("http://192.168.1.20/login", "https://192.168.1.20"));
+        assertTrue(ServerUrlRules.refusesLoad("http://192.168.1.20:3000/", "https://192.168.1.20:3000"));
+        assertTrue(ServerUrlRules.refusesLoad("http://10.0.0.5/", "https://hearth.example.com"));
+        assertTrue(ServerUrlRules.refusesLoad("http://10.0.0.5/", null));
+        assertFalse(ServerUrlRules.refusesLoad("http://192.168.1.20/login", "http://192.168.1.20:80"));
+        assertFalse(ServerUrlRules.refusesLoad("http://[fd00::1]:3000/login", "http://[fd00::1]:3000"));
     }
 }

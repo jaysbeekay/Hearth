@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ServerConfigPlugin.class);
         registerPlugin(HearthScanPlugin.class);
         registerPlugin(AppLockPlugin.class);
+        registerPlugin(HearthSharePlugin.class);
 
         // Read the stored server URL and inject its hostname into the bridge config
         // so Capacitor keeps in-app navigation rather than handing off to the browser.

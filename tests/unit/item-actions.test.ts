@@ -117,6 +117,17 @@ describe("once Items are switched on", () => {
     expect((await theItem()).description).toBe("Fridge");
   });
 
+  // Review finding on #1049: the price was rounded to the default currency's two decimals first.
+  it("an edit that sends no currency rounds the price to the Item's own currency", async () => {
+    const item = await made({ ...FRIDGE, currency: "KWD", price: "1.234" });
+    expect(item.price).toBe(1.234);
+    await expect(updateItem(item.id, null, form({ description: "Fridge", price: "2.345" }))).rejects.toThrow("REDIRECT");
+    expect(await theItem()).toMatchObject({ price: 2.345, currency: "KWD" });
+    // With a currency sent, the price is rounded to that one.
+    await expect(updateItem(item.id, null, form({ description: "Fridge", price: "2.345", currency: "AUD" }))).rejects.toThrow("REDIRECT");
+    expect(await theItem()).toMatchObject({ price: 2.35, currency: "AUD" });
+  });
+
   it("Trash: delete, restore and delete for good, each refused when it doesn't apply", async () => {
     const item = await made();
     expect(await permanentlyDeleteItem(item.id)).toEqual({ error: "That item has been restored, so it wasn't deleted." });

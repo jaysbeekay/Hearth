@@ -50,6 +50,22 @@ test.beforeEach(async ({ page }, testInfo) => {
     const folderEvents: { op: string; path?: string; paths?: string[]; ifExists?: boolean }[] = [];
     // Every Dialog, Action Sheet and Haptics call (#950).
     const nativeCalls: { plugin: string; options: unknown }[] = [];
+    // A file another app sent to Hearth (HearthSharePlugin, #1112), for the
+    // tests that set "hearth-test-shared-file": the file waiting at launch
+    // ("none" for nothing yet), and every call the shell makes.
+    type SharedFile = { id?: string; name?: string; mimeType?: string; data?: string; error?: string };
+    const sharedFiles: Record<string, SharedFile> = {
+      pdf: { name: "warranty.pdf", mimeType: "application/pdf", data: btoa("%PDF-1.7\n% from an email\n") },
+      "too-large": { error: "too-large" },
+      empty: { name: "empty.pdf", mimeType: "application/pdf", data: "" },
+      "not-a-document": { name: "notes.pdf", mimeType: "application/pdf", data: btoa("just some text") },
+    };
+    let sharedFileCount = 0;
+    const sharedFileNamed = (name: string): SharedFile | null => (sharedFiles[name] ? { id: `shared-${(sharedFileCount += 1)}`, ...sharedFiles[name] } : null);
+    let sharedFile = sharedFileNamed(testFlag("hearth-test-shared-file") === "two" ? "pdf" : testFlag("hearth-test-shared-file") ?? "");
+    let sharedFileArrived: (() => void) | null = null;
+    const sharedFileCalls: string[] = [];
+    let sharedFileClearFails = false;
     let renames = 0;
     const fileKey = (args: { directory?: string; path?: string }) => `${args.directory ?? ""}:${args.path ?? ""}`;
     // See Filesystem.stat in the mock.
@@ -531,7 +547,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
       const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties|items) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?/.test(rowUpdate[2]))) {
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?|^category = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -560,6 +576,13 @@ test.beforeEach(async ({ page }, testInfo) => {
         rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
+      // A moved Contract's Reminder attempts go to its Item (#458).
+      if (sql === "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?") {
+        const [ownerType, ownerId, fromType, fromId, field] = values;
+        for (const log of (rowsByTable.reminder_delivery_logs ?? []) as Record<string, unknown>[]) {
+          if (log.owner_type === fromType && log.owner_id === fromId && log.field === field) Object.assign(log, { owner_type: ownerType, owner_id: ownerId });
+        }
+      }
       if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
         const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
         // Settings bumps the version and keeps created_at; a first launch or a
@@ -592,6 +615,11 @@ test.beforeEach(async ({ page }, testInfo) => {
       }
       if (/^DELETE FROM documents WHERE id = \? AND deleted_at IS NOT NULL$/i.test(sql)) {
         rowsByTable.documents = documents.filter((row) => !(row.id === values[0] && row.deleted_at));
+        return;
+      }
+      // A Warranty contract's Documents move to its Item (#458).
+      if (/^UPDATE documents SET owner_type = \?, owner_id = \?, version = version \+ 1 WHERE owner_type = \? AND owner_id = \?$/i.test(sql)) {
+        for (const row of documents.filter((candidate) => candidate.owner_type === values[2] && candidate.owner_id === values[3])) Object.assign(row, { owner_type: values[0], owner_id: values[1] });
         return;
       }
       const update = /^UPDATE documents SET (.+) WHERE (id|supersedes_id) = \?$/i.exec(sql);
@@ -667,6 +695,14 @@ test.beforeEach(async ({ page }, testInfo) => {
       backupExclusions,
       folderEvents,
       nativeCalls,
+      sharedFileCalls,
+      shareFile: (name: string) => {
+        sharedFile = sharedFileNamed(name);
+        sharedFileArrived?.();
+      },
+      // The native side says again that the same file is waiting.
+      sharedFileStillWaiting: () => sharedFileArrived?.(),
+      failSharedFileClear: (fail: boolean) => (sharedFileClearFails = fail),
       preferences,
       get renames() {
         return renames;
@@ -730,6 +766,8 @@ test.beforeEach(async ({ page }, testInfo) => {
         },
         Filesystem: {
           writeFile: async (args: { directory?: string; path?: string; data?: string }) => {
+            // "hearth-test-inbox-write-error": an Inbox file can't be saved.
+            if (testFlag("hearth-test-inbox-write-error") && String(args.path).includes("/inbox/")) throw new Error("Disk full");
             // "hearth-test-pause-at-staging": a restore's first staged file
             // waits until the test calls __hearthResumeStaging(), so the test
             // can act while the backup is being checked (#491).
@@ -989,6 +1027,30 @@ test.beforeEach(async ({ page }, testInfo) => {
                 });
               }
               return { text: `Recognised ${mimeType} text` };
+            },
+          },
+        }),
+        ...(!testFlag("hearth-test-shared-file") ? {} : {
+          HearthShare: {
+            pending: async () => {
+              sharedFileCalls.push("pending");
+              const waiting = sharedFile ?? {};
+              // "two": another file replaces the first just after it is read.
+              if (testFlag("hearth-test-shared-file") === "two" && sharedFileCalls.length === 1) {
+                sharedFile = sharedFileNamed("pdf");
+                sharedFileArrived?.();
+              }
+              return waiting;
+            },
+            // As the native side: with an id, only that file is forgotten.
+            clear: async ({ id }: { id?: string } = {}) => {
+              sharedFileCalls.push("clear");
+              if (sharedFileClearFails) throw new Error("Bridge timed out");
+              if (id === undefined || id === sharedFile?.id) sharedFile = null;
+            },
+            addListener: async (_event: string, listener: () => void) => {
+              sharedFileArrived = listener;
+              return { remove: async () => undefined };
             },
           },
         }),
@@ -4414,12 +4476,14 @@ type RuleCases = {
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
-// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+// text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
+// and server-address-cases.test.ts (#799).
 const RUN_ELSEWHERE = [
   "invoice-scan-cases.json",
   "amount-scan-cases.json",
   "currency-scan-cases.json",
   "billing-frequency-scan-cases.json",
+  "server-address-cases.json",
 ];
 for (const file of readdirSync(fixturesDir).filter(
   (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name),
@@ -4729,14 +4793,103 @@ test("standalone with Items switched on restores an older backup as Items, and b
   await expect(page.locator("#standalone-status")).toContainText("kept");
 
   // Merging the older backup: the Warranty's own version decides, and an
-  // Inventory item already inside an Item here isn't added a second time.
+  // Inventory item already inside an Item here isn't added a second time. It
+  // stays inside that Item, as the switch would have made it (the Inventory
+  // item's name leads), though the backup has the two apart.
   await page.evaluate(() => {
     const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
     rows.items = [{ id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 2, updated_at: "2098-01-01T00:00:00.000Z", deleted_at: null }];
   });
   await openBackupSettings(page);
   await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
-  await expect.poll(itemIds).toEqual(["fridge:Fridge:1"]);
+  await expect.poll(itemIds).toEqual(["fridge:Bike:1"]);
+
+  // Review findings on #1072. An Inventory item that is an Item of its own
+  // here is merged like any record (the newer copy wins), and an Item edited
+  // since the switch outranks its Warranty in the older backup.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "bike", description: "Bike, older here", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 0, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: "[]", version: 5, updated_at: "2098-07-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["bike:Bike:0", "fridge:Fridge, edited here:1"]);
+  // The switch gives each Item its record's version, which is what makes the edit above the newer copy.
+  const versions = await page.evaluate(() =>
+    (window as unknown as { switchedItemRows: (products: object[], inventory: object[]) => { id: string; version: number }[] })
+      .switchedItemRows([{ id: "p", description: "P", currency: "AUD", version: 7 }], [{ id: "i", label: "I", warranty_product_id: null, version: 3 }])
+      .map((row) => `${row.id}:${row.version}`),
+  );
+  expect(versions).toEqual(["p:7", "i:3"]);
+  // A backup an iPhone made before #782 starts each table with a row of column names.
+  const withHeader = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> })
+      .buildRestoreStatements({ products: [{ ios_columns: ["id"] }, { id: "p", description: "P", currency: "AUD", version: 1 }], inventoryItems: [{ ios_columns: ["id"] }] }, "replace")
+      .then(() => "read", (error: Error) => error.message),
+  );
+  expect(withHeader).toBe("read");
+
+  // The reverse of the case above: the older backup links two records this
+  // phone holds as two Items. Each stays one Item, brought up to date; the
+  // Inventory item isn't also folded into the Warranty's Item as a duplicate.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "tv", description: "TV", has_warranty: 1, legacy_inventory_ids: "[]", version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "speaker", description: "Speaker", has_warranty: 0, legacy_inventory_ids: '["speaker"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  const linkedInBackup = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+      .buildRestoreStatements(
+        {
+          products: [{ id: "tv", description: "TV", currency: "AUD", serial_number: null, version: 9 }],
+          inventoryItems: [{ id: "speaker", label: "Speaker, newer", serial_number: "SPK-1", warranty_product_id: "tv", version: 9 }],
+        },
+        "merge",
+      )
+      .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+  );
+  expect(linkedInBackup.map((values) => values[0]).sort()).toEqual(["speaker", "tv"]);
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain("SPK-1");
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain('["speaker"]');
+  expect(linkedInBackup.find((values) => values[0] === "speaker")).toContain("Speaker, newer");
+
+  // Which Inventory item is inside which Item is this phone's to say. The
+  // bike is inside the fridge here: a backup that has it on its own, or
+  // linked to another Warranty, still brings its details into the fridge, and
+  // into nothing else.
+  const itemWrites = (tables: object) =>
+    page.evaluate(
+      (tables) =>
+        (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+          .buildRestoreStatements(tables, "merge")
+          .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+      tables,
+    );
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  const fridge = { id: "fridge", description: "Fridge", currency: "AUD", serial_number: null, version: 9 };
+  const shed = { id: "shed", description: "Shed", currency: "AUD", serial_number: null, version: 9 };
+  for (const link of [null, "shed"]) {
+    const writes = await itemWrites({ products: [fridge, shed], inventoryItems: [{ id: "bike", label: "Bike", serial_number: "BK-7", warranty_product_id: link, version: 9 }] });
+    expect(writes.map((values) => values[0]).sort()).toEqual(["fridge", "shed"]);
+    expect(writes.find((values) => values[0] === "fridge")).toEqual(expect.arrayContaining(["BK-7", '["bike"]']));
+    expect(writes.find((values) => values[0] === "shed")).not.toContain("BK-7");
+  }
+  // A phone that already holds it both ways keeps its own Item up to date.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items.push({ id: "bike", description: "Bike", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null });
+  });
+  const both = await itemWrites({ products: [], inventoryItems: [{ id: "bike", label: "Bike, newer", warranty_product_id: "fridge", version: 9 }] });
+  expect(both.map((values) => values[0])).toEqual(["bike"]);
+  expect(both[0]).toContain("Bike, newer");
 
   // A damaged list of Warranties is refused, not read as none.
   const damaged = await page.evaluate(() =>
@@ -5213,6 +5366,207 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   await expect(leaseCard()).toHaveCount(0);
+});
+
+test("standalone Archive takes an Item out of the counts and Upcoming, and Restore brings it back (#355)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const open = async (target: string) => {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${target}"]`).click();
+  };
+  // Once Items are on, the Laptop's Warranty and its linked Camera entry are one Item.
+  const camera = () => page.locator(".record-card").filter({ hasText: "Camera" });
+
+  // Before Items are on, a Warranty has no Archive.
+  await nav.getByRole("button", { name: "Warranties", exact: true }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(page.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0);
+
+  // Scanned details still waiting for a check, to show an Archived Item stops asking for it.
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    Object.assign(rows.products.find((row) => row.id === "product-1") ?? {}, { extraction_pending: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await expect(view).toContainText("1 item");
+  const figures = view.locator("[data-dashboard-figures]");
+  const worthBefore = await figures.innerText();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).toContainText("Reminders held");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Archived");
+  await expect(page.getByText(/Archived on/)).toBeVisible();
+  const stored = () => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.find((row) => row.id === "product-1")?.archived_at ?? null);
+  expect(await stored()).not.toBeNull();
+
+  // Gone from the dashboard's count and its net worth, and from Upcoming.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("0 items");
+  expect(await figures.innerText()).not.toBe(worthBefore);
+  await open("calendar");
+  await expect(camera()).toHaveCount(0);
+
+  // Still listed, under the Archived filter only.
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toHaveCount(0);
+  await page.locator('.chip[data-record-filter="archived"]').click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toContainText("Archived");
+  await expect(page.getByRole("button", { name: /Camera/ })).not.toContainText("Needs review");
+  // Search still finds it.
+  await open("search");
+  await page.locator("#global-search").fill("camera");
+  await expect(view.locator("#search-results")).toContainText("Camera");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.locator('.chip[data-record-filter="archived"]').click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).not.toContainText("Reminders held");
+  await expect(view).not.toContainText("Reminds you");
+
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  expect(await stored()).toBeNull();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+});
+
+test("standalone moves a Warranty-category contract to an Item with its documents, or keeps it (#458)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "fridge-cover")) return;
+    const base = { category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", reminder_days_before: "30,7", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+    rows.contracts.push(
+      { ...base, id: "fridge-cover", title: "Fridge warranty", provider: "Cool Co", contract_number: "FW-9", start_date: "2098-01-01", end_date: "2099-08-01", cost: 120, billing_frequency: "ONE_OFF", notes: "Covers the compressor", contact_phone: "0400 000 000", is_tax_deductible: 1, snoozed_until: "2099-07-01", snoozed_for: "contract:2099-08-01:" },
+      { ...base, id: "care-plan", title: "Care plan", provider: "Plan Co", end_date: "2099-09-01", cost: 15, billing_frequency: "MONTHLY" },
+      { ...base, id: "old-cover", title: "Old cover", provider: "Gone Co", end_date: "2099-09-01", status: "CANCELLED" },
+      { ...base, id: "scanned-cover", title: "Scanned cover", provider: "Scan Co", end_date: "2099-09-01", extraction_pending: 1 },
+    );
+    const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
+    rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
+    const log = (id: string, field: string) => ({ id, owner_type: "CONTRACT", owner_id: "fridge-cover", field, channel: "local", threshold_days: 30, status: "SCHEDULED", sent_at: "2099-07-02T00:00:00.000Z" });
+    rows.reminder_delivery_logs.push(log("fridge-log-end", ""), log("fridge-log-review", "costReview"));
+    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", billing_frequency: "MONTHLY", created_at: "2097-12-31T00:00:00.000Z" });
+  });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const notice = view.locator("[data-warranty-contract-notice]");
+  const stored = (table: string, id: string) => page.evaluate(([table, id]) => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable[table].find((row) => row.id === id) ?? null, [table, id]);
+
+  // Before Items are on there is nowhere to move it to: no row, no notice.
+  await reloadStandalone(page);
+  await expect(view).not.toContainText("in the old warranty category");
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  await expect(notice).toHaveCount(0);
+
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await view.getByRole("button", { name: /4 contracts in the old warranty category/ }).click();
+  await expect(page.getByRole("button", { name: /Broadband Plan/ })).toHaveCount(0);
+
+  // Cover that is billed regularly can only be kept.
+  await page.getByRole("button", { name: /Care plan/ }).click();
+  await expect(notice).toContainText("billed regularly stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await notice.getByRole("button", { name: "Keep as a contract" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Kept as a contract");
+  await expect(notice).toHaveCount(0);
+  expect((await stored("contracts", "care-plan"))?.category).toBe("OTHER");
+
+  // A cancelled one can only be kept too, and scanned details are checked before a move.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Old cover/ }).click();
+  await expect(notice).toContainText("A cancelled contract stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Scanned cover/ }).click();
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Check this contract's scanned details first");
+  expect((await stored("contracts", "scanned-cover"))?.category).toBe("WARRANTY");
+
+  // Saying no to the question leaves everything as it was.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(notice).toBeVisible();
+  expect((await stored("contracts", "fridge-cover"))?.deleted_at ?? null).toBeNull();
+
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    return dialog.accept();
+  });
+  // A second tap before the first has finished does nothing: one Item, not two.
+  await notice.getByRole("button", { name: "Move to items" }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items");
+  expect(question).toContain("can't bring it back");
+  expect(await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Fridge warranty").length)).toBe(1);
+  // It lands on the new Item, which has the Warranty, the notes and the Document.
+  await expect(view.locator(".hero-card")).toContainText("Fridge warranty");
+  await expect(view).toContainText("fridge-policy.pdf");
+  const item = await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.find((row) => row.description === "Fridge warranty") ?? null);
+  expect(item).toMatchObject({ vendor: "Cool Co", has_warranty: 1, warranty_end_date: "2099-08-01", price: 120, purchase_date: "2098-01-01", reminder_days_before: "30,7" });
+  // Its running Snooze carries on, against the Warranty's end date.
+  expect(item).toMatchObject({ snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-08-01" });
+  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00 a month");
+  // Both Documents, the one in Trash included, now belong to the Item.
+  for (const id of ["fridge-policy", "fridge-old"]) expect(await stored("documents", id)).toMatchObject({ owner_type: "product", owner_id: item?.id });
+  // The Contract is deleted, and out of the retired Category.
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] } }).__hearthStandaloneTest.sqliteRuns.find(
+      (run) => run.statement.startsWith("UPDATE contracts SET deleted_at = ?, category = ?") && run.values.at(-1) === "fridge-cover",
+    ),
+  );
+  expect(deleted?.values[1]).toBe("OTHER");
+  // The Item, its Documents and the Contract's delete went in as one transaction.
+  expect(deleted?.transaction).toBe(true);
+  expect(await stored("contracts", "fridge-cover")).toBeNull();
+  // Reminder attempts logged for its end date (no field, as a Warranty's) follow it to the Item.
+  const relogged = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.find((run) => run.statement.startsWith("UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE")),
+  );
+  expect(relogged?.values).toEqual(["PRODUCT", item?.id, "CONTRACT", "fridge-cover", ""]);
+  expect(await stored("reminder_delivery_logs", "fridge-log-end")).toMatchObject({ owner_type: "PRODUCT", owner_id: item?.id });
+  expect(await stored("reminder_delivery_logs", "fridge-log-review")).toMatchObject({ owner_type: "CONTRACT", owner_id: "fridge-cover" });
+  // Back from the new Item lists the Items, not an empty filtered list.
+  await page.locator("#back-button").click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toHaveCount(0);
+  // Search still finds it, by what only the Contract had a field for.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("FW-9");
+  await expect(view.locator("#search-results")).toContainText("Fridge warranty");
+  // The two that were neither moved nor kept are still flagged.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("2 contracts in the old warranty category");
+});
+
+test("standalone says so when a moved contract's reminders can't be rescheduled, and still moves it (#458)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "kettle-cover")) return;
+    rows.contracts.push({ id: "kettle-cover", title: "Kettle warranty", provider: "Boil Co", category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", end_date: "2099-08-01", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Kettle warranty/ }).click();
+  await page.evaluate(`state.localRemindersEnabled = true; window.syncLocalReminders = async () => { throw new Error("no permission"); };`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-warranty-contract-notice]").getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items, but reminders could not be rescheduled.");
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Kettle warranty" })).toBeVisible();
+  const items = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Kettle warranty").length);
+  expect(items).toBe(1);
 });
 
 test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
@@ -7172,4 +7526,144 @@ test.describe("text follows the phone's text-size setting (#621)", () => {
     expect(await fontSize(page, "#mobile-view input")).toBe(16);
     expect(await fontSize(page, "#mobile-view label")).toBeLessThan(13);
   });
+});
+
+// ---- A file sent to Hearth from another app (#1112) -----------------------
+
+type SharedFileTest = {
+  sharedFileCalls: string[];
+  shareFile: (name: string) => void;
+  sharedFileStillWaiting: () => void;
+  failSharedFileClear: (fail: boolean) => void;
+};
+
+function sharedFileCalls(page: import("@playwright/test").Page) {
+  return page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.sharedFileCalls ?? []);
+}
+
+async function inboxInserts(page: import("@playwright/test").Page) {
+  return (await standaloneRuns(page)).filter((run) => run.statement.includes("INSERT INTO inbox_documents"));
+}
+
+test("a file sent to Hearth before it opens lands in the Inbox", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "pdf" });
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  await expect(page.locator("#view-title")).toHaveText("Documents");
+  await expect(page.locator("[data-file-inbox-id]")).toHaveCount(1);
+  const inserts = await inboxInserts(page);
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0].values).toEqual(expect.arrayContaining(["warranty.pdf", "application/pdf", "NEEDS_REVIEW"]));
+  // Forgotten once it is stored, and not asked for again without a new share.
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth while it is open lands in the Inbox, and leaves a half-filled form alone", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  expect(await inboxInserts(page)).toHaveLength(0);
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  await page.locator("form[data-save-type='contracts'] input[name='title']").fill("Half typed");
+
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  await expect(page.locator("form[data-save-type='contracts'] input[name='title']")).toHaveValue("Half typed");
+});
+
+test("a file sent to Hearth that is too large is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "too-large" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large (15MB max). Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth whose contents aren't a supported type is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "not-a-document" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file's contents don't match a supported format.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("an empty file sent to Hearth is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "empty" });
+
+  await expect(page.locator("#standalone-status")).toContainText("Hearth couldn't read the file that was sent to it. Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth waits on the mode picker", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  expect(await sharedFileCalls(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+});
+
+test("a second file sent to Hearth while the first is being added is added too", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "two" });
+
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(2);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear", "pending", "clear"]);
+});
+
+// Connected mode: the server's pages upload it (src/lib/nativeShare.ts).
+test("connected mode leaves a file sent to Hearth for the server's pages", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await page.locator("#choose-connected").click();
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  // openConnected() has finished once it has saved the mode.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("hearth.mobile.runtimeMode"))).toBe("connected");
+  expect(await sharedFileCalls(page)).toEqual([]);
+});
+
+// Hermes review of #1113: the native copy is the only one once the sender's
+// is gone, so it is kept until the Inbox has the file.
+test("a file sent to Hearth that couldn't be saved is kept and added on the next try, once", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate(() => localStorage.setItem("hearth-test-inbox-write-error", "1"));
+
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.shareFile("pdf"), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf couldn't be added to the Inbox (Disk full). Hearth will try again when it next opens.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending"]);
+
+  await page.evaluate(() => localStorage.removeItem("hearth-test-inbox-write-error"));
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.sharedFileStillWaiting(), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending", "pending", "clear"]);
+});
+
+test("a file sent to Hearth that was added but couldn't be forgotten isn't added twice", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(true);
+    test.shareFile("pdf");
+  }, shell.toString());
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(1);
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear"]);
+
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(false);
+    test.sharedFileStillWaiting();
+  }, shell.toString());
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear", "pending", "clear"]);
+  expect(await inboxInserts(page)).toHaveLength(1);
 });

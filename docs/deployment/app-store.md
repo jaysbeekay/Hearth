@@ -65,7 +65,7 @@ As of 29 December 2026, on `main`:
 | Permission texts | Camera, Face ID and photo library are in `Info.plist`. Local network has none (#843) |
 | Export compliance key | `ITSAppUsesNonExemptEncryption` is not in `Info.plist` |
 | Entitlements file | None. The app needs no extra capabilities today |
-| RevenueCat keys | The iOS key is in `ios-shell/www/app.js` (#399), in builds made after 29 December 2026. Build 0.23.0 (20261229.81444) predates it and can't sell the unlock. The Android key is still a placeholder |
+| RevenueCat keys | The iOS key is in `ios-shell/www/app.js` (#399), in builds made after 29 December 2026. Build 0.23.0 (20261229.81444) predates it and can't sell the unlock. The Android key is there too, in builds made after 1 January 2027 |
 | Privacy policy | `PRIVACY.md`, linked from the app at `https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md` |
 | Demo server | Described in `demo.md`. Confirm it is running before submission |
 | Store checklist issues | #842 (submission), #843 (real devices), #399 (purchase), #629 (icon) |
@@ -279,8 +279,8 @@ Each of these is a normal PR. None is done by this guide.
 Done for iOS on 29 December 2026: `REVENUECAT_API_KEY_IOS` in
 `ios-shell/www/app.js` holds the `appl_…` key. Submit a build made after that
 change, because an earlier build can't load the price. The steps and the leak
-check are in `revenuecat.md` section 3. The Android key stays a placeholder
-for an iOS-only launch; the Play release needs it.
+check are in `revenuecat.md` section 3. The Android key was added on
+1 January 2027 for the Play release and doesn't affect the iPhone app.
 
 ### 8.2 Export compliance, required decision
 
@@ -365,9 +365,12 @@ says about purchases must match the privacy answers.
   their code.
 - Camera, Face ID and photo library permission texts.
 - Restore purchases on the purchase screen (guideline 3.1.1 requires it).
-- The workflow builds on `macos-26` with Xcode 26. Since 28 April 2026 Apple
-  only accepts uploads built with Xcode 26 or later
-  ([upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)).
+- The workflow builds on GitHub's `xcode-27` image with Xcode 27 and the
+  iOS 27 SDK. Since 28 April 2026 Apple only accepts uploads built with
+  Xcode 26 or later
+  ([upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)),
+  and its upload warning ITMS-90725 says the iOS 27 SDK is required from
+  April 2027.
 - Hearth has no in-app account creation, so the in-app account deletion rule
   doesn't apply. Say so in the review notes (section 17).
 
@@ -545,9 +548,13 @@ What to show, and what not to (guideline 2.3):
 
 App previews (videos) are optional. Skip them for a first release.
 
-From April 2027 Apple also requires screenshots for the folding iPhone for
-apps built with the iOS 27.1 SDK or later. That doesn't apply to a build made
-with Xcode 26.
+From April 2027 Apple also requires iPhone Duo (the folding iPhone)
+screenshots for apps built with the iOS 27.1 SDK or later. The workflow now
+builds with Xcode 27, whose default on GitHub's image is 27.1 or later, so
+this applies to Hearth's builds from then. The sizes are 1398×2034 (outer
+display) and 2007×2853 (inner display), portrait or landscape. Apple's page
+doesn't say whether both displays are needed (checked 30 December 2026), so
+plan for both, taken in the **iPhone Duo** simulator.
 
 ## 14. App privacy answers
 
@@ -679,7 +686,7 @@ The guidelines most likely to come up for Hearth, and what answers them
 
 1. Make sure `main` has everything: the RevenueCat key, the fixes from device
    testing, and the CHANGELOG.
-2. Release as usual (README, "Releasing"). The tag's version must be the
+2. Release as usual ([Releasing](../development.md#releasing)). The tag's version must be the
    version on the App Store Connect version page (section 13).
 3. The release run starts the iOS build and waits for it. If only the iOS
    build failed because GitHub had no macOS runner, start it again by hand:
@@ -780,7 +787,7 @@ New in-app purchases after the first can be submitted without an app version.
 | Apple Distribution certificate | Expires after one year. Create a new one, regenerate the provisioning profile, update `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64` | `ios-testflight.md` |
 | Provisioning profile | Expires after one year, and whenever a capability is added | Same |
 | Agreements | Apple updates them now and then. Uploads and purchases stop until the Account Holder accepts | App Store Connect → Business |
-| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in the workflow |
+| Xcode and SDK minimum | Apple raises it each spring | [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), then the `runs-on` line in both iOS workflows (`ios-testflight.yml`, `ios-check.yml`) |
 | TestFlight builds | Expire 90 days after upload | Upload a new one |
 | Demo server | Must work at every review | `demo.md` |
 

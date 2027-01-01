@@ -21,6 +21,8 @@ type Boot = {
   blocksScreenshots?: boolean;
   /** Phone reminders are on, and this is what the phone says about notifications. */
   notifications?: "granted" | "denied";
+  /** Another app sent Hearth a file, which is waiting (#1112). */
+  sharedFile?: boolean;
 };
 type LockTest = {
   enabled: boolean;
@@ -35,6 +37,8 @@ type LockTest = {
   holdQueries: boolean;
   notifications: string;
   scheduled: number;
+  shareCalls: string[];
+  fileArrives: () => void;
   leave: () => void;
   comeBack: () => void;
 };
@@ -67,6 +71,8 @@ async function boot(page: Page, options: Boot = {}) {
         holdQueries: false,
         notifications: o.notifications ?? "granted",
         scheduled: 0,
+        shareCalls: [],
+        fileArrives: () => fire("sharedFile"),
         leave: () => {
           if (!lock.enabled || !lock.active) return;
           lock.covered = true;
@@ -127,6 +133,19 @@ async function boot(page: Page, options: Boot = {}) {
                     (window as unknown as { __tapReminder?: typeof listener }).__tapReminder = listener;
                     return { remove: async () => undefined };
                   },
+                },
+              }
+            : {}),
+          ...(o.sharedFile
+            ? {
+                HearthShare: {
+                  addListener: listen,
+                  // A file the native side refused: nothing here stores files.
+                  pending: async () => {
+                    lock.shareCalls.push("pending");
+                    return lock.shareCalls.includes("clear") ? {} : { error: "too-large" };
+                  },
+                  clear: async () => void lock.shareCalls.push("clear"),
                 },
               }
             : {}),
@@ -453,4 +472,61 @@ test.describe("the setting", () => {
     await lock(page, (t) => { t.hasPasscode = true; t.comeBack(); });
     await expect(button).toBeEnabled();
   });
+});
+
+// #1112 — a file another app sent names a document, and adding it changes the
+// records, so it waits for the unlock like everything else.
+test("a file sent to Hearth waits until Hearth is unlocked", async ({ page }) => {
+  await boot(page, { enabled: true, sharedFile: true, answers: ["wait"] });
+  await expectLocked(page);
+  await lock(page, (t) => t.comeBack());
+  expect(await lock(page, (t) => t.shareCalls)).toEqual([]);
+
+  await lock(page, (t) => t.finishCheck?.());
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large (15MB max). Nothing was added.");
+  expect(await lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth while it was away and locked waits for the unlock", async ({ page }) => {
+  await boot(page, { enabled: true, sharedFile: true });
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large");
+  await lock(page, (t) => {
+    t.shareCalls.length = 0;
+    t.answers.push("wait");
+  });
+
+  await away(page, 10 * 60 * 1000);
+  await expectLocked(page);
+  expect(await lock(page, (t) => t.shareCalls)).toEqual([]);
+  await lock(page, (t) => t.finishCheck?.());
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth is taken on coming back within the minute", async ({ page }) => {
+  await boot(page, { enabled: true, sharedFile: true });
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large");
+  await lock(page, (t) => void (t.shareCalls.length = 0));
+
+  await lock(page, (t) => t.leave());
+  await away(page, 30_000);
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
+  await expect(page.locator("#lock-screen")).toBeHidden();
+});
+
+// The native side says a file has arrived only after app lock has heard
+// that Hearth is back, so by then it is either locked or staying open.
+test("a file that arrives once Hearth is back and unlocked is taken, and one that arrives while locked waits", async ({ page }) => {
+  await boot(page, { enabled: true, sharedFile: true, answers: ["pass", "wait"] });
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large");
+  await lock(page, (t) => void (t.shareCalls.length = 0));
+  await lock(page, (t) => t.fileArrives());
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
+
+  await lock(page, (t) => void (t.shareCalls.length = 0));
+  await away(page, 10 * 60 * 1000);
+  await lock(page, (t) => t.fileArrives());
+  await expectLocked(page);
+  expect(await lock(page, (t) => t.shareCalls)).toEqual([]);
+  await lock(page, (t) => t.finishCheck?.());
+  await expect.poll(() => lock(page, (t) => t.shareCalls)).toEqual(["pending", "clear"]);
 });

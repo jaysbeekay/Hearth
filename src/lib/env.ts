@@ -145,7 +145,7 @@ export const isOllamaConfigured = () => Boolean(env.ollama.baseUrl && env.ollama
 // Routes outbound AI-provider calls (document extraction + chat assistant)
 // through a local agent-firewall proxy — e.g. Pipelock — instead of calling
 // the provider directly. See "Routing AI traffic through an agent firewall"
-// in the README.
+// in docs/document-scanning-and-ai.md.
 export const isAiEgressProxyConfigured = () => env.aiEgressProxy.url.length > 0;
 export const isBarcodeLookupConfigured = () => env.barcodeLookup.enabled;
 export const isEncryptionConfigured = () => env.encryptionKey.length > 0;

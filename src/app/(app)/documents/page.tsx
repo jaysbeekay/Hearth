@@ -483,7 +483,7 @@ export default async function DocumentsPage({
           <p className="text-sm text-muted">
             {showAll
               ? "Every uploaded document, including anything still waiting to be filed."
-              : "Documents you've saved to a contract, warranty, or other record."}
+              : `Documents you've saved to a contract, ${items ? "item" : "warranty"}, or other record.`}
           </p>
         </div>
         {canWrite && <DocumentsUploadActions from={showAll ? DOCUMENTS_TABS.all.href : DOCUMENTS_TABS.filed.href} />}

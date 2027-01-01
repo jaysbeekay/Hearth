@@ -25,9 +25,15 @@ const RULES: [ContractCategory, RegExp][] = [
   ["WARRANTY", /\bservice plan\b/i],
 ];
 
-/** A Category guess from scanned text, or undefined when nothing matches. */
+/**
+ * A Category guess from scanned text, or undefined when nothing matches, or
+ * when it reads as a warranty: that isn't a Contract Category any more
+ * (#458), and its rules stay only so "Mobile phone warranty" isn't guessed
+ * as Telecom.
+ */
 export function guessContractCategory(...texts: (string | null | undefined)[]): ContractCategory | undefined {
   const text = texts.filter(Boolean).join(" ");
   if (!text.trim()) return undefined;
-  return RULES.find(([, pattern]) => pattern.test(text))?.[0];
+  const guess = RULES.find(([, pattern]) => pattern.test(text))?.[0];
+  return guess === "WARRANTY" ? undefined : guess;
 }

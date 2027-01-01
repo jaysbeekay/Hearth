@@ -88,7 +88,7 @@ currently binding.
 ## Evidence on Hand
 
 Real product screenshots exist at `docs/screenshots/*.png`, referenced from
-README's Screenshots section, covering: dashboard, contracts list/detail,
+`docs/screenshots/README.md` (a few also from README.md), covering: dashboard, contracts list/detail,
 documents, travel list/trip detail, vehicles list/detail, home list/property
 detail, spend, assistant, and several settings pages. These are kept in sync
 with the actual UI (see CLAUDE.md's screenshot-regeneration policy) and can

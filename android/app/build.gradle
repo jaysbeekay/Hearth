@@ -26,6 +26,13 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // ServerUrlRulesTest reads server-address-cases.json, which the shell's and
+    // the iPhone app's copies of the rule are tested with too (#799).
+    sourceSets {
+        test {
+            resources.srcDirs += '../../tests/fixtures'
+        }
+    }
     // Release signing reads from env vars rather than a checked-in keystore.
     // Set ANDROID_KEYSTORE_PATH/ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_ALIAS/
     // ANDROID_KEY_PASSWORD (CI does this from secrets) to sign assembleRelease;

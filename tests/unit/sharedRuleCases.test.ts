@@ -141,7 +141,8 @@ const RULES: Record<string, (input: never, ctx: DueContext) => unknown> = {
 
 it("runs every case file", () => {
   // These have their own tests: duePolicy.test.ts (the Due policy and Cost review), invoice-scan-cases.test.ts (#788),
-  // text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920) and billing-frequency-scan.test.ts (#937).
+  // text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
+  // and server-address-cases.test.ts (#799).
   const ownTest = [
     "due-policy-cases.json",
     "cost-review-cases.json",
@@ -149,6 +150,7 @@ it("runs every case file", () => {
     "amount-scan-cases.json",
     "currency-scan-cases.json",
     "billing-frequency-scan-cases.json",
+    "server-address-cases.json",
   ];
   const files = readdirSync(fixtures).filter((name) => name.endsWith("-cases.json") && !ownTest.includes(name));
   expect(files.sort()).toEqual(Object.keys(RULES).sort());
