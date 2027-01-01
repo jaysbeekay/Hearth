@@ -5429,9 +5429,14 @@ test("standalone moves a Warranty-category contract to an Item with its document
     question = dialog.message();
     return dialog.accept();
   });
-  await notice.getByRole("button", { name: "Move to items" }).click();
+  // A second tap before the first has finished does nothing: one Item, not two.
+  await notice.getByRole("button", { name: "Move to items" }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
   await expect(page.locator("#standalone-status")).toContainText("Moved to items");
   expect(question).toContain("can't bring it back");
+  expect(await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Fridge warranty").length)).toBe(1);
   // It lands on the new Item, which has the Warranty, the notes and the Document.
   await expect(view.locator(".hero-card")).toContainText("Fridge warranty");
   await expect(view).toContainText("fridge-policy.pdf");

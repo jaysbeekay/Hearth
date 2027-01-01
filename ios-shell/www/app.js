@@ -8468,7 +8468,19 @@ function movedContractNotes(row) {
   return notes || null;
 }
 
+// One move at a time: a second tap while the first is still writing would make a second Item.
+let movingWarrantyContract = false;
 async function moveWarrantyContractToItem(id) {
+  if (movingWarrantyContract) return;
+  movingWarrantyContract = true;
+  try {
+    await moveFlaggedWarrantyContract(id);
+  } finally {
+    movingWarrantyContract = false;
+  }
+}
+
+async function moveFlaggedWarrantyContract(id) {
   const row = getRecord("contracts", id);
   if (!row || !flaggedWarrantyContract("contracts", row)) return;
   const stays = warrantyContractStays(row);
