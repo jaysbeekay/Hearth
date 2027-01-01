@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 
 const root = process.cwd();
@@ -272,7 +272,7 @@ if (checkAndroid) {
   const mergedManifestPath = join(
     root,
     "android/app/build/intermediates/merged_manifests",
-    apkPath.includes("release") ? "release/processReleaseManifest" : "debug/processDebugManifest",
+    basename(apkPath).includes("release") ? "release/processReleaseManifest" : "debug/processDebugManifest",
     "AndroidManifest.xml",
   );
   const mergedManifest = text(mergedManifestPath);
