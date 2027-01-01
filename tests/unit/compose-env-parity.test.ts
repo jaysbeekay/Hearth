@@ -44,14 +44,14 @@ function appServiceLines(file: string): string[] {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
-/** README's inline copy of docker-compose.yml. */
-function readmeComposeBlock(): string {
-  const readme = read("README.md");
-  const marker = "[`docker-compose.yml`](docker-compose.yml):\n\n```yaml\n";
-  const start = readme.indexOf(marker);
-  if (start === -1) throw new Error("README.md: docker-compose.yml block not found");
+/** The self-hosting guide's inline copy of docker-compose.yml. */
+function guideComposeBlock(): string {
+  const guide = read("docs/self-hosting.md");
+  const marker = "[`docker-compose.yml`](../docker-compose.yml):\n\n```yaml\n";
+  const start = guide.indexOf(marker);
+  if (start === -1) throw new Error("docs/self-hosting.md: docker-compose.yml block not found");
   const body = start + marker.length;
-  return readme.slice(body, readme.indexOf("\n```", body));
+  return guide.slice(body, guide.indexOf("\n```", body));
 }
 
 describe("compose files pass the app the same environment", () => {
@@ -107,9 +107,9 @@ describe("compose files pass the app the same environment", () => {
     expect(read(".env.example")).toMatch(/^APP_URL=""$/m);
   });
 
-  // README carried an older copy that had drifted the same way (no
+  // The guide (then part of README) carried an older copy that had drifted the same way (no
   // SETUP_TOKEN, a guessable NTFY_TOPIC default).
-  it("matches README's copy of docker-compose.yml", () => {
-    expect(readmeComposeBlock()).toBe(read("docker-compose.yml").trimEnd());
+  it("matches the self-hosting guide's copy of docker-compose.yml", () => {
+    expect(guideComposeBlock()).toBe(read("docker-compose.yml").trimEnd());
   });
 });

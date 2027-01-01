@@ -78,6 +78,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **A shorter README.** It now has Hearth's logo, what the app does, how to
+  install it, the phone app and account recovery. The reference sections
+  moved to guides under `docs/`: self-hosting, configuration,
+  document scanning and AI, MCP, phone app and development. The full
+  screenshot set is in `docs/screenshots/README.md`, with the main pages
+  recaptured. Docker Hub's overview now follows the README's links and images.
+
 - **iPhone builds use Xcode 27 and the iOS 27 SDK** (mobile shell). Apple
   accepts only builds made with the iOS 27 SDK from April 2027, and warned
   about it (ITMS-90725) on each upload made with Xcode 26. The TestFlight

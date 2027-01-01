@@ -7,11 +7,11 @@
 # replace server_name and the cert/key paths, then reload nginx:
 #   nginx -t && systemctl reload nginx
 #
-# See the "Locking down access with mTLS" section in the main README for
+# See "Locking down access with nginx + mTLS" in docs/self-hosting.md for
 # how to generate client-ca.crt and per-client certificates.
 
 upstream hearth_app {
-    # The Hearth container, published to localhost only (see README).
+    # The Hearth container, published to localhost only (see docs/self-hosting.md).
     server 127.0.0.1:3000;
 }
 

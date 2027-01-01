@@ -13,15 +13,14 @@ export default function HelpPage() {
       <div>
         <h1 className="text-2xl font-medium">{FOOTER_NAV.help.label}</h1>
         <p className={proseClass("mt-1 text-muted")}>
-          For the full user manual, with setup, self-hosting and every feature in more depth,
-          see the{" "}
+          For setup, self-hosting and guides to each feature, see the{" "}
           <a
-            href="https://github.com/jaysbeekay/Hearth#readme"
+            href="https://github.com/jaysbeekay/Hearth#documentation"
             target="_blank"
             rel="noopener noreferrer"
             className={inlineLinkClass}
           >
-            README on GitHub
+            documentation on GitHub
           </a>
           . Can&apos;t find what you need? Report it on GitHub below.
         </p>

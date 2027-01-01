@@ -686,7 +686,7 @@ The guidelines most likely to come up for Hearth, and what answers them
 
 1. Make sure `main` has everything: the RevenueCat key, the fixes from device
    testing, and the CHANGELOG.
-2. Release as usual (README, "Releasing"). The tag's version must be the
+2. Release as usual ([Releasing](../development.md#releasing)). The tag's version must be the
    version on the App Store Connect version page (section 13).
 3. The release run starts the iOS build and waits for it. If only the iOS
    build failed because GitHub had no macOS runner, start it again by hand:
