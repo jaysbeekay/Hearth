@@ -8460,7 +8460,7 @@ function movedContractNotes(row) {
     Number(row.is_tax_deductible ?? 0) === 1 && "Tax deductible",
     vehicle && `Vehicle: ${recordTitle("vehicles", vehicle)}`,
     // Earlier Terms stay with the Contract, which this phone can't bring back.
-    ...contractTerms(row.id).map((term) => `Previous term: ${[term.start_date, term.end_date].filter(Boolean).join(" to ") || "no dates"}${term.cost == null || term.cost === "" ? "" : `, ${money(term.cost, term.currency || row.currency)}`}`),
+    ...contractTerms(row.id).map((term) => `Previous term: ${[term.start_date, term.end_date].filter(Boolean).join(" to ") || "no dates"}${term.cost == null || term.cost === "" ? "" : `, ${costPerPeriod(money(term.cost, term.currency || row.currency), term.billing_frequency)}`}`),
   ].filter(Boolean).join("\n");
   if (notes.length > ITEM_NOTES_MAX) {
     throw new Error(`This contract's notes are too long to move. Shorten them by ${notes.length - ITEM_NOTES_MAX} characters, or keep it as a contract.`);

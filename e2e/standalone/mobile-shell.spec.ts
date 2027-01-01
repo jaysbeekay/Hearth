@@ -5378,7 +5378,7 @@ test("standalone moves a Warranty-category contract to an Item with its document
     );
     const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
     rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
-    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", created_at: "2097-12-31T00:00:00.000Z" });
+    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", billing_frequency: "MONTHLY", created_at: "2097-12-31T00:00:00.000Z" });
   });
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
@@ -5444,7 +5444,7 @@ test("standalone moves a Warranty-category contract to an Item with its document
   expect(item).toMatchObject({ vendor: "Cool Co", has_warranty: 1, warranty_end_date: "2099-08-01", price: 120, purchase_date: "2098-01-01", reminder_days_before: "30,7" });
   // Its running Snooze carries on, against the Warranty's end date.
   expect(item).toMatchObject({ snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-08-01" });
-  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00");
+  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00 a month");
   // Both Documents, the one in Trash included, now belong to the Item.
   for (const id of ["fridge-policy", "fridge-old"]) expect(await stored("documents", id)).toMatchObject({ owner_type: "product", owner_id: item?.id });
   // The Contract is deleted, and out of the retired Category.
