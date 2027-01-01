@@ -167,11 +167,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   for the number a currency code belongs to. A line that only states a rate
   ("Annual payment discount: 10%") no longer decides the billing frequency
   either, so a monthly cost isn't pre-selected as Annually.
-- **Phone app, iPhone: the standalone unlock can be bought** (#399). The
-  iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
-  it couldn't load the price and Buy stayed disabled. It now has the real
-  public key. Android still has its placeholder until the Play product is
-  set up.
+- **Phone app: the standalone unlock can be bought** (#399). The iPhone and
+  Android apps shipped placeholder RevenueCat keys, so the unlock screen said
+  it couldn't load the price and Buy stayed disabled. Both now have their real
+  public key. On Android the price appears once the `standalone_unlock`
+  product is active in Google Play.
 - **Inbox: adding a document to an existing record waits for its parent to be
   chosen (#1092).** With more than one Vehicle, Property, Trip or Holding, the
   record list was filled with the first one's records while the parent list

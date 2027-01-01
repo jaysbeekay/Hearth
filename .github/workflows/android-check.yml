@@ -76,7 +76,7 @@ jobs:
       # Unsigned release build: runs minification + R8 exactly as a release
       # does, which is the step that broke. No secrets needed.
       - name: Build release APK (unsigned, runs R8)
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
         working-directory: android
 
       # Always kept (7 days): the merged R8 config lists every consumer rule

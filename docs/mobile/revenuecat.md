@@ -64,8 +64,8 @@ the matching constant at the top of `ios-shell/www/app.js` too.
 
 ## 3. Put the keys in the shell
 
-1. Replace the two placeholder values of `REVENUECAT_API_KEY_IOS` and
-   `REVENUECAT_API_KEY_ANDROID` in `ios-shell/www/app.js`.
+1. Set `REVENUECAT_API_KEY_IOS` and `REVENUECAT_API_KEY_ANDROID` in
+   `ios-shell/www/app.js`. Both have held the real keys since 1 January 2027.
 2. `npm run cap:sync` to copy the shell into `ios/` and `android/`.
 3. `npm run test:mobile-packages` and `npm run test:standalone`.
 
@@ -117,7 +117,7 @@ both platforms. Record the results (date, build number, device, pass/fail)
 on #399 so the release has evidence, not just this document.
 
 **Configuration**
-- [ ] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders. (iOS key added 29 December 2026; Android still a placeholder.)
+- [x] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders. (iOS key added 29 December 2026, Android key 1 January 2027.)
 - [ ] Each key belongs to the right app (iOS key ↔ App Store app, Android key ↔ Play app) in the same RevenueCat project.
 - [ ] Entitlement `standalone_mode` is attached to `standalone_unlock` in both apps.
 - [ ] The current offering contains `standalone_unlock`, and the paywall shows the store's live price.

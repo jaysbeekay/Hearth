@@ -65,7 +65,7 @@ As of 29 December 2026, on `main`:
 | Permission texts | Camera, Face ID and photo library are in `Info.plist`. Local network has none (#843) |
 | Export compliance key | `ITSAppUsesNonExemptEncryption` is not in `Info.plist` |
 | Entitlements file | None. The app needs no extra capabilities today |
-| RevenueCat keys | The iOS key is in `ios-shell/www/app.js` (#399), in builds made after 29 December 2026. Build 0.23.0 (20261229.81444) predates it and can't sell the unlock. The Android key is still a placeholder |
+| RevenueCat keys | The iOS key is in `ios-shell/www/app.js` (#399), in builds made after 29 December 2026. Build 0.23.0 (20261229.81444) predates it and can't sell the unlock. The Android key is there too, in builds made after 1 January 2027 |
 | Privacy policy | `PRIVACY.md`, linked from the app at `https://github.com/jaysbeekay/Hearth/blob/main/PRIVACY.md` |
 | Demo server | Described in `demo.md`. Confirm it is running before submission |
 | Store checklist issues | #842 (submission), #843 (real devices), #399 (purchase), #629 (icon) |
@@ -279,8 +279,8 @@ Each of these is a normal PR. None is done by this guide.
 Done for iOS on 29 December 2026: `REVENUECAT_API_KEY_IOS` in
 `ios-shell/www/app.js` holds the `appl_…` key. Submit a build made after that
 change, because an earlier build can't load the price. The steps and the leak
-check are in `revenuecat.md` section 3. The Android key stays a placeholder
-for an iOS-only launch; the Play release needs it.
+check are in `revenuecat.md` section 3. The Android key was added on
+1 January 2027 for the Play release and doesn't affect the iPhone app.
 
 ### 8.2 Export compliance, required decision
 

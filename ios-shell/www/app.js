@@ -39,12 +39,10 @@ const Haptics = Plugins.Haptics;
 document.documentElement.dataset.platform = Capacitor?.getPlatform?.() ?? "web";
 
 // RevenueCat public SDK keys — safe to embed client-side (same class of key
-// as a Stripe publishable key). The Android one is a placeholder until the
-// Play Console non-consumable product is created and wired to the RevenueCat
-// project. See docs/mobile/revenuecat.md for the dashboard setup steps and
-// key rotation.
+// as a Stripe publishable key). See docs/mobile/revenuecat.md for the
+// dashboard setup steps and key rotation.
 const REVENUECAT_API_KEY_IOS = "appl_GWwsCtugRTtWUOtifcguEeJXnUH";
-const REVENUECAT_API_KEY_ANDROID = "goog_REPLACE_WITH_REVENUECAT_ANDROID_KEY";
+const REVENUECAT_API_KEY_ANDROID = "goog_qWXMNlhAWFOPaVIRACsZcqcjEYe";
 const STANDALONE_ENTITLEMENT_ID = "standalone_mode";
 const STANDALONE_PRODUCT_ID = "standalone_unlock";
 
