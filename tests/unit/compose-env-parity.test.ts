@@ -90,6 +90,29 @@ describe("compose files pass the app the same environment", () => {
     expect([...https].sort()).toEqual([...plain].sort());
   });
 
+  // #1139: a setting documented in .env.example but not listed in the compose
+  // file is ignored without a word when it's set in .env.
+  it("passes the app every variable in .env.example", () => {
+    const documented = [...read(".env.example").matchAll(/^(?:# )?([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]);
+    expect(documented.length).toBeGreaterThan(50);
+    // Fixed on purpose: both must stay inside the mounted ./data folder.
+    const fixed = ["DATABASE_URL", "UPLOADS_DIR"];
+    for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
+      const compose = read(file);
+      const ignored = documented.filter((name) => !compose.includes(`\n      ${name}: \${${name}:-`));
+      expect(ignored, file).toEqual(fixed);
+    }
+  });
+
+  // #1139: blank means "make one on first start" (docker-entrypoint.sh). A
+  // default here would be public, so anyone could forge a session with it.
+  it("has no default AUTH_SECRET in either file or in .env.example", () => {
+    for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
+      expect(read(file)).toMatch(/^ {6}AUTH_SECRET: \$\{AUTH_SECRET:-\}$/m);
+    }
+    expect(read(".env.example")).toMatch(/^AUTH_SECRET=""$/m);
+  });
+
   // A guessable default topic on the public ntfy.sh is world-readable.
   it("has no default ntfy topic in either file", () => {
     for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
