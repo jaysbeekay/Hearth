@@ -6,7 +6,8 @@
 
 ```bash
 cp .env.example .env
-# edit .env: set AUTH_SECRET (required), and optionally SMTP_*/NTFY_* for reminders
+# the defaults are enough to start; up to v0.23.0, set AUTH_SECRET in .env first
+# optionally set SMTP_*/NTFY_* for reminders
 docker compose pull
 docker compose up -d
 ```
@@ -61,9 +62,13 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: file:./data/app.db
+      SQLITE_JOURNAL_MODE: ${SQLITE_JOURNAL_MODE:-}
       UPLOADS_DIR: ./data/uploads
-      AUTH_SECRET: ${AUTH_SECRET}
+      # Blank is fine: the container makes one on first start and keeps it in
+      # ./data/auth-secret.
+      AUTH_SECRET: ${AUTH_SECRET:-}
       APP_URL: ${APP_URL:-}
+      TZ: ${TZ:-}
       AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-}
       # Set to true only behind a reverse proxy that sets X-Forwarded-For.
       # Port 3000 here is reached directly, so leave it unset. See .env.example.
@@ -102,6 +107,14 @@ services:
       # (e.g. the commented-out "pipelock" service below) — see .env.example.
       AI_EGRESS_PROXY_URL: ${AI_EGRESS_PROXY_URL:-}
       AI_EGRESS_PROXY_CA_CERT: ${AI_EGRESS_PROXY_CA_CERT:-}
+      EMAIL_INGEST_HOST: ${EMAIL_INGEST_HOST:-}
+      EMAIL_INGEST_PORT: ${EMAIL_INGEST_PORT:-993}
+      EMAIL_INGEST_SECURE: ${EMAIL_INGEST_SECURE:-true}
+      EMAIL_INGEST_USER: ${EMAIL_INGEST_USER:-}
+      EMAIL_INGEST_PASSWORD: ${EMAIL_INGEST_PASSWORD:-}
+      EMAIL_INGEST_MAILBOX: ${EMAIL_INGEST_MAILBOX:-INBOX}
+      EMAIL_INGEST_CRON_SCHEDULE: ${EMAIL_INGEST_CRON_SCHEDULE:-*/10 * * * *}
+      EMAIL_INGEST_ALLOWED_SENDERS: ${EMAIL_INGEST_ALLOWED_SENDERS:-}
       BARCODE_LOOKUP_ENABLED: ${BARCODE_LOOKUP_ENABLED:-}
       BARCODE_LOOKUP_API_KEY: ${BARCODE_LOOKUP_API_KEY:-}
       MAP_TILE_URL: ${MAP_TILE_URL:-}
@@ -110,6 +123,9 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       # Optional gate on first-run setup — see .env.example.
       SETUP_TOKEN: ${SETUP_TOKEN:-}
+      BLOCK_PRIVATE_NETWORK_TARGETS: ${BLOCK_PRIVATE_NETWORK_TARGETS:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       BACKUP_CRON_SCHEDULE: ${BACKUP_CRON_SCHEDULE:-0 3 * * *}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}

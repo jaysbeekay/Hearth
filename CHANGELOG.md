@@ -130,6 +130,15 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Docker Compose passes on every documented setting, and starts with the
+  defaults** (#1139). `TZ`, `SQLITE_JOURNAL_MODE`,
+  `BLOCK_PRIVATE_NETWORK_TARGETS`, GitHub sign-in and the `EMAIL_INGEST_*`
+  settings were missing from both Compose files, so setting them in `.env`
+  did nothing. Update your copy of the Compose file to use them, and check
+  `.env` for values that were ignored until now. `AUTH_SECRET` can now stay
+  blank with Docker: the container makes one on first start and keeps it in
+  `./data/auth-secret`.
+
 - **Phone app, standalone: a refused reminder top-up no longer clears the
   phone's reminders** (#1101). When the app came back and tried to add the
   Reminders that hadn't fitted, it first cancelled every one already

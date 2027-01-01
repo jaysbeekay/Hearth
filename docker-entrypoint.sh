@@ -93,4 +93,18 @@ fi
 DATABASE_URL="file:$DB_FILE" /opt/migrate/node_modules/.bin/prisma migrate deploy \
   --config /opt/migrate/prisma.config.ts
 
+# Sign-in needs a secret. With none set, make one on first start and keep it
+# with the data, so an untouched .env works and sessions survive a restart.
+# Never a built-in default: anyone could forge a session with it (#1139).
+if [ -z "${AUTH_SECRET:-}" ] && [ -z "${NEXTAUTH_SECRET:-}" ]; then
+  SECRET_FILE="$DATA_DIR/auth-secret"
+  if [ ! -s "$SECRET_FILE" ]; then
+    echo "[entrypoint] AUTH_SECRET is not set; creating one in $SECRET_FILE"
+    (umask 077 && node -p 'require("crypto").randomBytes(32).toString("base64")' > "$SECRET_FILE.tmp")
+    mv "$SECRET_FILE.tmp" "$SECRET_FILE"
+  fi
+  AUTH_SECRET="$(cat "$SECRET_FILE")"
+  export AUTH_SECRET
+fi
+
 exec node server.js

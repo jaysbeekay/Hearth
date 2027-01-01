@@ -41,7 +41,7 @@ start() { # start <name> <image> <data dir>
   docker run -d --name "$name" -p "$PORT:3000" -v "$data:/app/data" \
     -e DATABASE_URL=file:./data/app.db \
     -e UPLOADS_DIR=./data/uploads \
-    -e AUTH_SECRET=docker-smoke-secret-0123456789abcdef0123 \
+    -e "AUTH_SECRET=${AUTH_SECRET_VALUE-docker-smoke-secret-0123456789abcdef0123}" \
     -e "MCP_TOKEN=$MCP_TOKEN" \
     "$image" >/dev/null
   CONTAINERS+=("$name")
@@ -194,8 +194,29 @@ check_running_image() { # check_running_image <container>
   fi
 }
 
+# #1139: with AUTH_SECRET blank, as an untouched .env leaves it, the container
+# makes its own, private to the server's user, and keeps it across a restart.
+check_generated_secret() { # check_generated_secret <container>
+  local c="$1" before after
+  [ "$(docker exec "$c" stat -c '%U %a' /app/data/auth-secret)" = "node 600" ] \
+    || fail "auth-secret is missing or not private to the server's user"
+  before="$(docker exec "$c" cat /app/data/auth-secret)"
+  [ "${#before}" -ge 40 ] || fail "the generated secret is too short"
+  # Auth.js answers 500 here when it has no secret.
+  curl -sf "http://localhost:$PORT/api/auth/csrf" | grep -q csrfToken || fail "sign-in doesn't work with the generated secret"
+  docker restart "$c" >/dev/null
+  for _ in $(seq 1 45); do
+    curl -sf -o /dev/null "http://localhost:$PORT/api/health" && break
+    sleep 2
+  done
+  curl -sf "http://localhost:$PORT/api/auth/csrf" | grep -q csrfToken || fail "sign-in doesn't work after a restart"
+  after="$(docker exec "$c" cat /app/data/auth-secret)"
+  [ "$before" = "$after" ] || fail "the generated secret changed on restart"
+  echo "-- a blank AUTH_SECRET gets a private one that survives a restart"
+}
+
 echo "== fresh install: $IMAGE"
-start smoke-fresh "$IMAGE" "$WORK/fresh"
+AUTH_SECRET_VALUE="" start smoke-fresh "$IMAGE" "$WORK/fresh"
 # Logs are captured first: under pipefail, `docker logs | grep -q` fails
 # whenever grep exits early and docker logs gets SIGPIPE.
 LOGS="$(docker logs smoke-fresh 2>&1)"
@@ -203,6 +224,7 @@ grep -q "All migrations have been successfully applied" <<<"$LOGS" \
   || { docker logs smoke-fresh >&2; fail "migrations did not apply on an empty volume"; }
 echo "-- migrations applied to an empty database"
 check_running_image smoke-fresh
+check_generated_secret smoke-fresh
 stop smoke-fresh
 
 if [ -n "$PREVIOUS" ]; then
