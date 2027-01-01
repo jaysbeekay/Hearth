@@ -3,7 +3,8 @@ name: Demo deploy
 # Builds the public demo image (docker/demo/Dockerfile: a Hearth release plus
 # the sample household from scripts/demo) and redeploys it to Fly.io and
 # Render (#553). Neither host has a volume, so each deploy is also the reset:
-# visitors' changes are gone and the seed's dates move to today.
+# visitors' changes are gone and the seed's dates move to today. A demo on your
+# own server (docker/demo/refresh.sh) downloads the same image.
 #
 # One-time setup, all in the repo's Settings (see docs/deployment/demo.md):
 #   - secret FLY_API_TOKEN: turns on the Fly.io deploy. The app is created on
@@ -103,6 +104,7 @@ jobs:
           DEMO_ADMIN_PASSWORD: ${{ secrets.DEMO_ADMIN_PASSWORD }}
         run: |
           docker build -f docker/demo/Dockerfile \
+            --label hearth.demo=true \
             --build-arg HEARTH_IMAGE="$BASE" \
             --secret id=demo_admin_password,env=DEMO_ADMIN_PASSWORD \
             -t "$DEMO_IMAGE:$TAG" -t "$DEMO_IMAGE:latest" .

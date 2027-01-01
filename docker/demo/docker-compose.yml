@@ -1,9 +1,9 @@
 # A demo of Hearth on your own server: a released Hearth image with the
 # sample household from scripts/demo baked in. See docs/deployment/demo.md.
 #
-# Run it through refresh.sh, which sits next to this file. It picks the
-# latest release, rebuilds the image so the sample dates start from today,
-# and replaces the container:
+# Run it through refresh.sh, which sits next to this file. It downloads the
+# image GitHub builds every night, so the sample dates are current, and
+# replaces the container:
 #   ./refresh.sh
 #
 # There is no volume on purpose. Replacing the container is the reset: what
@@ -20,25 +20,15 @@
 #   APP_URL               the demo's public address (set for you with DEMO_DOMAIN)
 #   AUTH_TRUST_HOST       true when a reverse proxy sits in front (set with DEMO_DOMAIN)
 #   TRUST_PROXY           true when that proxy sets X-Forwarded-For (set with DEMO_DOMAIN)
-#   DEMO_ADMIN_PASSWORD   the maintainer login; unusable when unset
-#   HEARTH_VERSION        a release tag (vX.Y.Z) to stay on, instead of the latest
+#   DEMO_IMAGE            another demo image, such as an older tag or one you built on this server
+#                         (named with no "/", so it is not looked for in a registry)
 name: hearth-demo
 
 services:
   demo:
-    build:
-      # The seed is built from the same release as the image, so its records
-      # match that version's database.
-      context: https://github.com/jaysbeekay/Hearth.git#${HEARTH_VERSION:?Run refresh.sh, or set HEARTH_VERSION to a release tag such as v0.23.0}
-      dockerfile: docker/demo/Dockerfile
-      args:
-        HEARTH_IMAGE: jaysbeekay/hearth:${HEARTH_VERSION}
-      secrets:
-        - demo_admin_password
-      # refresh.sh clears old demo images by this label.
-      labels:
-        hearth.demo: "true"
+    # refresh.sh downloads the image and gives it this name once it has started.
     image: hearth-demo:local
+    pull_policy: never
     container_name: hearth-demo
     # Only this server can reach the port unless DEMO_BIND says otherwise, so
     # visitors come in through the reverse proxy and not around it.
@@ -54,7 +44,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      # A small server can take a few minutes to start it.
+      start_period: 300s
     restart: unless-stopped
 
   # Optional HTTPS: started by refresh.sh when DEMO_DOMAIN is set. Caddy gets
@@ -78,8 +69,3 @@ services:
 
 volumes:
   caddy_data:
-
-secrets:
-  # Passed to the build only. The image keeps its bcrypt hash, not the password.
-  demo_admin_password:
-    environment: DEMO_ADMIN_PASSWORD

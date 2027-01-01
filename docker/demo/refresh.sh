@@ -1,51 +1,24 @@
 #!/bin/sh
-# Rebuilds the self-hosted demo and replaces its container, which resets it:
-# the sample household's dates start from today again, visitors' changes are
-# gone and everyone is signed out. Run it once to start the demo, then
+# Downloads the newest demo image and replaces the container, which resets
+# the demo: visitors' changes are gone and everyone is signed out. GitHub
+# builds that image every night with fresh dates ("Demo deploy" workflow), so
+# the server only has to run it. Run this once to start the demo, then
 # nightly from cron. See docs/deployment/demo.md.
 #
-# It builds the new image and starts it once on its own before it replaces
-# anything, so a build or an image that fails leaves last night's demo
-# running and exits non-zero.
+# It starts the new image once on its own before it replaces anything, so a
+# download or an image that fails leaves last night's demo running and exits
+# non-zero.
 set -eu
 cd "$(dirname "$0")"
 
-REPO=https://github.com/jaysbeekay/Hearth.git
-
-# The same .env the compose file reads, for HEARTH_VERSION and DEMO_ADMIN_PASSWORD.
+# The same .env the compose file reads.
 if [ -f .env ]; then
   set -a
   . ./.env
   set +a
 fi
+DEMO_IMAGE=${DEMO_IMAGE:-ghcr.io/jaysbeekay/hearth-demo:latest}
 
-# The newest release whose image is published: a tag exists before its image
-# does, and a release whose publish failed never gets one.
-if [ -z "${HEARTH_VERSION:-}" ]; then
-  for tag in $(git ls-remote --tags --refs --sort=-v:refname "$REPO" 'v*' |
-    sed -n 's|.*refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' | head -n 5); do
-    if problem=$(docker pull -q "jaysbeekay/hearth:$tag" 2>&1 > /dev/null); then
-      HEARTH_VERSION=$tag
-      break
-    fi
-    # Only "no such image" moves on to an older release. Anything else (a rate
-    # limit, the network) stops the run, so it can't quietly build an old one.
-    case "$problem" in
-      *"not found"* | *"manifest unknown"*) ;;
-      *)
-        echo "[demo-refresh] Couldn't pull jaysbeekay/hearth:$tag: $problem" >&2
-        exit 1
-        ;;
-    esac
-  done
-fi
-if [ -z "${HEARTH_VERSION:-}" ]; then
-  echo "[demo-refresh] Couldn't find a published Hearth release. Set HEARTH_VERSION to a release tag." >&2
-  exit 1
-fi
-export HEARTH_VERSION
-# The build reads the maintainer password as a secret; empty leaves that login unusable.
-export DEMO_ADMIN_PASSWORD="${DEMO_ADMIN_PASSWORD:-}"
 # A new session secret each time: the users are re-created, so every sign-in ends anyway.
 AUTH_SECRET=$(openssl rand -base64 32)
 export AUTH_SECRET
@@ -65,26 +38,45 @@ if [ -n "${DEMO_DOMAIN:-}" ]; then
   export TRUST_PROXY="${TRUST_PROXY:-true}"
 fi
 
-# Each run leaves the last demo image and its build steps behind. On the way
-# out, whether the run worked or not, clear the old demo images, and build
-# cache (of any build on this server) over a day old.
+# Each run leaves the last demo image behind. Clear it on the way out,
+# whether the run worked or not.
 clean_up() {
+  docker rm -f hearth-demo-check > /dev/null 2>&1 || true
   docker image prune -f --filter label=hearth.demo=true > /dev/null 2>&1 || true
-  docker builder prune -f --filter until=24h > /dev/null 2>&1 || true
 }
 trap clean_up EXIT
+# sh skips the line above when a signal ends it, such as systemd stopping the run.
+trap 'exit 1' HUP INT TERM
 
-echo "[demo-refresh] Building the demo from Hearth $HEARTH_VERSION"
-# No cache: a cached seed step would keep yesterday's dates.
-docker compose build --no-cache --pull
+# If an earlier run was stopped while it replaced the demo, bring that one back first.
+docker start hearth-demo > /dev/null 2>&1 || true
+
+echo "[demo-refresh] Downloading $DEMO_IMAGE"
+if ! docker pull -q "$DEMO_IMAGE" > /dev/null; then
+  # An image built on this server is in no registry. Any other has to be
+  # downloaded, or a failed download would pass for a reset.
+  case "$DEMO_IMAGE" in
+    */*) exit 1 ;;
+  esac
+  docker image inspect "$DEMO_IMAGE" > /dev/null 2>&1 || exit 1
+  echo "[demo-refresh] Using the copy of $DEMO_IMAGE on this server"
+fi
+built=$(docker image inspect -f '{{.Created}}' "$DEMO_IMAGE" | cut -c 1-10)
+echo "[demo-refresh] Starting the image built on $built"
+# The sample dates are only as fresh as the image.
+if [ $(($(date -u +%s) - $(date -u -d "$built" +%s))) -gt 259200 ]; then
+  echo "[demo-refresh] WARNING: that image is more than two days old, so the demo's dates are too. Check the \"Demo deploy\" runs on GitHub." >&2
+fi
 
 # Start the new image on its own first, so one that can't start never
 # replaces the demo that is running.
 docker rm -f hearth-demo-check > /dev/null 2>&1 || true
-docker run -d --name hearth-demo-check -e AUTH_SECRET hearth-demo:local > /dev/null
+docker run -d --name hearth-demo-check -e AUTH_SECRET "$DEMO_IMAGE" > /dev/null
 started=
-for _ in $(seq 1 45); do
-  if docker exec hearth-demo-check wget -q -O /dev/null http://127.0.0.1:3000/api/health 2> /dev/null; then
+# Up to five minutes: a small server can take a few to start it.
+deadline=$(($(date +%s) + 300))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  if docker exec hearth-demo-check wget -q -T 5 -O /dev/null http://127.0.0.1:3000/api/health 2> /dev/null; then
     started=yes
     break
   fi
@@ -92,13 +84,12 @@ for _ in $(seq 1 45); do
 done
 if [ -z "$started" ]; then
   docker logs --tail 40 hearth-demo-check >&2 || true
-  docker rm -f hearth-demo-check > /dev/null 2>&1 || true
-  # Drop its name, so nothing starts the image that failed.
-  docker image rm hearth-demo:local > /dev/null 2>&1 || true
   echo "[demo-refresh] The new demo image didn't start. The demo that was running is left as it is." >&2
   exit 1
 fi
 docker rm -f hearth-demo-check > /dev/null
+# Compose runs this name, so it only ever gets an image that has started.
+docker tag "$DEMO_IMAGE" hearth-demo:local
 
 docker compose up -d --force-recreate --wait demo
 # Caddy, when it is on, is only started or updated: it keeps running through
@@ -110,4 +101,4 @@ if [ -n "${DEMO_DOMAIN:-}" ]; then
 else
   docker rm -f hearth-demo-caddy > /dev/null 2>&1 || true
 fi
-echo "[demo-refresh] The demo is up on Hearth $HEARTH_VERSION"
+echo "[demo-refresh] The demo is up"
