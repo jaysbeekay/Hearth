@@ -143,6 +143,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **"Save for later review" is kept when you save offline** (#1114). A contract,
+  warranty or item filled in from a scan and saved without a connection lost
+  its review once it synced: it never appeared on Quick check, and its scanned
+  values stood unchecked. It now waits for review as it does online, and a scan
+  you confirm offline is written to the Security log.
 - **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
   such an address, but iOS then blocked the connection.
 - **Docker Compose passes on every documented setting, and starts with the
