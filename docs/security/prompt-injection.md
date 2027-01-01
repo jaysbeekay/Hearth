@@ -62,7 +62,8 @@ Every AI provider call, including the Ollama text fallback and the Settings
 with `AI_EGRESS_PROXY_URL` set, sends the call through that HTTP forward
 proxy. The proxy URL and CA come from server environment variables only;
 no household member, admin included, can change them from the app. `tests/unit/ai-egress-proxy.test.ts` fails if a
-provider or extractor module calls `fetch()` directly. Setup is in the README.
+provider or extractor module calls `fetch()` directly. Setup is in
+[Document scanning and AI](../document-scanning-and-ai.md#routing-ai-traffic-through-an-agent-firewall-optional).
 
 Enforced, once the proxy is configured (tested with Pipelock 3.7.1,
 `balanced` preset):
@@ -86,7 +87,7 @@ Advisory or out of reach:
 
 The MCP server is a separate path: an agent operator can wrap `/api/mcp`
 with `pipelock mcp proxy` to scan responses before their model reads them
-(README, "Pipelock in front of the MCP server"). That runs on the agent's
+([setup](../document-scanning-and-ai.md#pipelock-in-front-of-the-mcp-server)). That runs on the agent's
 side and changes nothing in Hearth.
 
 ## What this means for members
