@@ -35,6 +35,14 @@ struct ServerUrlRulesChecks {
         expect(ServerUrlRules.cleartextOrigin("http://[fd00::1]:3000/hearth"), "http://[fd00::1]:3000", "origin of an IPv6 address")
         expect(ServerUrlRules.cleartextOrigin("https://192.168.1.20:3000"), nil, "origin of an https address")
 
+        // Pages the app opens only when they are the saved server's.
+        for url in ["http://192.168.1.20:3000/login", "http://me@10.0.0.5/", "HTTP://172.16.0.1/", "http://[fd00::1]:3000/"] {
+            expect(String(ServerUrlRules.isHomeNetworkHttp(URL(string: url)!)), "true", "home network page \(url)")
+        }
+        for url in ["https://192.168.1.20/", "http://hearth.local/", "http://172.32.0.1/", "http://192.168.1.20.example.com/", "http://[fe80::1]/"] {
+            expect(String(ServerUrlRules.isHomeNetworkHttp(URL(string: url)!)), "false", "not a home network page \(url)")
+        }
+
         print("\(cases.allowed.count) allowed and \(cases.refused.count) refused addresses checked, \(failures) failures")
         if cases.allowed.isEmpty || cases.refused.isEmpty || failures > 0 { exit(1) }
     }

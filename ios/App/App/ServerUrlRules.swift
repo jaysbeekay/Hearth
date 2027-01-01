@@ -58,6 +58,14 @@ enum ServerUrlRules {
                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    // The same for an address the web view reports, which may leave an IPv6
+    // address without its brackets.
+    static func isHomeNetworkHttp(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http", let raw = url.host else { return false }
+        let host = raw.contains(":") && !raw.hasPrefix("[") ? "[\(raw)]" : raw
+        return host.range(of: "^\(homeNetworkAddress)$", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     // #787: the scheme, host and port of the saved server when it is plain
     // http to a local host, for MainViewController to make the bridge trust;
     // nil otherwise. The saved address is checked again because it can also be

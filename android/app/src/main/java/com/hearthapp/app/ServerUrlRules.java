@@ -156,13 +156,18 @@ final class ServerUrlRules {
 
     /**
      * #799: whether the app must not load this URL because it is http to an
-     * address that isn't local. Android's network security config can't name
-     * address ranges, so it allows http everywhere and this decides.
+     * address that isn't local, or to a home network IP address that isn't the
+     * saved server: the person was warned about that one scheme, address and
+     * port, and a server mustn't be able to send the app to another. Android's
+     * network security config can't name address ranges, so it allows http
+     * everywhere and this decides.
      */
-    static boolean refusesLoad(String url) {
+    static boolean refusesLoad(String url, String savedServerUrl) {
         if (url == null || !url.regionMatches(true, 0, "http:", 0, 5)) return false;
         URL parsed = parse(url);
-        return parsed == null || !allowsCleartext(parsed.getHost());
+        if (parsed == null || !allowsCleartext(parsed.getHost())) return true;
+        return HOME_NETWORK_ADDRESS.matcher(parsed.getHost().toLowerCase(Locale.ROOT)).matches()
+                && !originOf(url).equals(originOf(savedServerUrl));
     }
 
     /** The normalised host of a URL, or null. */

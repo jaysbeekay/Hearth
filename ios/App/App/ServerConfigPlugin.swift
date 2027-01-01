@@ -160,6 +160,19 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         return page == normalisedOrigin(saved) || page == normalisedOrigin(URL(string: saved)?.absoluteString)
     }
 
+    // #799: Capacitor asks this before it opens a page, redirects included. It
+    // allows the saved server's host on any port and scheme, but the person was
+    // warned about one http address only, so a server can't send the app to
+    // another: that ends on the app's own page, as a page that can't load does.
+    public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let url = navigationAction.request.url, ServerUrlRules.isHomeNetworkHttp(url),
+              !Self.isSavedOrigin(url.absoluteString) else { return nil }
+        if navigationAction.targetFrame?.isMainFrame != false, let errorURL = bridge?.config.errorPathURL {
+            bridge?.webView?.load(URLRequest(url: errorURL))
+        }
+        return true
+    }
+
     // #712: whether a client-certificate challenge from host:port is the
     // saved Hearth server. A port of 0 means unknown and only the host counts.
     static func isSavedServer(host: String, port: Int) -> Bool {

@@ -200,7 +200,7 @@ public class ServerUrlRulesTest {
     public void allowsHttpToHomeNetworkAddresses() throws Exception {
         for (String url : addressCases("allowed")) {
             assertEquals(url, ServerUrlRules.validServerUrl(url));
-            assertFalse(url, ServerUrlRules.refusesLoad(url));
+            assertFalse(url, ServerUrlRules.refusesLoad(url, url));
         }
     }
 
@@ -217,15 +217,28 @@ public class ServerUrlRulesTest {
     public void refusesToLoadHttpPagesThatArentLocal() {
         for (String url : new String[] {
             "http://hearth.example.com/login", "HTTP://hearth.example.com/", "http://8.8.8.8/", "http://172.32.0.1:3000/",
-            "http://169.254.1.1/", "http://[fe80::1]/", "http://192.168.1.20@example.com/", "http://"
+            "http://169.254.1.1/", "http://[fe80::1]/", "http://192.168.1.20@example.com/", "http://",
+            // Not the address the person was warned about.
+            "http://192.168.1.20/", "http://192.168.1.20:3001/", "http://192.168.1.21:3000/", "http://[fd00::1]/"
         }) {
-            assertTrue(url, ServerUrlRules.refusesLoad(url));
+            assertTrue(url, ServerUrlRules.refusesLoad(url, "http://192.168.1.20:3000/hearth"));
         }
         for (String url : new String[] {
-            "http://192.168.1.20:3000/login?next=1", "http://hearth.local/", "http://localhost:3000/", "http://[fd00::1]/",
+            "http://192.168.1.20:3000/login?next=1", "http://hearth.local/", "http://localhost:3000/",
             "https://hearth.example.com/", "https://localhost/index.html", "data:text/plain,x", "blob:https://localhost/1", null
         }) {
-            assertFalse(url, ServerUrlRules.refusesLoad(url));
+            assertFalse(url, ServerUrlRules.refusesLoad(url, "http://192.168.1.20:3000/hearth"));
         }
+    }
+
+    // #799: http is opened only after a warning, so a server can't move the app to it.
+    @Test
+    public void aServerCantSendTheAppToAnotherHomeNetworkAddress() {
+        assertTrue(ServerUrlRules.refusesLoad("http://192.168.1.20/login", "https://192.168.1.20"));
+        assertTrue(ServerUrlRules.refusesLoad("http://192.168.1.20:3000/", "https://192.168.1.20:3000"));
+        assertTrue(ServerUrlRules.refusesLoad("http://10.0.0.5/", "https://hearth.example.com"));
+        assertTrue(ServerUrlRules.refusesLoad("http://10.0.0.5/", null));
+        assertFalse(ServerUrlRules.refusesLoad("http://192.168.1.20/login", "http://192.168.1.20:80"));
+        assertFalse(ServerUrlRules.refusesLoad("http://[fd00::1]:3000/login", "http://[fd00::1]:3000"));
     }
 }

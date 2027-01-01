@@ -17,7 +17,7 @@ import java.util.Collections;
 /**
  * Extends Capacitor's BridgeWebViewClient to handle TLS client-certificate
  * challenges from the user's self-hosted server (mTLS), and to refuse http to
- * addresses that aren't local (#799).
+ * addresses that aren't local, or that the person wasn't warned about (#799).
  *
  * onReceivedClientCertRequest is called on a background thread, so synchronous
  * file I/O in ClientCertManager.loadCredential() is safe here.
@@ -38,10 +38,16 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         this.context = bridge.getContext();
     }
 
-    // #799: every page, image, script and request a page asks for comes here first.
+    private String savedServerUrl() {
+        return context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+    }
+
+    // #799: every page, image, script and request a page asks for comes here
+    // first, except a WebSocket and a redirect of a resource.
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        if (ServerUrlRules.refusesLoad(request.getUrl().toString())) {
+        if (ServerUrlRules.refusesLoad(request.getUrl().toString(), savedServerUrl())) {
             return new WebResourceResponse("text/plain", "utf-8", 403, "Refused", Collections.emptyMap(),
                     new ByteArrayInputStream(new byte[0]));
         }
@@ -54,7 +60,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         if (super.shouldOverrideUrlLoading(view, request)) return true;
-        if (!ServerUrlRules.refusesLoad(request.getUrl().toString())) return false;
+        if (!ServerUrlRules.refusesLoad(request.getUrl().toString(), savedServerUrl())) return false;
         if (request.isForMainFrame()) view.loadUrl(bridge.getErrorUrl());
         return true;
     }
@@ -79,8 +85,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         boolean failed = url.equals(failedUrl);
         failedUrl = null;
         if (failed) return;
-        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        String savedUrl = savedServerUrl();
         String origin = ServerUrlRules.originOf(url);
         PluginHandle handle = bridge.getPlugin("ServerConfig");
         if (origin != null && origin.equals(ServerUrlRules.originOf(savedUrl)) && handle != null) {
@@ -92,8 +97,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
     public void onReceivedClientCertRequest(WebView view, ClientCertRequest request) {
         // #712: only the saved Hearth server gets the certificate, not any
         // other host a page loads from that asks for one.
-        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        String savedUrl = savedServerUrl();
         if (!ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)) {
             // ignore(), not cancel(): WebView remembers a cancel for that
             // host and port, so a server refused here would stay refused

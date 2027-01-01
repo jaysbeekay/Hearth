@@ -252,7 +252,7 @@ const androidNetworkSecurity = text(join(root, "android/app/src/main/res/xml/net
 // to addresses that aren't local.
 for (const [source, marker, label] of [
   [androidNetworkSecurity, '<base-config cleartextTrafficPermitted="true">', "Android network security config"],
-  [androidMtlsClient, "ServerUrlRules.refusesLoad(request.getUrl().toString())", "Android mTLS WebView client"],
+  [androidMtlsClient, "ServerUrlRules.refusesLoad(request.getUrl().toString(), savedServerUrl())", "Android mTLS WebView client"],
 ]) {
   assertIncludes(source, marker, label);
 }
@@ -352,6 +352,8 @@ for (const marker of [
   // #712: native address check, bundled-page gate, a native yes to switch
   // servers, and the certificate only for the saved server.
   "ServerUrlRules.validServerUrl(raw)",
+  // #799: a server can't send the app to an http address it didn't warn about.
+  "func shouldOverrideLoad(",
   "func onBundledPage(",
   "title: \"Switch Hearth server?\"",
   // #732: a native yes before a certificate import, as for a server switch.

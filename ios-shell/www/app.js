@@ -3592,6 +3592,7 @@ async function acceptHttpWarning() {
 
 function cancelHttpWarning() {
   show("connected");
+  $("connect-form").querySelector("[type=submit]").focus();
   showStatus(connectedStatus, "Not connected.", true);
 }
 
@@ -3647,7 +3648,8 @@ async function takePendingIntentRoute() {
 
 async function handlePendingIntentRoute() {
   // While locked the route stays with the native side; onAppReturned() asks again.
-  if (!intentLaunchHandled || appLocked) return;
+  // So does one waiting behind the http warning: "Connect anyway" opens it (#799).
+  if (!intentLaunchHandled || appLocked || !httpWarningScreen.hidden) return;
   const intent = await takePendingIntentRoute();
   // On the connect screen autoConnectIfSaved() has already had its chance
   // (or the server is unreachable), so the route is dropped.

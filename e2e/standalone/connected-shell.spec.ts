@@ -5,7 +5,7 @@ const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toSt
 
 async function bootConnectedShell(
   page: Page,
-  options: { mode?: "connected"; serverUrl?: string } = {},
+  options: { mode?: "connected"; serverUrl?: string; siriPath?: string } = {},
 ) {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -13,10 +13,10 @@ async function bootConnectedShell(
     if (message.type() === "error") pageErrors.push(message.text());
   });
 
-  await page.addInitScript(({ mode, serverUrl }) => {
+  await page.addInitScript(({ mode, serverUrl, siriPath }) => {
     // What the native side keeps while the shell page is replaced (see
     // setServerUrl). It travels in window.name, which survives a reload.
-    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean };
+    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean; siriPath?: string };
     const kept: NativeState | null = window.name ? JSON.parse(window.name) : null;
     window.name = "";
     const preferences = new Map<string, string>(kept?.preferences ?? []);
@@ -25,6 +25,7 @@ async function bootConnectedShell(
     const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
     let beingReplaced = false;
+    let waitingPath = kept ? kept.siriPath : siriPath;
     let opened = kept?.opened ?? false;
     if (mode && !kept) preferences.set("hearth.mobile.runtimeMode", mode);
 
@@ -48,6 +49,14 @@ async function bootConnectedShell(
             preferences.delete(key);
           },
         },
+        Intents: {
+          // Like the native plugin, gives a waiting route out once (#533).
+          consumePendingRoute: async () => {
+            const path = waitingPath;
+            waitingPath = undefined;
+            return path ? { route: "addContract", path } : {};
+          },
+        },
         ServerConfig: {
           getServerUrl: async () => {
             // Like the native plugins, says so once.
@@ -62,7 +71,7 @@ async function bootConnectedShell(
             // so the old page runs on for a moment before the new one loads.
             beingReplaced = true;
             setTimeout(() => {
-              const state: NativeState = { preferences: [...preferences], url, savedUrls, navigations };
+              const state: NativeState = { preferences: [...preferences], url, savedUrls, navigations, siriPath: waitingPath };
               window.name = JSON.stringify(state);
               location.reload();
             }, 50);
@@ -197,6 +206,7 @@ test("a home network address over http warns first, and Cancel connects to nothi
   );
   const cancel = page.getByRole("button", { name: "Cancel" });
   await expect(cancel).toBeFocused();
+  await expect(cancel).toHaveAccessibleDescription(/isn't encrypted/);
   await cancel.click();
   await expect(warning).toBeHidden();
   await expect(page.locator("#connected-status")).toHaveText("Not connected.");
@@ -204,7 +214,9 @@ test("a home network address over http warns first, and Cancel connects to nothi
   expect(await connectedNavigations(page)).toEqual([]);
 
   // Turning it down isn't remembered.
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await expect(connect).toBeFocused();
+  await connect.click();
   await expect(warning).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
@@ -275,6 +287,13 @@ test("a saved home network address isn't opened at launch until its warning is a
   await bootConnectedShell(nextStart);
   await expect(nextStart.locator("#http-warning-screen")).toContainText(serverUrl);
   expect(await connectedNavigations(nextStart)).toEqual([]);
+});
+
+test("a Siri shortcut waits behind the http warning, and opens once it is accepted (#799)", async ({ page }) => {
+  await bootConnectedShell(page, { mode: "connected", serverUrl: "http://10.0.0.5:3000", siriPath: "/contracts/new" });
+  await expect(page.locator("#http-warning-screen")).toBeVisible();
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://10.0.0.5:3000/contracts/new"]);
 });
 
 test("an address that can't be one is refused in plain words (#794)", async ({ page }) => {

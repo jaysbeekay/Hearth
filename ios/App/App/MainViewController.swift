@@ -119,7 +119,7 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
     // port or scheme, which can be a different service.
     private func isSavedServer(_ frame: WKFrameInfo) -> Bool {
         let origin = frame.securityOrigin
-        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
+        let host = origin.host.contains(":") && !origin.host.hasPrefix("[") ? "[\(origin.host)]" : origin.host
         let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
         return frame.isMainFrame && ServerConfigPlugin.isSavedOrigin(page)
     }
