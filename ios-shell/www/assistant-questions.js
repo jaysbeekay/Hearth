@@ -231,7 +231,7 @@
       }
       const led = /^(?:by|before|until|after|in|on|during|for)$/.test(before);
       // "Contracts ending 2027" names a year without an "in".
-      if (first.loose && !led && !(words[index] !== "may" && ENDING_WORD.test(before))) continue;
+      if (first.loose && !led && !(words.at(index) !== "may" && ENDING_WORD.test(before))) continue;
       const start = led ? index - 1 : index;
       const { from, to } = first.days;
       if (before === "after") return found(start, end, { from: dayOf(Date.parse(to) + DAY_MS), to: dayOf(now.now + MAX_DAYS * DAY_MS) });
