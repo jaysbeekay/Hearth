@@ -402,8 +402,8 @@ Only the repository owner can do these:
 4. **Keep releases PikaPods-friendly.** Tag stable releases (`vX.Y.Z`) as now,
    and call out breaking changes in `CHANGELOG.md` early: PikaPods emails
    users a week before rolling those out.
-5. **Once listed, add the PikaPods link** to README's "Deploy" section. It
-   currently says the listing is pending.
+5. **Once listed, add the PikaPods link** to README's "Get started" section,
+   and update `docs/self-hosting.md`, which says it isn't listed yet.
 6. **Vercel dashboard (optional).** Commit 9daf161 noted that fully removing
    the Vercel integration is a dashboard action. If the Vercel project still
    exists, disconnect or delete it. No Vercel project is needed for anything

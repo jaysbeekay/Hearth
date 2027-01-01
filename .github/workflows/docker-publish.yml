@@ -9,7 +9,7 @@ on:
   # produced `latest`, so self-hosters pulling `:latest` got whatever had
   # most recently merged, not what CHANGELOG.md says shipped.
   # workflow_dispatch stays for the documented manual-tag fallback in
-  # README's "Releasing" section — always run it against the release tag.
+  # docs/development.md, "Releasing" — always run it against the release tag.
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -265,4 +265,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: jaysbeekay/hearth
           readme-filepath: ./README.md
+          # The README's links and screenshots are relative, which Docker Hub
+          # can't follow.
+          enable-url-completion: true
           short-description: "Self-hosted household management: contracts, travel, home, and more"
