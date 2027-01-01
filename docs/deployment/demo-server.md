@@ -10,8 +10,8 @@ itself, its sample data and its logins are described in [demo.md](demo.md).
 2. installs Docker from Docker's own repository;
 3. adds 2 GB of swap if the server has under 2 GB of memory and no swap;
 4. turns on the firewall: SSH, 80 and 443 in, nothing else;
-5. installs the demo in `/opt/hearth-demo`, with a random maintainer password;
-6. builds and starts it, and resets it every night at 02:30 server time;
+5. installs the demo in `/opt/hearth-demo`;
+6. downloads and starts the demo image, and resets it every night at 02:30 server time;
 7. waits for the Let's Encrypt certificate and checks it;
 8. with `--claude`, installs Claude Code so you can look after the server from
    the Claude app.
@@ -19,8 +19,11 @@ itself, its sample data and its logins are described in [demo.md](demo.md).
 ## Before you start
 
 - **A server** with Ubuntu 22.04, 24.04 or 26.04, nothing else on it, and
-  your SSH key. 2 GB of memory and 20 GB of disk is a comfortable size;
-  Claude Code's own requirement is 4 GB.
+  your SSH key. It needs an x86 (amd64) processor, 1 GB of memory and 20 GB
+  of disk. With `--claude` it needs 4 GB of memory, which is Claude Code's own
+  requirement, and the script stops if there is less.
+- **The demo image**, built and public on GitHub, with its nightly build turned
+  on: steps 1, 5 and 6 under "One-time setup" in [demo.md](demo.md).
 - **A name** such as `demo.example.com`, with a DNS `A` record pointing at the
   server's address. If you add an `AAAA` record, it must be right too.
 - **Ports 22, 80 and 443** open in your provider's firewall, if it has one.
@@ -39,8 +42,14 @@ your home network with no public name, use `--lan` in place of the name: the
 demo is then on `http://<server address>:3000`, without HTTPS.
 
 It ends with `Done: https://demo.example.com`. Visitors sign in as
-`demo@example.com` / `hearth-demo`. The maintainer is `admin@example.com`, and
-`sudo grep PASSWORD /opt/hearth-demo/.env` shows the password.
+`demo@example.com` / `hearth-demo`.
+
+To sign in as the maintainer, `admin@example.com`, get a link that sets a
+password. The password lasts until the next reset:
+
+```bash
+sudo docker exec hearth-demo node scripts/reset-password.mjs admin@example.com
+```
 
 ### With no SSH at all
 
@@ -105,9 +114,10 @@ To disconnect it: `sudo systemctl disable --now hearth-demo-claude`, then
 | Change a setting | edit `/opt/hearth-demo/.env`, then reset |
 | Change the name, or get newer demo files | run the setup command again |
 
-Each reset moves the demo to the newest Hearth release. Running the setup
-command again is safe: it keeps the settings in `.env`, including the
-maintainer password, and replaces `docker-compose.yml` and `refresh.sh`.
+Each reset downloads the newest image, which GitHub builds every night from
+the latest Hearth release. The server builds nothing itself. Running the setup
+command again is safe: it keeps the settings in `.env` and replaces
+`docker-compose.yml` and `refresh.sh`.
 
 The demo has no data worth a backup. To move it or start over, run the command
 on a new server, point the DNS record there, and delete the old one.
@@ -121,6 +131,10 @@ on a new server, point the DNS record there, and delete the old one.
   or use it as the proxy as [demo.md](demo.md) describes.
 - **"The demo didn't start"**: the log is printed above the message. Fix the
   cause and run the command again.
+- **"denied" or "unauthorized" for `ghcr.io/jaysbeekay/hearth-demo`**: the
+  image hasn't been built yet or isn't public. See step 1 in [demo.md](demo.md).
+- **The dates in the demo are old**: the log warns when the image is more than
+  two days old. Check the "Demo deploy" runs on GitHub.
 - **Claude isn't in the app**: `sudo journalctl -u hearth-demo-claude` says
   why. If it says you must be logged in, sign in again as above and run
   `sudo systemctl restart hearth-demo-claude`.
