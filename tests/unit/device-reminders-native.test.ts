@@ -396,6 +396,23 @@ describe("when the phone app never answers", () => {
       expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([]);
     });
 
+    it.each([
+      ["permission check", () => plugin.checkPermissions],
+      ["cancel", () => plugin.cancel],
+    ])("is cancelled once the app answers, if the clean-up's %s ran out of time", async (_call, mock) => {
+      store.set("hearth.deviceReminders.user", "u1");
+      const land = await outOfTime();
+      await native.cancelDeviceReminders();
+      let answer!: () => void;
+      mock().mockImplementationOnce(() => new Promise<never>((resolve) => (answer = () => resolve({ display: "granted" } as never))));
+      land();
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+      expect(nativeLog.at(-1)).toBe(`schedule:${id("a")}`);
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nativeLog.at(-1)).toBe(`cancel:${id("a")}`);
+    });
+
     it("is tracked again, for the next cancel to take, if cancelling it fails", async () => {
       store.set("hearth.deviceReminders.user", "u1");
       const land = await outOfTime();

@@ -246,10 +246,11 @@ async function cancelIds(ids: number[]): Promise<void> {
  * may have gone through (a sign-out, Turn off), and would have missed it. So
  * once it lands, whichever of its ids nothing tracks any more are cancelled.
  * The ones still tracked stay for the next sync or cancel. If nobody's are on
- * here (a first Turn on that ran out of time), none of them is wanted.
+ * here (a first Turn on that ran out of time), none of them is wanted. If the
+ * app is too slow for this too, it's tried again once the app answers.
  */
 function cancelUntrackedOnceLanded(landed: Promise<unknown>, ids: number[]): void {
-  void landed.then(async () => {
+  const cleanUp = async (): Promise<void> => {
     try {
       await serial(async () => {
         const off = deviceRemindersUser() === null;
@@ -257,11 +258,16 @@ function cancelUntrackedOnceLanded(landed: Promise<unknown>, ids: number[]): voi
         await cancelIds(ids.filter((id) => !tracked.includes(id)));
         if (off) write(IDS_KEY, JSON.stringify(storedIds().filter((id) => !ids.includes(id))));
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof DeviceAppNotAnswering) {
+        await error.answered.catch(() => {});
+        return cleanUp();
+      }
       // Still on the phone: tracked again, for the next cancel or sync to take.
       write(IDS_KEY, JSON.stringify([...new Set([...storedIds(), ...ids])]));
     }
-  }, () => {});
+  };
+  void landed.then(cleanUp, () => {});
 }
 
 /**
