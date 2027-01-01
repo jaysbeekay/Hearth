@@ -102,6 +102,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a contract** files it under Other. A cancelled contract, and cover that is
   billed regularly, can only be kept, and scanned details still waiting to
   be checked are checked first. Nothing is moved without a tap.
+- **SFTP backups use `ssh2-sftp-client` 13.** It needs Node 22.12 or later
+  (the Docker image ships Node 26). The release also fixes a path traversal in
+  `downloadDir()`, which Hearth never calls. Three type packages that only
+  duplicated types their libraries now ship were removed, and Dependabot no
+  longer proposes Prisma 8, which is a different ORM whose SQLite support is
+  still Early Access.
 
 ### Fixed
 
