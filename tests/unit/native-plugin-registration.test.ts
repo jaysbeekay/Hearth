@@ -43,9 +43,13 @@ const ONE_PLATFORM: Record<string, string> = {
 
 /** Every plugin and method, under the names the pages call them by. */
 function callable(sources: string[], name: RegExp, method: RegExp) {
-  return sources.flatMap((source) => {
+  return sources.flatMap((commented) => {
+    const source = commented.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     const plugin = name.exec(source)?.[1] ?? "";
-    return [plugin, ...[...source.matchAll(method)].map((match) => `${plugin}.${match[1]}`)];
+    const methods = [...source.matchAll(method)].map((match) => `${plugin}.${match[1]}`);
+    // A method written in a way the pattern doesn't know would go unseen.
+    expect(methods, `${plugin}'s methods`).toHaveLength(source.match(/@PluginMethod\b|CAPPluginMethod\(/g)?.length ?? 0);
+    return [plugin, ...methods];
   });
 }
 
@@ -183,7 +187,7 @@ describe("native plugin registration", () => {
     const ios = callable(
       iosPlugins().map(({ file }) => read(path.join(iosDir, file))),
       /let jsName = "(\w+)"/,
-      /CAPPluginMethod\(name: "(\w+)"/g,
+      /CAPPluginMethod\(\s*name: "(\w+)"/g,
     );
     const android = callable(
       androidPlugins().map(({ file }) => read(path.join(androidDir, file))),

@@ -10,6 +10,9 @@ before the first store release.
    phone. Until that track is set up, use the APK on the GitHub release. Update
    the same way the previous version was installed: a Play install and the APK
    may be signed differently, and then can't replace each other.
+   Connected mode shows the server's own pages, so also run the same test
+   release (`jaysbeekay/hearth:vx.y.z-rc.N`) on a test server, never on your
+   household's.
 2. Copy the tables into a comment on the release pull request and fill in each
    box with "pass" or an issue number. A row that fails because of a bug already
    logged is still a fail: write that bug's number.
@@ -18,12 +21,15 @@ before the first store release.
 
 If nothing under `ios/`, `android/`, `ios-shell/` or `capacitor.config.ts`, and
 no Capacitor or RevenueCat package, changed since the last release, the
-connected mode table is enough.
+connected mode table is enough. A table that can't be run, such as Android's
+standalone one while the unlock can't be bought there
+([`revenuecat.md`](revenuecat.md)), is recorded as "not run", not as a pass.
 
 | | iPhone | Android |
 | --- | --- | --- |
 | Model and OS version | | |
-| Hearth version and build | | |
+| Hearth app version and build | | |
+| Server version | | |
 
 ## Connected mode
 
