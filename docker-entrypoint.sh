@@ -57,7 +57,8 @@ if [ "$(id -u)" = "0" ]; then
   fi
   # Under SQLITE_JOURNAL_MODE=WAL the database also has -wal/-shm files
   # beside it, which need the same owner or the app can't open it.
-  for SIDE_FILE in "$DB_FILE-wal" "$DB_FILE-shm"; do
+  # The same goes for a generated sign-in secret (below) restored as root.
+  for SIDE_FILE in "$DB_FILE-wal" "$DB_FILE-shm" "$DATA_DIR/auth-secret"; do
     if [ -e "$SIDE_FILE" ] && [ "$(stat -c %u "$SIDE_FILE")" != "$(id -u "$APP_USER")" ]; then
       chown "$APP_USER:$APP_USER" "$SIDE_FILE"
     fi
@@ -103,8 +104,17 @@ if [ -z "${AUTH_SECRET:-}" ] && [ -z "${NEXTAUTH_SECRET:-}" ]; then
     (umask 077 && node -p 'require("crypto").randomBytes(32).toString("base64")' > "$SECRET_FILE.tmp")
     mv "$SECRET_FILE.tmp" "$SECRET_FILE"
   fi
+  if [ ! -r "$SECRET_FILE" ]; then
+    echo "[entrypoint] $SECRET_FILE is not readable by uid $(id -u). Fix its ownership:" >&2
+    echo "[entrypoint]     sudo chown $(id -u):$(id -g) ./data/auth-secret" >&2
+    exit 1
+  fi
   AUTH_SECRET="$(cat "$SECRET_FILE")"
   export AUTH_SECRET
 fi
+
+# The Compose files pass a blank TZ when none is set, which would override a
+# mounted /etc/localtime with UTC. Blank means "not set".
+[ -n "${TZ:-}" ] || unset TZ
 
 exec node server.js

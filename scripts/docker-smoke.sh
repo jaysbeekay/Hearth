@@ -41,6 +41,7 @@ start() { # start <name> <image> <data dir>
   docker run -d --name "$name" -p "$PORT:3000" -v "$data:/app/data" \
     -e DATABASE_URL=file:./data/app.db \
     -e UPLOADS_DIR=./data/uploads \
+    -e TZ= \
     -e "AUTH_SECRET=${AUTH_SECRET_VALUE-docker-smoke-secret-0123456789abcdef0123}" \
     -e "MCP_TOKEN=$MCP_TOKEN" \
     "$image" >/dev/null
@@ -194,6 +195,15 @@ check_running_image() { # check_running_image <container>
   fi
 }
 
+wait_for_sign_in() { # wait_for_sign_in <container> <when>
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$PORT/api/auth/csrf" | grep -q csrfToken && return 0
+    sleep 2
+  done
+  docker logs --tail 20 "$1" >&2
+  fail "sign-in doesn't work $2"
+}
+
 # #1139: with AUTH_SECRET blank, as an untouched .env leaves it, the container
 # makes its own, private to the server's user, and keeps it across a restart.
 check_generated_secret() { # check_generated_secret <container>
@@ -205,13 +215,19 @@ check_generated_secret() { # check_generated_secret <container>
   # Auth.js answers 500 here when it has no secret.
   curl -sf "http://localhost:$PORT/api/auth/csrf" | grep -q csrfToken || fail "sign-in doesn't work with the generated secret"
   docker restart "$c" >/dev/null
-  for _ in $(seq 1 45); do
-    curl -sf -o /dev/null "http://localhost:$PORT/api/health" && break
-    sleep 2
-  done
-  curl -sf "http://localhost:$PORT/api/auth/csrf" | grep -q csrfToken || fail "sign-in doesn't work after a restart"
+  wait_for_sign_in "$c" "after a restart"
   after="$(docker exec "$c" cat /app/data/auth-secret)"
   [ "$before" = "$after" ] || fail "the generated secret changed on restart"
+  # A backup restored as root leaves the file root-owned; the start must fix it.
+  docker exec "$c" chown root:root /app/data/auth-secret
+  docker restart "$c" >/dev/null
+  wait_for_sign_in "$c" "after the secret was restored as root"
+  # A blank TZ must not reach the server: it would override /etc/localtime.
+  # Read as node, the server's own user: root lacks the capability for it here.
+  local server_env
+  server_env="$(docker exec -u node "$c" cat /proc/1/environ | tr '\0' '\n')" || fail "couldn't read the server's environment"
+  grep -q '^AUTH_SECRET=' <<<"$server_env" || fail "couldn't read the server's environment"
+  ! grep -q '^TZ=' <<<"$server_env" || fail "a blank TZ reached the server"
   echo "-- a blank AUTH_SECRET gets a private one that survives a restart"
 }
 
