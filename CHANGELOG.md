@@ -113,6 +113,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   duplicated types their libraries now ship were removed, and Dependabot no
   longer proposes Prisma 8: it drops `prisma generate` and the generated
   client, and its SQLite support is still Early Access.
+- **Email is sent with `nodemailer` 11.** It reads addresses more strictly: a
+  From or recipient that isn't one plain address (text after the address, two
+  addresses in one entry, a space inside the domain) is now refused with an
+  error instead of being repaired, and nothing is sent. `Name <you@example.com>`
+  and `you@example.com` work as before. The `package.json` override that held
+  every copy at version 10 now follows Hearth's own version, so Dependabot can
+  propose updates again.
 
 ### Fixed
 
