@@ -5,7 +5,8 @@ itself, its sample data and its logins are described in [demo.md](demo.md).
 
 `docker/demo/setup-ubuntu.sh` does the work:
 
-1. installs updates, and turns on automatic security updates;
+1. installs updates, and turns on automatic security updates, with a restart
+   at 04:00 when one needs it;
 2. installs Docker from Docker's own repository;
 3. adds 2 GB of swap if the server has under 2 GB of memory and no swap;
 4. turns on the firewall: SSH, 80 and 443 in, nothing else;
@@ -83,9 +84,10 @@ the demo now".
 
 **What this gives Claude.** The `claude` user has `sudo`, so it has full
 control of this server, and so does anyone who gets into your Claude account.
-Claude asks you before it runs commands unless you change the permission mode,
-so keep that on: visitors can type anything into the demo, and Claude may read
-it in logs. Don't keep anything else of value on the server. Remote Control
+The script turns off the modes in which Claude runs commands without asking
+(auto and bypass permissions), in `/etc/claude-code/managed-settings.json`. Keep
+them off, and read what you approve: visitors can type anything into the demo,
+and Claude may read it in logs. Don't keep anything else of value on the server. Remote Control
 only makes outbound connections, so no port is opened for it.
 
 To disconnect it: `sudo systemctl disable --now hearth-demo-claude`, then

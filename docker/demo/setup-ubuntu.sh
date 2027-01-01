@@ -41,16 +41,34 @@ check_ports() {
   done
 }
 
+# apt waits for the package lock but not for the package lists' one, which a
+# new server's own first update can hold for a few minutes.
+apt_update() {
+  local try
+  for try in $(seq 1 30); do
+    apt-get -q update && return
+    say "Package lists are busy or unreachable; trying again ($try of 30)"
+    sleep 10
+  done
+  die "Couldn't update the package lists; the error is above."
+}
+
 install_base() {
   say "Installing updates and base packages"
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
   # A new server is often still running its own first updates: wait for them.
   local apt=(apt-get -o DPkg::Lock::Timeout=600 -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-  "${apt[@]}" update
+  apt_update
   "${apt[@]}" upgrade
   "${apt[@]}" install ca-certificates curl git openssl sudo ufw iproute2 unattended-upgrades
-  # Security updates from now on.
+  # Security updates from now on, Docker's included. A restart that one needs
+  # is done at 04:00, after the nightly reset.
   printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+  cat > /etc/apt/apt.conf.d/52hearth-demo <<'APT_CONF'
+Unattended-Upgrade::Origins-Pattern { "site=download.docker.com"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+APT_CONF
 
   # The steps from https://docs.docker.com/engine/install/ubuntu/.
   if ! docker compose version > /dev/null 2>&1 || ! docker buildx version > /dev/null 2>&1; then
@@ -60,7 +78,7 @@ install_base() {
     chmod a+r /etc/apt/keyrings/docker.asc
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
       > /etc/apt/sources.list.d/docker.list
-    "${apt[@]}" update
+    apt_update
     "${apt[@]}" install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   fi
   # Docker keeps container logs for ever by default, and Caddy's container is never replaced.
@@ -78,11 +96,13 @@ add_swap() {
   [ -z "$(swapon --show --noheadings)" ] || return 0
   [ ! -e /swapfile ] || return 0
   say "Adding 2 GB of swap"
-  fallocate -l 2G /swapfile
-  chmod 600 /swapfile
-  mkswap /swapfile > /dev/null
-  swapon /swapfile
-  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  if fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile > /dev/null && swapon /swapfile; then
+    echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  else
+    # Some container-based servers don't allow it.
+    rm -f /swapfile
+    say "Couldn't add swap; carrying on without it. The build may run out of memory."
+  fi
 }
 
 # Every port SSH is set to use, and the one any open SSH session came in on,
@@ -108,6 +128,8 @@ set_firewall() {
     # Left from an earlier --lan run.
     ufw delete allow 3000/tcp > /dev/null
   else
+    ufw delete allow 80/tcp > /dev/null
+    ufw delete allow 443 > /dev/null
     ufw allow 3000/tcp > /dev/null
   fi
   ufw --force enable > /dev/null
@@ -170,8 +192,18 @@ UNIT_FILE
 install_claude() {
   say "Installing Claude Code"
   id claude > /dev/null 2>&1 || useradd --create-home --shell /bin/bash claude
-  # Looking after the server takes root: Docker, updates, the firewall. In the
-  # default permission mode Claude still asks before it runs a command.
+  # Looking after the server takes root: Docker, updates, the firewall. So
+  # the modes in which Claude would run commands without asking are turned
+  # off, in the settings file that its own user's settings can't override.
+  mkdir -p /etc/claude-code
+  cat > /etc/claude-code/managed-settings.json <<'SETTINGS'
+{
+  "permissions": {
+    "disableAutoMode": "disable",
+    "disableBypassPermissionsMode": "disable"
+  }
+}
+SETTINGS
   echo 'claude ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/hearth-demo-claude
   chmod 440 /etc/sudoers.d/hearth-demo-claude
   [ -x /home/claude/.local/bin/claude ] ||
@@ -202,7 +234,7 @@ After=network-online.target
 [Service]
 User=claude
 WorkingDirectory=$DIR
-ExecStart=/home/claude/.local/bin/claude remote-control --name "Hearth demo server" --spawn same-dir
+ExecStart=/home/claude/.local/bin/claude remote-control --name "Hearth demo server" --spawn same-dir --permission-mode default
 # It gives up after about ten minutes without a network.
 Restart=always
 RestartSec=30
@@ -216,15 +248,22 @@ UNIT_FILE
 connect_claude() {
   if sudo -iu claude .local/bin/claude auth status > /dev/null 2>&1; then
     systemctl enable --now hearth-demo-claude
-    say "Claude is connected: look for \"Hearth demo server\" in the Claude app, under Code."
-  else
-    say "To connect Claude, sign in once:"
-    say "  1. sudo -iu claude"
-    say "  2. cd $DIR && claude auth login"
-    say "  3. claude remote-control    (answer y to each question, then press Ctrl+C)"
-    say "  4. exit"
-    say "  5. sudo systemctl enable --now hearth-demo-claude"
+    # It stops within seconds if the folder or Remote Control wasn't agreed to.
+    sleep 15
+    if systemctl is-active --quiet hearth-demo-claude; then
+      say "Claude is connected: look for \"Hearth demo server\" in the Claude app, under Code."
+      return
+    fi
+    systemctl disable --now hearth-demo-claude
+    journalctl -u hearth-demo-claude -n 10 --no-pager >&2 || true
+    say "Claude is signed in but Remote Control didn't start; its log is above."
   fi
+  say "To connect Claude, do this once:"
+  say "  1. sudo -iu claude"
+  say "  2. cd $DIR && claude auth login"
+  say "  3. claude remote-control    (answer y to each question, then press Ctrl+C)"
+  say "  4. exit"
+  say "  5. sudo systemctl enable --now hearth-demo-claude"
 }
 
 start_demo() {

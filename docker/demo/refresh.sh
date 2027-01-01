@@ -104,6 +104,8 @@ docker compose up -d --force-recreate --wait demo
 # Caddy, when it is on, is only started or updated: it keeps running through
 # the reset. With no domain, one left from an earlier run is stopped.
 if [ -n "${DEMO_DOMAIN:-}" ]; then
+  # Newer Caddy releases carry its security fixes. The one already here will do if this fails.
+  docker compose pull -q caddy || echo "[demo-refresh] Couldn't check for a newer Caddy; keeping the current one." >&2
   docker compose up -d
 else
   docker rm -f hearth-demo-caddy > /dev/null 2>&1 || true
