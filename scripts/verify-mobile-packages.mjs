@@ -310,12 +310,9 @@ if (checkAndroid) {
     assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
   }
 
-  const apkPath = ["debug/app-debug.apk", "release/app-release-unsigned.apk"]
-    .map((file) => join(root, "android/app/build/outputs/apk", file))
-    .find((file) => existsSync(file));
-  if (!apkPath) {
-    fail("Missing built Android APK. Run the Android build before this verifier.");
-  } else {
+  const apkPath = process.env.HEARTH_ANDROID_APK_PATH || join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
+  requireFile(apkPath);
+  if (existsSync(apkPath)) {
     const apkEntries = commandOutput("unzip", ["-Z1", apkPath], "Inspect Android APK");
     for (const asset of ["assets/public/app.js", "assets/public/backup-format.js", "assets/public/index.html", "assets/public/style.css"]) {
       assertIncludes(apkEntries, asset, "Android APK");
