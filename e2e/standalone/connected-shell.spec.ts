@@ -16,7 +16,7 @@ async function bootConnectedShell(
   await page.addInitScript(({ mode, serverUrl, siriPath }) => {
     // What the native side keeps while the shell page is replaced (see
     // setServerUrl). It travels in window.name, which survives a reload.
-    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean; siriPath?: string };
+    type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean };
     const kept: NativeState | null = window.name ? JSON.parse(window.name) : null;
     window.name = "";
     const preferences = new Map<string, string>(kept?.preferences ?? []);
@@ -25,7 +25,8 @@ async function bootConnectedShell(
     const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
     let beingReplaced = false;
-    let waitingPath = kept ? kept.siriPath : siriPath;
+    // The native side drops a route after 15 seconds, so none is left after a reload.
+    let waitingPath = kept ? undefined : siriPath;
     let opened = kept?.opened ?? false;
     if (mode && !kept) preferences.set("hearth.mobile.runtimeMode", mode);
 
@@ -71,7 +72,7 @@ async function bootConnectedShell(
             // so the old page runs on for a moment before the new one loads.
             beingReplaced = true;
             setTimeout(() => {
-              const state: NativeState = { preferences: [...preferences], url, savedUrls, navigations, siriPath: waitingPath };
+              const state: NativeState = { preferences: [...preferences], url, savedUrls, navigations };
               window.name = JSON.stringify(state);
               location.reload();
             }, 50);
@@ -294,6 +295,14 @@ test("a Siri shortcut waits behind the http warning, and opens once it is accept
   await expect(page.locator("#http-warning-screen")).toBeVisible();
   await page.getByRole("button", { name: "Connect anyway" }).click();
   await expect.poll(() => connectedNavigations(page)).toEqual(["http://10.0.0.5:3000/contracts/new"]);
+});
+
+test("a Siri shortcut is dropped when the http warning is turned down (#799)", async ({ page }) => {
+  await bootConnectedShell(page, { mode: "connected", serverUrl: "http://10.0.0.5:3000", siriPath: "/contracts/new" });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect.poll(() => connectedNavigations(page)).toEqual(["http://10.0.0.5:3000"]);
 });
 
 test("an address that can't be one is refused in plain words (#794)", async ({ page }) => {

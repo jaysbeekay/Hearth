@@ -3556,6 +3556,10 @@ async function openConnected() {
   if (url) $("server-url").value = url;
 }
 
+// #799: a Siri route asked for while the http warning shows. The native side
+// keeps it for 15 seconds only, so it travels with the pass.
+let httpWarningPath = "";
+
 /** #799: whether "Connect anyway" was just chosen for this address. `useUp` spends the pass. */
 async function hasHttpPass(origin, useUp) {
   const stored = await prefGet(HTTP_PASS_KEY);
@@ -3564,7 +3568,9 @@ async function hasHttpPass(origin, useUp) {
   try {
     const pass = JSON.parse(stored);
     const age = Date.now() - pass.at;
-    return pass.origin === origin && age >= 0 && age < HTTP_PASS_MS;
+    const valid = pass.origin === origin && age >= 0 && age < HTTP_PASS_MS;
+    if (valid && useUp) httpWarningPath = pass.path ?? "";
+    return valid;
   } catch {
     return false;
   }
@@ -3585,12 +3591,13 @@ async function stopForHttpWarning(url, useUpPass = false) {
 }
 
 async function acceptHttpWarning() {
-  await prefSet(HTTP_PASS_KEY, JSON.stringify({ origin: $("http-warning-address").textContent, at: Date.now() }));
+  await prefSet(HTTP_PASS_KEY, JSON.stringify({ origin: $("http-warning-address").textContent, at: Date.now(), path: httpWarningPath }));
   show("connected");
   $("connect-form").requestSubmit();
 }
 
 function cancelHttpWarning() {
+  httpWarningPath = "";
   show("connected");
   $("connect-form").querySelector("[type=submit]").focus();
   showStatus(connectedStatus, "Not connected.", true);
@@ -3620,7 +3627,7 @@ async function autoConnectIfSaved() {
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
   recordAttempt(normalizedUrl);
   const intent = await takePendingIntentRoute();
-  navigateToConnectedServer(normalizedUrl, intent?.path ?? "");
+  navigateToConnectedServer(normalizedUrl, intent?.path ?? httpWarningPath);
 }
 
 // Siri and Shortcuts (#533). The native side holds one route in memory; it
@@ -3648,9 +3655,13 @@ async function takePendingIntentRoute() {
 
 async function handlePendingIntentRoute() {
   // While locked the route stays with the native side; onAppReturned() asks again.
-  // So does one waiting behind the http warning: "Connect anyway" opens it (#799).
-  if (!intentLaunchHandled || appLocked || !httpWarningScreen.hidden) return;
+  if (!intentLaunchHandled || appLocked) return;
   const intent = await takePendingIntentRoute();
+  // "Connect anyway" opens it (#799).
+  if (intent && !httpWarningScreen.hidden) {
+    httpWarningPath = intent.path ?? "";
+    return;
+  }
   // On the connect screen autoConnectIfSaved() has already had its chance
   // (or the server is unreachable), so the route is dropped.
   if (!intent || !connectedScreen.hidden) return;
