@@ -413,6 +413,10 @@ unit test reaches (layout, Safari, Docker, time zones), so the rules aim there f
 - Keep functions small: prefer guard clauses and extracted pure functions over deep
   nesting or new abstraction layers. If a function grows hard to follow, split it in
   the same PR.
+- **Both phones.** A change to the phone app says in its PR what it does on iPhone and on
+  Android. A native plugin or method ships on both, or the missing side gets a linked issue
+  or a reason. A bug found on one is checked on the other. See
+  `docs/mobile/platform-parity.md`.
 - **Fail loudly.** A background or outbound path (email, push, webhooks, scheduled
   jobs, backups) must record or surface its failure where an admin can see it, and the
   failure path needs a test. Several past bugs were features that silently did nothing
@@ -474,6 +478,7 @@ The reviewer checks the evidence (CI runs, test names), not the ticks.
 - [ ] No new suppressions, threshold changes or skipped tests (or a Justification:)
 - [ ] No existing helper duplicated
 - [ ] Mobile shell parity considered (`ios-shell/www/app.js`) for cross-cutting changes
+- [ ] Phone app changes: iPhone and Android behaviour both stated (`docs/mobile/platform-parity.md`)
 - [ ] Screenshots regenerated if the UI changed (see Screenshots)
 - [ ] CHANGELOG `[Unreleased]` updated for user-visible changes
 - [ ] Draft PR, ~500 lines or fewer, independent (Hermes draft) review done and findings addressed, no AI attribution

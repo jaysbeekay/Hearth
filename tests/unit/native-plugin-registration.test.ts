@@ -33,6 +33,22 @@ function androidPlugins() {
     });
 }
 
+// Plugins ("Name") and methods ("Name.method") that only one platform has, and
+// why. One still to be built for the other platform names its issue
+// (docs/mobile/platform-parity.md).
+const ONE_PLATFORM: Record<string, string> = {
+  BackupExclusion: "Android turns device backups off for the whole app (#492).",
+  Intents: "Siri and Shortcuts are iPhone features (#533, #542).",
+};
+
+/** Every plugin and method, under the names the pages call them by. */
+function callable(sources: string[], name: RegExp, method: RegExp) {
+  return sources.flatMap((source) => {
+    const plugin = name.exec(source)?.[1] ?? "";
+    return [plugin, ...[...source.matchAll(method)].map((match) => `${plugin}.${match[1]}`)];
+  });
+}
+
 describe("native plugin registration", () => {
   it("finds the app's own plugins", () => {
     expect(iosPlugins().map((plugin) => plugin.name)).toContain("ServerConfigPlugin");
@@ -159,5 +175,26 @@ describe("native plugin registration", () => {
     for (const { name } of androidPlugins()) {
       expect(activity, `${name} is not registered`).toContain(`registerPlugin(${name}.class)`);
     }
+  });
+
+  // The pages treat a missing plugin as "not available", so a feature built
+  // for one phone only would just not appear on the other.
+  it("has the same plugins and methods on iPhone and Android", () => {
+    const ios = callable(
+      iosPlugins().map(({ file }) => read(path.join(iosDir, file))),
+      /let jsName = "(\w+)"/,
+      /CAPPluginMethod\(name: "(\w+)"/g,
+    );
+    const android = callable(
+      androidPlugins().map(({ file }) => read(path.join(androidDir, file))),
+      /@CapacitorPlugin\(\s*name = "(\w+)"/,
+      /@PluginMethod(?:\([^)]*\))?\s+public void (\w+)\(/g,
+    );
+    expect(ios).toContain("ServerConfig.setServerUrl");
+    expect(android).toContain("ServerConfig.setServerUrl");
+    const onOne = [...ios.filter((name) => !android.includes(name)), ...android.filter((name) => !ios.includes(name))]
+      // A plugin that is listed covers its methods.
+      .filter((name) => !name.includes(".") || !(name.split(".")[0] in ONE_PLATFORM));
+    expect(onOne.sort()).toEqual(Object.keys(ONE_PLATFORM).sort());
   });
 });

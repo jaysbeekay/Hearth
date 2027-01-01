@@ -40,7 +40,10 @@ To cut a release:
    `docs/releases/vx.y.z.md`: a few plain bullets for what's new, the main
    fixes and anything a self-hoster must do when upgrading. Merge this to
    `main`.
-2. Cut the tag, either:
+2. Cut a test release (`x.y.z-rc.N`, in the same two ways as step 3) and run the
+   [device checklist](mobile/release-device-checklist.md) on an iPhone and an
+   Android phone.
+3. Cut the tag, either:
    - locally: `git tag vx.y.z && git push origin vx.y.z`, or
    - from GitHub Actions: run `release.yml` manually (Actions → Create
      GitHub Release → Run workflow) against `main` with `version` set to
