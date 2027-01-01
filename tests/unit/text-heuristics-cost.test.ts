@@ -61,6 +61,8 @@ describe.each(implementations)("%s", (_name, readCost) => {
   it("reads a long run of digits, spaces or codes quickly", () => {
     const started = performance.now();
     for (const part of ["1", "123 ", "123\u00A0", "PLN ", "1 PLN ", "1,"]) readCost(part.repeat(40_000));
+    // A run that ends in a rate, after a code (#1090).
+    readCost(`1 PLN ${"1".repeat(80_000)}%`);
     expect(performance.now() - started).toBeLessThan(2000);
   });
 

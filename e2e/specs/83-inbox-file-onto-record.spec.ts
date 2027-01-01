@@ -72,7 +72,11 @@ test("an Inbox document is added to an existing service record and is searchable
   await expect(add).toBeDisabled();
   // Earlier specs may have left other Vehicles with records, or none.
   const parent = row.getByLabel("Vehicle", { exact: true });
-  if (await parent.count()) await parent.selectOption({ label: vehicle });
+  if (await parent.count()) {
+    // #1092: no records are offered until a Vehicle is chosen.
+    await expect(row.getByLabel(/^Service record/)).toBeDisabled();
+    await parent.selectOption({ label: vehicle });
+  }
   await row.getByLabel(/^Service record/).selectOption({ label: "Logbook service" });
   await add.click();
 

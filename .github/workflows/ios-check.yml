@@ -15,6 +15,7 @@ on:
       - "ios/**"
       - "ios-shell/**"
       - "tests/ios/**"
+      - "tests/fixtures/server-address-cases.json"
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
@@ -30,7 +31,9 @@ concurrency:
 
 jobs:
   ios-build:
-    runs-on: macos-latest
+    # The same image as ios-testflight.yml, so a pull request compiles with
+    # the Xcode that builds the release. macos-latest is still Xcode 26.
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -55,6 +58,11 @@ jobs:
         run: |
           swiftc -parse-as-library ios/App/App/DueSummary.swift tests/ios/DueSummaryChecks.swift -o "$RUNNER_TEMP/due-summary-checks"
           "$RUNNER_TEMP/due-summary-checks"
+
+      - name: Check the server address rules
+        run: |
+          swiftc -parse-as-library ios/App/App/ServerUrlRules.swift tests/ios/ServerUrlRulesChecks.swift -o "$RUNNER_TEMP/server-url-checks"
+          "$RUNNER_TEMP/server-url-checks"
 
       - name: Build for the simulator (unsigned)
         run: >

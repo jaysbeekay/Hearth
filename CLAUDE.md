@@ -2,7 +2,7 @@
 
 ## Screenshots
 
-`docs/screenshots/*.png` (referenced from README.md's "## Screenshots" section)
+`docs/screenshots/*.png` (listed in `docs/screenshots/README.md`; a few are also in README.md)
 must stay in sync with the UI. Whenever a change in this session materially
 alters the visual appearance of a page that already has a screenshot (layout,
 new fields/sections, restyling), or adds a page worth documenting, regenerate
@@ -16,7 +16,7 @@ the affected screenshot(s) before considering the change complete:
    flow and capture the relevant page(s) at 1280x900.
 3. Visually check each screenshot with the Read tool before replacing the
    existing file — don't trust the script ran correctly without looking.
-4. Update `README.md`'s Screenshots table if a new page was added.
+4. Update the tables in `docs/screenshots/README.md` if a new page was added.
 5. Clean up the scratch DB, dev server process, and any scratch scripts —
    nothing scratch should be committed.
 6. This still respects the standing rule: don't push to `main` without
@@ -274,7 +274,7 @@ for the full list and defaults before assuming a feature is unconfigured or misb
   household-administration actions (user management, webhooks, backups, module toggles).
   Creating, editing and deleting the household's own records is open to every
   non-`READONLY` member — deletion is deliberately *not* admin-only.
-- CHANGELOG.md follows Keep a Changelog; see the "Releasing" section of README.md for the
+- CHANGELOG.md follows Keep a Changelog; see "Releasing" in `docs/development.md` for the
   full release process (bump `[Unreleased]` → version section, bump `package.json`, tag).
 
 ## Coding behaviour

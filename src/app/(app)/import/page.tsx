@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth";
 import { redirectIfReadOnly } from "@/lib/readOnly";
@@ -17,7 +18,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   redirectIfReadOnly(await auth(), "/documents");
 
   const { from } = await searchParams;
-  const [enabledModules, { preferredCurrency }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
+  const [enabledModules, { preferredCurrency }, itemsOn] = await Promise.all([getEnabledModuleKeys(), getUserPreferences(), itemsAreCanonical()]);
 
   const [properties, vehicles] = await Promise.all([
     enabledModules.has("HOME")
@@ -42,7 +43,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
           it.
         </p>
       </div>
-      <ImportClient defaultCurrency={preferredCurrency} enabledModules={[...enabledModules]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
+      <ImportClient defaultCurrency={preferredCurrency} enabledModules={[...enabledModules, ...(itemsOn ? ["INVENTORY"] : [])]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
     </PageShell>
   );
 }

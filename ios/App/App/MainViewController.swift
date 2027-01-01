@@ -15,6 +15,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(BackupExclusionPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
         bridge?.registerPluginInstance(AppLockPlugin())
+        bridge?.registerPluginInstance(HearthSharePlugin())
 
         // instanceDescriptor() names a plain-http server as the bridge's
         // serverURL only so that its pages are trusted. Undo what else that
@@ -49,7 +50,7 @@ class MainViewController: CAPBridgeViewController {
         // https, and drops the rest without answering. Its serverURL is the
         // one http origin it accepts, matched on scheme, host and port. See
         // capacitorDidLoad() for the parts of serverURL that are undone.
-        if let origin = ServerConfigPlugin.cleartextOrigin(saved) {
+        if let origin = ServerUrlRules.cleartextOrigin(saved) {
             descriptor.serverURL = origin
         }
         return descriptor
@@ -79,9 +80,11 @@ class MainViewController: CAPBridgeViewController {
 // message, so a page can't get past the check by navigating while its call is
 // waiting. The Android copy is PageMessageHandler.java.
 final class PageMessageHandler: NSObject, WKScriptMessageHandler {
-    // What the web app uses (src/lib/nativeReminders.ts, nativePush.ts and
-    // useOnlineStatus.ts), and Capacitor's own console logging.
-    static let serverPagePlugins: Set<String> = ["LocalNotifications", "HearthPush", "Network", "Console"]
+    // What the web app uses (src/lib/nativeReminders.ts, nativePush.ts,
+    // nativeShare.ts and useOnlineStatus.ts), and Capacitor's own console
+    // logging. HearthShare holds only the file the member sent to Hearth, for
+    // the server to take (#1112).
+    static let serverPagePlugins: Set<String> = ["LocalNotifications", "HearthPush", "Network", "Console", "HearthShare"]
     private static let handlerName = "bridge"
 
     private weak var bridge: CapacitorBridge?
@@ -102,13 +105,24 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
         let type = body["type"] as? String ?? ""
         let plugin = body["pluginId"] as? String ?? ""
         if type == "js.error" || isBundled(message.frameInfo.securityOrigin, bridge.config.localURL)
-            || (type == "message" && Self.serverPagePlugins.contains(plugin)) {
+            || (type == "message" && Self.serverPagePlugins.contains(plugin)
+                && (plugin != "HearthShare" || isSavedServer(message.frameInfo))) {
             bridge.webViewDelegationHandler.userContentController(controller, didReceive: message)
             return
         }
         CAPLog.print("Refused a server page's call to \(plugin)")
         // Capacitor takes no calls from an embedded frame, so it gets no answer.
         if message.frameInfo.isMainFrame { refuse(body, in: message.webView) }
+    }
+
+    // #1112: HearthShare hands over a document, so its caller must be the
+    // saved server itself. The web view lets the same host open on another
+    // port or scheme, which can be a different service.
+    private func isSavedServer(_ frame: WKFrameInfo) -> Bool {
+        let origin = frame.securityOrigin
+        let host = origin.host.contains(":") && !origin.host.hasPrefix("[") ? "[\(origin.host)]" : origin.host
+        let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
+        return frame.isMainFrame && ServerConfigPlugin.isSavedOrigin(page)
     }
 
     private func isBundled(_ origin: WKSecurityOrigin, _ local: URL) -> Bool {

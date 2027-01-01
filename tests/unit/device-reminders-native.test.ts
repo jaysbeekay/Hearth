@@ -283,6 +283,179 @@ describe("when the phone app never answers", () => {
     expect(cancelledIds()).toEqual([7]);
   });
 
+  // #1096: the check inside the queue had no time limit, so a call dropped
+  // there held every schedule and cancel behind it.
+  it("fails a sync whose second permission check is dropped, and lets a cancel through after it", async () => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    plugin.checkPermissions.mockImplementationOnce(async () => ({ display: "granted" })).mockImplementationOnce(never);
+    const sync = expect(
+      native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync()),
+    ).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await sync;
+    expect(plugin.schedule).not.toHaveBeenCalled();
+
+    await native.cancelDeviceReminders();
+    expect(cancelledIds()).toEqual([7]);
+  });
+
+  // #1096: and so did everything else a sync or cancel asks the app while it holds the queue.
+  it.each([
+    ["createChannel", () => plugin.createChannel.mockImplementationOnce(never)],
+    ["getPending", () => plugin.getPending.mockImplementationOnce(never)],
+    ["cancel", () => plugin.cancel.mockImplementationOnce(never)],
+    ["schedule", () => plugin.schedule.mockImplementationOnce(never)],
+  ])("fails a sync whose %s call is dropped, and lets a cancel through after it", async (_call, drop) => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    drop();
+    const sync = expect(
+      native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync()),
+    ).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await sync;
+    expect(native.deviceRemindersUser()).toBeNull();
+
+    await native.cancelDeviceReminders();
+    expect(nativeLog).toContain("cancel:7");
+    expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+  });
+
+  it.each([
+    ["getPending", () => plugin.getPending.mockImplementationOnce(never)],
+    ["cancel", () => plugin.cancel.mockImplementationOnce(never)],
+  ])("fails a cancel whose %s call is dropped, keeps its ids, and lets the next one through", async (_call, drop) => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    drop();
+    const first = expect(native.cancelDeviceReminders()).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await first;
+    expect(nativeLog).toEqual([]);
+    expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([7]);
+
+    await native.cancelDeviceReminders();
+    expect(nativeLog).toEqual(["cancel:7"]);
+  });
+
+  it.each([
+    ["getPending", () => plugin.getPending],
+    ["cancel", () => plugin.cancel],
+  ])("still cancels on sign-out when %s fails after its time limit", async (_call, mock) => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    let fail!: () => void;
+    mock().mockImplementationOnce(() => new Promise<never>((_, reject) => (fail = () => reject(new Error("late")))));
+    const onLateCancel = vi.fn();
+    native.cancelDeviceReminders(onLateCancel).catch(() => {});
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+    expect(nativeLog).toEqual([]);
+    fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(nativeLog).toEqual(["cancel:7"]);
+    expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+    expect(onLateCancel).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a schedule that lands after its time limit", () => {
+    /** A sync as u1 whose schedule runs out of time. Returns what makes it land. */
+    async function outOfTime(): Promise<() => void> {
+      const landing = deferred();
+      plugin.schedule.mockImplementationOnce(async (arg) => {
+        await landing.promise;
+        nativeLog.push(...ofIds(arg).map((i) => `schedule:${i}`));
+      });
+      const sync = expect(
+        native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync()),
+      ).rejects.toBeInstanceOf(native.DeviceAppNotAnswering);
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+      await sync;
+      return landing.release;
+    }
+
+    it("is cancelled again if a sign-out went through in between", async () => {
+      store.set("hearth.deviceReminders.user", "u1");
+      const land = await outOfTime();
+      await native.cancelDeviceReminders();
+      land();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nativeLog).toEqual([`cancel:${id("a")}`, `schedule:${id("a")}`, `cancel:${id("a")}`]);
+    });
+
+    it("stays, still tracked for the next cancel, if they're on and nothing cancelled since", async () => {
+      store.set("hearth.deviceReminders.user", "u1");
+      const land = await outOfTime();
+      land();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nativeLog).toEqual([`schedule:${id("a")}`]);
+      expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([id("a")]);
+    });
+
+    it("is cancelled if it was a first Turn on, which never got as far as on", async () => {
+      const land = await outOfTime();
+      expect(native.deviceRemindersUser()).toBeNull();
+      land();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nativeLog).toEqual([`schedule:${id("a")}`, `cancel:${id("a")}`]);
+      expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([]);
+    });
+
+    it.each([
+      ["permission check", () => plugin.checkPermissions],
+      ["cancel", () => plugin.cancel],
+    ])("is cancelled once the app answers, if the clean-up's %s ran out of time", async (_call, mock) => {
+      store.set("hearth.deviceReminders.user", "u1");
+      const land = await outOfTime();
+      await native.cancelDeviceReminders();
+      let answer!: () => void;
+      mock().mockImplementationOnce(() => new Promise<never>((resolve) => (answer = () => resolve({ display: "granted" } as never))));
+      land();
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+      expect(nativeLog.at(-1)).toBe(`schedule:${id("a")}`);
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nativeLog.at(-1)).toBe(`cancel:${id("a")}`);
+    });
+
+    it("is tracked again, for the next cancel to take, if cancelling it fails", async () => {
+      store.set("hearth.deviceReminders.user", "u1");
+      const land = await outOfTime();
+      await native.cancelDeviceReminders();
+      plugin.cancel.mockRejectedValueOnce(new Error("busy"));
+      land();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([id("a")]);
+
+      nativeLog.length = 0;
+      await native.cancelDeviceReminders();
+      expect(nativeLog).toEqual([`cancel:${id("a")}`]);
+    });
+  });
+
+  it("leaves the last answer standing, with nothing unhandled, when the watcher's check is dropped", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    plugin.checkPermissions.mockImplementation(never);
+    const stop = native.watchDeviceNotifications(() => {});
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(native.deviceNotificationsOff()).toBe(false);
+  });
+
+  it("still takes the watcher's answer when it comes after the time limit", async () => {
+    let answer!: (value: { display: string }) => void;
+    plugin.checkPermissions.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const changed = vi.fn();
+    const stop = native.watchDeviceNotifications(changed);
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+    expect(native.deviceNotificationsOff()).toBe(false);
+    answer({ display: "denied" });
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(native.deviceNotificationsOff()).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   describe("but does in the end", () => {
     let answer!: () => void;
     beforeEach(() => {
@@ -304,6 +477,22 @@ describe("when the phone app never answers", () => {
       await oneSecondTooLate();
       expect(cancelledIds()).toEqual([7]);
       expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+    });
+
+    it("keeps trying when the cancel made after the late answer runs out of time too", async () => {
+      let listed!: () => void;
+      plugin.getPending.mockImplementationOnce(() => new Promise((resolve) => (listed = () => resolve({ notifications: [] }))));
+      const onLateCancel = vi.fn();
+      native.cancelDeviceReminders(onLateCancel).catch(() => {});
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+      await oneSecondTooLate();
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+      expect(cancelledIds()).toEqual([]);
+      listed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelledIds()).toEqual([7]);
+      expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+      expect(onLateCancel).toHaveBeenCalledTimes(1);
     });
 
     it("still turns off another member's on sign-in", async () => {
@@ -330,7 +519,10 @@ describe("when the phone app never answers", () => {
       const scheduling = deferred();
       plugin.schedule.mockImplementationOnce(() => scheduling.promise);
       const sync = native.scheduleDeviceReminders("bob", [reminder("new", 3)], native.startDeviceReminderSync());
-      await oneSecondTooLate();
+      // The answer is a second late; the schedule is still inside its own time limit.
+      await vi.advanceTimersByTimeAsync(1000);
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
       scheduling.release();
       await sync;
       await vi.advanceTimersByTimeAsync(0);
@@ -515,7 +707,7 @@ describe("keepDeviceRemindersCurrent", () => {
   it("can't switch them back on with a retry that fires while Turn off waits its turn", async () => {
     fetchReminders.mockResolvedValueOnce({ error: "offline" }).mockResolvedValue({ reminders: [reminder("a", 2)] });
     const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
-    await vi.advanceTimersByTimeAsync(0); // failed: retry in a minute
+    await vi.advanceTimersByTimeAsync(MIN - 1000); // failed: retry in a minute, a second from now
 
     // An earlier schedule is still going, so Turn off's cancel waits behind it.
     const gate = deferred();
@@ -523,7 +715,7 @@ describe("keepDeviceRemindersCurrent", () => {
     const earlier = native.scheduleDeviceReminders("u1", [reminder("b", 3)], native.startDeviceReminderSync());
     await vi.waitFor(() => expect(plugin.schedule).toHaveBeenCalled());
     const off = native.turnOffDeviceReminders();
-    await vi.advanceTimersByTimeAsync(MIN); // the retry fires now
+    await vi.advanceTimersByTimeAsync(1000); // the retry fires now
     gate.release();
     await expect(earlier).rejects.toBeInstanceOf(native.DeviceRemindersSuperseded);
     await off;
@@ -532,6 +724,41 @@ describe("keepDeviceRemindersCurrent", () => {
     expect(fetchReminders).toHaveBeenCalledTimes(1);
     expect(plugin.schedule).toHaveBeenCalledTimes(1);
     expect(native.deviceRemindersUser()).toBeNull();
+    stop();
+  });
+
+  // A call that ran out of time can land after a newer sync, and undo part of
+  // it: an old schedule puts old content back, an old cancel takes Reminders away.
+  it.each([
+    ["schedule", () => plugin.schedule],
+    ["cancel", () => plugin.cancel],
+  ])("syncs again when a %s that ran out of time lands after a newer sync", async (_call, mock) => {
+    store.set("hearth.deviceReminders.ids", JSON.stringify([7]));
+    fetchReminders.mockResolvedValue({ reminders: [reminder("a", 2)] });
+    const landing = deferred();
+    mock().mockImplementationOnce(() => landing.promise);
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS); // ran out of time: retry in a minute
+    await vi.advanceTimersByTimeAsync(MIN); // the newer sync
+    expect(fetchReminders).toHaveBeenCalledTimes(2);
+    expect(native.deviceRemindersUser()).toBe("u1");
+
+    landing.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchReminders).toHaveBeenCalledTimes(3);
+    expect(scheduledIds(plugin.schedule.mock.calls.length - 1)).toEqual([id("a")]);
+    stop();
+  });
+
+  it("doesn't sync again when a call that ran out of time lands with no newer sync since", async () => {
+    fetchReminders.mockResolvedValue({ reminders: [reminder("a", 2)] });
+    const landing = deferred();
+    plugin.schedule.mockImplementationOnce(() => landing.promise);
+    const stop = native.keepDeviceRemindersCurrent("u1", () => syncDeviceReminders("u1"));
+    await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+    landing.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchReminders).toHaveBeenCalledTimes(1);
     stop();
   });
 

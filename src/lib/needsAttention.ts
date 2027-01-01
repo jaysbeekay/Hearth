@@ -516,6 +516,24 @@ export function buildInboxItem(inboxCount: number): AttentionItem[] {
   ];
 }
 
+// #458 — Contracts still in the retired Warranty Category, each waiting for
+// its answer on its own page: move it to an Item, or keep it as a Contract.
+export function buildWarrantyContractsItem(count: number): AttentionItem[] {
+  if (count === 0) return [];
+  const href = "/contracts?category=WARRANTY";
+  return [
+    {
+      id: "warranty-contracts",
+      kind: "contract",
+      group: "housekeeping",
+      title: `${plural(count, "contract looks", "contracts look")} like ${count === 1 ? "a warranty" : "warranties"}`,
+      subtitle: "Warranty is no longer a contract category",
+      href,
+      action: { label: "Review", href },
+    },
+  ];
+}
+
 // #395 — one row per record type, counted with the rules in
 // src/lib/recordFilters.ts and linking to the list filtered by the same rule.
 // A Contract's cost with no billing frequency (#303) is one of its key
@@ -534,8 +552,8 @@ function missingPartsText(records: number, parts: string[]): string {
 
 /** `parts`: what each counted record is missing (contractMissingParts, productMissingParts), all together. */
 export function buildMissingDetailsItems(
-  counts: { contracts: number; warranties: number; vehicles?: number },
-  parts: { contracts: string[]; warranties: string[] },
+  counts: { contracts: number; warranties: number; vehicles?: number; items?: number },
+  parts: { contracts: string[]; warranties: string[]; items?: string[] },
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (counts.contracts > 0) {
@@ -558,6 +576,19 @@ export function buildMissingDetailsItems(
       group: "housekeeping",
       title: `${plural(counts.warranties, "warranty is", "warranties are")} missing key details`,
       subtitle: missingPartsText(counts.warranties, parts.warranties),
+      href,
+      action: { label: "Fill in", href },
+    });
+  }
+  // #380: once Items are switched on, the Items list is the one this row opens.
+  if (counts.items && counts.items > 0) {
+    const href = listHref("/items", { missingDetails: true });
+    items.push({
+      id: "missing-details-items",
+      kind: "warranty",
+      group: "housekeeping",
+      title: `${plural(counts.items, "item is", "items are")} missing key details`,
+      subtitle: missingPartsText(counts.items, parts.items ?? []),
       href,
       action: { label: "Fill in", href },
     });

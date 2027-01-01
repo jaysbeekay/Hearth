@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import {
   CONTRACT_CATEGORIES,
+  NEW_CONTRACT_CATEGORIES,
   CONTRACT_STATUSES,
   RENEWAL_TYPES,
   BILLING_FREQUENCIES,
@@ -270,7 +271,7 @@ const netWorthTool = defineTool({
 
 const CONTRACT_WRITE_PROPERTIES = {
   title: { type: "string", description: "Short title, e.g. 'Apartment lease - 12 Main St'." },
-  category: { type: "string", enum: CONTRACT_CATEGORIES },
+  category: { type: "string", enum: NEW_CONTRACT_CATEGORIES },
   provider: { type: "string", description: "Provider or company name." },
   contractNumber: { type: "string" },
   startDate: { type: "string", description: "ISO date, e.g. 2026-01-15." },

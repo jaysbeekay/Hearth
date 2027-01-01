@@ -11,6 +11,7 @@ import type { ModuleKey } from "@/lib/modules/registry";
 import { AccountMenu } from "@/components/AccountMenu";
 import { accountCurrentClass, buttonClass, sidebarActiveClass } from "@/lib/ui";
 import { openGlobalSearch } from "@/components/GlobalSearch";
+import { AddButton } from "@/components/AddButton";
 import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 
 function isActive(href: string, pathname: string) {
@@ -60,6 +61,7 @@ export function Sidebar({
           <span className="flex-1 text-left">Search</span>
           <kbd className="rounded border border-border px-1.5 py-0.5 text-xs">⌘K</kbd>
         </button>
+        <AddButton className={buttonClass("primary", {}, "mt-2 w-full")} />
       </div>
 
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">

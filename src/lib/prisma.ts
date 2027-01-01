@@ -28,7 +28,7 @@ import { PrismaLibSql } from "@prisma/adapter-libsql";
 //   (/mnt/c) don't provide reliably, so it is opt-in. The mode is applied on
 //   every start, so setting DELETE again also reverts a file left in WAL.
 //   Restoring a backup under WAL must also deal with app.db-wal / app.db-shm
-//   (see README).
+//   (see docs/self-hosting.md, "Database backups").
 const BUSY_TIMEOUT_MS = 1000;
 
 export type JournalMode = "DELETE" | "WAL";

@@ -26,6 +26,8 @@ const BackupFormat = window.HearthBackupFormat;
 // Absent outside the native apps, so every caller treats it as optional.
 const HearthScan = Plugins.HearthScan;
 const Intents = Plugins.Intents;
+// A file sent to Hearth from another app (HearthSharePlugin, #1112).
+const HearthShare = Plugins.HearthShare;
 const AppLifecycle = Plugins.App;
 // ios/App/App/AppLockPlugin.swift and its Android counterpart (#841).
 const AppLock = Plugins.AppLock;
@@ -37,12 +39,10 @@ const Haptics = Plugins.Haptics;
 document.documentElement.dataset.platform = Capacitor?.getPlatform?.() ?? "web";
 
 // RevenueCat public SDK keys — safe to embed client-side (same class of key
-// as a Stripe publishable key). The Android one is a placeholder until the
-// Play Console non-consumable product is created and wired to the RevenueCat
-// project. See docs/mobile/revenuecat.md for the dashboard setup steps and
-// key rotation.
+// as a Stripe publishable key). See docs/mobile/revenuecat.md for the
+// dashboard setup steps and key rotation.
 const REVENUECAT_API_KEY_IOS = "appl_GWwsCtugRTtWUOtifcguEeJXnUH";
-const REVENUECAT_API_KEY_ANDROID = "goog_REPLACE_WITH_REVENUECAT_ANDROID_KEY";
+const REVENUECAT_API_KEY_ANDROID = "goog_qWXMNlhAWFOPaVIRACsZcqcjEYe";
 const STANDALONE_ENTITLEMENT_ID = "standalone_mode";
 const STANDALONE_PRODUCT_ID = "standalone_unlock";
 
@@ -61,6 +61,13 @@ const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
 const DEFAULT_REMINDER_DAYS_KEY = "hearth.mobile.defaultReminderDays";
+// #799: "Connect anyway" is a pass for one connection, not a remembered
+// answer: the same private address can be someone else's device on another
+// network, so every start asks again. The pass has to be stored, because
+// saving the address rebuilds the web view and the new page does the
+// connecting (#781). That page uses it up; unused, it lapses in a minute.
+const HTTP_PASS_KEY = "hearth.mobile.httpPass";
+const HTTP_PASS_MS = 60 * 1000;
 // #243 - Cost reviews: "off" or the months between them, and the day they were switched on.
 const COST_REVIEW_MONTHS_KEY = "hearth.mobile.costReviewMonths";
 const COST_REVIEW_SINCE_KEY = "hearth.mobile.costReviewSince";
@@ -70,6 +77,11 @@ const RETRY_DEBOUNCE_MS = 5000;
 const APP_LOCK_AFTER_MS = 60 * 1000;
 const CLEARTEXT_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
 const CLEARTEXT_SUFFIXES = [".local", ".home.arpa"];
+// #799: home network IP addresses (10/8, 172.16/12, 192.168/16 and fc00::/7),
+// in their usual spelling only. The same pattern is in ServerUrlRules.swift and
+// ServerUrlRules.java; tests/fixtures/server-address-cases.json covers all three.
+const HOME_NETWORK_ADDRESS =
+  /^(?:10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:]*\])$/;
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_EXTRACTED_TEXT_LENGTH = 200000;
 const RECOGNIZABLE_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"]);
@@ -434,6 +446,7 @@ CREATE TABLE IF NOT EXISTS items (
   legacy_product_id TEXT,
   legacy_inventory_ids TEXT,
   merge_conflict_fields TEXT,
+  archived_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
@@ -582,6 +595,7 @@ const paywallScreen = $("paywall-screen");
 const currencyScreen = $("currency-screen");
 const lockScreen = $("lock-screen");
 const connectedStatus = $("connected-status");
+const httpWarningScreen = $("http-warning-screen");
 const standaloneStatus = $("standalone-status");
 const paywallStatus = $("paywall-status");
 // The paywall's copy of the promise comes from the one constant (#492).
@@ -699,8 +713,8 @@ function isSecondaryRoute(route) {
   return ["more", "search", "spend", "calendar", "reminders", "import", "assistant", "settings", "help", "trash"].includes(route);
 }
 
-// #355 — Archived: the household no longer has this Vehicle or Property (sold,
-// or its lease ended). Set deliberately, never by a date passing. An Archived
+// #355 — Archived: the household no longer has this Vehicle, Property or Item (sold,
+// given away, or its lease ended). Set deliberately, never by a date passing. An Archived
 // record keeps its Documents and history but has no Due entries or
 // Reminders, and leaves Needs attention, Upcoming and the dashboard counts.
 function isArchived(row) {
@@ -875,6 +889,7 @@ function show(screen) {
   standaloneScreen.hidden = screen !== "standalone";
   paywallScreen.hidden = screen !== "paywall";
   currencyScreen.hidden = screen !== "currency";
+  httpWarningScreen.hidden = screen !== "http-warning";
   lockScreen.hidden = screen !== "lock";
   // The native cover is only for standalone mode.
   AppLock?.setActive({ active: screen === "standalone" || screen === "lock" }).catch((error) => console.error("[app lock] setActive failed:", error));
@@ -898,7 +913,22 @@ async function prefRemove(key) {
 
 function allowsCleartext(hostname) {
   const host = hostname.toLowerCase();
-  return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  return CLEARTEXT_HOSTS.includes(host) || CLEARTEXT_SUFFIXES.some((suffix) => host.endsWith(suffix)) || HOME_NETWORK_ADDRESS.test(host);
+}
+
+/** The host as typed. new URL() rewrites other spellings of an address (3232235796), which the native checks refuse. */
+function typedHost(url) {
+  return /^https?:\/\/([^/?#]*?)(?::\d*)?(?:[/?#]|$)/i.exec(url)?.[1] ?? "";
+}
+
+function mayUseHttp(url) {
+  return allowsCleartext(typedHost(url)) && allowsCleartext(new URL(url).hostname);
+}
+
+/** #799: whether to warn before opening this address: http to a home network IP address. */
+function needsHttpWarning(url) {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "http:" && HOME_NETWORK_ADDRESS.test(hostname);
 }
 
 // iOS 16 has no URL.canParse.
@@ -918,12 +948,13 @@ function normalizeUrl(raw) {
   if (!parsed || parsed.username || parsed.password) {
     throw new Error("That isn't a server address. Try one like hearth.example.com.");
   }
-  if (parsed.protocol === "http:" && !allowsCleartext(parsed.hostname)) {
+  if (parsed.protocol === "http:" && !mayUseHttp(trimmed)) {
     throw new Error(
-      `http:// isn't encrypted, so Hearth only allows it for names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
+      `http:// isn't encrypted, so Hearth only allows it for home network addresses such as 192.168.1.20, and names ending in .local or .home.arpa. Use https:// for ${parsed.hostname}.`,
     );
   }
-  return trimmed;
+  // Pages report an IPv6 address in its short form, and the native side compares the two.
+  return parsed.hostname.startsWith("[") ? trimmed.replace(typedHost(trimmed), parsed.hostname) : trimmed;
 }
 
 /** Whether a URL's hostname is an IP address (IPv6 comes in brackets). */
@@ -934,7 +965,7 @@ function isIpAddress(hostname) {
 /** #794: the http:// form of a local https address, to offer when https fails; otherwise null. */
 function httpAlternative(url) {
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || !allowsCleartext(parsed.hostname)) return null;
+  if (parsed.protocol !== "https:" || !mayUseHttp(url)) return null;
   return url.replace(/^https:/i, "http:");
 }
 
@@ -1019,6 +1050,7 @@ async function ensureStandaloneSchema() {
   // #355 — Archived: a Vehicle or Property the household no longer has.
   await ensureColumn("vehicles", "archived_at", "TEXT");
   await ensureColumn("properties", "archived_at", "TEXT");
+  await ensureColumn("items", "archived_at", "TEXT");
   // #914 — a Snooze: the day it ends, and the dates it was set against.
   for (const table of SNOOZE_TYPES) {
     await ensureColumn(table, "snoozed_until", "TEXT");
@@ -2166,7 +2198,7 @@ const ITEM_COLUMNS = [
   "id", "description", "category", "manufacturer", "model", "vendor", "serial_number", "barcode", "purchase_date", "price",
   "currency", "location", "notes", "property_id", "has_warranty", "warranty_end_date", "reminder_days_before",
   "warranty_registered", "warranty_extended", "snoozed_until", "snoozed_for", "extraction_pending", "extraction_confirmed_at",
-  "legacy_product_id", "legacy_inventory_ids", "merge_conflict_fields", "created_at", "updated_at", "deleted_at", "version",
+  "legacy_product_id", "legacy_inventory_ids", "merge_conflict_fields", "archived_at", "created_at", "updated_at", "deleted_at", "version",
 ];
 
 // The Items this device's Warranties and Inventory items become, as the
@@ -2225,7 +2257,9 @@ function stagedItemRows(products, inventoryItems) {
       created_at: product.created_at,
       updated_at: product.updated_at,
       deleted_at: merged.deletedAt,
-      version: 1,
+      // Its record's own version, so that an edit made after the switch
+      // outranks the same record in a backup made before it.
+      version: product.version ?? 1,
     };
   });
 
@@ -2252,7 +2286,7 @@ function stagedItemRows(products, inventoryItems) {
       created_at: item.created_at,
       updated_at: item.updated_at,
       deleted_at: item.deleted_at ?? null,
-      version: 1,
+      version: item.version ?? 1,
     }));
 
   return [...withWarranty, ...withoutWarranty];
@@ -2346,9 +2380,10 @@ function contractDueRecord(row) {
 function warrantyDueRecord(row) {
   return {
     kind: "warranty",
-    warrantyEndDate: rowDueDate(row.warranty_end_date),
+    // An Archived Item is never Due (#355).
+    warrantyEndDate: isArchived(row) ? null : rowDueDate(row.warranty_end_date),
     reminderDaysBefore: row.reminder_days_before,
-    extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    extractionPending: !isArchived(row) && Number(row.extraction_pending ?? 0) === 1,
     ...snoozeFields(row),
   };
 }
@@ -2556,7 +2591,7 @@ const ATTENTION_TONE_ORDER = { danger: 0, warning: 1, neutral: 2 };
 function buildAttentionItems() {
   const rows = [
     ...cache.contracts.map((row) => ({ type: "contracts", row })),
-    ...cache.products.map((row) => ({ type: "products", row })),
+    ...activeRows(cache.products).map((row) => ({ type: "products", row })),
     ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).map((row) => ({ type: "vehicles", row })) : []),
     ...(moduleEnabled("properties") ? cache.rentalAgreements.map((row) => ({ type: "rentalAgreements", row })) : []),
   ];
@@ -2926,13 +2961,16 @@ const SCAN_AMOUNT_PATTERN =
 // An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
 // straight after the code, which the code may belong to instead ("2 USD 45.00").
 // It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
+// A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
 const SCAN_AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*))?)/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
 
 const SCAN_AMOUNT_SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
 // An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567", "CHF 1'23'456").
 const SCAN_MALFORMED_TAIL = /[.,'\u2019]\d/y;
+// "EUR 8.1% VAT": a rate, not an amount (#1090).
+const SCAN_PERCENT_TAIL = /[^\S\r\n]?%/y;
 // "R2D2", "R2 D2": a reference, not an amount in rand.
 const SCAN_REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
 // "CAD 2D", "SEK 14/11/2026": a name or a date, not a whole amount.
@@ -2946,7 +2984,7 @@ const SCAN_WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON
 
 // "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
 // with another number ("$45.00 USD 30.00").
-const SCAN_CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*[\d$£€¥])/y;
+const SCAN_CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*(?:[$£€¥]|\d(?![\d.,]*[^\S\r\n]?%)))/y;
 const SCAN_CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
 
 // How sure it is that a number is an amount. The surest one in a line wins,
@@ -3040,9 +3078,17 @@ function scanCurrencyOfMark(mark, text, at, end) {
 function scanAmountsAfterMarks(text) {
   const amounts = [];
   for (const match of text.matchAll(SCAN_AMOUNT_PATTERN)) {
-    const [whole, mark, number] = match;
+    const [whole, mark] = match;
     const at = match.index;
-    const end = at + whole.length;
+    let number = match[2];
+    let end = at + whole.length;
+    if (scanFollowedBy(SCAN_PERCENT_TAIL, text, end)) {
+      // "$45 100% refundable": the amount ends before the rate.
+      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
+      if (!lead) continue;
+      end -= number.length - lead.length;
+      number = lead;
+    }
     if (!scanIsCurrencyMark(mark) || scanFollowedBy(SCAN_MALFORMED_TAIL, text, end)) continue;
     const rank = scanRankAfterMark(mark, number, text, end);
     if (rank === undefined) continue;
@@ -3058,8 +3104,9 @@ function scanIsYearOrRun(number, text, start) {
   if (/[.,'\u2019]/.test(number)) return false;
   if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
   const before = text.slice(Math.max(0, start - 12), start);
-  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+) $/.test(before)) return false;
-  return /(?:\d\)? |\+)$/.test(before);
+  // The spaces a number can be grouped with all count (#1090).
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+)[ \u00A0\u2009\u202F]$/.test(before)) return false;
+  return /(?:\d\)?[ \u00A0\u2009\u202F]|\+)$/.test(before);
 }
 
 function scanAmountsBeforeCodes(text) {
@@ -3134,6 +3181,27 @@ const SCAN_FREQUENCY_WORDS = [
   ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
 ];
 const SCAN_AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
+// The line up to its first rate: "Annual payment discount: 10% until 2026"
+// states a rate, not the amount (#1090). Walked by hand, so a long run of
+// digits is read once.
+function scanBeforeRate(line) {
+  let at = line.indexOf("%");
+  if (at < 0) return line;
+  if (/\s/.test(line[at - 1] ?? "")) at--;
+  while (/[\d.,]/.test(line[at - 1] ?? "")) at--;
+  return line.slice(0, at);
+}
+
+// An amount with its currency: "EUR 600", "R 14,946.00", "$50".
+const SCAN_MARKED_AMOUNT = /(?:[$£€¥]|\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR|R))[^\S\r\n]?\d/;
+
+// Whether the line states the amount. A rate doesn't, but an amount after it
+// does: "Annual premium incl. 20% tax: EUR 600".
+function scanStatesAmount(line) {
+  if (SCAN_AMOUNT_LINE.test(scanBeforeRate(line))) return true;
+  const rate = line.indexOf("%");
+  return rate >= 0 && SCAN_AMOUNT_LINE.test(line) && SCAN_MARKED_AMOUNT.test(line.slice(rate + 1));
+}
 
 function scanFrequenciesIn(text) {
   const lower = text.toLowerCase();
@@ -3146,7 +3214,7 @@ function scanFrequenciesIn(text) {
 function scanBillingFrequency(text) {
   const all = scanFrequenciesIn(text);
   if (all.length <= 1) return all[0];
-  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter((line) => SCAN_AMOUNT_LINE.test(line)).join("\n"));
+  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter(scanStatesAmount).join("\n"));
   return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
 }
 
@@ -3424,6 +3492,7 @@ async function excludeLegacyBackupFolderFromBackup() {
 }
 
 async function enterStandaloneApp() {
+  standaloneRecordsOpen = false;
   await checkScannerAvailability();
   if (await appLockEnabled()) await lockApp();
   show("standalone");
@@ -3465,6 +3534,8 @@ async function openStandaloneRecords() {
   await loadBackupState().catch(() => undefined);
   await render();
   await openTappedReminder();
+  standaloneRecordsOpen = true;
+  takeSharedFileNow();
 }
 
 async function openConnected() {
@@ -3483,6 +3554,53 @@ async function openConnected() {
   if (url) $("server-url").value = url;
 }
 
+// #799: a Siri route asked for while the http warning shows. The native side
+// keeps it for 15 seconds only, so it travels with the pass.
+let httpWarningPath = "";
+
+/** #799: whether "Connect anyway" was just chosen for this address. `useUp` spends the pass. */
+async function hasHttpPass(origin, useUp) {
+  const stored = await prefGet(HTTP_PASS_KEY);
+  if (!stored) return false;
+  if (useUp) await prefRemove(HTTP_PASS_KEY);
+  try {
+    const pass = JSON.parse(stored);
+    const age = Date.now() - pass.at;
+    const valid = pass.origin === origin && age >= 0 && age < HTTP_PASS_MS;
+    if (valid && useUp) httpWarningPath = pass.path ?? "";
+    return valid;
+  } catch {
+    return false;
+  }
+}
+
+/** #799: shows the warning and returns true, unless it isn't needed or "Connect anyway" was just chosen for this address. */
+async function stopForHttpWarning(url, useUpPass = false) {
+  if (!needsHttpWarning(url)) {
+    if (useUpPass) await prefRemove(HTTP_PASS_KEY);
+    return false;
+  }
+  const { origin } = new URL(url);
+  if (await hasHttpPass(origin, useUpPass)) return false;
+  $("http-warning-address").textContent = origin;
+  show("http-warning");
+  $("http-warning-cancel").focus();
+  return true;
+}
+
+async function acceptHttpWarning() {
+  await prefSet(HTTP_PASS_KEY, JSON.stringify({ origin: $("http-warning-address").textContent, at: Date.now(), path: httpWarningPath }));
+  show("connected");
+  $("connect-form").requestSubmit();
+}
+
+function cancelHttpWarning() {
+  httpWarningPath = "";
+  show("connected");
+  $("connect-form").querySelector("[type=submit]").focus();
+  showStatus(connectedStatus, "Not connected.", true);
+}
+
 async function autoConnectIfSaved() {
   if (!ServerConfig) return;
   const { url } = await ServerConfig.getServerUrl();
@@ -3497,16 +3615,17 @@ async function autoConnectIfSaved() {
     if (http) {
       help = " If your server doesn't use https, you can use http:// instead. http:// isn't encrypted, so only use it on your own network.";
     } else if (isIpAddress(new URL(normalizedUrl).hostname)) {
-      help = " Hearth needs https:// with an IP address. If your server doesn't use https, connect with a name ending in .local or .home.arpa.";
+      help = " Hearth needs https:// with this IP address. If your server doesn't use https, connect with its home network address or a name ending in .local or .home.arpa.";
     }
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
     return;
   }
+  if (await stopForHttpWarning(normalizedUrl, true)) return;
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
   recordAttempt(normalizedUrl);
   const intent = await takePendingIntentRoute();
-  navigateToConnectedServer(normalizedUrl, intent?.path ?? "");
+  navigateToConnectedServer(normalizedUrl, intent?.path ?? httpWarningPath);
 }
 
 // Siri and Shortcuts (#533). The native side holds one route in memory; it
@@ -3536,6 +3655,11 @@ async function handlePendingIntentRoute() {
   // While locked the route stays with the native side; onAppReturned() asks again.
   if (!intentLaunchHandled || appLocked) return;
   const intent = await takePendingIntentRoute();
+  // "Connect anyway" opens it (#799).
+  if (intent && !httpWarningScreen.hidden) {
+    httpWarningPath = intent.path ?? "";
+    return;
+  }
   // On the connect screen autoConnectIfSaved() has already had its chance
   // (or the server is unreachable), so the route is dropped.
   if (!intent || !connectedScreen.hidden) return;
@@ -3555,6 +3679,91 @@ function onIntentWake() {
 
 Intents?.addListener?.("pendingRoute", onIntentWake);
 AppLifecycle?.addListener?.("resume", onIntentWake);
+
+// ---- A file sent to Hearth from another app (#1112) ----------------------
+//
+// The native side keeps the one file last shared to Hearth, or opened with
+// it, until something takes it. Standalone takes it here once its records
+// are open and Hearth is unlocked; on the mode picker, the purchase screen
+// and the lock screen it waits. In connected mode the server's pages take it
+// (src/lib/nativeShare.ts), and switching to another server drops it.
+
+const SHARED_FILE_ERRORS = {
+  "too-large": "That file is too large (15MB max). Nothing was added.",
+  unreadable: "Hearth couldn't read the file that was sent to it. Nothing was added.",
+};
+// The id of the last sent file added to the Inbox.
+const SHARED_FILE_ADDED_KEY = "hearth.mobile.sharedFileAdded";
+let standaloneRecordsOpen = false;
+let takingSharedFile = false;
+// Another file arrived while one was being taken.
+let sharedFileArrivedSince = false;
+
+async function takeSharedFile() {
+  if (!HearthShare || appLocked || standaloneScreen.hidden || !standaloneRecordsOpen) return;
+  if (takingSharedFile) {
+    sharedFileArrivedSince = true;
+    return;
+  }
+  takingSharedFile = true;
+  sharedFileArrivedSince = false;
+  try {
+    const shared = await HearthShare.pending();
+    // An empty file has empty data, and is refused below.
+    if (!shared || (shared.data === undefined && !shared.error)) return;
+    // Only this file is forgotten: a newer one that has replaced it stays.
+    const forget = () => HearthShare.clear({ id: shared.id });
+    // Already in the Inbox: it was added, but couldn't be forgotten then.
+    if (shared.id && shared.id === (await prefGet(SHARED_FILE_ADDED_KEY))) {
+      await forget();
+      return;
+    }
+    let file = null;
+    try {
+      if (shared.error) throw new Error(Object.hasOwn(SHARED_FILE_ERRORS, shared.error) ? SHARED_FILE_ERRORS[shared.error] : SHARED_FILE_ERRORS.unreadable);
+      file = new File([base64ToBlob(shared.data, shared.mimeType || "")], shared.name || "Shared file", { type: shared.mimeType || "" });
+      if (file.size === 0) throw new Error(SHARED_FILE_ERRORS.unreadable);
+      await validateFile(file);
+    } catch (error) {
+      // A file Hearth won't take is no better next time.
+      await forget();
+      throw error;
+    }
+    // A file that couldn't be saved stays with the native side, and is tried
+    // again the next time Hearth opens or comes back.
+    try {
+      await storeInboxFile(file);
+    } catch (error) {
+      throw new Error(`${file.name} couldn't be added to the Inbox (${error.message || "it couldn't be saved"}). Hearth will try again when it next opens.`);
+    }
+    // Noted first, so a file that can't be forgotten isn't added twice.
+    if (shared.id) await prefSet(SHARED_FILE_ADDED_KEY, shared.id).catch(() => undefined);
+    await forget().catch(() => undefined);
+    showStandaloneStatus(`${file.name} added to the Inbox.`, true);
+    // A half-filled form stays; the file is in the Inbox when it is done.
+    if (state.route === "form" && state.formDirty) return;
+    state.documentFilter = "inbox";
+    routeTo("documents");
+  } finally {
+    takingSharedFile = false;
+    if (sharedFileArrivedSince) takeSharedFileNow();
+  }
+}
+
+function takeSharedFileNow() {
+  takeSharedFile().catch((error) => showStandaloneStatus(error.message || "Hearth couldn't add the file that was sent to it."));
+}
+
+// With app lock on, coming back is onAppReturned()'s to handle: it locks
+// first when Hearth was away too long, and this could run before it.
+async function onSharedFileWake() {
+  if (!(await appLockEnabled())) takeSharedFileNow();
+}
+
+// The native side sends this once Hearth is back in front and app lock has
+// had its say, so a locked app leaves the file for the unlock.
+HearthShare?.addListener?.("sharedFile", takeSharedFileNow);
+AppLifecycle?.addListener?.("resume", onSharedFileWake);
 
 // ---- App lock (#841) -----------------------------------------------------
 //
@@ -3643,10 +3852,12 @@ function showStatusesWhileLocked() {
 async function onAppReturned({ awayMs } = {}) {
   if (appLocked || standaloneScreen.hidden || awayMs < APP_LOCK_AFTER_MS) {
     uncoverApp();
+    takeSharedFileNow();
     return;
   }
   await lockApp();
   onIntentWake();
+  takeSharedFileNow();
 }
 
 async function loadAppLock() {
@@ -3869,7 +4080,7 @@ function renderDashboard() {
   // Once Items are on, every Item still owned counts, with or without a Warranty (#380).
   const showItemValue = itemsOn || moduleEnabled("inventoryItems");
   const inventoryValue = itemsOn
-    ? cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0)
+    ? activeRows(cache.products).reduce((sum, row) => sum + (Number(row.price) || 0), 0)
     : moduleEnabled("inventoryItems") ? cache.inventoryItems.reduce((sum, row) => sum + (Number(row.purchase_price) || 0), 0) : 0;
   const propertyValue = moduleEnabled("properties") ? activeRows(cache.properties).reduce((sum, row) => sum + (Number(row.estimated_value) || 0), 0) : 0;
   const holdingsValue = moduleEnabled("portfolios") ? cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0) : 0;
@@ -3879,13 +4090,13 @@ function renderDashboard() {
   // off, so adding the three matches exactly the parts the tiles list.
   const netWorthTotal = holdingsValue + propertyValue + inventoryValue;
   const contractsMissingInfo = activeContracts.filter((row) => missingInfo("contracts", row)).length;
-  const productsMissingInfo = cache.products.filter((row) => missingInfo("products", row)).length;
+  const productsMissingInfo = activeRows(cache.products).filter((row) => missingInfo("products", row)).length;
   const vehiclesMissingInfo = moduleEnabled("vehicles") ? activeRows(cache.vehicles).filter((row) => missingInfo("vehicles", row)).length : 0;
   const currency = defaultCurrency();
   const amount = (value) => money(value, currency) ?? `${currency} 0`;
   const counts = [
     countLabel(activeContracts.length, "active contract"),
-    itemsOn ? countLabel(cache.products.length, "item") : countLabel(cache.products.length, "warranty", "warranties"),
+    itemsOn ? countLabel(activeRows(cache.products).length, "item") : countLabel(cache.products.length, "warranty", "warranties"),
     moduleEnabled("vehicles") ? countLabel(activeRows(cache.vehicles).length, "vehicle") : null,
     moduleEnabled("properties") ? countLabel(activeRows(cache.properties).length, "property", "properties") : null,
     moduleEnabled("inventoryItems") ? countLabel(cache.inventoryItems.length, "item") : null,
@@ -3914,6 +4125,7 @@ function renderDashboard() {
       <h2>On this phone</h2>
       <p class="muted" data-dashboard-counts>${escapeHtml(counts)}</p>
       <div class="list">
+        ${warrantyContractsRow()}
         ${missingDetailsRow(contractsMissingInfo, "contract", "contracts", "No end date, or a cost with no billing frequency")}
         ${itemsOn
           ? missingDetailsRow(productsMissingInfo, "item", "products", "No warranty end date, or no serial number or barcode")
@@ -3996,6 +4208,7 @@ function renderSpend() {
   const currency = defaultCurrency();
   const activeContracts = cache.contracts.filter((row) => row.status === "ACTIVE");
   const monthly = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
+  // An Archived Item still counts: the money was spent.
   const oneOffProducts = cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0);
   const homeCosts = cache.homeItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
   const vehicleCosts = cache.vehicleItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
@@ -4099,7 +4312,7 @@ function calendarEvents() {
     }
   };
   for (const row of cache.contracts) addEntries("contracts", row);
-  for (const row of cache.products) addEntries("products", row);
+  for (const row of activeRows(cache.products)) addEntries("products", row);
   // #456 — a Covered rego/insurance date is the Covering Contract's, which
   // has its own event, so the Vehicle lists only its own.
   if (moduleEnabled("vehicles")) {
@@ -4224,7 +4437,7 @@ function renderReminderCard(target) {
 function reminderTargets(ctx = dueContext()) {
   return [
     ...cache.contracts.flatMap((row) => recordReminderTargets("contracts", row, "Contract", ctx)),
-    ...cache.products.flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
+    ...activeRows(cache.products).flatMap((row) => recordReminderTargets("products", row, "Warranty", ctx)),
     // #674 — none while the Vehicles module is off, as on the web.
     ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).flatMap((row) => vehicleReminderTargets("vehicles", row, ctx)) : []),
     ...leaseReminderTargets(ctx),
@@ -5355,21 +5568,39 @@ async function buildRestoreStatements(tables, mode) {
   if (itemsOn && tables.items == null) {
     // Checked here as every other table is below: a damaged list is refused, not read as empty.
     const legacyRows = (key) => {
-      const rows = tables[key] ?? [];
-      if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
+      if (tables[key] != null && !Array.isArray(tables[key])) throw new Error("The backup contains a record Hearth cannot read.");
+      // Without the row of column names an iPhone backup made before #782 starts each table with.
+      const rows = (tables[key] ?? []).filter((row) => !(row && typeof row === "object" && "ios_columns" in row));
+      if (rows.some((row) => !row || typeof row !== "object" || typeof row.id !== "string" || row.id.length === 0)) {
         throw new Error("The backup contains a record Hearth cannot read.");
       }
       return rows;
     };
-    const sources = [...legacyRows("products"), ...legacyRows("inventoryItems")];
-    // Each Item takes its record's own version, so a Merge still knows which copy is newer.
-    const versions = new Map(sources.map((row) => [row.id, row.version]));
-    let items = switchedItemRows(legacyRows("products"), legacyRows("inventoryItems")).map((row) => ({ ...row, version: versions.get(row.id) ?? row.version }));
+    // Each Item carries its record's own version (stagedItemRows), so a Merge still knows which copy is newer.
+    let inventoryItems = legacyRows("inventoryItems");
+    // Merge: which Inventory item belongs to which Item is this phone's to say.
+    // Folded the backup's way, one could end up on the phone twice, or be
+    // dropped with the Item it was inside.
+    const own = new Set();
+    const inside = new Map();
     if (mode === "merge") {
-      // An Inventory item already inside an Item on this phone isn't added again as an Item of its own.
-      const inside = new Set((await query("SELECT legacy_inventory_ids FROM items")).flatMap((row) => JSON.parse(row.legacy_inventory_ids ?? "[]")));
-      items = items.filter((row) => !inside.has(row.id));
+      for (const row of await query("SELECT id, legacy_inventory_ids FROM items")) {
+        for (const id of JSON.parse(row.legacy_inventory_ids ?? "[]")) {
+          if (id === row.id) own.add(id);
+          else inside.set(id, row.id);
+        }
+      }
+      inventoryItems = inventoryItems.map((row) => {
+        // An Item of its own here stays one, whatever Warranty the backup links it to.
+        if (own.has(row.id)) return { ...row, warranty_product_id: null };
+        // One inside an Item here stays inside that Item.
+        if (inside.has(row.id)) return { ...row, warranty_product_id: inside.get(row.id) };
+        return row;
+      });
     }
+    // An Inventory item inside another Item on this phone isn't added again
+    // as an Item of its own. One that is its own Item here is merged as usual.
+    const items = switchedItemRows(legacyRows("products"), inventoryItems).filter((row) => own.has(row.id) || !inside.has(row.id));
     tables = { ...tables, items };
   }
   // A backup that holds Items can't be read while this phone is on the old records.
@@ -6164,8 +6395,9 @@ function filteredRecords() {
   return cache[state.recordType].filter((row) => {
     if (!recordTypeEnabled(state.recordType)) return false;
     if (queryText && !recordSearchText(state.recordType, row).includes(queryText)) return false;
-    // Archived Vehicles and Properties are listed under their own filter (#355).
+    // Archived Vehicles, Properties and Items are listed under their own filter (#355).
     if (canArchive(state.recordType) && isArchived(row) !== (state.recordFilter === "archived")) return false;
+    if (state.recordFilter === "warranty-category" && state.recordType === "contracts" && row.category !== "WARRANTY") return false;
     if (state.recordFilter === "attention" && !attentionForRecord(state.recordType, row)) return false;
     if (state.recordFilter === "missing-docs" && hasDocument(state.recordType, row.id)) return false;
     if (state.recordFilter === "missing-info" && !missingInfo(state.recordType, row)) return false;
@@ -6216,7 +6448,7 @@ function recordMissingParts(type, row) {
   // web's itemMissingParts has it (#380).
   if (itemWithoutWarranty(type, row)) {
     const identified = value("serial_number") !== null || value("barcode") !== null;
-    return identified || value("deleted_at") !== null ? [] : ["No serial number or barcode"];
+    return identified || value("deleted_at") !== null || isArchived(row) ? [] : ["No serial number or barcode"];
   }
   return missingParts({
     kind,
@@ -6344,6 +6576,7 @@ function renderDetail() {
       <p>${escapeHtml(recordMeta(type, row) || "Saved on this phone")}</p>
     </section>
     ${renderNeedsReviewBanner(type, row)}
+    ${renderWarrantyContractNotice(type, row)}
     ${renderSnoozedNotice(type, row)}
     <section class="card form-card">
       <div class="actions">
@@ -6363,7 +6596,7 @@ function renderDetail() {
     ${type === "vehicles" ? renderVehicleContracts(row) : ""}
     ${type === "vehicles" ? renderChildRecords("Service records", "vehicleItems", cache.vehicleItems.filter((item) => item.vehicle_id === row.id), row.id, "No service records", "Track services, repairs and roadworthies here.") : ""}
     ${type === "properties" ? renderPropertyRentalSummary(row.id) : ""}
-    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", cache.products.filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
+    ${type === "properties" ? renderChildRecords(typeLabel("products"), "products", activeRows(cache.products).filter((item) => item.property_id === row.id), row.id, itemsOn ? "No items linked" : "No warranties linked", itemsOn ? "Add an item to this home so it shows up here." : "Register a warranty to this home so it shows up here.") : ""}
     ${type === "properties" ? renderChildRecords("Tenancies", "rentalAgreements", cache.rentalAgreements.filter((item) => item.property_id === row.id), row.id, "No tenancies", "Track the tenant, rent, bond and lease dates for this property.") : ""}
     ${type === "properties" ? renderChildRecords("Rental statements", "rentalStatements", cache.rentalStatements.filter((item) => item.property_id === row.id), row.id, "No rental statements", "Track rental income, fees, deductions and attached statements.") : ""}
     ${type === "properties" ? renderChildRecords("Maintenance records", "homeItems", cache.homeItems.filter((item) => item.property_id === row.id), row.id, "No maintenance records", "Track maintenance, repairs and improvements here.") : ""}
@@ -6410,7 +6643,8 @@ function renderPropertyRentalSummary(propertyId) {
 }
 
 function renderNeedsReviewBanner(type, row) {
-  if (!["contracts", "products"].includes(type) || Number(row.extraction_pending ?? 0) !== 1) return "";
+  // An Archived Item asks for nothing, its scan review included (#355).
+  if (!["contracts", "products"].includes(type) || isArchived(row) || Number(row.extraction_pending ?? 0) !== 1) return "";
   return `
     <section class="record-card">
       <div class="badge-row">
@@ -6643,7 +6877,7 @@ function describeThresholds(days) {
 
 // Left out when no Reminder can go out: the reminder card says why (#806).
 function thresholdsLine(type, row) {
-  if (reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
+  if (isArchived(row) || reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
   const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
   return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
 }
@@ -6978,7 +7212,7 @@ function renderDocumentVersionHistory(doc) {
 function filingTargets() {
   return [
     ...cache.contracts.map((row) => filingTarget("contract", row.id, "Contract", recordTitle("contracts", row))),
-    ...cache.products.map((row) => filingTarget("product", row.id, typeLabel("product"), recordTitle("products", row))),
+    ...cache.products.map((row) => filingTarget("product", row.id, typeLabel("product"), archivedTitle("products", row))),
     ...(moduleEnabled("vehicles") ? cache.vehicles.map((row) => filingTarget("vehicle", row.id, "Vehicle", archivedTitle("vehicles", row))) : []),
     ...(moduleEnabled("vehicles") ? cache.vehicleItems.map((row) => filingTarget("vehicle_item", row.id, "Service record", recordTitle("vehicleItems", row))) : []),
     ...(moduleEnabled("properties") ? cache.properties.map((row) => filingTarget("property", row.id, "Property", archivedTitle("properties", row))) : []),
@@ -7094,9 +7328,10 @@ function renderForm() {
   `;
 }
 
-// Contract Categories, as on the web (src/lib/validation/contract.ts). CAR_INSURANCE
+// Contract Categories, as on the web (src/lib/validation/contract.ts). Warranty
+// isn't offered any more (#458); a Contract that has it keeps it (categoryChoices). CAR_INSURANCE
 // and REGISTRATION Cover a linked Vehicle's insurance and rego dates (#456).
-const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "WARRANTY", "OTHER"];
+const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE", "UTILITY", "TELECOM", "SUBSCRIPTION", "LOAN", "OTHER"];
 
 // As on the web (contractNumberLabel in src/lib/utils.ts, #820).
 const POLICY_CATEGORIES = ["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"];
@@ -8236,10 +8471,10 @@ async function deleteRecord(type, id) {
 }
 
 function canArchive(type) {
-  return type === "vehicles" || type === "properties";
+  return type === "vehicles" || type === "properties" || (itemsOn && type === "products");
 }
 
-// #355 — Archive or restore a Vehicle or Property. Not a delete: the record,
+// #355 — Archive or restore a Vehicle, a Property or, once Items are on, an Item. Not a delete: the record,
 // its Documents and its history stay; it just stops being Due, so local
 // Reminders are rescheduled without it.
 async function setRecordArchived(type, id, archived) {
@@ -8247,13 +8482,168 @@ async function setRecordArchived(type, id, archived) {
   const row = getRecord(type, id);
   if (!row || isArchived(row) === archived) return;
   const now = nowIso();
-  const table = type === "vehicles" ? "vehicles" : "properties";
+  const table = type === "vehicles" ? "vehicles" : type === "properties" ? "properties" : "items";
   await run(`UPDATE ${table} SET archived_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, [archived ? now : null, now, id]);
   await loadData();
   if (state.localRemindersEnabled) {
     await syncLocalReminders(false).catch((error) => showStandaloneStatus(error.message || "Saved, but reminders could not be rescheduled."));
   }
   showStandaloneStatus(archived ? "Archived." : "Restored.", true);
+  await render();
+}
+
+// ─── #458: a Warranty-category Contract moves to an Item ─────────────────────
+// The Warranty Contract Category is retired: a warranty is kept on an Item.
+// Once Items are on, a Contract still in that Category is flagged, and one
+// tap moves it. As the web's warrantyContractMove.ts, with one difference:
+// this phone has no way to bring a deleted Contract back, so its Documents
+// move to the Item (the web copies them) and the move asks first.
+
+const ITEM_NOTES_MAX = 5000;
+
+// Why a Warranty contract can only be kept, or null when it can be moved.
+function warrantyContractStays(row) {
+  if (row.status !== "ACTIVE") return "cancelled";
+  if (row.billing_frequency != null && row.billing_frequency !== "" && row.billing_frequency !== "ONE_OFF") return "recurring";
+  return null;
+}
+
+function flaggedWarrantyContract(type, row) {
+  return itemsOn && type === "contracts" && row.category === "WARRANTY";
+}
+
+function renderWarrantyContractNotice(type, row) {
+  if (!flaggedWarrantyContract(type, row)) return "";
+  const stays = warrantyContractStays(row);
+  const copy =
+    stays === "cancelled" ? "This looks like a warranty. A cancelled contract stays a contract: keep it under Other."
+    : stays === "recurring" ? "This looks like a warranty. Cover that is billed regularly stays a contract: keep it under Other."
+    : "This looks like a warranty. Warranties are kept on items now. Move it and it becomes an item with its documents, and this contract is deleted. Or keep it as a contract under Other.";
+  return `
+    <section class="record-card" data-warranty-contract-notice>
+      <p>${escapeHtml(copy)}</p>
+      <div class="actions">
+        ${stays ? "" : `<button data-move-warranty-contract="${escapeAttr(row.id)}">Move to items</button>`}
+        <button class="secondary" data-keep-warranty-contract="${escapeAttr(row.id)}">Keep as a contract</button>
+      </div>
+    </section>
+  `;
+}
+
+// A dashboard row into the Contracts still in the retired Category.
+function warrantyContractsRow() {
+  const count = itemsOn ? cache.contracts.filter((row) => row.category === "WARRANTY").length : 0;
+  if (count === 0) return "";
+  return `
+    <button class="record-card" data-nav="records" data-record-type="contracts" data-record-filter="warranty-category">
+      <h3>${escapeHtml(countLabel(count, "contract"))} in the old warranty category</h3>
+      <p class="card-meta">Move each to items, or keep it as a contract</p>
+    </button>
+  `;
+}
+
+// What an Item has no field for goes into its notes. Nothing is cut to make
+// room: notes that would run past the limit refuse the move instead.
+function movedContractNotes(row) {
+  const vehicle = row.vehicle_id ? getRecord("vehicles", row.vehicle_id) : null;
+  const contact = [row.contact_name, row.contact_phone, row.contact_email].filter(Boolean).join(", ");
+  const notes = [
+    row.notes,
+    row.contract_number && `Contract number: ${row.contract_number}`,
+    contact && `Contact: ${contact}`,
+    row.renewal_type === "AUTO_RENEW" && "Renews automatically",
+    row.notice_period_days != null && row.notice_period_days !== "" && `Notice period: ${row.notice_period_days} days`,
+    Number(row.is_tax_deductible ?? 0) === 1 && "Tax deductible",
+    vehicle && `Vehicle: ${recordTitle("vehicles", vehicle)}`,
+    // Earlier Terms stay with the Contract, which this phone can't bring back.
+    ...contractTerms(row.id).map((term) => `Previous term: ${[term.start_date, term.end_date].filter(Boolean).join(" to ") || "no dates"}${term.cost == null || term.cost === "" ? "" : `, ${costPerPeriod(money(term.cost, term.currency || row.currency), term.billing_frequency)}`}`),
+  ].filter(Boolean).join("\n");
+  if (notes.length > ITEM_NOTES_MAX) {
+    throw new Error(`This contract's notes are too long to move. Shorten them by ${notes.length - ITEM_NOTES_MAX} characters, or keep it as a contract.`);
+  }
+  return notes || null;
+}
+
+// One move at a time: a second tap while the first is still writing would make a second Item.
+let movingWarrantyContract = false;
+async function moveWarrantyContractToItem(id) {
+  if (movingWarrantyContract) return;
+  movingWarrantyContract = true;
+  try {
+    await moveFlaggedWarrantyContract(id);
+  } finally {
+    movingWarrantyContract = false;
+  }
+}
+
+async function moveFlaggedWarrantyContract(id) {
+  const row = getRecord("contracts", id);
+  if (!row || !flaggedWarrantyContract("contracts", row)) return;
+  const stays = warrantyContractStays(row);
+  if (stays) throw new Error(stays === "cancelled" ? "A cancelled contract can't be moved to items. Keep it as a contract instead." : "Cover that is billed regularly can't be moved to items. Keep it as a contract instead.");
+  // The scanned fields waiting to be checked belong to the Contract.
+  if (Number(row.extraction_pending ?? 0) === 1) throw new Error("Check this contract's scanned details first, then move it.");
+  const notes = movedContractNotes(row);
+  const confirmed = await confirmAction({
+    title: `Move "${recordTitle("contracts", row)}" to items?`,
+    message: "It becomes an item with a warranty and takes its documents with it. The contract is deleted, and this phone can't bring it back.",
+    confirmLabel: "Move to items",
+  });
+  if (!confirmed) return;
+
+  const itemId = localId("product");
+  const now = nowIso();
+  // A Snooze still running carries on, against the Warranty's end date.
+  const snoozed = activeSnoozeUntil(contractDueRecord(row), dueContext()) !== null;
+  const property = row.property_id ? getRecord("properties", row.property_id) : null;
+  const item = [
+    ["id", itemId], ["description", row.title], ["vendor", row.provider], ["purchase_date", row.start_date ?? null], ["price", row.cost ?? null],
+    ["currency", row.currency || defaultCurrency()], ["notes", notes], ["property_id", property ? property.id : null],
+    ["has_warranty", 1], ["warranty_end_date", row.end_date ?? null], ["reminder_days_before", row.reminder_days_before ?? null],
+    ["snoozed_until", snoozed ? row.snoozed_until : null],
+    ["snoozed_for", snoozed ? snoozeKey({ kind: "warranty", warrantyEndDate: rowDueDate(row.end_date) }) : null],
+    ["extraction_confirmed_at", row.extraction_confirmed_at ?? null], ["created_at", now], ["updated_at", now],
+  ];
+  // One transaction: the Item, its Documents (Trash and versions included),
+  // the Reminders already scheduled for the end date (logged with no field,
+  // as a Warranty's are; a Cost review's stay behind), and the Contract's delete.
+  await runSet([
+    { statement: `INSERT INTO items (${item.map(([column]) => column).join(", ")}, version) VALUES (${item.map(() => "?").join(", ")}, 1)`, values: item.map(([, value]) => value) },
+    { statement: "UPDATE documents SET owner_type = ?, owner_id = ?, version = version + 1 WHERE owner_type = ? AND owner_id = ?", values: ["product", itemId, "contract", id] },
+    { statement: "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?", values: ["PRODUCT", itemId, "CONTRACT", id, ""] },
+    // Out of the retired Category too, so a restored backup doesn't flag it again.
+    { statement: "UPDATE contracts SET deleted_at = ?, category = ?, updated_at = ?, version = version + 1 WHERE id = ?", values: [now, "OTHER", now, id] },
+    ...linksToRecord("contracts").map(([linkTable, column]) => ({ statement: `UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, values: [id] })),
+  ]);
+  await loadData();
+  let rescheduled = true;
+  if (state.localRemindersEnabled) {
+    await syncLocalReminders(false).catch((error) => {
+      rescheduled = false;
+      console.warn("Reminders not rescheduled:", error?.message);
+    });
+  }
+  state.recordType = "products";
+  state.recordFilter = "all";
+  state.detail = { type: "products", id: itemId };
+  state.detailBack = null;
+  state.backTo = "records";
+  // The move is done either way; a failed reschedule must not be hidden by it.
+  showStandaloneStatus(rescheduled ? "Moved to items." : "Moved to items, but reminders could not be rescheduled.", rescheduled);
+  if (rescheduled) hapticSuccess();
+  await render();
+}
+
+// The other answer: the Contract stays a Contract, under Other.
+async function keepWarrantyContract(id) {
+  const row = getRecord("contracts", id);
+  if (!row || row.category !== "WARRANTY") return;
+  const now = nowIso();
+  await run("UPDATE contracts SET category = ?, updated_at = ?, version = version + 1 WHERE id = ?", ["OTHER", now, id]);
+  await loadData();
+  // The list it was opened from is empty once the last one is answered.
+  if (state.recordFilter === "warranty-category" && !cache.contracts.some((contract) => contract.category === "WARRANTY")) state.recordFilter = "all";
+  showStandaloneStatus("Kept as a contract, under Other.", true);
   await render();
 }
 
@@ -9249,7 +9639,9 @@ document.querySelectorAll("[data-reset-mode]").forEach((button) => {
 // plugin ignores Back here, as these screens add no web history. iOS never
 // sends this, and a connected server's pages keep their own history.
 AppLifecycle?.addListener?.("backButton", () => {
-  if (!connectedScreen.hidden || !paywallScreen.hidden || !currencyScreen.hidden) {
+  if (!httpWarningScreen.hidden) {
+    cancelHttpWarning();
+  } else if (!connectedScreen.hidden || !paywallScreen.hidden || !currencyScreen.hidden) {
     backToModeScreen().catch(() => undefined);
   } else if (!standaloneScreen.hidden && hasBack(state.route)) {
     goBack();
@@ -9269,12 +9661,15 @@ function isNativeCancel(error) {
 	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
+	    if (await stopForHttpWarning(url)) return;
 	    showStatus(connectedStatus, `Connecting to ${url}...`, true);
 	    // #781: saving rebuilds the native web view, and the new page connects in
 	    // autoConnectIfSaved(). This page must not record an attempt or navigate
 	    // too: the new one would take that attempt for a failed load.
 	    await ServerConfig.setServerUrl({ url });
 	  } catch (error) {
+	    // #799: nothing was saved, so the next try asks again.
+	    await prefRemove(HTTP_PASS_KEY).catch(() => undefined);
 	    // #712 review: turning down the native "Switch Hearth server?" prompt
 	    // isn't an error.
 	    // #733: both platforms reject a cancel with exactly "Cancelled"; any
@@ -9295,6 +9690,14 @@ $("try-http-btn").addEventListener("click", () => {
 // The offer is for the address that failed, not for one typed since.
 $("server-url").addEventListener("input", () => {
   $("try-http-btn").hidden = true;
+});
+
+$("http-warning-cancel").addEventListener("click", cancelHttpWarning);
+$("http-warning-accept").addEventListener("click", () => {
+  acceptHttpWarning().catch((error) => {
+    show("connected");
+    showStatus(connectedStatus, error.message || "Could not connect.");
+  });
 });
 
 $("import-cert-btn").addEventListener("click", async () => {
@@ -9545,6 +9948,14 @@ mobileView.addEventListener("click", async (event) => {
   if (button.dataset.snoozeDays) {
     const until = dueAddDays(localTermToday(), Number(button.dataset.snoozeDays));
     await snoozeFromForm(button.closest("form"), until).catch((error) => showStandaloneStatus(error.message || "Could not snooze."));
+    return;
+  }
+  if (button.dataset.moveWarrantyContract) {
+    await moveWarrantyContractToItem(button.dataset.moveWarrantyContract).catch((error) => showStandaloneStatus(error.message || "Could not move it."));
+    return;
+  }
+  if (button.dataset.keepWarrantyContract) {
+    await keepWarrantyContract(button.dataset.keepWarrantyContract).catch((error) => showStandaloneStatus(error.message || "Could not keep it."));
     return;
   }
   if (button.dataset.unsnoozeRecord) {

@@ -231,6 +231,15 @@ export const CATEGORY_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
+/**
+ * #458 — the Categories a Contract form offers: every one but Warranty,
+ * which stays only on a Contract that already has it, so editing that
+ * Contract doesn't change its Category.
+ */
+export function contractCategoryChoices(current?: string | null): [string, string][] {
+  return Object.entries(CATEGORY_LABELS).filter(([value]) => value !== "WARRANTY" || current === "WARRANTY");
+}
+
 const POLICY_CATEGORIES = new Set(["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"]);
 
 /** #820 — an insurance Contract's number is the "Policy number" printed on it. */

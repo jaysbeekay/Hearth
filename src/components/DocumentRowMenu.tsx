@@ -5,7 +5,7 @@ import { DetailOverflowMenu, useCloseOverflowMenu } from "@/components/DetailOve
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { DocumentDeleteButton } from "@/components/DocumentDeleteButton";
 import { DocumentShareButton, useDocumentShare, type SharedDocument } from "@/components/DocumentShareButton";
-import type { ListedDocumentKind, OwnedDocumentKind } from "@/lib/documents/kinds";
+import type { ListedDocumentKind } from "@/lib/documents/kinds";
 import { menuItemClass } from "@/lib/ui";
 
 function ShareItem({ share, pending }: { share: () => Promise<boolean>; pending: boolean }) {
@@ -27,21 +27,11 @@ function ShareItem({ share, pending }: { share: () => Promise<boolean>; pending:
   );
 }
 
-type Props = SharedDocument & { kind: OwnedDocumentKind; ownerId: string };
+type Props = SharedDocument & { kind: ListedDocumentKind; ownerId: string };
 
 /** #795 — Share and Delete for one Document in a list, behind its ⋮ button. */
-export function DocumentRowMenu({ kind, ownerId, ...document }: Omit<Props, "kind"> & { kind: ListedDocumentKind }) {
+export function DocumentRowMenu({ kind, ownerId, ...document }: Props) {
   const canWrite = useCanWrite();
-  // #380 — an Item's Document can't be shared by link yet, so its menu holds
-  // Delete alone, and a read-only member gets no menu.
-  if (kind === "ITEM") {
-    if (!canWrite) return null;
-    return (
-      <DetailOverflowMenu label={`More actions for ${document.filename}`}>
-        <DocumentDeleteButton kind={kind} documentId={document.documentId} ownerId={ownerId} filename={document.filename} />
-      </DetailOverflowMenu>
-    );
-  }
   // Read-only members can't delete, and a menu with only Share in it is one
   // tap too many.
   return canWrite ? (

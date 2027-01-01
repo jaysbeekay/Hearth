@@ -11,10 +11,13 @@ import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.PluginHandle;
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
 
 /**
  * Extends Capacitor's BridgeWebViewClient to handle TLS client-certificate
- * challenges from the user's self-hosted server (mTLS).
+ * challenges from the user's self-hosted server (mTLS), and to refuse http to
+ * addresses that aren't local, or that the person wasn't warned about (#799).
  *
  * onReceivedClientCertRequest is called on a background thread, so synchronous
  * file I/O in ClientCertManager.loadCredential() is safe here.
@@ -33,6 +36,39 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         super(bridge);
         this.bridge = bridge;
         this.context = bridge.getContext();
+    }
+
+    private String savedServerUrl() {
+        return context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+    }
+
+    // #799: every page, image, script and request a page asks for comes here
+    // first, except a WebSocket and a redirect of a resource.
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        if (ServerUrlRules.refusesLoad(request.getUrl().toString(), savedServerUrl())) {
+            return new WebResourceResponse("text/plain", "utf-8", 403, "Refused", Collections.emptyMap(),
+                    new ByteArrayInputStream(new byte[0]));
+        }
+        // On a WebView too old for document-start scripts, Capacitor would fetch
+        // the page itself and follow redirects to any address, unseen by
+        // shouldOverrideUrlLoading. Let the WebView load http pages instead.
+        // Those pages get no native features there, but Hearth's own pages need
+        // Chrome 111 or later, which has document-start scripts.
+        if ("http".equalsIgnoreCase(request.getUrl().getScheme())) return null;
+        return super.shouldInterceptRequest(view, request);
+    }
+
+    // #799: and a page the server redirects to comes here. Capacitor hands
+    // other sites to the browser; one it would open in the app ends on the
+    // app's own page instead, as any page that can't load does.
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        if (super.shouldOverrideUrlLoading(view, request)) return true;
+        if (!ServerUrlRules.refusesLoad(request.getUrl().toString(), savedServerUrl())) return false;
+        if (request.isForMainFrame()) view.loadUrl(bridge.getErrorUrl());
+        return true;
     }
 
     @Override
@@ -55,8 +91,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         boolean failed = url.equals(failedUrl);
         failedUrl = null;
         if (failed) return;
-        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        String savedUrl = savedServerUrl();
         String origin = ServerUrlRules.originOf(url);
         PluginHandle handle = bridge.getPlugin("ServerConfig");
         if (origin != null && origin.equals(ServerUrlRules.originOf(savedUrl)) && handle != null) {
@@ -68,8 +103,7 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
     public void onReceivedClientCertRequest(WebView view, ClientCertRequest request) {
         // #712: only the saved Hearth server gets the certificate, not any
         // other host a page loads from that asks for one.
-        String savedUrl = context.getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+        String savedUrl = savedServerUrl();
         if (!ServerUrlRules.isSavedServer(request.getHost(), request.getPort(), savedUrl)) {
             // ignore(), not cancel(): WebView remembers a cancel for that
             // host and port, so a server refused here would stay refused

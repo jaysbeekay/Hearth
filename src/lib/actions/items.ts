@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  archiveItemCommand, unarchiveItemCommand,
   confirmItemExtractionCommand, createItemCommand, deleteItemCommand, permanentlyDeleteItemCommand, restoreItemCommand,
   updateItemCommand,
 } from "@/lib/commands/items";
@@ -11,11 +12,11 @@ import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation
 import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
 import { productReviewCorrectionsFromForm, saveExtractionReviewFieldsFromForm } from "@/lib/documents/extractionReview";
 import { formDataToStringValues } from "@/lib/form-state";
-import { formToItemInput, hasWarrantySection } from "@/lib/formMappers";
+import { formToItemInput } from "@/lib/formMappers";
+import { itemFormPatch } from "@/lib/items/itemFormPatch";
 import { ItemsNotCanonicalError, itemsAreCanonical } from "@/lib/items/canonical";
-import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
 import { issueState } from "@/lib/validation/issues";
-import { itemBaseSchema, itemSchema } from "@/lib/validation/item";
+import { itemSchema, itemUncappedSchema } from "@/lib/validation/item";
 import {
   addItemDocumentCommand, deleteItemDocumentCommand, permanentlyDeleteItemDocumentCommand, restoreItemDocumentCommand,
   setItemDocumentImportantCommand,
@@ -94,8 +95,10 @@ function itemCommandError(error: unknown): { error: string } {
   throw error;
 }
 
-function parseItemForm(formData: FormData) {
-  const parsed = itemSchema.safeParse(formToItemInput(formData));
+// `keepsCurrency`: an edit that sent no currency keeps the Item's own, so
+// its price mustn't be rounded here to the mapper's default currency.
+function parseItemForm(formData: FormData, keepsCurrency = false) {
+  const parsed = (keepsCurrency ? itemUncappedSchema : itemSchema).safeParse(formToItemInput(formData));
   if (parsed.success) return { data: parsed.data };
   return { invalid: { ...issueState(parsed.error), values: formDataToStringValues(formData, ITEM_FORM_FIELDS) } };
 }
@@ -148,18 +151,10 @@ export async function createItem(_prevState: ActionState, formData: FormData): P
 
 export async function updateItem(itemId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireItemUser();
-  const form = parseItemForm(formData);
+  const form = parseItemForm(formData, !formData.get("currency"));
   if (!form.data) return form.invalid;
 
-  // A form with no Warranty section leaves the Warranty as it is: the three
-  // switches the schema defaulted to false are not part of what it sent.
-  // The same goes for the currency, which the mapper fills in when the form sent none.
-  const { hasWarranty, warrantyRegistered, warrantyExtended, currency, ...rest } = fullFormUpdate(itemBaseSchema, form.data, formData);
-  const patch = {
-    ...rest,
-    ...(formData.get("currency") ? { currency } : {}),
-    ...(hasWarrantySection(formData) ? { hasWarranty, warrantyRegistered, warrantyExtended } : {}),
-  };
+  const patch = itemFormPatch(form.data, formData);
   try {
     await updateItemCommand(itemId, { ...patch, ...extractionFieldsFromForm(formData) }, user.id);
     await saveExtractionReviewFieldsFromForm("ITEM", itemId, user.id, formData);
@@ -200,6 +195,27 @@ export async function deleteItem(itemId: string): Promise<ActionState> {
     return itemCommandError(error);
   }
   redirect("/items");
+}
+
+// #355 — Archive / unarchive: see archiveItemCommand.
+export async function archiveItem(itemId: string): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await archiveItemCommand(itemId, user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Archived." };
+}
+
+export async function unarchiveItem(itemId: string): Promise<ActionState> {
+  const user = await requireItemUser();
+  try {
+    await unarchiveItemCommand(itemId, user.id);
+  } catch (error) {
+    return itemCommandError(error);
+  }
+  return { success: "Restored." };
 }
 
 export async function restoreItem(itemId: string): Promise<ActionState> {
