@@ -8,6 +8,7 @@ import {
   MAX_LABELED_LINES_TRIED,
 } from "@/lib/documents/textHeuristics";
 import { parseJsonObject } from "@/lib/ai/parseJson";
+import { cpuTime } from "../helpers/cpuTime";
 
 // #711 — the labelled-value patterns cost time quadratic in a line's length,
 // so a document with one very long line after a label could block the server
@@ -16,17 +17,11 @@ import { parseJsonObject } from "@/lib/ai/parseJson";
 
 const longLine = (label: string, length: number) => `${label} ${" ".repeat(length)}!`;
 
-function timed(fn: () => unknown): number {
-  const start = performance.now();
-  fn();
-  return performance.now() - start;
-}
-
 describe("labelled-value extraction on very long lines (#711)", () => {
   it("returns quickly for a label followed by a huge run of spaces", () => {
     const text = [longLine("Policy number", 100_000), longLine("Serial number", 100_000)].join("\n");
-    expect(timed(() => contractExtract(text))).toBeLessThan(1000);
-    expect(timed(() => invoiceExtract(text))).toBeLessThan(1000);
+    expect(cpuTime(() => contractExtract(text))).toBeLessThan(1000);
+    expect(cpuTime(() => invoiceExtract(text))).toBeLessThan(1000);
   });
 
   it("skips lines longer than the cap", () => {
@@ -47,7 +42,7 @@ describe("labelled-value extraction on very long lines (#711)", () => {
 describe("whole-document costs (#711 review)", () => {
   it("finds an email quickly in a huge run of word characters", () => {
     const text = `${"a".repeat(100_000)}\nContact: billing@example.com`;
-    expect(timed(() => contractExtract(text))).toBeLessThan(1000);
+    expect(cpuTime(() => contractExtract(text))).toBeLessThan(1000);
     expect(findEmail(text)).toBe("billing@example.com");
     expect(findEmail("mailto:first.last+tag@mail.example.co.uk.")).toBe("first.last+tag@mail.example.co.uk.");
     // Over-long addresses give nothing rather than a truncated value.
@@ -57,8 +52,8 @@ describe("whole-document costs (#711 review)", () => {
 
   it("stops after a bounded number of labelled lines", () => {
     const crafted = Array.from({ length: 10_000 }, () => longLine("Policy number", 480)).join("\n");
-    expect(timed(() => contractExtract(crafted))).toBeLessThan(1000);
-    expect(timed(() => invoiceExtract(crafted))).toBeLessThan(1000);
+    expect(cpuTime(() => contractExtract(crafted))).toBeLessThan(1000);
+    expect(cpuTime(() => invoiceExtract(crafted))).toBeLessThan(1000);
 
     const pattern = /[:#]\s*([A-Za-z0-9-]{4,30})\s*$/;
     const filler = Array.from({ length: MAX_LABELED_LINES_TRIED - 1 }, () => "Policy number: n/a");
@@ -67,7 +62,7 @@ describe("whole-document costs (#711 review)", () => {
   });
 
   it("parses model output full of braces quickly", () => {
-    expect(timed(() => parseJsonObject("{".repeat(100_000)))).toBeLessThan(1000);
+    expect(cpuTime(() => parseJsonObject("{".repeat(100_000)))).toBeLessThan(1000);
     expect(parseJsonObject('Sure! ```json\n{"title": "Gym {annual}"}\n``` hope that helps')).toEqual({ title: "Gym {annual}" });
     expect(parseJsonObject("no object here")).toBeNull();
   });

@@ -1,6 +1,8 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import security from "eslint-plugin-security";
+import globals from "globals";
 
 const DUE_LOADER_MESSAGE =
   "Load Due records with loadDueRecords/loadDueRecord (src/lib/loadDueRecords.ts) instead of building a Covers or Tenancy query (#674).";
@@ -55,6 +57,26 @@ const eslintConfig = defineConfig([
       "tests/**",
     ],
     rules: { "no-restricted-imports": "off" },
+  },
+  // Rules Codacy checks on each PR, run here too so they show before a push.
+  // Findings from before this was added are counted in eslint-suppressions.json;
+  // a file fails when it has more than its count.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    plugins: { security },
+    languageOptions: { parserOptions: { projectService: true } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-unnecessary-condition": "error",
+      "security/detect-object-injection": "error",
+    },
+  },
+  // The phone app's script has no type check, so a name that doesn't exist
+  // only failed when its code ran (#1041).
+  {
+    files: ["ios-shell/www/**/*.js"],
+    languageOptions: { globals: globals.browser },
+    rules: { "no-undef": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

@@ -52,6 +52,9 @@ const nextConfig: NextConfig = {
     "/*": ["./node_modules/@libsql/linux-*-musl/**/*"],
   },
   experimental: {
+    // `next dev` also writes its upgrade reminders to AGENTS.md, which
+    // agentRules (above) doesn't cover.
+    agentUpgrade: false,
     // Turbopack writes its dev cache to disk once the server has been idle for
     // a moment, and requests wait until the write is done. The e2e suite turns
     // it off so a test's own pause can't stall its next request (#826). The

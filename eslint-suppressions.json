@@ -1,0 +1,732 @@
+{
+  "src/app/(app)/home/[id]/page.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/app/(app)/settings/backups/page.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/app/(app)/settings/ingestion/page.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/app/api/chat/route.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/app/api/search/route.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/app/api/search/suggestions/route.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/app/api/sync/entityHandlers.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/app/api/sync/route.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/components/AiSettingsForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/components/AppSettingsForms.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/BarcodeScanner.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/ChatSettingsForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/components/ConfirmForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/ContractForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/components/ContractListClient.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/CreateUserForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/DetailField.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/components/DocumentPreviewModal.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/components/DocumentThumbnail.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/components/DocumentUploadForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/DocumentsExplorer.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/components/ExtractionReviewNote.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/FileDropZone.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/components/GlobalSearch.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/components/HoldingForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/HomeItemForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/ImportClient.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/InboxFileOntoPicker.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "src/components/InboxReviewClient.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/components/InventoryItemForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/MemberRoleForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/OfflineSyncManager.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/components/PasskeyRegisterButton.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/PasskeySignInButton.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/PortfolioForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/PreferencesForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/components/ProductDocumentUploadForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/ProductForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/PropertyForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/PropertyMap.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/ProposedActionCard.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/components/PushDeviceToggle.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/RentalAgreementForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/RentalStatementForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/SetupForm.tsx": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/StillNeededButton.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/components/Toast.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/components/TradeForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/TripForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/TripSegmentForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/components/VehicleForm.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/components/VehicleItemForm.tsx": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/app-settings.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/assistantPanel.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/auth.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/actions/deviceReminders.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/import.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/push.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/reminders.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/actions/wealth.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/ai/chat/providers/ollama.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/ai/chat/streamParsing.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/ai/parseJson.ts": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/appSettings.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/assistant/useAssistantChat.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/auth.config.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/auth.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/lib/autoFillHighlight.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/backup/scheduler.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/backup/sftp.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/calendarEvents.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/chat/chatTurn.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/chat/proposalReview.ts": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/commands/contracts.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/commands/documents.ts": {
+    "security/detect-object-injection": {
+      "count": 14
+    }
+  },
+  "src/lib/commands/products.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/commands/snooze.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/contractTerms.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/currencyCodes.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/aiFallback.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/documentQueries.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/documentText.ts": {
+    "security/detect-object-injection": {
+      "count": 4
+    }
+  },
+  "src/lib/documents/extractionAudit.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/invoiceFieldExtraction.ts": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/documents/leaseAgreementExtraction.ts": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/documents/shareLinks.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/textExtraction.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/documents/textHeuristics.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/duePolicy.ts": {
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/dueRecords.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/emailIngestion/scheduler.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/env.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/focusReturn.ts": {
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/form-state.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/items/backfillItems.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/lib/items/cutoverReadiness.ts": {
+    "security/detect-object-injection": {
+      "count": 4
+    }
+  },
+  "src/lib/items/mergeSources.ts": {
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/items/syncLegacyItem.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/lib/loadDueRecords.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/mcp/imports.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/modules/enablement.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/nativeShare.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/notifications/health.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/notifications/logBackfill.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/notifications/ntfy.ts": {
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/notifications/push.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/notifications/reminderRecords.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/notifications/reminderSchedule.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    },
+    "security/detect-object-injection": {
+      "count": 3
+    }
+  },
+  "src/lib/notifications/scheduler.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/offlineQueue.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/offlineSession.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/passkeyAuth.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 4
+    }
+  },
+  "src/lib/prices.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/rateLimit.ts": {
+    "security/detect-object-injection": {
+      "count": 2
+    }
+  },
+  "src/lib/readOnly.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "src/lib/recordFilters.ts": {
+    "security/detect-object-injection": {
+      "count": 4
+    }
+  },
+  "src/lib/retryUntilSettled.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/routeLabels.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/storage.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/totp.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/trash.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/uploadValidation.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/useOnlineStatus.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "src/lib/userPreferences.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 3
+    }
+  },
+  "src/lib/utils.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/validation/issues.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "src/lib/views/shared.ts": {
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  },
+  "src/lib/wealth.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "security/detect-object-injection": {
+      "count": 1
+    }
+  }
+}
