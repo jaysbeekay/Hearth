@@ -8,7 +8,7 @@ import { DuplicateHoldingError } from "@/lib/commands/wealth";
 import { isModuleEnabled, ModuleDisabledError } from "@/lib/modules/enablement";
 import { ItemsNotCanonicalError, ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
 import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
-import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
+import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues, type EntitySyncConfig } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
   UploadRejectedError,
@@ -224,22 +224,21 @@ async function processOperation(
   userId: string,
   files: { fieldName: string; file: File }[],
 ): Promise<void> {
+  const op = normalizeSyncOperation(queued);
+  const config = ENTITY_SYNC_CONFIGS[op.entity];
+  if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
   let recordId: string | null;
   try {
-    recordId = await writeRecord(queued, userId);
+    recordId = await writeRecord(op, config, userId);
   } catch (error) {
     if (REFUSALS.some((refusal) => error instanceof refusal)) throw new NothingSavedError((error as Error).message);
     throw error;
   }
-  if (recordId) await attachFiles(normalizeSyncOperation(queued).entity, recordId, userId, files);
+  if (recordId) await attachFiles(op.entity, config, recordId, userId, files);
 }
 
 // Applies the change itself. Returns the record its files go to, or null for a delete.
-async function writeRecord(queued: SyncOperation, userId: string): Promise<string | null> {
-  const op = normalizeSyncOperation(queued);
-  const config = ENTITY_SYNC_CONFIGS[op.entity];
-  if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
-
+async function writeRecord(op: SyncOperation, config: EntitySyncConfig, userId: string): Promise<string | null> {
   // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
   const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
   if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
@@ -272,11 +271,11 @@ async function writeRecord(queued: SyncOperation, userId: string): Promise<strin
 
 async function attachFiles(
   entity: string,
+  config: EntitySyncConfig,
   recordId: string,
   userId: string,
   files: { fieldName: string; file: File }[],
 ): Promise<void> {
-  const config = ENTITY_SYNC_CONFIGS[entity];
   if (files.length > 0 && config.saveFile) {
     for (const { fieldName, file } of files) {
       try {
