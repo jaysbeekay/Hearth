@@ -1,6 +1,5 @@
 import { getOllamaConfig, isOllamaConfigured } from "@/lib/appSettings";
 import {
-  findCompanyLine,
   findLabeledDate,
   findLabeledValue,
   readCost,

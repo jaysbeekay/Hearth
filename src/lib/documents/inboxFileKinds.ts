@@ -29,3 +29,13 @@ const INBOX_FILE_KINDS: readonly string[] = [
 export function isInboxFileKind(value: string): value is SearchTextKind {
   return INBOX_FILE_KINDS.includes(value);
 }
+
+/**
+ * The parent whose records the picker offers: the only one, or the one chosen
+ * by its place in the list. `parent` is the select's value, "" until one is chosen.
+ */
+export function chosenInboxFileGroup<Group>(groups: readonly Group[], parent: string): Group | undefined {
+  if (groups.length === 1) return groups[0];
+  // Number("") is 0, which would offer the first parent's records.
+  return parent === "" ? undefined : groups[Number(parent)];
+}

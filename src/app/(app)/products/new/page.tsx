@@ -16,7 +16,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Add a warranty" };
 
-export default async function NewProductPage() {
+export default async function NewProductPage({ searchParams }: { searchParams: Promise<{ scan?: string }> }) {
   // #380 — once Items are switched on, this page is the Item's.
   await redirectToAddItem("PRODUCT");
   redirectIfReadOnly(await auth(), "/products");
@@ -62,6 +62,7 @@ export default async function NewProductPage() {
           properties={properties}
           homeEnabled={enabledModules.has("HOME")}
           barcodeLookupEnabled={barcodeLookupEnabled}
+          startScanning={(await searchParams).scan === "1"}
         />
       </Card>
     </PageShell>

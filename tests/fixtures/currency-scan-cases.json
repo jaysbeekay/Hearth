@@ -32,6 +32,8 @@
 
     { "text": "Shipping EUR 5.00\nTotal $45.00", "cost": "45.00", "currency": null },
     { "text": "Deposit $5.00\nTotal EUR 45.00", "cost": "45.00", "currency": "EUR" },
-    { "text": "Prices in EUR\nTotal $45.00", "cost": "45.00", "currency": null }
+    { "text": "Prices in EUR\nTotal $45.00", "cost": "45.00", "currency": null },
+    { "name": "a rate after the code doesn't take the code (#1090)", "text": "Total $45.00 CAD 13% GST", "cost": "45.00", "currency": "CAD" },
+    { "text": "Total 45.00 EUR 8.1% VAT", "cost": "45.00", "currency": "EUR" }
   ]
 }

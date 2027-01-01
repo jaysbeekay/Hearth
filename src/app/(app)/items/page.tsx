@@ -5,7 +5,7 @@ import { getDueContext } from "@/lib/appSettings";
 import { ProductListClient } from "@/components/ProductListClient";
 import { itemCutoverReadiness } from "@/lib/items/cutoverReadiness";
 import { itemsAreCanonical } from "@/lib/items/canonical";
-import { itemListCounts, itemListRows } from "@/lib/items/itemList";
+import { archivedItemRows, itemListCounts, itemListRows } from "@/lib/items/itemList";
 import { loadDueSelection } from "@/lib/listDue";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
@@ -38,8 +38,9 @@ export default async function ItemsPage({
   const due = await getDueContext(new Date());
   const dueSelection = await loadDueSelection(["warranty"], due);
 
-  const [items, counts, { dateFormat, region }, session, trashCount, inventoryModule] = await Promise.all([
+  const [items, archived, counts, { dateFormat, region }, session, trashCount, inventoryModule] = await Promise.all([
     itemListRows(q, filters, dueSelection),
+    archivedItemRows(q),
     itemListCounts(q, filters, dueSelection),
     getUserPreferences(),
     auth(),
@@ -61,6 +62,7 @@ export default async function ItemsPage({
       // The preview still adds through the Inventory module.
       canWrite={(canonical || inventoryModule) && canWrite(session)}
       trashCount={trashCount}
+      archived={archived}
     />
   );
 }

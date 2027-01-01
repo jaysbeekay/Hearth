@@ -7,6 +7,7 @@ import {
   PurgeFilesPendingError,
   RecordNotFoundError,
   RecordValidationError,
+  updateLiveUnlessStale,
   updateUnlessStale,
   type PurgeOptions,
   type UpdateOptions,
@@ -225,6 +226,46 @@ export async function deleteItemCommand(id: string) {
   if (count === 0) await findItem(id);
   revalidateItem(id);
   revalidatePath("/settings/trash");
+}
+
+// #355 — Archive: the household no longer has the Item (sold, given away,
+// thrown out). Not Trash: the Item stays viewable with its Documents, but
+// leaves the list, Needs attention and Reminders, which read only Items that
+// aren't Archived. Set deliberately, cleared by unarchiveItemCommand. An Item
+// in Trash can't be archived or unarchived until it's restored; archiving an
+// already Archived one keeps its original date.
+async function findLiveItem(id: string) {
+  const item = await findItem(id);
+  if (item.deletedAt) throw new RecordNotFoundError("Item");
+  return item;
+}
+
+export async function archiveItemCommand(id: string, actorId: string, options: UpdateOptions = {}) {
+  await assertItemsCanonical();
+  await updateLiveUnlessStale(
+    options.baseUpdatedAt,
+    (guard) =>
+      prisma.item.updateMany({
+        where: { id, deletedAt: null, archivedAt: null, ...guard },
+        data: { archivedAt: new Date(), updatedById: actorId },
+      }),
+    () => findLiveItem(id),
+  );
+  revalidateItem(id);
+}
+
+export async function unarchiveItemCommand(id: string, actorId: string, options: UpdateOptions = {}) {
+  await assertItemsCanonical();
+  await updateLiveUnlessStale(
+    options.baseUpdatedAt,
+    (guard) =>
+      prisma.item.updateMany({
+        where: { id, deletedAt: null, archivedAt: { not: null }, ...guard },
+        data: { archivedAt: null, updatedById: actorId },
+      }),
+    () => findLiveItem(id),
+  );
+  revalidateItem(id);
 }
 
 export async function restoreItemCommand(id: string) {

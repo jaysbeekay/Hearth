@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { BackLink } from "@/components/BackLink";
 import { auth } from "@/lib/auth";
 import { redirectIfReadOnly } from "@/lib/readOnly";
-import { CONTRACT_CATEGORIES } from "@/lib/validation/contract";
+import { NEW_CONTRACT_CATEGORIES } from "@/lib/validation/contract";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { inlineLinkClass } from "@/lib/ui";
@@ -67,7 +67,7 @@ export default async function NewContractPage({
           vehicles={vehicles}
           defaultPropertyId={propertyId}
           defaultVehicleId={vehicleId}
-          defaultCategory={category && CONTRACT_CATEGORIES.some((c) => c === category) ? category : undefined}
+          defaultCategory={category && NEW_CONTRACT_CATEGORIES.some((c) => c === category) ? category : undefined}
           homeEnabled={homeEnabled}
           vehiclesEnabled={vehiclesEnabled}
         />

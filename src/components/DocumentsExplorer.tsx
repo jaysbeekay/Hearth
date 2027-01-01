@@ -9,7 +9,7 @@ import { DocumentLink } from "@/components/DocumentLink";
 import { DocumentPreviewModal, isPreviewable } from "@/components/DocumentPreviewModal";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
 import { ListFilterSheet } from "@/components/ListFilterSheet";
-import { documentFileHref } from "@/lib/documents/kinds";
+import { documentFileHref, listedDocumentHref } from "@/lib/documents/kinds";
 
 import { cn, humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
@@ -18,10 +18,10 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { uploadHref } from "@/lib/uploadOrigin";
 
-// #374 — a Document attached to a record can be shared; an Inbox file
-// (served from its own route) can't. Nor can an Item's Document (#380): it
-// is served from the Item file route and has no share link yet.
-const shareable = (doc: DocRow) => doc.downloadHref === documentFileHref(doc.id);
+// #374 — a Document attached to a record can be shared, an Item's included
+// (#380); an Inbox file (served from its own route) can't.
+const shareable = (doc: DocRow) =>
+  doc.downloadHref === documentFileHref(doc.id) || doc.downloadHref === listedDocumentHref("ITEM", doc.id);
 
 // #366 — the area a Document belongs to (Contracts, Vehicles…) is "Belongs
 // to"; "Document type" is only its category (invoice, manual…).

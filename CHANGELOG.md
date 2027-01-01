@@ -19,6 +19,45 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a Reminder that arrives while the app is closed shows as "Hearth reminder"
   and opens its record when tapped. Setup is in `docs/mobile/push.md`, and
   the privacy policy says what the relay, Apple and Google see.
+- **The phone app connects to a home network IP address over http** (#799),
+  such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
+  encrypted, so others on the same network could read it, and asks again each
+  time the app starts: the same address can be someone else's device on
+  another network. This covers 10.x.x.x, 172.16.x.x to 172.31.x.x,
+  192.168.x.x and IPv6 fc00::/7. Public addresses still need https. A link or
+  redirect can't send the app to another http home address you weren't warned
+  about. Use https where you can, and only connect to a server you trust.
+- **A release can upload itself to Google Play.** With the
+  `PLAY_SERVICE_ACCOUNT_JSON` secret set, the Android build for a release tag
+  sends the signed bundle to Google Play's internal testing track. Moving it
+  on to testers or production stays a step in the Play Console. Without the
+  secret nothing changes (see "Releasing" in the README).
+- **A demo you can host yourself.** `docker/demo/docker-compose.yml` and
+  `docker/demo/refresh.sh` run the sample household on your own server and
+  replace it each night with an image GitHub builds from the latest release, so its dates stay current
+  and visitors' changes are cleared (see `docs/deployment/demo.md`). With
+  `DEMO_DOMAIN` set it is served over HTTPS with a Let's Encrypt certificate. The
+  sample household now ends with the move to Items, so the demo shows Items.
+- **One command sets up a demo server.** `docker/demo/setup-ubuntu.sh` takes a
+  new Ubuntu server to a running demo with HTTPS, a firewall, automatic
+  security updates and the nightly reset. With `--claude` it also installs
+  Claude Code, so the server can be looked after from the Claude app (see
+  `docs/deployment/demo-server.md`).
+- **Send a file to Hearth from another app (#1112; mobile shell, both
+  modes).** Hearth is now offered when a file is shared on Android, or shared
+  or opened on iPhone, for example a warranty that arrived as an email
+  attachment. The file is added to Documents → Inbox with the same checks as
+  a picked file (15MB, contents must be a supported type), and one that is
+  refused isn't kept; one that couldn't be saved is kept, outside the cache
+  and outside phone backups, and tried again. Android lists Hearth for sharing PDFs, photos and Word
+  documents and for opening PDFs and Word documents; it reads only an address
+  the sending app granted, never a file path or one of Hearth's own files.
+  With app lock on, the file is added after unlocking. One file at a time.
+  In connected mode the file is uploaded to the server's Documents → Inbox
+  once a member is signed in, and kept on the phone for another try if the
+  upload doesn't get through, with a Discard button; update the server before
+  the app, since an older server leaves the file waiting on the phone.
+  Switching the app to another server drops a waiting file.
 - **Restore a backup on a new phone, and say where standalone data lives
   (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
   buying it or with Restore purchases, a phone with no records offers
@@ -41,6 +80,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   why `android:allowBackup` stays `false`. Changes are in
   `ios-shell/www/app.js`, `index.html`, `style.css` and
   `ios/App/App/BackupExclusionPlugin.swift`.
+- **Archive an item you no longer have** (#355). Once your household has
+  moved to items, an item's page has Archive, as a vehicle or property does.
+  An archived item leaves the list, its counts, reminders and Needs
+  attention, and waits under "Archived" at the foot of the list, where
+  Restore brings it back. Search still finds it, marked as archived.
 - **Move to items** (#380). An admin can now move the household's warranties
   and inventory into one list of items, under Household settings → Move to
   items. A warranty and the inventory record linked to it become a single
@@ -50,7 +94,75 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (a lost document file, a record in Trash on one side only) it stops,
   changes nothing and lists why. Until an admin runs it, nothing changes.
 
+### Changed
+
+- **A shorter README.** It now has Hearth's logo, what the app does, how to
+  install it, the phone app and account recovery. The reference sections
+  moved to guides under `docs/`: self-hosting, configuration,
+  document scanning and AI, MCP, phone app and development. The full
+  screenshot set is in `docs/screenshots/README.md`, with the main pages
+  recaptured. Docker Hub's overview now follows the README's links and images.
+
+- **iPhone builds use Xcode 27 and the iOS 27 SDK** (mobile shell). Apple
+  accepts only builds made with the iOS 27 SDK from April 2027, and warned
+  about it (ITMS-90725) on each upload made with Xcode 26. The TestFlight
+  workflow and the pull request iOS check now run on GitHub's `xcode-27`
+  image. From April 2027 this also means the App Store listing needs iPhone
+  Duo screenshots; see `docs/deployment/app-store.md`.
+
+- **Add is on every page (#204).** One Add sheet opens from the sidebar on a
+  desktop and from the top bar on a phone, as well as from the dashboard, and
+  leaves the page behind it where it was. It starts with what you have: take
+  a photo (phones; it waits in the Inbox), upload a document, or scan a
+  barcode, which opens the item or warranty form with the scanner ready.
+  Below that is a blank form for every record type the household has switched
+  on, now including properties, vehicles, trips and portfolios. A repair, a
+  vehicle service record and a trip booking ask which property, vehicle or
+  trip they belong to, go straight to the form when there is only one, and
+  say what to add first when there is none, so no choice ends on a list. Add
+  is not shown on a create, edit or renew screen, on Upload, or to read-only
+  members.
+- **Warranty is no longer a contract category (#458).** A warranty belongs on
+  an item, so the category is gone from the contract form, Upload, the Inbox,
+  the Assistant, MCP import proposals and the phone app, and a scan that reads
+  as a warranty no longer suggests it. A contract already in the category
+  keeps it and stays editable. Once your household has moved to items, each
+  one shows a notice with two answers, and the dashboard's Needs attention
+  lists how many are waiting. **Move to items** makes an item with a warranty
+  from it, with its dates, cost, notes, reminder settings, a running snooze
+  and a copy of every document; writes what an item has no field for (the
+  contract number, contact, renewal, notice period, tax and vehicle) into the
+  item's notes; and puts the contract in Recently deleted. Nothing is cut to
+  fit: if the notes would be too long, the move says by how much. **Keep as
+  a contract** files it under Other. A cancelled contract, and cover that is
+  billed regularly, can only be kept, and scanned details still waiting to
+  be checked are checked first. Nothing is moved without a tap.
+- **SFTP backups use `ssh2-sftp-client` 13.** It needs Node 22.12 or later
+  (the Docker image ships Node 26). The release also fixes a path traversal in
+  `downloadDir()`, which Hearth never calls. Three type packages that only
+  duplicated types their libraries now ship were removed, and Dependabot no
+  longer proposes Prisma 8: it drops `prisma generate` and the generated
+  client, and its SQLite support is still Early Access.
+- **Email is sent with `nodemailer` 11.** It reads addresses more strictly: a
+  From or recipient that isn't one plain address (text after the address, two
+  addresses in one entry, a space inside the domain) is now refused with an
+  error instead of being repaired, and nothing is sent. `Name <you@example.com>`
+  and `you@example.com` work as before. The `package.json` override that held
+  every copy at version 10 now follows Hearth's own version, so Dependabot can
+  propose updates again.
+
 ### Fixed
+
+- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
+  such an address, but iOS then blocked the connection.
+- **Docker Compose passes on every documented setting, and starts with the
+  defaults** (#1139). `TZ`, `SQLITE_JOURNAL_MODE`,
+  `BLOCK_PRIVATE_NETWORK_TARGETS`, GitHub sign-in and the `EMAIL_INGEST_*`
+  settings were missing from both Compose files, so setting them in `.env`
+  did nothing. Update your copy of the Compose file to use them, and check
+  `.env` for values that were ignored until now. `AUTH_SECRET` can now stay
+  blank with Docker: the container makes one on first start and keeps it in
+  `./data/auth-secret`.
 
 - **Phone app, standalone: a refused reminder top-up no longer clears the
   phone's reminders** (#1101). When the app came back and tried to add the
@@ -58,11 +170,23 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   scheduled. If the phone then refused, none were left until the app was
   restarted or something was saved. A top-up now leaves what is scheduled
   where it is and only adds the rest.
-- **Phone app, iPhone: the standalone unlock can be bought** (#399). The
-  iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
-  it couldn't load the price and Buy stayed disabled. It now has the real
-  public key. Android still has its placeholder until the Play product is
-  set up.
+- **Scans no longer read a tax rate or a phone number as the cost (#1090;
+  web and mobile shell).** "Total 45.00 EUR 8.1% VAT" filled the cost with
+  8.1, and a phone number grouped with non-breaking spaces before a currency
+  code was read as an amount. A percentage is now never taken for an amount or
+  for the number a currency code belongs to. A line that only states a rate
+  ("Annual payment discount: 10%") no longer decides the billing frequency
+  either, so a monthly cost isn't pre-selected as Annually.
+- **Phone app: the standalone unlock can be bought** (#399). The iPhone and
+  Android apps shipped placeholder RevenueCat keys, so the unlock screen said
+  it couldn't load the price and Buy stayed disabled. Both now have their real
+  public key. On Android the price appears once the `standalone_unlock`
+  product is active in Google Play.
+- **Inbox: adding a document to an existing record waits for its parent to be
+  chosen (#1092).** With more than one Vehicle, Property, Trip or Holding, the
+  record list was filled with the first one's records while the parent list
+  still said "Choose…", so a document could be filed under a parent nobody
+  picked. The record list now stays disabled until a parent is chosen.
 - **Phone app, standalone: reminders past the phone's limit are no longer
   lost** (#1080). An iPhone keeps only the soonest 64 notifications an app
   has waiting and drops the rest without saying, and the app scheduled every
@@ -72,10 +196,30 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   time the app is opened; a phone already over the limit is put right the
   first time the updated app is opened. Android holds far more, so there the
   limit is 400.
+- **Cost review: two Undos in a row no longer erase an earlier review
+  (#1095).** When two members answered "Still needed" on the same Contract
+  on the same day and the second pressed Undo, the first member's Undo then
+  cleared the Contract's Cost review altogether, losing the review from
+  before both answers. The first member's answer now stays and can't be
+  undone once another member's Undo has brought it back.
 - **Phone app, standalone: tapping a reminder opens its record** (#1080), as
   it already did when connected to a server. A lease's reminder opens its
   property. With App lock on it opens after the check, and a half-filled
   form is left alone.
+- **Phone reminders: an unanswered permission check no longer blocks the ones
+  after it (#1096; connected mode).** While updating the phone's reminders,
+  Hearth asked the app for the notification permission a second time with no
+  time limit. If the app dropped that call, every later update and cancel on
+  that page waited forever, so signing out or turning Phone reminders off
+  could leave reminders on the phone. The check now gives up after five
+  seconds like the first one, and the update reports that the app didn't
+  respond.
+  The same limit now covers everything else asked of the app during an update
+  or a cancel (listing, cancelling and scheduling reminders), so no dropped
+  call can hold up the ones after it. If a schedule that ran out of time
+  still lands after a sign-out or Turn off, it is cancelled again, and if a
+  late call lands after a newer update, the phone's reminders are updated
+  once more.
 - **Phone app: the unlock screen only ever sells the unlock** (#399). If the
   store's current offering didn't contain the standalone unlock, the app
   offered whatever product came first under the unlock's name. It now says

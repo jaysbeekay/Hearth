@@ -255,6 +255,28 @@ describe("Still needed and its Undo beside other writes", () => {
     expect(await find(contract.id)).toMatchObject({ lastCostReviewAt: day(TODAY), lastCostReviewById: other.id });
   });
 
+  // #1095: two members answer the same Contract the same day, and both undo.
+  it("an answer an Undo brought back can't be undone itself, so the review before it isn't erased", async () => {
+    const other = await createTestUser();
+    const earlier = await createTestUser();
+    const contract = await gym({ lastCostReviewAt: day("2026-03-01"), lastCostReviewById: earlier.id });
+    await markContractStillNeededCommand(contract.id, TODAY, actorId);
+    await markContractStillNeededCommand(contract.id, TODAY, other.id);
+    await undoContractStillNeededCommand(contract.id, TODAY, other.id);
+    expect(await find(contract.id)).toMatchObject({ lastCostReviewAt: day(TODAY), lastCostReviewById: actorId });
+
+    await expect(undoContractStillNeededCommand(contract.id, TODAY, actorId)).rejects.toThrow(
+      "That review can't be undone any more.",
+    );
+    expect(await find(contract.id)).toMatchObject({ lastCostReviewAt: day(TODAY), lastCostReviewById: actorId });
+    // Answering again doesn't make it undoable, and a later member's answer and Undo still work.
+    expect(await markContractStillNeededCommand(contract.id, TODAY, actorId)).toBe(false);
+    await expect(undoContractStillNeededCommand(contract.id, TODAY, actorId)).rejects.toThrow("can't be undone");
+    await markContractStillNeededCommand(contract.id, TODAY, other.id);
+    await undoContractStillNeededCommand(contract.id, TODAY, other.id);
+    expect(await find(contract.id)).toMatchObject({ lastCostReviewAt: day(TODAY), lastCostReviewById: actorId });
+  });
+
   it("answering again the same day offers no Undo, and keeps the review from before the first answer", async () => {
     const contract = await gym({ lastCostReviewAt: day("2026-03-01") });
     expect(await markContractStillNeededCommand(contract.id, TODAY, actorId)).toBe(true);

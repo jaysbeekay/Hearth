@@ -15,8 +15,10 @@ Prices come from each host's pricing page. Check them before relying on them.
 - **Seed.** `scripts/demo/seed.ts` writes one household through the app's own
   record commands: two users, every module on, about 10 Contracts and 8
   Warranties, 3 Trips, 2 Properties (one rented), 2 Vehicles, 11 Inventory
-  items, 2 portfolios with trades, and 2 PDFs. All dates are offsets from the
-  day it runs, so the Due list always has overdue and due-soon entries.
+  items, 2 portfolios with trades, and 2 PDFs. It ends with the household's
+  move to Items, so the demo lists 18 Items, 8 of them with a Warranty. All
+  dates are offsets from the day it runs, so the Due list always has overdue
+  and due-soon entries.
 - **Image.** `docker/demo/Dockerfile` runs the seed at build time and copies
   the database and uploads into `/app/data` of a released Hearth image.
   Nothing demo-specific is added to the public image.
@@ -104,6 +106,81 @@ host's dashboard.
 Once the first deploy checks out, add the repo variable `DEMO_DEPLOY_AUTO`
 with the value `true`. Until then the nightly and release-triggered runs
 are skipped, and only manual runs deploy.
+
+## Host it yourself
+
+To run the demo on your own server instead of (or as well as) Fly.io and
+Render, use `docker/demo/docker-compose.yml` and `docker/demo/refresh.sh`.
+The server needs an x86 (amd64) processor, 1 GB of memory, Docker with Compose,
+and `openssl`. It downloads the image GitHub builds every night, so do steps 1,
+5 and 6 above first. It needs none of the host accounts: a host whose secret
+isn't set is skipped.
+
+Starting with a new Ubuntu server? [demo-server.md](demo-server.md) does all of
+this, and the server's own setup, with one command.
+
+1. Copy the two files into a folder on the server, for example
+   `/opt/hearth-demo`, and make the script runnable (`chmod +x refresh.sh`).
+2. Optional: add a `.env` file next to them. The compose file lists the
+   settings: `DEMO_DOMAIN`, `DEMO_PORT`, `DEMO_BIND`, `APP_URL`,
+   `AUTH_TRUST_HOST`, `TRUST_PROXY` and `DEMO_IMAGE`. Put a value with spaces
+   or a `$` in single quotes.
+3. Run `./refresh.sh`. It downloads the newest demo image and replaces the
+   container. The demo is then on
+   `http://127.0.0.1:3000` (or `DEMO_PORT`), reachable from the server
+   itself. Set `DEMO_BIND=0.0.0.0` to open the port to other machines, for
+   example on a home network with no reverse proxy.
+4. Run it every night from cron (`crontab -e`), here at 02:30:
+
+   ```cron
+   30 2 * * * /opt/hearth-demo/refresh.sh >> /var/log/hearth-demo.log 2>&1
+   ```
+
+Each run is the reset: the container has no volume, so visitors' changes are
+gone, the dates move on to the day the image was built, and everyone is signed
+out. It also moves the demo to a new release. The new image is started once on
+its own before the container is replaced, so if the download or that start
+fails, last night's demo keeps running and the script exits with an error,
+which the log shows. It warns when the image is more than two days old. Each
+run, failed or not, ends by removing old demo images.
+
+GitHub often starts scheduled runs hours late, so the image can be from the day
+before. The maintainer login is unusable unless the image was built with
+`DEMO_ADMIN_PASSWORD` (step 4);
+`docker exec hearth-demo node scripts/reset-password.mjs admin@example.com`
+prints a link that sets a password until the next reset.
+
+The container is named `hearth-demo`: `docker logs hearth-demo` shows its
+log and `docker rm -f hearth-demo` stops the demo. `docker compose` commands
+in the folder need the values the script sets, so use those two instead.
+
+### HTTPS with a Let's Encrypt certificate
+
+Set `DEMO_DOMAIN` in `.env` to the demo's name, for example
+`DEMO_DOMAIN=demo.example.com`, and run `./refresh.sh`. It then also starts
+Caddy (`hearth-demo-caddy`), which gets a Let's Encrypt certificate for that
+name, renews it, sends `http://` visitors to `https://`, and passes them on
+to the demo. `APP_URL`, `AUTH_TRUST_HOST` and `TRUST_PROXY` are set to match
+unless `.env` sets them. It needs:
+
+- a DNS record for the name that points at this server;
+- ports 80 and 443 reachable from the internet, and free on the server.
+
+The certificate is kept in the `hearth-demo_caddy_data` volume and Caddy
+keeps running through the nightly reset, so it isn't requested again each
+night. If no certificate arrives, `docker logs hearth-demo-caddy` says why.
+`DEMO_DOMAIN` is the bare name, with no `https://` or port. Taking it out of
+`.env` stops Caddy at the next run.
+
+If the server already has a reverse proxy, leave `DEMO_DOMAIN` unset, point
+that proxy at `127.0.0.1:3000`, and set `APP_URL`, `AUTH_TRUST_HOST=true`
+and, when the proxy sets `X-Forwarded-For`, `TRUST_PROXY=true` yourself.
+Either way leave `DEMO_BIND` unset, so the plain port can't be reached
+around the proxy. The logins and their limits are the ones under Logins
+above.
+
+The demo shows what the release it is built from has, so a change to the
+sample household appears once a release includes it.
 
 ## Run the seed locally
 

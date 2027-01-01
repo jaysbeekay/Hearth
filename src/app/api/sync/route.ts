@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
 import { ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
+import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
@@ -197,6 +198,8 @@ function filesForOp(formData: FormData, opId: string): { fieldName: string; file
   return files;
 }
 
+const FILE_HELD_AFTER_SAVE = "Saved, but its file wasn't attached because your records were being moved to items. Add the file again.";
+
 async function processOperation(
   queued: SyncOperation,
   userId: string,
@@ -238,7 +241,18 @@ async function processOperation(
 
   if (files.length > 0 && config.saveFile) {
     for (const { fieldName, file } of files) {
-      await config.saveFile(recordId, file, fieldName);
+      try {
+        await config.saveFile(recordId, file, fieldName);
+      } catch (error) {
+        if (!(error instanceof ItemsSwitchingError)) throw error;
+        // The record is already saved. Were this left as "held", the claim
+        // would be dropped and the same change sent again, adding the record
+        // twice. The file goes to the Inbox, as it does when a form's own
+        // attach fails, and the change counts as saved. Only if the Inbox
+        // can't take it either is the change reported as failed.
+        console.error(`[sync] ${op.entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
+        if (!(await saveFileToInboxFallback(file, userId))) throw new Error(FILE_HELD_AFTER_SAVE);
+      }
     }
   }
 }

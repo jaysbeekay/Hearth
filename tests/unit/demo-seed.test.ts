@@ -4,6 +4,7 @@ import { setupTestDb } from "../helpers/testDb";
 import { seedDemo, DemoSeedRefusedError, DEMO_MEMBER_EMAIL, DEMO_ADMIN_EMAIL } from "../../scripts/demo/seed";
 import { whatsDue } from "@/lib/domainQueries";
 import { MODULE_KEYS } from "@/lib/modules/registry";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 // The seed's trades would otherwise look up historical prices online.
@@ -44,6 +45,13 @@ describe("demo seed (#553)", () => {
     expect(await p.portfolio.count()).toBe(2);
     expect(await p.holding.count()).toBe(4);
     expect(await p.trade.count()).toBe(8);
+
+    // The household has moved to Items: 8 Warranties and 11 Inventory items,
+    // less the drill, which was both.
+    expect(await itemsAreCanonical()).toBe(true);
+    expect(await p.item.count({ where: { deletedAt: null } })).toBe(18);
+    expect(await p.warranty.count()).toBe(8);
+    expect(await p.itemDocument.count({ where: { deletedAt: null } })).toBe(1);
   });
 
   it("gives the Due list overdue and due-soon entries on any day", async () => {

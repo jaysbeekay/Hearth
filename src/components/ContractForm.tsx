@@ -21,7 +21,7 @@ import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { guessContractCategory } from "@/lib/contractCategoryGuess";
 import {
   BILLING_LABELS,
-  CATEGORY_LABELS,
+  contractCategoryChoices,
   contractNumberLabel,
   RENEWAL_LABELS,
 } from "@/lib/utils";
@@ -333,7 +333,7 @@ export function ContractForm({
                 <option value="" disabled>
                   Choose a category
                 </option>
-                {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                {contractCategoryChoices(contract?.category).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>

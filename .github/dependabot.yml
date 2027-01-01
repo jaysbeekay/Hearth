@@ -27,6 +27,14 @@ updates:
       # Next's type-check, typescript-eslint and our own tests call that API.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Prisma 8 is a rewrite that 7 can't be bumped to: `prisma generate`
+      # and the generated client are gone, and its SQLite packages are still
+      # Early Access. A bump of the CLI alone (#1125) fails every job at
+      # `prisma generate`. Moving is its own piece of work.
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

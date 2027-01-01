@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "@/generated/prisma/client";
@@ -40,7 +40,18 @@ export async function backfillItemDocuments(prisma: PrismaClient, uploadsPath: s
       throw error;
     });
     if (missing) {
+      // Reported whether or not a copy survives: it is the original that is gone, as the verifier counts it.
       missingFiles.push(`${sourceKind}/${doc.id}`);
+      // The copy made on an earlier run may be all that is left of the file,
+      // under the Item this Document was staged on then. It is brought over
+      // before the sweep below removes it as a stray. One already in place is kept.
+      const inPlace = await stat(target).then(() => true, () => false);
+      const survivor = inPlace ? undefined : (await strayStagedFiles(uploadsPath, [])).find((file) => path.basename(file) === storedName);
+      // Under another name first, so a copy cut short is never taken for the file on the next run.
+      if (survivor) {
+        await copyFile(survivor, `${target}.partial`);
+        await rename(`${target}.partial`, target);
+      }
     } else try {
       await copyFile(source, target, constants.COPYFILE_EXCL);
     } catch (error) {

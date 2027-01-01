@@ -237,3 +237,100 @@ describe("once Items are switched on", () => {
     expect(await db.prisma.item.count()).toBe(0);
   });
 });
+
+describe("the Item form saved offline", () => {
+  const form = { description: "Kettle", category: "APPLIANCE", location: "Kitchen", currency: "AUD" };
+  const withWarranty = { ...form, warrantySection: "1", hasWarranty: "on", warrantyEndDate: "2031-05-01" };
+
+  it("is refused before the switch-over, and nothing is saved", async () => {
+    const result = await replay({ entity: "item", operation: "create", formValues: withWarranty });
+    expect(result.success).toBe(false);
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+
+  it("adds the Item with its Warranty and files, with the Inventory module off", async () => {
+    await switchOn();
+    await setModuleEnabled("INVENTORY", false);
+    const result = await replay({ entity: "item", operation: "create", formValues: withWarranty }, { invoiceFile: pdf("invoice.pdf"), photoFile: pdf("photo.pdf") });
+    expect(result).toMatchObject({ success: true });
+    const item = await itemOf({ description: "Kettle" });
+    expect([item.category, item.location, item.warranty?.endDate?.toISOString()]).toEqual(["APPLIANCE", "Kitchen", "2031-05-01T00:00:00.000Z"]);
+    expect(item.documents.map((d) => [d.filename, d.kind]).sort()).toEqual([["invoice.pdf", "INVOICE"], ["photo.pdf", "PHOTO"]]);
+  });
+
+  it("an edit clears what the form sent blank, and removes the Warranty when its box is unticked", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: withWarranty });
+    const { id } = await itemOf({ description: "Kettle" });
+    const result = await replay({ entity: "item", operation: "update", entityId: id, formValues: { ...form, location: "", warrantySection: "1", warrantyEndDate: "2031-05-01" } });
+    expect(result).toMatchObject({ success: true });
+    const item = await itemOf({ id });
+    expect([item.location, item.warranty]).toEqual([null, null]);
+  });
+
+  it("an edit that sent no Warranty section leaves the Warranty as it is", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: withWarranty });
+    const { id } = await itemOf({ description: "Kettle" });
+    expect(await replay({ entity: "item", operation: "update", entityId: id, formValues: { description: "Kettle 2" } })).toMatchObject({ success: true });
+    const item = await itemOf({ id });
+    expect([item.description, item.warranty?.endDate?.toISOString()]).toEqual(["Kettle 2", "2031-05-01T00:00:00.000Z"]);
+  });
+
+  it("an edit that sent no currency rounds the price to the Item's own currency", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: { ...form, currency: "KWD", price: "1.234" } });
+    const { id } = await itemOf({ description: "Kettle" });
+    expect(await replay({ entity: "item", operation: "update", entityId: id, formValues: { description: "Kettle", price: "2.345" } })).toMatchObject({ success: true });
+    expect(await itemOf({ id })).toMatchObject({ price: 2.345, currency: "KWD" });
+  });
+
+  it("a create whose file is refused is reported once, and sent again adds no second Item", async () => {
+    await switchOn();
+    const send = async () => {
+      const body = new FormData();
+      body.append("operations", JSON.stringify([{ id: "bad-file", entity: "item", operation: "create", formValues: form }]));
+      body.append("file:bad-file:invoiceFile", new File(["just some text"], "notes.txt", { type: "text/plain" }));
+      const response = await POST(new NextRequest("http://localhost/api/sync", { method: "POST", body }));
+      return ((await response.json()) as { results: { success: boolean; error?: string }[] }).results[0];
+    };
+    const first = await send();
+    expect(first.success).toBe(false);
+    expect(await send()).toEqual(first);
+    expect(await db.prisma.item.count()).toBe(1);
+  });
+
+  it("refuses an edit of an Item in Trash", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: form });
+    const { id } = await itemOf({ description: "Kettle" });
+    await replay({ entity: "item", operation: "delete", entityId: id });
+    expect((await replay({ entity: "item", operation: "update", entityId: id, formValues: { ...form, description: "Back" } })).success).toBe(false);
+    expect((await itemOf({ id })).description).toBe("Kettle");
+  });
+
+  it("an edit made from an older copy is refused, and a delete moves the Item to Trash", async () => {
+    await switchOn();
+    await replay({ entity: "item", operation: "create", formValues: form });
+    const { id } = await itemOf({ description: "Kettle" });
+    const stale = await replay({ entity: "item", operation: "update", entityId: id, baseUpdatedAt: "2020-01-01T00:00:00.000Z", formValues: { ...form, description: "Old edit" } });
+    expect(stale.success).toBe(false);
+    expect((await itemOf({ id })).description).toBe("Kettle");
+
+    expect(await replay({ entity: "item", operation: "delete", entityId: id })).toMatchObject({ success: true });
+    expect((await itemOf({ id })).deletedAt).not.toBeNull();
+    expect(await replay({ entity: "item", operation: "delete", entityId: "missing" })).toMatchObject({ success: false });
+  });
+
+  it("is refused for a read-only member and when signed out", async () => {
+    await switchOn();
+    session.user = { id: userId, role: "READONLY" };
+    const body = new FormData();
+    body.append("operations", JSON.stringify([{ id: "x", entity: "item", operation: "create", formValues: form }]));
+    const readOnly = await POST(new NextRequest("http://localhost/api/sync", { method: "POST", body }));
+    session.user = null;
+    const signedOut = await POST(new NextRequest("http://localhost/api/sync", { method: "POST", body: new FormData() }));
+    expect([readOnly.status, signedOut.status]).toEqual([403, 401]);
+    expect(await db.prisma.item.count()).toBe(0);
+  });
+});
