@@ -79,6 +79,10 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon --stacktrace
         working-directory: android
 
+      # The synced files, permissions and packaged app, against what the shell needs.
+      - name: Check the packaged app
+        run: npm run test:mobile-packages -- android
+
       # Always kept (7 days): the merged R8 config lists every consumer rule
       # contributed by dependencies, which is how to check what they keep.
       - name: Upload R8 report

@@ -72,5 +72,10 @@ jobs:
           -configuration Debug
           -sdk iphonesimulator
           -destination "generic/platform=iOS Simulator"
+          -derivedDataPath ios/App/build
           CODE_SIGNING_ALLOWED=NO
           build
+
+      # The synced files and the built app, against what the shell needs.
+      - name: Check the packaged app
+        run: npm run test:mobile-packages -- ios
