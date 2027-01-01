@@ -9,6 +9,18 @@
 Hearth keeps track of what your household signs up for and owns, and reminds
 you before something expires, renews or needs a service.
 
+## Try the demo
+
+**<https://hearth.cjak.com.au>**
+
+| Email | Password |
+| --- | --- |
+| `demo@example.com` | `hearth-demo` |
+
+It's a made-up household, so change any record you like: the demo resets every
+day. Everyone shares this login, so keep real details and documents out, and
+leave its password and sign-in settings alone.
+
 ## What it does
 
 - **Contracts and warranties.** Dates, costs, providers and serial numbers,
