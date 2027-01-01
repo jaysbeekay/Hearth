@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { readOnlyApiResponse } from "@/lib/readOnly";
 import { prisma } from "@/lib/prisma";
-import { isModuleEnabled } from "@/lib/modules/enablement";
-import { MODULE_REGISTRY } from "@/lib/modules/registry";
-import { ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
+import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
+import { TenancyContractLinkError } from "@/lib/commands/home";
+import { DuplicateHoldingError } from "@/lib/commands/wealth";
+import { isModuleEnabled, ModuleDisabledError } from "@/lib/modules/enablement";
+import { ItemsNotCanonicalError, ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
 import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
@@ -110,9 +112,10 @@ export async function POST(request: NextRequest) {
       results.push({ id: op.id, success: true });
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
-      // Held while records move to Items (#380): not an answer to keep. The
-      // claim is dropped, so the same change goes through when it is sent again.
-      if (err instanceof ItemsSwitchingError) {
+      // Nothing was saved, so this isn't an answer to keep: the claim is
+      // dropped, and the change goes through when it is sent again corrected
+      // (#1173), or after records have moved to Items (#380).
+      if (err instanceof NothingSavedError) {
         await prisma.syncOperationReceipt.deleteMany({ where: { userId: session.user.id, opId: op.id, success: null } });
         results.push({ id: op.id, success: false, error });
         continue;
@@ -200,11 +203,39 @@ function filesForOp(formData: FormData, opId: string): { fieldName: string; file
 
 const FILE_HELD_AFTER_SAVE = "Saved, but its file wasn't attached because your records were being moved to items. Add the file again.";
 
+// A change refused before any of it was saved.
+class NothingSavedError extends Error {}
+
+// What the handlers and record commands throw to refuse a write. Any other
+// error (the database failing, say) may have come after the write landed, so
+// its answer is kept and the change can't be applied twice (#249).
+const REFUSALS = [
+  RecordValidationError,
+  RecordNotFoundError,
+  StaleEditError,
+  ModuleDisabledError,
+  ItemsNotCanonicalError,
+  TenancyContractLinkError,
+  DuplicateHoldingError,
+];
+
 async function processOperation(
   queued: SyncOperation,
   userId: string,
   files: { fieldName: string; file: File }[],
 ): Promise<void> {
+  let recordId: string | null;
+  try {
+    recordId = await writeRecord(queued, userId);
+  } catch (error) {
+    if (REFUSALS.some((refusal) => error instanceof refusal)) throw new NothingSavedError((error as Error).message);
+    throw error;
+  }
+  if (recordId) await attachFiles(normalizeSyncOperation(queued).entity, recordId, userId, files);
+}
+
+// Applies the change itself. Returns the record its files go to, or null for a delete.
+async function writeRecord(queued: SyncOperation, userId: string): Promise<string | null> {
   const op = normalizeSyncOperation(queued);
   const config = ENTITY_SYNC_CONFIGS[op.entity];
   if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
@@ -212,7 +243,7 @@ async function processOperation(
   // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
   const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
   if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
-    throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
+    throw new ModuleDisabledError(config.requiresModule);
   }
 
   const ctx = { userId, parentId: op.parentId, baseUpdatedAt: op.baseUpdatedAt, kind: op.kind, formValues: op.formValues };
@@ -221,24 +252,31 @@ async function processOperation(
     if (!op.entityId) throw new Error("Missing record to delete");
     if (!config.remove) throw new Error(`${op.entity} can't be deleted offline`);
     await config.remove(op.entityId, ctx);
-    return;
+    return null;
   }
 
   if (!config.schema) throw new Error(`${op.entity} doesn't support this offline`);
 
-  let recordId: string;
   if (op.operation === "create") {
     if (!config.create) throw new Error(`${op.entity} can't be created offline`);
-    recordId = (await config.create(parseSyncFormValues(config, "create", op.formValues), ctx)).id;
-  } else if (op.operation === "update") {
+    return (await config.create(parseSyncFormValues(config, "create", op.formValues), ctx)).id;
+  }
+  if (op.operation === "update") {
     if (!op.entityId) throw new Error("Missing record to update");
     if (!config.update) throw new Error(`${op.entity} can't be edited offline`);
     await config.update(op.entityId, parseSyncFormValues(config, "update", op.formValues), ctx);
-    recordId = op.entityId;
-  } else {
-    throw new Error(`Unsupported operation: ${op.operation}`);
+    return op.entityId;
   }
+  throw new Error(`Unsupported operation: ${op.operation as string}`);
+}
 
+async function attachFiles(
+  entity: string,
+  recordId: string,
+  userId: string,
+  files: { fieldName: string; file: File }[],
+): Promise<void> {
+  const config = ENTITY_SYNC_CONFIGS[entity];
   if (files.length > 0 && config.saveFile) {
     for (const { fieldName, file } of files) {
       try {
@@ -250,7 +288,7 @@ async function processOperation(
         // twice. The file goes to the Inbox, as it does when a form's own
         // attach fails, and the change counts as saved. Only if the Inbox
         // can't take it either is the change reported as failed.
-        console.error(`[sync] ${op.entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
+        console.error(`[sync] ${entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
         if (!(await saveFileToInboxFallback(file, userId))) throw new Error(FILE_HELD_AFTER_SAVE);
       }
     }
