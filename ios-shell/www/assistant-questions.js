@@ -360,7 +360,7 @@
     if (list) return list;
     if (NEGATED.test(text)) return null;
 
-    const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday)\b/.test(text);
+    const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday|was|were|did)\b/.test(text);
     if (/\bwhens?\b|\bhow (?:long|many (?:days|weeks|months))\b/.test(text) || /\bstill (?:under|in|covered|have)\b/.test(text)) {
       const asked = text.replace(/\bhow many (?:days|weeks|months)\b/, " ");
       // Hearth has no answer for a start date, but can show the record it is on.
@@ -369,15 +369,14 @@
         const subject = subjectWords(asked, started);
         return subject.length > 0 && !subject.some(isTimeWord) ? { type: "find", subject } : null;
       }
-      const past = ended || /\bdid\b/.test(text);
-      const { range, rest } = readRange(asked, today, past);
+      const { range, rest } = readRange(asked, today, ended);
       // "When did my insurance end last year" asks for that year's dates only.
-      if (range) return rest.split(" ").some(isTimeWord) ? null : dueQuestion(text, rest, range, past, today);
+      if (range) return rest.split(" ").some(isTimeWord) ? null : dueQuestion(text, rest, range, ended, today);
       const field = dateField(rest);
       const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
       if (subject.some(isTimeWord)) return null;
       if (/\bwhens?\b|\bhow (?:long|many)\b/.test(text) ? subject.length > 0 || field : field) {
-        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(past || /\b(?:was|were)\b/.test(text) ? { past: true } : {}), ...(ENDS.test(text) ? { ends: true } : {}), subject };
+        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(ended ? { past: true } : {}), ...(ENDS.test(text) ? { ends: true } : {}), subject };
       }
     }
 

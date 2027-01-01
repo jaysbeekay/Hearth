@@ -121,6 +121,9 @@
     {"question": "What ended last November?", "expected": {"type": "due", "from": "2025-11-01", "to": "2025-11-30", "ended": true, "subject": []}},
     {"question": "what ends next June", "expected": {"type": "due", "from": "2027-06-01", "to": "2027-06-30", "subject": []}},
     {"question": "what ended last June", "expected": {"type": "due", "from": "2026-06-01", "to": "2026-06-30", "ended": true, "subject": []}},
-    {"question": "what ends this November", "expected": {"type": "due", "from": "2026-11-01", "to": "2026-11-30", "subject": []}}
+    {"question": "what ends this November", "expected": {"type": "due", "from": "2026-11-01", "to": "2026-11-30", "subject": []}},
+    {"question": "When was my trip to Japan in July?", "expected": {"type": "due", "from": "2026-07-01", "to": "2026-07-31", "ended": true, "upcoming": true, "records": "trips", "subject": ["japan"]}},
+    {"question": "what was due in July", "expected": {"type": "due", "from": "2026-07-01", "to": "2026-07-31", "ended": true, "upcoming": true, "subject": []}},
+    {"question": "which contracts were due in May", "expected": {"type": "due", "from": "2026-05-01", "to": "2026-05-31", "ended": true, "upcoming": true, "records": "contracts", "subject": []}}
   ]
 }

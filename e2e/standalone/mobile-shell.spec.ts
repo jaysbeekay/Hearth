@@ -2076,7 +2076,7 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     rows.vehicles = [{ id: "ute", label: "Ute", next_service_due: "2099-06-02", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }, { id: "shack", label: "Shack", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.rental_agreements = [{ id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2098-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2099-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
   });
   // A Monday.
@@ -2103,11 +2103,12 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     ["When is my trip to Japan?", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
     ["when is my next trip", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
     ["when was my trip to Bali", "Bali: trip starts 12 Jun 2098, 361 days ago", [/Bali/]],
-    ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2098, 514 days ago", [/Japan skiing/]],
+    ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
     ["when does my trip to Japan end", "Japan: trip ends 2 Jul 2099, in 24 days", [/Trip ends[\s\S]*Japan/]],
     ["which trips end in July", "1 trip date from 1 Jul 2099 to 31 Jul 2099", [/Trip ends[\s\S]*Japan/]],
     ["When does the tenancy at Shack end this month?", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack tenancy”", [/Lease papers/]],
     ["is the lease at Shack due", "1 date due soon or overdue for “shack lease”", [/Lease papers/]],
+    ["when was my trip to Japan in January", "1 trip date from 1 Jan 2099 to 31 Jan 2099 for “japan”", [/Japan skiing/]],
     ["how much do I spend a week", "About $4.62 a week", [/Streaming service/]],
     // A lease whose Contract is linked only from the Tenancy is still the Property's.
     ["what is due for Shack this month", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack”", [/Lease papers/]],
