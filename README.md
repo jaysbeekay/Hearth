@@ -16,8 +16,8 @@ you before something expires, renews or needs a service.
 - **Reminders.** By email, browser notification, [ntfy](https://ntfy.sh) or
   webhook, as many days ahead as you choose.
 - **Document scanning.** Upload a PDF or photo and Hearth fills in the details
-  for you to check. Scanning runs on your server; you can connect your own AI
-  provider for harder documents.
+  for you to check. Scanning runs on your own server (or on the phone, without
+  one); you can connect your own AI provider for harder documents.
 - **Spending.** What your contracts cost each month, and a regular prompt to
   ask whether you still need them.
 - **One shared household.** Everyone you invite sees the same records. There

@@ -32,7 +32,8 @@ propose new records, which wait for a household member's approval (see
 [Importing records over MCP](#importing-records-over-mcp)). Contracts and products are always exposed; the rest mirror
 whichever optional modules (Travel, Vehicles, Home, Inventory, Wealth) this
 household has enabled, same as the in-app AI Assistant — disable a module and
-its tool disappears on the next connection.
+its tool disappears on the next connection. Once the household has moved to
+items, the item tools stay whether or not Inventory is enabled.
 
 | Tool | Purpose |
 | --- | --- |

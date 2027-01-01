@@ -70,7 +70,7 @@ a trigger uses.
 ## Bring your own AI key
 
 An admin can optionally connect the household's own API key for a cloud AI provider —
-Anthropic Claude, Google Gemini, or OpenAI — from **Household settings → AI &
+Anthropic Claude, Google Gemini, OpenAI, or OpenRouter — from **Household settings → AI &
 privacy** (admin only). When configured, it's used as a third extraction stage: if the
 local heuristics miss something important in an uploaded document, the document's
 raw bytes (PDF or photo, not the OCR'd text) are sent directly to your chosen
@@ -95,9 +95,9 @@ once for each type you try. It's sent again only if the request failed, or if
 you choose **Repeat scan**. Your provider may charge each time. Nothing is sent
 when no provider is configured.
 
-This requires the server to have `ENCRYPTION_KEY` set (see [Configuration](configuration.md#configuration)); each user's
+This requires the server to have `ENCRYPTION_KEY` set (see [Configuration](configuration.md#configuration)); the household's
 key is encrypted at rest (AES-256-GCM) and is never displayed back after
-saving. Leave it unset to hide this section entirely and keep extraction
+saving. Without it, a cloud provider's key can't be saved, so extraction stays
 fully local/self-hosted. Word docs (`.doc`/`.docx`) aren't supported by this
 path either, for the same reason local OCR skips them.
 

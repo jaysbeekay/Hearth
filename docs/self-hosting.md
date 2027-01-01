@@ -166,7 +166,7 @@ features simply stay disabled until configured).
 
 The image is built and pushed to Docker Hub automatically by
 [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml)
-**on a release** — a `vX.Y.Z` tag push, tagged both `latest` and `vX.Y.Z` —
+**on a release** — a `vX.Y.Z` tag push, tagged `vX.Y.Z`, and `latest` when it is the highest stable release —
 not on every push to `main`, so `:latest` always matches a real, tagged
 release and its CHANGELOG entry rather than whatever most recently merged.
 That same workflow also pushes the README to Docker Hub as the

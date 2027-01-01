@@ -54,7 +54,7 @@ falls back to the whole CHANGELOG section plus GitHub's generated PR list.
 
 `docker-publish.yml` builds and pushes the image to Docker Hub as
 [`jaysbeekay/hearth`](https://hub.docker.com/r/jaysbeekay/hearth), tagged
-both `latest` and `vx.y.z`, whenever a `vx.y.z` git tag is pushed — it does
+`vx.y.z` (and `latest`, when it is the highest stable release), whenever a `vx.y.z` git tag is pushed — it does
 **not** run on an ordinary push to `main`, so `:latest` only ever moves on a
 real release. A tag created via `release.yml`'s manual dispatch (rather
 than a `git push` of the tag) doesn't trigger tag-push workflows by itself —

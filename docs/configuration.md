@@ -10,7 +10,7 @@ for the full list with defaults. Notable ones:
 | Variable | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Required. Signs session JWTs. Generate with `openssl rand -base64 32`. |
-| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. Unset by default: until you set it, links are left out of reminder emails and pushes, invitations and calendar feeds are refused, and passkeys stay off. |
+| `APP_URL` | The public URL of the app (e.g. `https://hearth.example.com`). Required for passkeys — its hostname becomes the WebAuthn Relying Party ID. Also used in webhook `url` fields and reminder links. Unset by default: until you set it, links are left out of reminder emails and ntfy pushes (browser notifications still open the record), webhook `url` fields are `null`, invitations and calendar feeds are refused, and passkeys stay off. On Render, the service's own `onrender.com` address is used when it's unset. |
 | `DATABASE_URL` | SQLite file path, e.g. `file:./data/app.db`. |
 | `SQLITE_JOURNAL_MODE` | Optional. `DELETE` (default) or `WAL`. WAL lets pages keep loading while a large write commits. Only turn it on when `./data` is on a local disk: on a NAS share (NFS/SMB) or a Windows folder under WSL2 (`/mnt/c`) it can corrupt the database or stop the app starting. Under WAL the database also keeps `app.db-wal` and `app.db-shm` files; see the [Docker](self-hosting.md#self-hosting-with-docker) and [backup](self-hosting.md#database-backups) notes. Setting `DELETE` again switches an existing database back on the next start. |
 | `SMTP_HOST` / `SMTP_USER` | Set both to enable email reminders. |

@@ -66,7 +66,7 @@
 - Requires `APP_URL` to be set to the correct hostname (used as the WebAuthn Relying Party ID)
 
 **Platform**
-- Optional bring-your-own-key AI extraction (Claude/Gemini/OpenAI) per user for higher accuracy
+- Optional bring-your-own-key AI extraction (Claude, Gemini, OpenAI or OpenRouter), set up by an admin for the household, for higher accuracy
 - DB-backed system settings — configure SMTP, ntfy, Ollama, S3/SFTP backup, and more from the UI
 - Offsite database backups to S3-compatible storage or SFTP on a configurable schedule
 - Dashboard with active/expiring/expired counts and estimated monthly spend
@@ -80,4 +80,4 @@
 - **AI Assistant** (bring-your-own-key chat) streams its replies as they're generated and can propose creating/updating a contract or product — you review and confirm before anything is saved
 - SQLite storage — a single file, easy to back up, no separate database service
 - Opt-in modules: enable Travel, Home, Vehicles, Inventory, and/or Wealth at first-run setup, or toggle from Settings later
-- Phone app for iPhone and Android, connected to your server or on its own: see [Phone app](mobile-app.md)
+- Phone app for iPhone and Android, connected to your server, or on its own on iPhone (not available on Android yet): see [Phone app](mobile-app.md)
