@@ -20,6 +20,8 @@ const SecureClipboard = Plugins.SecureClipboard;
 const BackupExclusion = Plugins.BackupExclusion;
 // ios-shell/www/backup-format.js, loaded before this file.
 const BackupFormat = window.HearthBackupFormat;
+// ios-shell/www/assistant-questions.js, loaded before this file.
+const AssistantQuestions = window.HearthAssistantQuestions;
 // On-device document scanning and text recognition: a local native plugin
 // (ios/App/App/HearthScanPlugin.swift — VisionKit, Vision, PDFKit;
 // android/.../HearthScanPlugin.java — ML Kit). Nothing leaves the phone.
@@ -5005,29 +5007,256 @@ function renderInboxImportSection() {
 }
 
 function renderAssistant() {
-  const results = assistantResults();
   return `
     <section class="hero-card">
       <h2>Ask about records on this phone</h2>
-      <p>This searches the records on this phone. AI chat needs a Hearth server.</p>
+      <p>Answers come from the records on this phone, and nothing is sent anywhere. AI chat needs a Hearth server.</p>
     </section>
     <section class="search-row">
-      <input id="assistant-query" value="${escapeAttr(state.assistantQuery)}" placeholder="Try “warranty”, “registration”, “portfolio”, or a provider…" />
+      <input id="assistant-query" aria-label="Ask a question or search" value="${escapeAttr(state.assistantQuery)}" placeholder="Ask a question or search…" />
       <button class="secondary" data-clear-assistant>Clear</button>
     </section>
-    <section id="assistant-results" class="list">
-      ${state.assistantQuery.trim() === "" ? renderAssistantHints() : results.length === 0 ? empty("No local answer", "Try searching a title, provider, serial number, plate, ticker, booking code, or filename.") : results.map(renderSearchResult).join("")}
-    </section>
+    <section id="assistant-results" class="list">${renderAssistantResults()}</section>
   `;
 }
 
-function renderAssistantHints() {
-  const hints = [
-    ["What is due soon?", "Use Upcoming or search for warranty, registration, insurance, or contract dates."],
-    ["What documents need review?", `${cache.inboxDocuments.length} inbox document${cache.inboxDocuments.length === 1 ? "" : "s"} currently need review.`],
-    ["What is my portfolio value?", `${money(cache.holdings.reduce((sum, row) => sum + holdingValue(row), 0), defaultCurrency()) ?? `${defaultCurrency()} 0`} from local holdings and trade history.`],
+function renderAssistantResults() {
+  if (state.assistantQuery.trim() === "") return renderAssistantExamples();
+  const answer = assistantAnswer(AssistantQuestions.parseQuestion(state.assistantQuery, localTermToday()));
+  if (answer) {
+    return `
+      <article class="card form-card" data-assistant-answer>
+        <h2>${escapeHtml(answer.lead)}</h2>
+        ${answer.notes?.length ? `<p class="card-meta">${escapeHtml(answer.notes.join(" "))}</p>` : ""}
+      </article>
+      ${(answer.cards ?? []).slice(0, ASSISTANT_LIMIT).join("")}
+      ${answer.cards?.length > ASSISTANT_LIMIT ? `<p class="card-meta">Showing the first ${ASSISTANT_LIMIT} of ${answer.cards.length}.</p>` : ""}
+    `;
+  }
+  const results = assistantResults();
+  return results.length === 0 ? empty("No local answer", "Try a shorter question, or search for a title, provider, serial number, plate, ticker, booking code or filename.") : results.map(renderSearchResult).join("");
+}
+
+function renderAssistantExamples() {
+  const examples = [
+    "What is due soon?",
+    "What ends in the next 90 days?",
+    "How much do I spend each month?",
+    "Which contracts have no end date?",
+    itemsOn ? "Which items have no documents?" : "Which warranties have no documents?",
+    ...(moduleEnabled("vehicles") ? ["When does my registration expire?"] : []),
   ];
-  return hints.map(([title, copy]) => `<article class="record-card"><h3>${escapeHtml(title)}</h3><p class="card-meta">${escapeHtml(copy)}</p></article>`).join("");
+  return `
+    <h2>Try asking</h2>
+    ${examples.map((question) => `<button class="record-card" data-assistant-question="${escapeAttr(question)}"><h3>${escapeHtml(question)}</h3></button>`).join("")}
+  `;
+}
+
+// ─── Assistant answers ───────────────────────────────────────────────────────
+// assistant-questions.js says what was asked; these look it up with the rules
+// the other screens use. Each gives { lead, notes, cards }, or null to search.
+
+const ASSISTANT_LIMIT = 60;
+
+function assistantAnswer(query) {
+  if (!query) return null;
+  if (query.type === "due") return dueAnswer(query);
+  if (query.type === "date") return dateAnswer(query);
+  if (query.type === "spending") return spendingAnswer(query);
+  if (query.type === "cost") return costAnswer(query);
+  if (query.type === "list") return listAnswer(query);
+  if (query.type === "find") return findAnswer(query.subject);
+  return null;
+}
+
+// Whether every word asked for starts a word of `text`, plurals aside. A word
+// of three letters or fewer has to match whole: "car" isn't "card".
+function matchesWords(text, words) {
+  const stem = (word) => (word.length > 4 && word.endsWith("ies") ? `${word.slice(0, -3)}y` : word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word);
+  const has = text.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u);
+  return words.map(stem).every((word) => has.some((candidate) => (word.length <= 3 ? stem(candidate) === word : candidate.startsWith(word))));
+}
+
+function recordMatches(type, row, words) {
+  const kind = { vehicles: "car", properties: "home house" }[type] ?? "";
+  return matchesWords([recordTitle(type, row), recordSearchText(type, row), ...recordKindWords(type, row), kind].join(" "), words);
+}
+
+// Every date on a live record, whether or not it is Due. `covered` is a
+// Vehicle date that a Contract supplies, which that Contract has too.
+function datedFacts() {
+  const facts = [];
+  const add = (type, row, field, date, more = {}) => {
+    const day = dueDay(date);
+    if (day) facts.push({ type, row, field, date: day, label: UPCOMING_LABELS[field], open: { type, id: row.id }, ...more });
+  };
+  for (const row of cache.contracts) {
+    if (row.status === "CANCELLED") continue;
+    add("contracts", row, "noticeDeadline", dueNoticeDeadline(contractDueRecord(row)));
+    add("contracts", row, "endDate", row.end_date, row.renewal_type === "AUTO_RENEW" ? { label: "Contract renews" } : {});
+  }
+  for (const row of activeRows(cache.products)) add("products", row, "warrantyEndDate", row.warranty_end_date);
+  if (moduleEnabled("vehicles")) {
+    for (const row of activeRows(cache.vehicles)) {
+      const covers = vehicleCoverRows(row.id);
+      for (const [field, column] of COVERED_VEHICLE_COLUMNS) add("vehicles", row, field, vehicleDerivedDate(row, column), { covered: covers.has(column) });
+      add("vehicles", row, "nextServiceDue", row.next_service_due);
+    }
+  }
+  if (moduleEnabled("properties")) {
+    for (const row of cache.rentalAgreements.filter(isCurrentTenancy)) {
+      add("rentalAgreements", row, "leaseEnd", row.lease_end, { covered: tenancyCoveringContract(row) != null, open: { type: "properties", id: row.property_id } });
+    }
+  }
+  return sortFacts(facts);
+}
+
+function sortFacts(facts) {
+  return facts.sort((a, b) => a.date.localeCompare(b.date) || String(recordTitle(a.type, a.row)).localeCompare(String(recordTitle(b.type, b.row))));
+}
+
+// What needs attention now, as the dashboard's Due rows.
+function dueFacts() {
+  const ctx = dueContext();
+  const rows = [
+    ...cache.contracts.map((row) => ["contracts", row]),
+    ...activeRows(cache.products).map((row) => ["products", row]),
+    ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).map((row) => ["vehicles", row]) : []),
+    ...(moduleEnabled("properties") ? cache.rentalAgreements.filter(isCurrentTenancy).map((row) => ["rentalAgreements", row]) : []),
+  ];
+  return sortFacts(rows.flatMap(([type, row]) =>
+    dueEntriesFor(type, row, ctx)
+      .filter((entry) => entry.state === "due-soon" || entry.state === "overdue")
+      .map((entry) => ({
+        type, row, field: entry.field, date: entry.date, state: entry.state, label: UPCOMING_LABELS[entry.field],
+        open: type === "rentalAgreements" ? { type: "properties", id: row.property_id } : { type, id: row.id },
+      }))));
+}
+
+function factDays(date) {
+  const days = daysUntil(date);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return days > 0 ? `in ${days} days` : `${-days} days ago`;
+}
+
+function renderFact(fact) {
+  const snoozed = snoozedUntilFor(fact.type, fact.row);
+  return `
+    <button class="record-card" data-open-record="${escapeAttr(fact.open.type)}" data-id="${escapeAttr(fact.open.id)}">
+      <div class="badge-row">
+        <span class="badge">${escapeHtml(fact.label)}</span>
+        ${snoozed ? `<span class="badge">Snoozed until ${escapeHtml(readableDate(snoozed))}</span>` : ""}
+      </div>
+      <h3>${escapeHtml(recordTitle(fact.type, fact.row))}</h3>
+      <p class="card-meta">${escapeHtml(`${readableDate(fact.date)}, ${factDays(fact.date)}`)}</p>
+    </button>
+  `;
+}
+
+function dueAnswer({ from, to, state: wanted, subject }) {
+  const facts = (wanted ? dueFacts().filter((fact) => wanted === "due" || fact.state === "overdue") : datedFacts().filter((fact) => !fact.covered && fact.date >= from && fact.date <= to))
+    .filter((fact) => recordMatches(fact.type, fact.row, subject));
+  const when = from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
+  const about = subject.length > 0 ? ` for “${subject.join(" ")}”` : "";
+  if (facts.length === 0) {
+    return { lead: wanted ? `Nothing is ${wanted === "due" ? "due soon or overdue" : "overdue"}${about}` : `No dates ${when}${about}` };
+  }
+  const lead = wanted
+    ? `${countLabel(facts.length, "date")} ${wanted === "due" ? "due soon or overdue" : "overdue"}${about}`
+    : `${countLabel(facts.length, "date")} ${when}${about}`;
+  return { lead, cards: facts.map(renderFact) };
+}
+
+// What a Contract's own words say when it is where a date comes from.
+const DATE_FIELD_WORDS = { regoExpiry: "registration", insuranceExpiry: "insurance", leaseEnd: "rental", warrantyEndDate: "warranty" };
+
+function dateAnswer({ field, subject }) {
+  const facts = datedFacts().filter((fact) => {
+    if (!field || fact.field === field) return recordMatches(fact.type, fact.row, subject);
+    const word = DATE_FIELD_WORDS[field];
+    return fact.field === "endDate" && word != null && recordMatches(fact.type, fact.row, [...subject, word]);
+  });
+  if (facts.length === 1) {
+    const [fact] = facts;
+    return { lead: `${recordTitle(fact.type, fact.row)}: ${fact.label.toLowerCase()} ${readableDate(fact.date)}, ${factDays(fact.date)}`, cards: facts.map(renderFact) };
+  }
+  if (facts.length > 1) return { lead: `${facts.length} dates match`, cards: facts.map(renderFact) };
+  const found = subject.length > 0 ? findAnswer(subject) : null;
+  return found?.cards ? { ...found, lead: "No date saved for that", notes: ["These match what you asked about."] } : { lead: "No date saved for that" };
+}
+
+function spendingAnswer({ group, period }) {
+  const [name, categories] = group ? SPENDING_GROUPS[group] : [null, null];
+  const contracts = cache.contracts.filter((row) => row.status === "ACTIVE" && (!categories || categories.includes(row.category)));
+  const counted = contracts.filter((row) => monthlyEquivalent(Number(row.cost), row.billing_frequency) > 0);
+  const totals = new Map();
+  for (const row of counted) {
+    const amount = monthlyEquivalent(Number(row.cost), row.billing_frequency) * (period === "year" ? 12 : 1);
+    const currency = currencyOrDefault(row.currency);
+    totals.set(currency, (totals.get(currency) ?? 0) + amount);
+  }
+  const unclear = contracts.filter((row) => Number(row.cost) > 0 && !row.billing_frequency).length;
+  const notes = [
+    ...(counted.length > 0 ? [`Estimated from ${countLabel(counted.length, "active contract")} with a regular cost.`] : []),
+    ...(totals.size > 1 ? ["Each currency has its own total."] : []),
+    ...(unclear > 0 ? [`${countLabel(unclear, "contract")} with a cost but no billing frequency ${unclear === 1 ? "isn’t" : "aren’t"} counted.`] : []),
+  ];
+  const on = name ? ` on ${name}` : "";
+  const lead = counted.length === 0
+    ? `No regular spending${on} on this phone`
+    : `About ${[...totals].map(([currency, amount]) => money(amount, currency)).join(" and ")} a ${period}${on}`;
+  return { lead, notes, cards: counted.map((row) => renderRecordCard("contracts", row)) };
+}
+
+function recordCost(type, row) {
+  if (type === "contracts") return costPerPeriod(money(row.cost, row.currency), row.billing_frequency);
+  return money({ products: row.price, inventoryItems: row.purchase_price }[type] ?? row.cost, row.currency);
+}
+
+function costAnswer({ subject }) {
+  const priced = new Set(["contracts", "products", "inventoryItems", "vehicleItems", "homeItems", "tripSegments"]);
+  const matches = searchableRecords().filter(({ type, row }) => priced.has(type) && recordMatches(type, row, subject));
+  const withCost = matches.filter(({ type, row }) => recordCost(type, row));
+  const about = `“${subject.join(" ")}”`;
+  if (matches.length === 0) return { lead: `Nothing with a cost matches ${about}` };
+  const cards = (withCost.length > 0 ? withCost : matches).map(({ type, row }) => renderRecordCard(type, row));
+  if (withCost.length === 0) return { lead: `No cost saved for ${about}`, cards };
+  if (withCost.length > 1) return { lead: `${withCost.length} costs match ${about}`, cards };
+  const [{ type, row }] = withCost;
+  return { lead: `${recordTitle(type, row)}: ${recordCost(type, row)}`, cards };
+}
+
+function listAnswer({ records, missing }) {
+  const type = { warranties: "products", items: itemsOn ? "products" : "inventoryItems" }[records] ?? records;
+  if (!recordTypeEnabled(type)) return { lead: `“${typeLabel(type)}” is hidden on this phone`, notes: ["Turn it on under Modules on this phone in Settings."] };
+  const endColumn = { contracts: "end_date", products: "warranty_end_date" }[type];
+  if (missing === "endDate" && !endColumn) return null;
+  const rows = activeRows(cache[type])
+    .filter((row) => type !== "contracts" || row.status !== "CANCELLED")
+    .filter((row) => (records !== "warranties" && missing !== "endDate") || !itemWithoutWarranty(type, row))
+    .filter((row) => missing !== "endDate" || !row[endColumn])
+    .filter((row) => missing !== "documents" || !hasDocument(type, row.id));
+  const noun = { contracts: "contract", warranties: "warranty", vehicles: "vehicle", properties: "property", items: "item", trips: "trip" }[records];
+  const count = countLabel(rows.length, noun, noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`);
+  const without = { endDate: " with no end date", documents: " with no documents" }[missing] ?? "";
+  return {
+    lead: `${count}${without}`,
+    notes: type === "contracts" && rows.length > 0 ? ["Cancelled contracts are left out."] : [],
+    cards: rows.map((row) => renderRecordCard(type, row)),
+  };
+}
+
+function findAnswer(subject) {
+  const records = searchableRecords().filter(({ type, row }) => recordMatches(type, row, subject)).map(({ type, row }) => renderRecordCard(type, row));
+  const documents = [
+    ...cache.documents.filter((doc) => matchesWords([doc.filename, ownerLabel(doc), doc.extracted_text].join(" "), subject)).map(renderDocumentCard),
+    ...cache.inboxDocuments.filter((doc) => matchesWords([doc.filename, doc.extracted_text].join(" "), subject)).map(renderInboxCard),
+  ];
+  const cards = [...records, ...documents];
+  const about = `“${subject.join(" ")}”`;
+  return cards.length === 0 ? { lead: `Nothing matches ${about}` } : { lead: `${countLabel(cards.length, "match", "matches")} for ${about}`, cards };
 }
 
 function renderHelp() {
@@ -7268,10 +7497,9 @@ function recordKindWords(type, row) {
   return words.map((word) => word.toLowerCase());
 }
 
-function searchResults() {
-  const text = state.searchQuery.trim().toLowerCase();
-  if (!text) return [];
-  const records = [
+// Every record a search or the Assistant may show: none of a hidden module's.
+function searchableRecords() {
+  return [
     ...cache.contracts.map((row) => ({ kind: "record", type: "contracts", row })),
     ...cache.products.map((row) => ({ kind: "record", type: "products", row })),
     ...(moduleEnabled("vehicles") ? cache.vehicles.map((row) => ({ kind: "record", type: "vehicles", row })) : []),
@@ -7287,6 +7515,12 @@ function searchResults() {
     ...(moduleEnabled("portfolios") ? cache.holdings.map((row) => ({ kind: "record", type: "holdings", row })) : []),
     ...(moduleEnabled("portfolios") ? cache.trades.map((row) => ({ kind: "record", type: "trades", row })) : []),
   ].filter((item) => recordTypeEnabled(item.type));
+}
+
+function searchResults() {
+  const text = state.searchQuery.trim().toLowerCase();
+  if (!text) return [];
+  const records = searchableRecords();
   const matches = new Set(records.filter((item) => recordSearchText(item.type, item.row).includes(text)));
   // From three letters, so a word being typed doesn't bring in every record.
   const ofKind = text.length < 3 ? [] : records.filter((item) => !matches.has(item) && recordKindWords(item.type, item.row).some((word) => word.startsWith(text)));
@@ -7335,6 +7569,19 @@ const CONTRACT_CATEGORIES = ["RENTAL", "CAR_INSURANCE", "REGISTRATION", "HOME_IN
 
 // As on the web (contractNumberLabel in src/lib/utils.ts, #820).
 const POLICY_CATEGORIES = ["CAR_INSURANCE", "HOME_INSURANCE", "STRATA_INSURANCE", "HEALTH_INSURANCE", "LIFE_INSURANCE"];
+
+// The Contract Categories behind each group the Assistant can total.
+const SPENDING_GROUPS = {
+  "car-insurance": ["car insurance", ["CAR_INSURANCE"]],
+  "home-insurance": ["home insurance", ["HOME_INSURANCE"]],
+  "health-insurance": ["health insurance", ["HEALTH_INSURANCE"]],
+  "life-insurance": ["life insurance", ["LIFE_INSURANCE"]],
+  insurance: ["insurance", POLICY_CATEGORIES],
+  subscriptions: ["subscriptions", ["SUBSCRIPTION"]],
+  utilities: ["utilities", ["UTILITY"]],
+  loans: ["loans", ["LOAN"]],
+  rent: ["rent", ["RENTAL"]],
+};
 
 function contractNumberLabel(category) {
   return POLICY_CATEGORIES.includes(category) ? "Policy number" : "Contract number";
@@ -9991,6 +10238,11 @@ mobileView.addEventListener("click", async (event) => {
     await render();
     return;
   }
+  if (button.dataset.assistantQuestion !== undefined) {
+    state.assistantQuery = button.dataset.assistantQuestion;
+    await render();
+    return;
+  }
   if (button.dataset.clearAssistant !== undefined) {
     state.assistantQuery = "";
     await render();
@@ -10051,10 +10303,7 @@ mobileView.addEventListener("input", (event) => {
   if (event.target.id === "assistant-query") {
     state.assistantQuery = event.target.value;
     const target = $("assistant-results");
-    if (target) {
-      const results = assistantResults();
-      target.innerHTML = state.assistantQuery.trim() === "" ? renderAssistantHints() : results.length === 0 ? empty("No local answer", "Try searching a title, provider, serial number, plate, ticker, booking code, or filename.") : results.map(renderSearchResult).join("");
-    }
+    if (target) target.innerHTML = renderAssistantResults();
   }
 });
 

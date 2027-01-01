@@ -1951,28 +1951,20 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
-test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+test("standalone Assistant and Search find records by what kind they are (#877)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="assistant"]').click();
   const box = page.locator("#assistant-query");
   const results = page.locator("#assistant-results");
-  // Read from the page, so a reworded suggestion is checked too.
-  const placeholder = (await box.getAttribute("placeholder")) ?? "";
-  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
-  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
-  expect(suggested.length).toBeGreaterThanOrEqual(7);
-
-  const finds: [RegExp, RegExp][] = [
-    [/^warranty$/, /Laptop/],
-    [/^(rego|registration)$/, /Family Car/],
-    [/^insurance$/, /Family Car/],
-    [/^contract$/, /Broadband Plan/],
-    [/^portfolio$/, /Family Portfolio/],
+  const finds: [string, RegExp][] = [
+    ["warranty", /Laptop/],
+    ["rego", /Family Car/],
+    ["registration", /Family Car/],
+    ["insurance", /Family Car/],
+    ["contract", /Broadband Plan/],
+    ["portfolio", /Family Portfolio/],
   ];
-  // Both words for a registration work, whichever one is suggested.
-  for (const word of new Set([...suggested, "rego", "registration"])) {
-    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
-    expect(record, `no expected record for "${word}"`).toBeDefined();
+  for (const [word, record] of finds) {
     await box.fill(word);
     await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
   }
@@ -1984,6 +1976,112 @@ test("standalone Assistant finds records for every word it suggests (#877)", asy
     await page.locator("#global-search").fill(word);
     await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
   }
+});
+
+async function openAssistant(page: ShellPage) {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+}
+
+async function withAssistantRecords(page: ShellPage) {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const contract = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
+    rows.contracts = [
+      { ...contract, id: "comp", title: "Comprehensive cover", category: "CAR_INSURANCE", cost: 1200, billing_frequency: "ANNUALLY", renewal_type: "AUTO_RENEW", notice_period_days: 30, end_date: "2099-08-10" },
+      { ...contract, id: "health", title: "Medical plan", category: "HEALTH_INSURANCE", cost: 500, currency: "ZAR", billing_frequency: "MONTHLY", end_date: null },
+      { ...contract, id: "stream", title: "Film channel", category: "SUBSCRIPTION", cost: 20, billing_frequency: "MONTHLY", end_date: "2099-06-05" },
+      { ...contract, id: "gym", title: "Gym", cost: 60, billing_frequency: null, end_date: "2099-05-20" },
+      { ...contract, id: "old", title: "Old insurance", category: "CAR_INSURANCE", status: "CANCELLED", cost: 999, billing_frequency: "MONTHLY", end_date: "2099-08-01" },
+    ];
+    rows.products = [
+      { id: "fridge", description: "Fridge", price: 800, currency: "AUD", warranty_end_date: "2101-03-15", updated_at: "2099-01-01T00:00:00.000Z" },
+      { id: "card", description: "Cardboard printer", warranty_end_date: null, updated_at: "2099-01-01T00:00:00.000Z" },
+    ];
+    rows.vehicles = [{ id: "ute", label: "Ute", rego_expiry: "2099-06-01", updated_at: "2099-01-01T00:00:00.000Z" }];
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  await openAssistant(page);
+}
+
+test("standalone Assistant answers each kind of question from the records on the phone", async ({ page }) => {
+  await withAssistantRecords(page);
+  const box = page.locator("#assistant-query");
+  const answer = page.locator("[data-assistant-answer]");
+  const cards = page.locator("#assistant-results .record-card");
+
+  const asked: [question: string, lead: string, records: RegExp[]][] = [
+    ["What is due soon?", "3 dates due soon or overdue", [/Gym/, /Ute/, /Film channel/]],
+    ["what is overdue", "1 date overdue", [/Gym[\s\S]*12 days ago/]],
+    ["What is due for the car?", "1 date due soon or overdue for “car”", [/Ute[\s\S]*today/]],
+    // Both a Contract's notice deadline and its renewal date are in their own months.
+    ["What ends in July?", "1 date from 1 Jul 2099 to 31 Jul 2099", [/Notice deadline[\s\S]*Comprehensive cover/]],
+    ["What renews in August?", "1 date from 1 Aug 2099 to 31 Aug 2099", [/Contract renews[\s\S]*Comprehensive cover/]],
+    ["what ends in October", "No dates from 1 Oct 2099 to 31 Oct 2099", []],
+    ["When does the fridge warranty end?", "Fridge: warranty ends 15 Mar 2101, in 652 days", [/Fridge/]],
+    ["when is my rego due", "Ute: registration expires 1 Jun 2099, today", [/Ute/]],
+    // The Contract is where the date is, and its Category says what it is for.
+    ["when does the car insurance end", "Comprehensive cover: contract renews 10 Aug 2099, in 70 days", [/Comprehensive cover/]],
+    ["when does the medical plan end", "No date saved for that", [/Medical plan/]],
+    ["How much do I spend each month?", "About $120.00 and ZAR 500.00 a month", [/Comprehensive cover/, /Medical plan/, /Film channel/]],
+    ["what do I pay for car insurance a year", "About $1,200.00 a year on car insurance", [/Comprehensive cover/]],
+    ["what do I pay for loans", "No regular spending on loans on this phone", []],
+    ["How much did the fridge cost?", "Fridge: $800.00", [/Fridge/]],
+    ["what does the gym cost", "Gym: $60.00", [/Gym/]],
+    ["how much was the cardboard printer", "No cost saved for “cardboard printer”", [/Cardboard printer/]],
+    ["How many contracts do I have?", "4 contracts", [/./, /./, /./, /./]],
+    ["Which contracts have no end date?", "1 contract with no end date", [/Medical plan/]],
+    ["which warranties have no documents", "2 warranties with no documents", [/./, /./]],
+    ["find the gym contract", "1 match for “gym contract”", [/Gym/]],
+    ["where is the piano", "Nothing matches “piano”", []],
+  ];
+  for (const [question, lead, records] of asked) {
+    await box.fill(question);
+    await expect(answer.locator("h2"), question).toHaveText(lead);
+    await expect(cards, question).toHaveText(records);
+  }
+
+  await box.fill("how much do I spend");
+  await expect(answer).toContainText("Each currency has its own total.");
+  await expect(answer).toContainText("1 contract with a cost but no billing frequency isn’t counted.");
+
+  // Anything else is a search, as before.
+  await box.fill("What is the weather like?");
+  await expect(answer).toHaveCount(0);
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
+});
+
+test("standalone Assistant suggests questions it can answer, and opens the record", async ({ page }) => {
+  await withAssistantRecords(page);
+  const suggestions = page.locator("[data-assistant-question]");
+  const count = await suggestions.count();
+  expect(count).toBe(6);
+  for (let i = 0; i < count; i += 1) {
+    await suggestions.nth(i).click();
+    await expect(page.locator("#assistant-results .record-card").first()).toBeVisible();
+    await expect(page.locator("[data-assistant-answer]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Clear" }).click();
+  }
+  await page.locator("#assistant-query").fill("when is my rego due");
+  await page.locator("#assistant-results").getByRole("button", { name: /Ute/ }).click();
+  await expect(page.locator("#mobile-view .hero-card h2")).toHaveText("Ute");
+});
+
+test("standalone Assistant leaves out a hidden module's records, and shows text as text", async ({ page }) => {
+  await withAssistantRecords(page);
+  const box = page.locator("#assistant-query");
+  const answer = page.locator("[data-assistant-answer] h2");
+  await box.fill("find <img src=x onerror=alert(1)> gym");
+  await expect(answer).toHaveText("Nothing matches “img src x onerror alert 1 gym”");
+  await page.evaluate(() => {
+    const shell = window as unknown as { eval(code: string): void };
+    shell.eval('state.enabledStandaloneModules = state.enabledStandaloneModules.filter((key) => key !== "vehicles")');
+  });
+  await box.fill("how many vehicles do I have");
+  await expect(answer).toHaveText("“Vehicles” is hidden on this phone");
+  await box.fill("when is my rego due");
+  await expect(answer).toHaveText("No date saved for that");
 });
 
 test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {

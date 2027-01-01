@@ -9,6 +9,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **The phone app's own Assistant answers questions (standalone mode).** Ask
+  what is due soon, what ends in March or the next 90 days, when something
+  ends, what you spend each month or year, what one thing cost, or which
+  contracts have no end date. It shows a short answer with the matching
+  records, worked out on the phone from the same rules as the other screens;
+  nothing is sent anywhere, and it uses no AI. Each currency gets its own
+  total. Other words still search as before.
 - **The phone app connects to a home network IP address over http** (#799),
   such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
   encrypted, so others on the same network could read it, and asks again each
