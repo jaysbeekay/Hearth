@@ -10,8 +10,7 @@ import { FormMessage } from "@/components/FormMessage";
 import {
   makeOfflineAwareAction,
   getOperationById,
-  updateOperationFormValues,
-  serializeFormData,
+  updateQueuedForm,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
 import { Field } from "@/components/FormField";
@@ -62,8 +61,7 @@ export function TripForm({
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!pendingOp) return;
-    const { values } = serializeFormData(new FormData(e.currentTarget));
-    await updateOperationFormValues(pendingOp.id, values);
+    await updateQueuedForm(pendingOp.id, new FormData(e.currentTarget));
     router.push("/travel");
   }
 

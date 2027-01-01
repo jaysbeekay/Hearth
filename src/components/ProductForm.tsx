@@ -23,8 +23,7 @@ import { FileDropZone } from "@/components/FileDropZone";
 import {
   makeOfflineAwareAction,
   getOperationById,
-  updateOperationFormValues,
-  serializeFormData,
+  updateQueuedForm,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
 import { Field } from "@/components/FormField";
@@ -159,8 +158,7 @@ export function ProductForm({
     if (!pendingOp) return;
     // The button pressed is part of the form: "Save for later review" says so itself (#1114).
     const submitter = (e.nativeEvent as SubmitEvent).submitter;
-    const { values } = serializeFormData(new FormData(e.currentTarget, submitter));
-    await updateOperationFormValues(pendingOp.id, values);
+    await updateQueuedForm(pendingOp.id, new FormData(e.currentTarget, submitter));
     router.push(item ? "/items" : "/products");
   }
 
