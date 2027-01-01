@@ -143,6 +143,10 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **A file added to a record that hasn't synced is kept** (#1171). Opening a
+  record saved offline and adding a file before it synced kept the other
+  changes but dropped the file without a message. It is now sent with the
+  record. A file chosen again for the same field replaces the earlier one.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned

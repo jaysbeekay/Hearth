@@ -19,8 +19,7 @@ import { countScannedFields } from "@/lib/documents/scannedCurrency";
 import {
   makeOfflineAwareAction,
   getOperationById,
-  updateOperationFormValues,
-  serializeFormData,
+  updateQueuedForm,
   type QueuedOperation,
 } from "@/lib/offlineQueue";
 import { DateInput } from "@/components/DateInput";
@@ -82,8 +81,7 @@ export function InventoryItemForm({
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!pendingOp) return;
-    const { values } = serializeFormData(new FormData(e.currentTarget));
-    await updateOperationFormValues(pendingOp.id, values);
+    await updateQueuedForm(pendingOp.id, new FormData(e.currentTarget));
     router.push(itemRoute ? "/items" : "/inventory");
   }
 

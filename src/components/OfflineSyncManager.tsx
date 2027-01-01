@@ -106,9 +106,10 @@ export function OfflineSyncManager() {
     return () => window.removeEventListener("online", onOnline);
   }, [canWrite, refreshCount, runSync]);
 
-  // Listen for queue additions from forms (custom event)
+  // Listen for queue additions, and edits to what is waiting, from forms
+  // (custom events)
   useEffect(() => {
-    const onQueued = () => {
+    const refreshFiles = () => {
       refreshCount()
         .then(async () => {
           const { bytes } = await getPendingFilesTotalSize();
@@ -120,10 +121,17 @@ export function OfflineSyncManager() {
           }
         })
         .catch(() => {});
+    };
+    const onQueued = () => {
+      refreshFiles();
       showToast("Saved offline. It will sync when you reconnect.", "info");
     };
     window.addEventListener("offline-queued", onQueued);
-    return () => window.removeEventListener("offline-queued", onQueued);
+    window.addEventListener("offline-edited", refreshFiles);
+    return () => {
+      window.removeEventListener("offline-queued", onQueued);
+      window.removeEventListener("offline-edited", refreshFiles);
+    };
   }, [refreshCount]);
 
   if (pendingCount === 0 && syncState === "idle") return null;

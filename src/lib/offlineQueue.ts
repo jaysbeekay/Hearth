@@ -56,6 +56,18 @@ export function serializeFormData(formData: FormData): {
   return { values, files };
 }
 
+function pendingFile(queueOpId: string, fieldName: string, file: File): PendingFile {
+  return {
+    id: crypto.randomUUID(),
+    queueOpId,
+    fieldName,
+    filename: file.name,
+    mimeType: file.type,
+    size: file.size,
+    blob: file,
+  };
+}
+
 // Thrown when nobody who may write is signed in to queue a change for (#424).
 export class OfflineQueueRefusedError extends Error {}
 
@@ -84,15 +96,7 @@ export async function enqueueOperation(
     formValues: values,
   } satisfies QueuedOperation);
   for (const { fieldName, file } of files) {
-    await tx.objectStore(FILES_STORE).add({
-      id: crypto.randomUUID(),
-      queueOpId: id,
-      fieldName,
-      filename: file.name,
-      mimeType: file.type,
-      size: file.size,
-      blob: file,
-    } satisfies PendingFile);
+    await tx.objectStore(FILES_STORE).add(pendingFile(id, fieldName, file));
   }
   await tx.done;
   return id;
@@ -176,16 +180,25 @@ function keepScanReview(edited: Record<string, string>, queued: Record<string, s
 
 // Edits a still-queued "create" in place instead of enqueueing a second,
 // conflicting operation — the record doesn't exist server-side yet, so
-// there's nothing to send an "update" against.
-export async function updateOperationFormValues(
-  id: string,
-  formValues: Record<string, string>,
-): Promise<void> {
+// there's nothing to send an "update" against. A file chosen in the edit is
+// staged with it (#1171), in place of one already staged for the same field;
+// the others are kept.
+export async function updateQueuedForm(id: string, formData: FormData): Promise<void> {
   if (typeof window === "undefined") return;
   const op = await ownOperation(id);
   if (!op) return;
+  const { values, files } = serializeFormData(formData);
   const db = await getDb();
-  await db.put(QUEUE_STORE, { ...op, formValues: keepScanReview(formValues, op.formValues) });
+  const tx = db.transaction([QUEUE_STORE, FILES_STORE], "readwrite");
+  await tx.objectStore(QUEUE_STORE).put({ ...op, formValues: keepScanReview(values, op.formValues) });
+  const fileStore = tx.objectStore(FILES_STORE);
+  const replaced = new Set(files.map(({ fieldName }) => fieldName));
+  for (const staged of (await fileStore.index("by-op").getAll(id)) as PendingFile[]) {
+    if (replaced.has(staged.fieldName)) await fileStore.delete(staged.id);
+  }
+  for (const { fieldName, file } of files) await fileStore.add(pendingFile(id, fieldName, file));
+  await tx.done;
+  window.dispatchEvent(new Event("offline-edited"));
 }
 
 // Discards a still-queued operation (and any staged files) entirely — no
