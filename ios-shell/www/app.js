@@ -5236,6 +5236,11 @@ function factsAbout(facts, { field, word, subject }, contractFields = ["endDate"
   return found.length > 0 || subject.length === 0 ? found : facts.filter(matching([...subject, word]));
 }
 
+function rangeText(from, to) {
+  if (!from) return `up to ${readableDate(to)}`;
+  return from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
+}
+
 function dueAnswer(query) {
   const { from, to, state: wanted, ended, upcoming, records, word, subject } = query;
   if (["vehicles", "properties", "trips"].includes(records) && !moduleEnabled(records)) return hiddenAnswer(records);
@@ -5244,7 +5249,6 @@ function dueAnswer(query) {
   const contractFields = ["endDate", ...(ended ? [] : ["noticeDeadline"]), ...(wanted || upcoming ? ["costReview"] : [])];
   const facts = factsAbout(dated.filter((fact) => isOfKind(fact, records)), query, contractFields);
   if (facts.length === 0 && subject.length > 0 && !searchableRecords().some(({ type, row }) => recordMatches(type, row, subject))) return noMatchAnswer(subject);
-  const when = !from ? `up to ${readableDate(to)}` : from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
   const words = word ? [...subject, word] : subject;
   const about = words.length > 0 ? ` for “${words.join(" ")}”` : "";
   const kind = { contracts: "contract ", warranties: "warranty ", items: "item ", vehicles: "vehicle ", properties: "property ", trips: "trip " }[records] ?? "";
@@ -5253,7 +5257,7 @@ function dueAnswer(query) {
     ...(snoozed > 0 ? [`${snoozed} of these ${snoozed === 1 ? "is" : "are"} snoozed.`] : []),
     ...(ended && records !== "warranties" && records !== "items" ? ["Cancelled contracts, and ones that renew themselves, are left out."] : []),
   ];
-  const what = wanted ? (wanted === "due" ? "due soon or overdue" : "overdue") : when;
+  const what = wanted ? (wanted === "due" ? "due soon or overdue" : "overdue") : rangeText(from, to);
   if (facts.length === 0) return { lead: `No ${kind}dates ${what}${about}`, notes };
   return { lead: `${countLabel(facts.length, `${kind}date`)} ${what}${about}`, notes, cards: facts.map(renderFact) };
 }
@@ -5262,15 +5266,16 @@ function dueAnswer(query) {
 const DATE_FIELD_WORDS = { regoExpiry: "registration", insuranceExpiry: "insurance", leaseEnd: "rental", warrantyEndDate: "warranty" };
 
 function dateAnswer(query) {
-  const { subject } = query;
-  const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview"), query);
+  const { from, to, word, subject } = query;
+  const inRange = (fact) => !to || ((!from || fact.date >= from) && fact.date <= to);
+  const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview" && inRange(fact)), query);
   let facts = about(datedFacts({ ends: query.ends }));
   if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
   // "When is my trip" is about the one to come, and "when was" about one gone by.
   const today = localTermToday();
   const isTravel = (fact) => fact.type === "trips" || fact.type === "tripSegments";
   const asked = (fact) => (query.past ? fact.date < today : fact.date >= today);
-  if (facts.some((fact) => isTravel(fact) && asked(fact))) facts = facts.filter((fact) => !isTravel(fact) || asked(fact));
+  if (!to && facts.some((fact) => isTravel(fact) && asked(fact))) facts = facts.filter((fact) => !isTravel(fact) || asked(fact));
   // A Covered date and its Contract's end date are one date.
   const covering = new Set(facts.map((fact) => fact.coveredBy?.id).filter(Boolean));
   facts = facts.filter((fact) => fact.type !== "contracts" || fact.field !== "endDate" || !covering.has(fact.row.id));
@@ -5279,9 +5284,10 @@ function dateAnswer(query) {
     return { lead: `${factTitle(fact)}: ${fact.label.toLowerCase()} ${readableDate(fact.date)}, ${factDays(fact.date)}`, cards: facts.map(renderFact) };
   }
   if (facts.length > 1) return { lead: `${facts.length} dates match`, cards: facts.map(renderFact) };
-  if (subject.length === 0) return { lead: "No date saved for that" };
+  const none = to ? `No dates ${rangeText(from, to)} for “${[...subject, ...(word ? [word] : [])].join(" ")}”` : "No date saved for that";
+  if (subject.length === 0) return { lead: none };
   const found = findAnswer(subject);
-  return found?.cards ? { ...found, lead: "No date saved for that", notes: ["These match what you asked about."] } : found;
+  return found?.cards ? { ...found, lead: none, notes: ["These match what you asked about."] } : found;
 }
 
 function spendingAnswer({ group, period }) {

@@ -7,7 +7,7 @@
 //
 //   { type: "due", from, to, ended, ends, upcoming, records, field, word, subject }   dates in a range
 //   { type: "due", state, records, field, word, subject }   state "due" (due soon or overdue) or "overdue"
-//   { type: "date", field, word, past, ends, subject }   when something ends; field null: any date
+//   { type: "date", from, to, field, word, past, ends, subject }   when something is, in a range if given; field null: any date
 //   { type: "spending", group, period }        a weekly, monthly or yearly total; group null: all
 //   { type: "cost", subject }                  what one thing costs
 //   { type: "list", records, missing, active } records of a kind, or those missing a detail
@@ -370,13 +370,13 @@
         return subject.length > 0 && !subject.some(isTimeWord) ? { type: "find", subject } : null;
       }
       const { range, rest } = readRange(asked, today, ended);
-      // "When did my insurance end last year" asks for that year's dates only.
-      if (range) return rest.split(" ").some(isTimeWord) ? null : dueQuestion(text, rest, range, ended, today);
       const field = dateField(rest);
       const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
-      if (subject.some(isTimeWord)) return null;
+      if (subject.some(isTimeWord) || (range && subject.some((word) => /^\d+$/.test(word)))) return null;
+      // "When does anything end in March" names nothing, so it is a list of dates.
+      if (range && !field && subject.length === 0) return dueQuestion(text, rest, range, ended, today);
       if (/\bwhens?\b|\bhow (?:long|many)\b/.test(text) ? subject.length > 0 || field : field) {
-        return { type: "date", field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(ended ? { past: true } : {}), ...(ENDS.test(text) ? { ends: true } : {}), subject };
+        return { type: "date", ...range, field: field ? field.name : null, ...(field ? { word: field.word } : {}), ...(ended ? { past: true } : {}), ...(ENDS.test(text) ? { ends: true } : {}), subject };
       }
     }
 

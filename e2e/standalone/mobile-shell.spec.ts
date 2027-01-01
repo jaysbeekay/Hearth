@@ -2106,9 +2106,11 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
     ["when does my trip to Japan end", "Japan: trip ends 2 Jul 2099, in 24 days", [/Trip ends[\s\S]*Japan/]],
     ["which trips end in July", "1 trip date from 1 Jul 2099 to 31 Jul 2099", [/Trip ends[\s\S]*Japan/]],
-    ["When does the tenancy at Shack end this month?", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack tenancy”", [/Lease papers/]],
+    ["When does the tenancy at Shack end this month?", "Shack: lease end 25 Jun 2099, in 17 days", [/Shack/]],
     ["is the lease at Shack due", "1 date due soon or overdue for “shack lease”", [/Lease papers/]],
-    ["when was my trip to Japan in January", "1 trip date from 1 Jan 2099 to 31 Jan 2099 for “japan”", [/Japan skiing/]],
+    ["when was my trip to Japan in January", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
+    ["When is my flight to Japan in June?", "QF25: flight 12 Jun 2099, in 4 days", [/QF25/]],
+    ["when does the fridge warranty end in May", "No dates from 1 May 2100 to 31 May 2100 for “fridge warranty”", [/Fridge/]],
     ["how much do I spend a week", "About $4.62 a week", [/Streaming service/]],
     // A lease whose Contract is linked only from the Tenancy is still the Property's.
     ["what is due for Shack this month", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack”", [/Lease papers/]],
