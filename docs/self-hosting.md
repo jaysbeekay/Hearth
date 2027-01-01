@@ -6,7 +6,8 @@
 
 ```bash
 cp .env.example .env
-# the defaults are enough to start; up to v0.23.0, set AUTH_SECRET in .env first
+# the defaults are enough to start, except on v0.23.0 and older, which need
+# AUTH_SECRET set in .env first
 # optionally set SMTP_*/NTFY_* for reminders
 docker compose pull
 docker compose up -d

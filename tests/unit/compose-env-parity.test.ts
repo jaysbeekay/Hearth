@@ -95,7 +95,13 @@ describe("compose files pass the app the same environment", () => {
   it("passes the app every variable in .env.example", () => {
     const documented = [...read(".env.example").matchAll(/^(?:# )?([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]);
     expect(documented.length).toBeGreaterThan(50);
-    expect(documented.filter((name) => !plain.includes(name))).toEqual([]);
+    // Fixed on purpose: both must stay inside the mounted ./data folder.
+    const fixed = ["DATABASE_URL", "UPLOADS_DIR"];
+    for (const file of ["docker-compose.yml", "docker-compose.https.yml"]) {
+      const compose = read(file);
+      const ignored = documented.filter((name) => !compose.includes(`\n      ${name}: \${${name}:-`));
+      expect(ignored, file).toEqual(fixed);
+    }
   });
 
   // #1139: blank means "make one on first start" (docker-entrypoint.sh). A
