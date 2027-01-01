@@ -1,5 +1,5 @@
 import { addItemDocumentCommand, deleteItemDocumentCommand } from "@/lib/commands/itemDocuments";
-import { createItemCommand, deleteItemCommand, updateItemCommand, type ItemPatch } from "@/lib/commands/items";
+import { createItemCommand, deleteItemCommand, updateItemCommand, type ItemExtractionFields, type ItemPatch } from "@/lib/commands/items";
 import { RecordNotFoundError, type UpdateOptions } from "@/lib/commands/shared";
 import { LegacyRecordsRetiredError } from "@/lib/items/canonical";
 import { itemInputFromInventory, itemInputFromWarranty } from "@/lib/items/fromLegacyInput";
@@ -30,8 +30,8 @@ async function itemFor(kind: LegacyRecordKind, id: string, orOwnId = false) {
   return item;
 }
 
-export async function createItemFromWarranty(input: ProductInput, userId: string) {
-  return createItemCommand(itemInputFromWarranty(input), userId);
+export async function createItemFromWarranty(input: ProductInput, userId: string, extra?: ItemExtractionFields) {
+  return createItemCommand(itemInputFromWarranty(input), userId, extra);
 }
 
 /**
@@ -55,10 +55,15 @@ function refuseIfShared(item: { legacyProductId: string | null; _count: { legacy
 }
 
 /** The Warranty edit form's fields are the Item's own; its Warranty is kept as it is. */
-export async function updateItemFromWarranty(id: string, patch: ClearablePatch<ProductInput>, userId: string, options: UpdateOptions) {
+export async function updateItemFromWarranty(
+  id: string,
+  patch: ClearablePatch<ProductInput> & ItemExtractionFields,
+  userId: string,
+  options: UpdateOptions,
+) {
   const item = await itemFor("PRODUCT", id);
   refuseIfShared(item);
-  await updateItemCommand(item.id, patch, userId, options);
+  return updateItemCommand(item.id, patch, userId, options);
 }
 
 /**

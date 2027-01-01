@@ -162,6 +162,18 @@ export async function getOperationById(id: string): Promise<QueuedOperation | un
   return ownOperation(id);
 }
 
+// #1114 — what a scan filled in on a queued record, and whether the save
+// reviewed it (extractionConfirmation.ts).
+const SCAN_REVIEW_FIELDS = ["extractionUsed", "confirmExtraction", "extractionReviewFields"];
+
+// An edit with no scan of its own leaves the record's review state as it was,
+// as an online edit does.
+function keepScanReview(edited: Record<string, string>, queued: Record<string, string> = {}): Record<string, string> {
+  if (edited.extractionUsed === "1" || queued.extractionUsed !== "1") return edited;
+  const review = Object.entries(queued).filter(([name]) => SCAN_REVIEW_FIELDS.includes(name));
+  return { ...edited, ...Object.fromEntries(review) };
+}
+
 // Edits a still-queued "create" in place instead of enqueueing a second,
 // conflicting operation — the record doesn't exist server-side yet, so
 // there's nothing to send an "update" against.
@@ -173,7 +185,7 @@ export async function updateOperationFormValues(
   const op = await ownOperation(id);
   if (!op) return;
   const db = await getDb();
-  await db.put(QUEUE_STORE, { ...op, formValues });
+  await db.put(QUEUE_STORE, { ...op, formValues: keepScanReview(formValues, op.formValues) });
 }
 
 // Discards a still-queued operation (and any staged files) entirely — no
