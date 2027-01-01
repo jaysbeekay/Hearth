@@ -2019,6 +2019,7 @@ test("standalone Assistant answers each kind of question from the records on the
     // Both a Contract's notice deadline and its renewal date are in their own months.
     ["What ends in July?", "1 date from 1 Jul 2099 to 31 Jul 2099", [/Notice deadline[\s\S]*Comprehensive cover/]],
     ["What renews in August?", "1 date from 1 Aug 2099 to 31 Aug 2099", [/Contract renews[\s\S]*Comprehensive cover/]],
+    ["What insurance is due in July?", "1 date from 1 Jul 2099 to 31 Jul 2099 for “insurance”", [/Notice deadline[\s\S]*Comprehensive cover/]],
     ["what ends in October", "No dates from 1 Oct 2099 to 31 Oct 2099", []],
     ["When does the fridge warranty end?", "Fridge: warranty ends 15 Mar 2101, in 652 days", [/Fridge/]],
     ["when is my rego due", "Ute: registration expires 1 Jun 2099, today", [/Ute/]],

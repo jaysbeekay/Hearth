@@ -5222,24 +5222,27 @@ function factsInRange({ from, to, ended, ends, upcoming, records, field }) {
 // Facts about what was asked. A Vehicle's or Tenancy's date can be on a
 // Contract, whose own words say what it is for. "Streaming service" and "car
 // lease" can be names, so with none of that field its word is one more to match.
-function factsAbout(facts, { field, word, subject }) {
+// `contractFields` are the Contract dates that answer the question.
+function factsAbout(facts, { field, word, subject }, contractFields = ["endDate"]) {
   const matching = (words) => (fact) => recordMatches(fact.type, fact.row, words);
   if (!field) return facts.filter(matching(subject));
   const kind = DATE_FIELD_WORDS[field];
   const covering = new Set(datedFacts().filter((fact) => fact.field === field && fact.coveredBy).map((fact) => fact.coveredBy.id));
   const found = facts.filter((fact) => {
     if (fact.field === field) return matching(subject)(fact);
-    if (fact.type !== "contracts" || fact.field !== "endDate") return false;
+    if (fact.type !== "contracts" || !contractFields.includes(fact.field)) return false;
     return (covering.has(fact.row.id) && matching(subject)(fact)) || (kind != null && matching([...subject, kind])(fact));
   });
   return found.length > 0 || subject.length === 0 ? found : facts.filter(matching([...subject, word]));
 }
 
 function dueAnswer(query) {
-  const { from, to, state: wanted, ended, records, word, subject } = query;
+  const { from, to, state: wanted, ended, upcoming, records, word, subject } = query;
   if (["vehicles", "properties", "trips"].includes(records) && !moduleEnabled(records)) return hiddenAnswer(records);
   const dated = wanted ? dueFacts().filter((fact) => wanted === "due" || fact.state === "overdue") : factsInRange(query);
-  const facts = factsAbout(dated.filter((fact) => isOfKind(fact, records)), query);
+  // Insurance that is due can be a notice deadline or a cost review.
+  const contractFields = ["endDate", ...(ended ? [] : ["noticeDeadline"]), ...(wanted || upcoming ? ["costReview"] : [])];
+  const facts = factsAbout(dated.filter((fact) => isOfKind(fact, records)), query, contractFields);
   if (facts.length === 0 && subject.length > 0 && !searchableRecords().some(({ type, row }) => recordMatches(type, row, subject))) return noMatchAnswer(subject);
   const when = !from ? `up to ${readableDate(to)}` : from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
   const words = word ? [...subject, word] : subject;

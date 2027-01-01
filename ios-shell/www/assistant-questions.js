@@ -145,14 +145,16 @@
   }
 
   // A month, or a day in one. With no year it is the next to come, or the last
-  // to have begun when `ended`. Null when there is no such day.
-  function monthDays(named, dayNumber, givenYear, { year, now }, ended) {
+  // to have begun when `ended`. `skipsNow` is for "next" and "last", which in
+  // November mean another November. Null when there is no such day.
+  function monthDays(named, dayNumber, givenYear, { year, month, now }, ended, skipsNow) {
     const inYear = (candidate) => {
       if (!dayNumber) return monthRange(candidate, named);
       const ms = utc(candidate, named, dayNumber);
       return new Date(ms).getUTCMonth() === named ? onlyDay(ms) : null;
     };
     if (givenYear) return inYear(givenYear);
+    if (named === month && skipsNow) return inYear(year + (ended ? -1 : 1));
     const thisYear = inYear(year);
     if (ended) return thisYear && thisYear.from <= dayOf(now) ? thisYear : inYear(year - 1);
     return thisYear && thisYear.to >= dayOf(now) ? thisYear : inYear(year + 1);
@@ -166,9 +168,9 @@
     const dayNumber = (index) => (/^\d{1,2}(?:st|nd|rd|th)?$/.test(word(index)) ? parseInt(word(index), 10) : 0);
     const yearNumber = (index) => (/^2[01]\d\d$/.test(word(index)) ? Number(word(index)) : 0);
     const give = (end, days, more) => ({ size: end - start, days, ...more });
-    const month = (at, end, day, pastYear) => {
+    const month = (at, end, day, step) => {
       const year = yearNumber(end);
-      return give(end + (year ? 1 : 0), monthDays(MONTHS.get(word(at)), day, year, now, ended || pastYear), { loose: word(at) === "may" && !year && !day && at === start });
+      return give(end + (year ? 1 : 0), monthDays(MONTHS.get(word(at)), day, year, now, step === -1 || (ended && step !== 1), step === 1 || step === -1), { loose: word(at) === "may" && !year && !day && at === start });
     };
 
     let at = word(start) === "the" ? start + 1 : start;
@@ -188,7 +190,7 @@
     if (WEEKDAYS.has(word(at))) return step === -1 ? give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), 0, now, true)) : give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), step, now, ended));
     if (word(at) === "weekend") return give(at + 1, unitDays("weekend", step ?? 0, now));
     if (step !== undefined && UNITS.has(word(at))) return give(at + 1, unitDays(word(at), step, now));
-    if (MONTHS.has(word(at))) return dayNumber(at + 1) ? month(at, at + 2, dayNumber(at + 1)) : month(at, at + 1, 0, step === -1);
+    if (MONTHS.has(word(at))) return dayNumber(at + 1) ? month(at, at + 2, dayNumber(at + 1)) : month(at, at + 1, 0, step);
     if (at !== start) return null;
     if (yearNumber(at)) return give(at + 1, { from: `${word(at)}-01-01`, to: `${word(at)}-12-31` }, { loose: true });
     const offset = DAY_OFFSETS.get(word(at));
