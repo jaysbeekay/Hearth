@@ -16,6 +16,7 @@ on:
     paths:
       - "android/**"
       - "ios-shell/**"
+      - "tests/fixtures/server-address-cases.json"
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"

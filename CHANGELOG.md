@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **The phone app connects to a home network IP address over http** (#799),
+  such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
+  encrypted, so others on the same network could read it, and asks again each
+  time the app starts: the same address can be someone else's device on
+  another network. This covers 10.x.x.x, 172.16.x.x to 172.31.x.x,
+  192.168.x.x and IPv6 fc00::/7. Public addresses still need https. A link or
+  redirect can't send the app to another http home address you weren't warned
+  about. Use https where you can, and only connect to a server you trust.
 - **A release can upload itself to Google Play.** With the
   `PLAY_SERVICE_ACCOUNT_JSON` secret set, the Android build for a release tag
   sends the signed bundle to Google Play's internal testing track. Moving it
@@ -135,6 +143,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
+  such an address, but iOS then blocked the connection.
 - **Docker Compose passes on every documented setting, and starts with the
   defaults** (#1139). `TZ`, `SQLITE_JOURNAL_MODE`,
   `BLOCK_PRIVATE_NETWORK_TARGETS`, GitHub sign-in and the `EMAIL_INGEST_*`

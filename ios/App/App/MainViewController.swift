@@ -50,7 +50,7 @@ class MainViewController: CAPBridgeViewController {
         // https, and drops the rest without answering. Its serverURL is the
         // one http origin it accepts, matched on scheme, host and port. See
         // capacitorDidLoad() for the parts of serverURL that are undone.
-        if let origin = ServerConfigPlugin.cleartextOrigin(saved) {
+        if let origin = ServerUrlRules.cleartextOrigin(saved) {
             descriptor.serverURL = origin
         }
         return descriptor
@@ -119,7 +119,7 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
     // port or scheme, which can be a different service.
     private func isSavedServer(_ frame: WKFrameInfo) -> Bool {
         let origin = frame.securityOrigin
-        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
+        let host = origin.host.contains(":") && !origin.host.hasPrefix("[") ? "[\(origin.host)]" : origin.host
         let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
         return frame.isMainFrame && ServerConfigPlugin.isSavedOrigin(page)
     }

@@ -6,8 +6,10 @@ The iPhone and Android apps work in one of two modes, chosen when you first
 open them:
 
 - **Connected mode** opens your own Hearth server. It is free. Enter the
-  address you open Hearth on; it must use HTTPS unless it is `localhost` or a
-  `.local` or `.home.arpa` name.
+  address you open Hearth on; it must use HTTPS unless it is `localhost`, a
+  `.local` or `.home.arpa` name, or a home network IP address such as
+  `192.168.1.20`. For a home network IP address over `http://`, the app
+  warns each time it starts that the traffic isn't encrypted.
 - **Standalone mode** ("Use on this device") keeps everything on the phone,
   with no server. It is a one-time purchase, which isn't available on Android
   yet.
