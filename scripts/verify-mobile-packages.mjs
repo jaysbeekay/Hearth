@@ -311,8 +311,9 @@ if (checkAndroid) {
   }
 
   const apkPath = process.env.HEARTH_ANDROID_APK_PATH || join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
+  const failuresBefore = failures.length;
   requireFile(apkPath);
-  if (existsSync(apkPath)) {
+  if (failures.length === failuresBefore) {
     const apkEntries = commandOutput("unzip", ["-Z1", apkPath], "Inspect Android APK");
     for (const asset of ["assets/public/app.js", "assets/public/backup-format.js", "assets/public/index.html", "assets/public/style.css"]) {
       assertIncludes(apkEntries, asset, "Android APK");
