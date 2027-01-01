@@ -20,7 +20,8 @@
 #   APP_URL               the demo's public address (set for you with DEMO_DOMAIN)
 #   AUTH_TRUST_HOST       true when a reverse proxy sits in front (set with DEMO_DOMAIN)
 #   TRUST_PROXY           true when that proxy sets X-Forwarded-For (set with DEMO_DOMAIN)
-#   DEMO_IMAGE            another demo image, such as one you built or an older tag
+#   DEMO_IMAGE            another demo image, such as an older tag or one you built on this server
+#                         (named with no "/", so it is not looked for in a registry)
 name: hearth-demo
 
 services:

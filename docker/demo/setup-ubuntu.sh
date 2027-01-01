@@ -177,7 +177,7 @@ Requires=docker.service
 Type=oneshot
 User=root
 ExecStart=$DIR/refresh.sh
-# A run that hangs is stopped and shows as failed; the running demo stays up.
+# A run that hangs is stopped and shows as failed.
 TimeoutStartSec=1h
 UNIT_FILE
   cat > "/etc/systemd/system/$UNIT.timer" <<UNIT_FILE
@@ -286,7 +286,8 @@ connect_claude() {
 start_demo() {
   say "Downloading and starting the demo. This takes a few minutes."
   # The same unit the timer runs, so this run proves the nightly one works.
-  systemctl start "$UNIT.service" &
+  # A restart, so a run already going with older files is stopped, not joined.
+  systemctl restart "$UNIT.service" &
   local job=$! waited=0
   while kill -0 "$job" 2> /dev/null; do
     sleep 5

@@ -41,12 +41,26 @@ fi
 # Each run leaves the last demo image behind. Clear it on the way out,
 # whether the run worked or not.
 clean_up() {
+  docker rm -f hearth-demo-check > /dev/null 2>&1 || true
   docker image prune -f --filter label=hearth.demo=true > /dev/null 2>&1 || true
 }
 trap clean_up EXIT
+# sh skips the line above when a signal ends it, such as systemd stopping the run.
+trap 'exit 1' HUP INT TERM
+
+# If an earlier run was stopped while it replaced the demo, bring that one back first.
+docker start hearth-demo > /dev/null 2>&1 || true
 
 echo "[demo-refresh] Downloading $DEMO_IMAGE"
-docker pull -q "$DEMO_IMAGE" > /dev/null
+if ! docker pull -q "$DEMO_IMAGE" > /dev/null; then
+  # An image built on this server is in no registry. Any other has to be
+  # downloaded, or a failed download would pass for a reset.
+  case "$DEMO_IMAGE" in
+    */*) exit 1 ;;
+  esac
+  docker image inspect "$DEMO_IMAGE" > /dev/null 2>&1 || exit 1
+  echo "[demo-refresh] Using the copy of $DEMO_IMAGE on this server"
+fi
 built=$(docker image inspect -f '{{.Created}}' "$DEMO_IMAGE" | cut -c 1-10)
 echo "[demo-refresh] Starting the image built on $built"
 # The sample dates are only as fresh as the image.
@@ -60,8 +74,9 @@ docker rm -f hearth-demo-check > /dev/null 2>&1 || true
 docker run -d --name hearth-demo-check -e AUTH_SECRET "$DEMO_IMAGE" > /dev/null
 started=
 # Up to five minutes: a small server can take a few to start it.
-for _ in $(seq 1 150); do
-  if docker exec hearth-demo-check wget -q -O /dev/null http://127.0.0.1:3000/api/health 2> /dev/null; then
+deadline=$(($(date +%s) + 300))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  if docker exec hearth-demo-check wget -q -T 5 -O /dev/null http://127.0.0.1:3000/api/health 2> /dev/null; then
     started=yes
     break
   fi
@@ -69,7 +84,6 @@ for _ in $(seq 1 150); do
 done
 if [ -z "$started" ]; then
   docker logs --tail 40 hearth-demo-check >&2 || true
-  docker rm -f hearth-demo-check > /dev/null 2>&1 || true
   echo "[demo-refresh] The new demo image didn't start. The demo that was running is left as it is." >&2
   exit 1
 fi
