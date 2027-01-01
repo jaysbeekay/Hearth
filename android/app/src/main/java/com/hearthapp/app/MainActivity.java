@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         if (HearthPushPlugin.configured(this)) {
             registerPlugin(HearthPushPlugin.class);
         }
+        registerPlugin(HearthSharePlugin.class);
 
         // Read the stored server URL and inject its hostname into the bridge config
         // so Capacitor keeps in-app navigation rather than handing off to the browser.

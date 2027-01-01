@@ -387,7 +387,7 @@ Only the repository owner can do these:
    `jaysbeekay/hearth:latest` and health-checks `/api/health`, which only
    exists from this PR on. Until a release containing it is published,
    Render's health check gets a 404 and the deploy fails. After that release,
-   a test deploy from the README button confirms the end-to-end flow. That
+   a test deploy from the button in `docs/self-hosting.md` confirms the end-to-end flow. That
    needs a Render account and costs a few cents for a short test.
 2. **Licence: done.** Hearth is AGPL-3.0-only. Note for the PikaPods
    conversation: the AGPL allows a paid host to run Hearth, but a host that
@@ -402,8 +402,8 @@ Only the repository owner can do these:
 4. **Keep releases PikaPods-friendly.** Tag stable releases (`vX.Y.Z`) as now,
    and call out breaking changes in `CHANGELOG.md` early: PikaPods emails
    users a week before rolling those out.
-5. **Once listed, add the PikaPods link** to README's "Deploy" section. It
-   currently says the listing is pending.
+5. **Once listed, add the PikaPods link** to README's "Get started" section,
+   and update `docs/self-hosting.md`, which says it isn't listed yet.
 6. **Vercel dashboard (optional).** Commit 9daf161 noted that fully removing
    the Vercel integration is a dashboard action. If the Vercel project still
    exists, disconnect or delete it. No Vercel project is needed for anything

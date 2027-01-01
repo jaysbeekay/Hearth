@@ -72,8 +72,9 @@ test("Due labels switch to the viewer's date format", async ({ page }) => {
     await expect(page.getByText(dayMonth, { exact: true })).toHaveCount(0);
 
     await page.goto("/contracts?due=soon");
-    const card = page.locator("a", { hasText: title });
-    await expect(card.getByText(monthDay, { exact: true })).toBeVisible();
+    // A desktop list is rows (#952); the card under it is hidden at this width.
+    const row = page.locator("tr", { hasText: title });
+    await expect(row.getByText(monthDay, { exact: true })).toBeVisible();
 
     await page.goto("/calendar");
     const event = page.locator("a", { hasText: "Last day to give notice · Date Format Provider" });

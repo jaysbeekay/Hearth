@@ -224,7 +224,7 @@ described above.
 
 You are responsible for the information of the people who use it. This policy
 describes what the software does, not your legal obligations. See the
-[Security notes](README.md#security-notes-1) for the protections Hearth has.
+[Security notes](docs/self-hosting.md#security-notes) for the protections Hearth has.
 
 ## Changes to this policy
 

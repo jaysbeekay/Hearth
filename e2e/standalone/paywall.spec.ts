@@ -119,6 +119,22 @@ test("already-entitled users skip the paywall entirely", async ({ page }) => {
   await expect(page.locator("#paywall-screen")).toBeHidden();
 });
 
+// #399: a placeholder key ("goog_REPLACE_WITH_…") can't load a price, so the
+// unlock can't be bought. Each store has its own key.
+for (const [platform, key] of [["ios", /^appl_[A-Za-z0-9]+$/], ["android", /^goog_[A-Za-z0-9]+$/]] as const) {
+  test(`${platform} sets up purchases with its own store's real key`, async ({ page }) => {
+    await mockCapacitor(page, { entitled: false });
+    await page.goto(`${shellUrl}?hearth-test-platform=${platform}`);
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#paywall-price")).toContainText("$9.99");
+
+    const calls = await page.evaluate(
+      () => (window as Window & { __paywallTest?: { calls: { method: string; args?: { apiKey: string } }[] } }).__paywallTest?.calls ?? [],
+    );
+    expect(calls.find((call) => call.method === "configure")?.args?.apiKey).toMatch(key);
+  });
+}
+
 // #399: only the unlock itself may be sold here. Another product in the
 // current offering must not be offered under the unlock's name.
 test("an offering without the standalone unlock offers nothing to buy", async ({ page }) => {

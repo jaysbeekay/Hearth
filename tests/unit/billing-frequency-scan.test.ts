@@ -21,4 +21,10 @@ describe.each([
   it.each(cases.cases.map((c) => [c.text, c.expected] as const))("%j", (text, expected) => {
     expect(read(text) ?? null).toBe(expected);
   });
+
+  it("reads a long run of digits quickly", () => {
+    const started = performance.now();
+    read(`Monthly total ${"1".repeat(80_000)}\nAnnual total ${"1,".repeat(40_000)}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

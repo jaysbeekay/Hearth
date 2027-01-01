@@ -31,6 +31,7 @@ import {
   classifyInboxDocument,
   discardInboxDocument,
   keepInboxDocumentSeparate,
+  saveSharedFileToInbox,
   saveToInbox,
 } from "@/lib/actions/import";
 import { addDocumentCommand } from "@/lib/commands/documents";
@@ -306,6 +307,70 @@ it("refuses a READONLY member every Inbox write", async () => {
   await expect(keepInboxDocumentSeparate(doc.id)).rejects.toThrow("read-only");
   await expect(attachInboxDocumentAsVersion(doc.id, "CONTRACT", "o", "d")).rejects.toThrow("read-only");
   await expectInbox(doc.storedName);
+});
+
+// #1112 — the phone app's upload of a file another app sent it.
+describe("a file shared from the phone app", () => {
+  it("is saved to the Inbox once, however often the same upload is repeated", async () => {
+    const first = await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }));
+    expect(first).toMatchObject({ success: "Saved to inbox.", href: "/documents/inbox" });
+    // The answer was lost, so the phone sends it again.
+    expect(await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }))).toEqual(first);
+    expect(await rows()).toHaveLength(1);
+    // Another member's copy, or one picked in the browser, is its own Document.
+    const other = await createTestUser();
+    vi.mocked(auth).mockResolvedValue({ user: { id: other.id, role: "MEMBER" } } as never);
+    expect((await saveSharedFileToInbox(form({ file: pdf("warranty.pdf") }))).id).not.toBe(first.id);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("is saved once when the phone sends it again before the first upload has finished", async () => {
+    const [first, second] = await Promise.all([
+      saveSharedFileToInbox(form({ file: pdf("warranty.pdf") })),
+      saveSharedFileToInbox(form({ file: pdf("warranty.pdf") })),
+    ]);
+    expect(second).toEqual(first);
+    expect(await rows()).toHaveLength(1);
+    // Nothing is left claimed: a different file goes in as usual.
+    await saveSharedFileToInbox(form({ file: new File([PDF, "other"], "receipt.pdf", { type: "application/pdf" }) }));
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("tells a READONLY member instead of throwing, and throws when signed out", async () => {
+    signIn("READONLY");
+    expect(await saveSharedFileToInbox(form({ file: pdf() }))).toEqual({ error: "Your account has read-only access." });
+    vi.mocked(auth).mockResolvedValue(null as never);
+    await expect(saveSharedFileToInbox(form({ file: pdf() }))).rejects.toThrow("Not signed in");
+    await expectInbox();
+  });
+
+  it("refuses what the Inbox refuses", async () => {
+    expect(await saveSharedFileToInbox(form({}))).toEqual({ error: "Choose a file to upload." });
+    const big = new File([PDF, new Uint8Array(15 * 1024 * 1024)], "big.pdf", { type: "application/pdf" });
+    expect(await saveSharedFileToInbox(form({ file: big }))).toEqual({ error: "File is too large (15MB max)." });
+    const script = new File(["#!/bin/sh\necho hi\n"], "warranty.pdf", { type: "application/pdf" });
+    expect((await saveSharedFileToInbox(form({ file: script }))).error).toContain("don't match any supported format");
+    await expectInbox();
+  });
+});
+
+// What that upload can't get past is what this action refuses.
+it("refuses an Inbox upload that is signed out, empty, too large or not a document", async () => {
+  vi.mocked(auth).mockResolvedValue(null as never);
+  await expect(saveToInbox(form({ file: pdf() }))).rejects.toThrow("Not signed in");
+
+  signIn("MEMBER");
+  expect(await saveToInbox(form({}))).toEqual({ error: "Choose a file to upload." });
+  expect(await saveToInbox(form({ file: new File([], "empty.pdf", { type: "application/pdf" }) }))).toEqual({
+    error: "Choose a file to upload.",
+  });
+  const big = new File([PDF, new Uint8Array(15 * 1024 * 1024)], "big.pdf", { type: "application/pdf" });
+  expect(await saveToInbox(form({ file: big }))).toEqual({ error: "File is too large (15MB max)." });
+  const script = new File(["#!/bin/sh\necho hi\n"], "warranty.pdf", { type: "application/pdf" });
+  expect(await saveToInbox(form({ file: script }))).toEqual({
+    error: "That file's contents don't match any supported format. Use PDF, Word, or image files.",
+  });
+  await expectInbox();
 });
 
 describe("the text extraction job", () => {

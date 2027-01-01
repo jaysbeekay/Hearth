@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fileInboxDocumentOntoRecord, listInboxFileTargets } from "@/lib/actions/import";
 import { showToast } from "@/components/Toast";
-import { inboxFileTargetLabels } from "@/lib/documents/inboxFileKinds";
+import { chosenInboxFileGroup, inboxFileTargetLabels } from "@/lib/documents/inboxFileKinds";
 import type { InboxFileTargetGroup } from "@/lib/documents/inboxFileTargets";
 import type { SearchTextKind } from "@/lib/documents/documentText";
 import { buttonClass, inputClass } from "@/lib/ui";
@@ -91,7 +91,7 @@ export function InboxFileOntoPicker({
   }
 
   // One parent needs no choosing.
-  const group = groups.length === 1 ? groups[0] : groups[Number(parent)];
+  const group = chosenInboxFileGroup(groups, parent);
 
   async function file() {
     setFiling(true);

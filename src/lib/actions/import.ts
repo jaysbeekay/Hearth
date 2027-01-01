@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +13,7 @@ import { readInboxDocument } from "@/lib/storage";
 import { ProductDocumentKind } from "@/generated/prisma/enums";
 import { assertModuleEnabled, isModuleEnabled } from "@/lib/modules/enablement";
 import { describeUploadRejection } from "@/lib/uploadValidation";
+import { MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import { addDocumentCommand, discardFiledDocument, supersedeDocumentCommand } from "@/lib/commands/documents";
 import { DOCUMENT_KIND_MODULE, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { loadInboxFileTargets, type InboxFileTargetGroup } from "@/lib/documents/inboxFileTargets";
@@ -260,6 +262,41 @@ export async function saveToInbox(formData: FormData): Promise<ImportResult> {
 
   const doc = await addInboxDocumentCommand({ file, uploadedById: user.id });
   return { success: "Saved to inbox.", id: doc.id, href: "/documents/inbox" };
+}
+
+// #1112 — the phone app uploading a file another app sent it. It tries again
+// until it has an answer, so the two answers that would otherwise repeat for
+// good are given here: a read-only account is told so instead of thrown at,
+// and a file this member already has waiting in the Inbox (an upload whose
+// answer was lost) counts as saved rather than being added twice.
+export async function saveSharedFileToInbox(formData: FormData): Promise<ImportResult> {
+  const session = await auth();
+  if (!session?.user) throw new Error("Not signed in");
+  if (session.user.role === "READONLY") return { error: "Your account has read-only access." };
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0 || file.size > MAX_UPLOAD_BYTES) return saveToInbox(formData);
+
+  // The phone can send the file again while the first upload is still being
+  // read for its text, before there is a row to find: that one joins the first.
+  const sha256 = createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex");
+  const key = `${session.user.id}:${sha256}`;
+  const underway = sharedUploadsUnderway.get(key);
+  if (underway) return underway;
+  const upload = saveSharedFileOnce(formData, sha256, session.user.id).finally(() => sharedUploadsUnderway.delete(key));
+  sharedUploadsUnderway.set(key, upload);
+  return upload;
+}
+
+const sharedUploadsUnderway = new Map<string, Promise<ImportResult>>();
+
+async function saveSharedFileOnce(formData: FormData, sha256: string, userId: string): Promise<ImportResult> {
+  const waiting = await prisma.inboxDocument.findFirst({
+    where: { sha256, uploadedById: userId, source: "WEB" },
+    select: { id: true },
+  });
+  if (waiting) return { success: "Saved to inbox.", id: waiting.id, href: "/documents/inbox" };
+  return saveToInbox(formData);
 }
 
 // Files an inbox document as a Contract/Product/Inventory item using the

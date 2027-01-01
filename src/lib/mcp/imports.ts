@@ -5,7 +5,7 @@ import type { McpImportKind } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   BILLING_FREQUENCIES,
-  CONTRACT_CATEGORIES,
+  NEW_CONTRACT_CATEGORIES,
   CONTRACT_STATUSES,
   RENEWAL_TYPES,
   contractSchema,
@@ -45,7 +45,7 @@ const currency = z.string().min(1).max(10).optional().describe("ISO 4217 code, e
 export const IMPORT_TOOL_INPUTS = {
   CONTRACT: {
     title: z.string().min(1).max(200),
-    category: z.enum(CONTRACT_CATEGORIES),
+    category: z.enum(NEW_CONTRACT_CATEGORIES),
     provider: z.string().min(1).max(200),
     renewalType: z.enum(RENEWAL_TYPES),
     contractNumber: optionalText(100),

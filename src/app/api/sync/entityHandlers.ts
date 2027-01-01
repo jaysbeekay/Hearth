@@ -65,9 +65,14 @@ import {
   updateInventoryItemCommand,
 } from "@/lib/commands/inventory";
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
+import { addItemDocumentCommand } from "@/lib/commands/itemDocuments";
+import { createItemCommand, deleteItemCommand, updateItemCommand } from "@/lib/commands/items";
+import { itemFormPatch } from "@/lib/items/itemFormPatch";
+import { itemSchema, itemUncappedSchema } from "@/lib/validation/item";
 import {
   formToContractInput,
   formToProductInput,
+  formToItemInput,
   formToVehicleInput,
   formToVehicleItemInput,
   formToTripInput,
@@ -121,6 +126,11 @@ export interface EntitySyncConfig<T = any> {
   // handling ("on" -> true, absent -> false) and its fallbacks (currency
   // "AUD", assetClass "SHARE", ...) instead of parsing raw strings (#413).
   input?: (formData: FormData) => unknown;
+  // An update's patch when it isn't simply fullFormUpdate of the parsed
+  // input: the online action's own rule for what the form did and didn't send.
+  patch?: (data: T, formData: FormData) => unknown;
+  // An update's schema when it differs from `schema` for what the form sent.
+  editSchema?: (formValues: Record<string, string>) => ZodObject | undefined;
   requiresModule?: ModuleKey;
   // The module no longer gates this entity once Items are switched on
   // (#380): what it queued is applied to an Item, and Items are always on.
@@ -170,9 +180,11 @@ export function parseSyncFormValues(
   formValues: Record<string, string> = {},
 ) {
   if (!config.schema) throw new Error("This record type doesn't support this offline");
-  const parsed = config.schema.safeParse(config.input ? config.input(toFormData(formValues)) : formValues);
+  const schema = (operation === "update" && config.editSchema?.(formValues)) || config.schema;
+  const parsed = schema.safeParse(config.input ? config.input(toFormData(formValues)) : formValues);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid data");
-  return operation === "update" ? fullFormUpdate(config.schema, parsed.data, formValues) : parsed.data;
+  if (operation !== "update") return parsed.data;
+  return config.patch ? config.patch(parsed.data, toFormData(formValues)) : fullFormUpdate(config.schema, parsed.data, formValues);
 }
 
 export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
@@ -231,6 +243,37 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
       await addDocumentCommand("PRODUCT", productId, {
         file,
         productKind: isPhoto ? ProductDocumentKind.PHOTO : ProductDocumentKind.INVOICE,
+        category: isPhoto ? "PHOTO" : "INVOICE",
+      });
+    },
+  }),
+
+  // ── Items (#380; always on once switched on, and refused by the Item
+  // commands until then) ─────────────────────────────────────────────────────
+  item: defineEntity({
+    schema: itemSchema,
+    input: formToItemInput,
+    patch: itemFormPatch,
+    // As the online action: an edit that sends no currency isn't capped to the
+    // default one's decimals, and the command rounds to the Item's own.
+    editSchema: (formValues) => (formValues.currency ? undefined : itemUncappedSchema),
+    create: async (data, { userId }) => {
+      const item = await createItemCommand(data, userId);
+      return { id: item.id };
+    },
+    update: async (id, patch, ctx) => {
+      await updateItemCommand(id, patch, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+    },
+    remove: async (id) => {
+      await deleteItemCommand(id);
+    },
+    // The form's two file fields, as a Warranty's: only the photo field is a photo.
+    saveFile: async (itemId, file, fieldName) => {
+      validateFile(file);
+      const isPhoto = fieldName === "photoFile";
+      await addItemDocumentCommand(itemId, {
+        file,
+        kind: isPhoto ? ProductDocumentKind.PHOTO : ProductDocumentKind.INVOICE,
         category: isPhoto ? "PHOTO" : "INVOICE",
       });
     },

@@ -52,6 +52,19 @@ export async function itemWarrantyRows(where: Prisma.ItemWhereInput = {}): Promi
   return items.flatMap((item) => itemWarrantyRow(item) ?? []);
 }
 
+/**
+ * Every Item the household still owns (not in Trash, not Archived), with or
+ * without a Warranty, in the Items list's order: soonest end date first.
+ */
+export async function ownedItemRows(): Promise<(WarrantyRow & { category: string | null; location: string | null })[]> {
+  const items = await prisma.item.findMany({
+    where: { deletedAt: null, archivedAt: null },
+    include: ITEM_WARRANTY_INCLUDE,
+    orderBy: [{ warranty: { endDate: { sort: "asc", nulls: "last" } } }, { description: "asc" }],
+  });
+  return items.map((item) => ({ ...itemRow(item), category: item.category, location: item.location }));
+}
+
 /** A row with the page it opens when that isn't its Product's page: its Item's. */
 export type LinkedWarrantyRow = Product & { href?: string };
 

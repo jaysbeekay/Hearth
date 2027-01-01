@@ -98,6 +98,14 @@ interface ContractWrite {
   alsoInTransaction?: (tx: Prisma.TransactionClient) => Promise<unknown>;
 }
 
+/** #458 — a Contract can't be given the Warranty Category any more; one that has it keeps it. */
+export class WarrantyCategoryRetiredError extends RecordValidationError {
+  constructor() {
+    super("Add this as a warranty, not a contract.");
+    this.name = "WarrantyCategoryRetiredError";
+  }
+}
+
 // The one write behind every update: refuses a missing or trashed Contract,
 // a stale edit and an end date before the start date, then runs
 // `alsoInTransaction` (extraction review's bookkeeping) in the same
@@ -116,6 +124,7 @@ async function writeContract(id: string, actorId: string, options: UpdateOptions
     assertNotStale(existing, options.baseUpdatedAt);
     const patch = typeof write.patch === "function" ? await write.patch(tx, existing) : write.patch;
     assertDateOrder(existing, patch);
+    if (patch.category === "WARRANTY" && existing.category !== "WARRANTY") throw new WarrantyCategoryRetiredError();
     // An Assistant change, a review or a renewal needn't name the currency, so
     // the saved one counts. Schemas do this for a whole record (capAmounts).
     const amount = patch.cost == null ? {} : { cost: capAmount(patch.cost, patch.currency ?? existing.currency) };
@@ -138,6 +147,7 @@ export async function createContractCommand(
   // proposal here, #529); throwing rolls the new record back.
   alsoInTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<unknown>,
 ) {
+  if (input.category === "WARRANTY") throw new WarrantyCategoryRetiredError();
   const contract = await prisma.$transaction(async (tx) => {
     await assertLinksLive(input, tx);
     const created = await tx.contract.create({ data: { ...input, ...extra, createdById: actorId } });
@@ -185,7 +195,7 @@ export async function confirmContractExtractionCommand(
   let reviewedFieldNames: string[] = [];
   let wasAwaitingReview = false;
   await writeContract(id, actorId, options, {
-    patch: async (tx, existing) => {
+    patch: async (tx) => {
       const pending = await tx.extractionReviewField.findMany({ where: pendingWhere, select: { fieldName: true } });
       reviewedFieldNames = pending.map((f) => f.fieldName);
       wasAwaitingReview = pending.length > 0;
@@ -358,30 +368,42 @@ function answeredToday(
  * was written, never from anything the browser sends. Only the member who
  * answered can, and only on the day they did, so it can't touch an older
  * review or someone else's answer. A reviewer who has since been removed is
- * left out.
+ * left out. An answer that another member's Undo brought back can't be undone
+ * in turn: only one earlier review is kept, and it is gone by then (#1095).
  */
 export async function undoContractStillNeededCommand(id: string, today: CalendarDay, actorId: string) {
   await writeKeepingUpdatedAt(
     async () => {
       const contract = await findLiveContract(id);
-      if (!answeredToday(contract, today, actorId)) {
+      // An answer another member's Undo brought back: what came before it is no longer kept (#1095).
+      const broughtBack = answeredToday(
+        { lastCostReviewAt: contract.costReviewBeforeAt, lastCostReviewById: contract.costReviewBeforeById },
+        today,
+        actorId,
+      );
+      if (!answeredToday(contract, today, actorId) || broughtBack) {
         throw new RecordValidationError("That review can't be undone any more.");
       }
       const byId = contract.costReviewBeforeById;
       const reviewer = byId ? await prisma.user.findUnique({ where: { id: byId }, select: { id: true } }) : null;
       return { ...contract, reviewerId: reviewer?.id ?? null };
     },
-    ({ updatedAt, costReviewBeforeAt, reviewerId }) =>
-      prisma.contract.updateMany({
+    ({ updatedAt, costReviewBeforeAt, reviewerId }) => {
+      // Another member's answer of today comes back. The review before it was
+      // replaced when this one was made, so it is kept as its own "before":
+      // that marks it as one that can't be undone, instead of undoing to nothing.
+      const keptToday = calendarDayOf(costReviewBeforeAt) === today;
+      return prisma.contract.updateMany({
         where: { id, updatedAt, deletedAt: null, lastCostReviewAt: dayToDate(today), lastCostReviewById: actorId },
         data: {
           lastCostReviewAt: costReviewBeforeAt,
           lastCostReviewById: costReviewBeforeAt ? reviewerId : null,
-          costReviewBeforeAt: null,
-          costReviewBeforeById: null,
+          costReviewBeforeAt: keptToday ? costReviewBeforeAt : null,
+          costReviewBeforeById: keptToday ? reviewerId : null,
           updatedAt,
         },
-      }),
+      });
+    },
   );
   revalidateContract(id);
   revalidatePath("/calendar");
