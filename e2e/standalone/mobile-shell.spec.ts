@@ -1999,6 +1999,7 @@ async function withAssistantRecords(page: ShellPage) {
       { id: "card", description: "Cardboard printer", warranty_end_date: null, updated_at: "2099-01-01T00:00:00.000Z" },
     ];
     rows.vehicles = [{ id: "ute", label: "Ute", rego_expiry: "2099-06-01", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.documents = [{ ...rows.documents[0] as Record<string, unknown>, id: "ute-papers", owner_type: "vehicle", owner_id: "ute", filename: "roadworthy.pdf" }];
   });
   await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
   await reloadStandalone(page);
@@ -2027,6 +2028,7 @@ test("standalone Assistant answers each kind of question from the records on the
     ["How much do I spend each month?", "About $120.00 and ZAR 500.00 a month", [/Comprehensive cover/, /Medical plan/, /Film channel/]],
     ["what do I pay for car insurance a year", "About $1,200.00 a year on car insurance", [/Comprehensive cover/]],
     ["what do I pay for loans", "No regular spending on loans on this phone", []],
+    ["How much is my film channel bill?", "Film channel: $20.00 a month", [/Film channel/]],
     ["How much did the fridge cost?", "Fridge: $800.00", [/Fridge/]],
     ["what does the gym cost", "Gym: $60.00", [/Gym/]],
     ["how much was the cardboard printer", "No cost saved for “cardboard printer”", [/Cardboard printer/]],
@@ -2048,6 +2050,68 @@ test("standalone Assistant answers each kind of question from the records on the
 
   // Anything else is a search, as before.
   await box.fill("What is the weather like?");
+  await expect(answer).toHaveCount(0);
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
+});
+
+// Each of these once got a confident wrong answer: "nothing" about a record
+// that is there, or the opposite of what was asked.
+test("standalone Assistant answers about owners, the past and other dates, or says nothing matches", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const contract = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
+    rows.contracts = [
+      { ...contract, id: "rego", title: "VicRoads", category: "REGISTRATION", vehicle_id: "ute", end_date: "2099-06-10" },
+      { ...contract, id: "stream", title: "Streaming service", cost: 20, billing_frequency: "MONTHLY", end_date: "2099-09-05" },
+      { ...contract, id: "utilities", title: "Utilities Direct", end_date: null },
+      { ...contract, id: "quit", title: "Netflix", status: "CANCELLED", cost: 15, billing_frequency: "MONTHLY", end_date: "2099-09-06" },
+      { ...contract, id: "gymrenewal", title: "Gym renewal form", end_date: "2097-01-31" },
+    ];
+    rows.products = [
+      { id: "fridge", description: "Fridge", purchase_date: "2098-01-01", warranty_end_date: "2099-06-20", updated_at: "2099-01-01T00:00:00.000Z" },
+      { id: "kettle", description: "Kettle", warranty_end_date: "2097-02-01", updated_at: "2099-01-01T00:00:00.000Z" },
+    ];
+    rows.vehicles = [{ id: "ute", label: "Ute", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.rental_agreements = [{ id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
+  });
+  // A Monday.
+  await page.clock.setFixedTime(new Date("2099-06-08T09:00:00"));
+  await reloadStandalone(page);
+  await openAssistant(page);
+  const answer = page.locator("[data-assistant-answer]");
+  const cards = page.locator("#assistant-results .record-card");
+
+  const asked: [question: string, lead: string, records: RegExp[]][] = [
+    ["What is due on 10 June?", "1 date on 10 Jun 2099", [/VicRoads/]],
+    ["What is due for the Ute?", "1 date due soon or overdue for “ute”", [/VicRoads/]],
+    ["when does my registration expire", "Ute: registration expires 10 Jun 2099, in 2 days", [/Ute/]],
+    ["What is due for Beach House?", "1 date due soon or overdue for “beach house”", [/Beach House/]],
+    ["When does the lease at Beach House end?", "Beach House: lease end 15 Jun 2099, in 7 days", [/Beach House/]],
+    ["Which warranties have expired?", "1 warranty date up to 7 Jun 2099", [/Kettle/]],
+    ["which warranties are still active", "1 warranty not past the end date", [/Fridge/]],
+    ["what is due this week", "2 dates from 8 Jun 2099 to 14 Jun 2099", [/VicRoads/, /QF25/]],
+    ["how many contracts are due this month", "1 contract date from 1 Jun 2099 to 30 Jun 2099", [/VicRoads/]],
+    ["When is my trip to Japan?", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
+    ["When does the streaming service end?", "Streaming service: contract ends 5 Sep 2099, in 89 days", [/Streaming service/]],
+    ["when did I buy the fridge", "1 match for “fridge”", [/Fridge/]],
+    ["what do I pay for Netflix", "Netflix: $15.00 a month (cancelled)", [/Netflix/]],
+    ["find Utilities Direct", "1 match for “utilities direct”", [/Utilities Direct/]],
+    ["what is due for the piano", "Nothing matches “piano”", []],
+  ];
+  for (const [question, lead, records] of asked) {
+    await page.locator("#assistant-query").fill(question);
+    await expect(answer.locator("h2"), question).toHaveText(lead);
+    await expect(cards, question).toHaveText(records);
+  }
+
+  // Part of a name isn't a question, and a question it can't read isn't answered.
+  await page.locator("#assistant-query").fill("Gym renewal");
+  await expect(answer).toHaveCount(0);
+  await expect(cards).toHaveText([/Gym renewal form/]);
+  await page.locator("#assistant-query").fill("which contracts do not end this year");
   await expect(answer).toHaveCount(0);
   await expect(page.locator("#assistant-results")).toContainText("No local answer");
 });
@@ -2074,10 +2138,17 @@ test("standalone Assistant leaves out a hidden module's records, and shows text 
   const answer = page.locator("[data-assistant-answer] h2");
   await box.fill("find <img src=x onerror=alert(1)> gym");
   await expect(answer).toHaveText("Nothing matches “img src x onerror alert 1 gym”");
+  await box.fill("find roadworthy");
+  await expect(answer).toHaveText("1 match for “roadworthy”");
   await page.evaluate(() => {
     const shell = window as unknown as { eval(code: string): void };
     shell.eval('state.enabledStandaloneModules = state.enabledStandaloneModules.filter((key) => key !== "vehicles")');
   });
+  // Nor its records' Documents, by a question or a plain search.
+  await box.fill("find roadworthy");
+  await expect(answer).toHaveText("Nothing matches “roadworthy”");
+  await box.fill("roadworthy");
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
   await box.fill("how many vehicles do I have");
   await expect(answer).toHaveText("“Vehicles” is hidden on this phone");
   await box.fill("when is my rego due");
