@@ -547,7 +547,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
       const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties|items) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?/.test(rowUpdate[2]))) {
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?|^category = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -576,6 +576,13 @@ test.beforeEach(async ({ page }, testInfo) => {
         rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
+      // A moved Contract's Reminder attempts go to its Item (#458).
+      if (sql === "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?") {
+        const [ownerType, ownerId, fromType, fromId, field] = values;
+        for (const log of (rowsByTable.reminder_delivery_logs ?? []) as Record<string, unknown>[]) {
+          if (log.owner_type === fromType && log.owner_id === fromId && log.field === field) Object.assign(log, { owner_type: ownerType, owner_id: ownerId });
+        }
+      }
       if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
         const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
         // Settings bumps the version and keeps created_at; a first launch or a
@@ -608,6 +615,11 @@ test.beforeEach(async ({ page }, testInfo) => {
       }
       if (/^DELETE FROM documents WHERE id = \? AND deleted_at IS NOT NULL$/i.test(sql)) {
         rowsByTable.documents = documents.filter((row) => !(row.id === values[0] && row.deleted_at));
+        return;
+      }
+      // A Warranty contract's Documents move to its Item (#458).
+      if (/^UPDATE documents SET owner_type = \?, owner_id = \?, version = version \+ 1 WHERE owner_type = \? AND owner_id = \?$/i.test(sql)) {
+        for (const row of documents.filter((candidate) => candidate.owner_type === values[2] && candidate.owner_id === values[3])) Object.assign(row, { owner_type: values[0], owner_id: values[1] });
         return;
       }
       const update = /^UPDATE documents SET (.+) WHERE (id|supersedes_id) = \?$/i.exec(sql);
@@ -5357,6 +5369,141 @@ test("standalone Archive takes an Item out of the counts and Upcoming, and Resto
   expect(await stored()).toBeNull();
   await open("calendar");
   await expect(camera()).toHaveCount(1);
+});
+
+test("standalone moves a Warranty-category contract to an Item with its documents, or keeps it (#458)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "fridge-cover")) return;
+    const base = { category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", reminder_days_before: "30,7", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+    rows.contracts.push(
+      { ...base, id: "fridge-cover", title: "Fridge warranty", provider: "Cool Co", contract_number: "FW-9", start_date: "2098-01-01", end_date: "2099-08-01", cost: 120, billing_frequency: "ONE_OFF", notes: "Covers the compressor", contact_phone: "0400 000 000", is_tax_deductible: 1, snoozed_until: "2099-07-01", snoozed_for: "contract:2099-08-01:" },
+      { ...base, id: "care-plan", title: "Care plan", provider: "Plan Co", end_date: "2099-09-01", cost: 15, billing_frequency: "MONTHLY" },
+      { ...base, id: "old-cover", title: "Old cover", provider: "Gone Co", end_date: "2099-09-01", status: "CANCELLED" },
+      { ...base, id: "scanned-cover", title: "Scanned cover", provider: "Scan Co", end_date: "2099-09-01", extraction_pending: 1 },
+    );
+    const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
+    rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
+    const log = (id: string, field: string) => ({ id, owner_type: "CONTRACT", owner_id: "fridge-cover", field, channel: "local", threshold_days: 30, status: "SCHEDULED", sent_at: "2099-07-02T00:00:00.000Z" });
+    rows.reminder_delivery_logs.push(log("fridge-log-end", ""), log("fridge-log-review", "costReview"));
+    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", billing_frequency: "MONTHLY", created_at: "2097-12-31T00:00:00.000Z" });
+  });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const notice = view.locator("[data-warranty-contract-notice]");
+  const stored = (table: string, id: string) => page.evaluate(([table, id]) => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable[table].find((row) => row.id === id) ?? null, [table, id]);
+
+  // Before Items are on there is nowhere to move it to: no row, no notice.
+  await reloadStandalone(page);
+  await expect(view).not.toContainText("in the old warranty category");
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  await expect(notice).toHaveCount(0);
+
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await view.getByRole("button", { name: /4 contracts in the old warranty category/ }).click();
+  await expect(page.getByRole("button", { name: /Broadband Plan/ })).toHaveCount(0);
+
+  // Cover that is billed regularly can only be kept.
+  await page.getByRole("button", { name: /Care plan/ }).click();
+  await expect(notice).toContainText("billed regularly stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await notice.getByRole("button", { name: "Keep as a contract" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Kept as a contract");
+  await expect(notice).toHaveCount(0);
+  expect((await stored("contracts", "care-plan"))?.category).toBe("OTHER");
+
+  // A cancelled one can only be kept too, and scanned details are checked before a move.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Old cover/ }).click();
+  await expect(notice).toContainText("A cancelled contract stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Scanned cover/ }).click();
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Check this contract's scanned details first");
+  expect((await stored("contracts", "scanned-cover"))?.category).toBe("WARRANTY");
+
+  // Saying no to the question leaves everything as it was.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(notice).toBeVisible();
+  expect((await stored("contracts", "fridge-cover"))?.deleted_at ?? null).toBeNull();
+
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    return dialog.accept();
+  });
+  // A second tap before the first has finished does nothing: one Item, not two.
+  await notice.getByRole("button", { name: "Move to items" }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items");
+  expect(question).toContain("can't bring it back");
+  expect(await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Fridge warranty").length)).toBe(1);
+  // It lands on the new Item, which has the Warranty, the notes and the Document.
+  await expect(view.locator(".hero-card")).toContainText("Fridge warranty");
+  await expect(view).toContainText("fridge-policy.pdf");
+  const item = await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.find((row) => row.description === "Fridge warranty") ?? null);
+  expect(item).toMatchObject({ vendor: "Cool Co", has_warranty: 1, warranty_end_date: "2099-08-01", price: 120, purchase_date: "2098-01-01", reminder_days_before: "30,7" });
+  // Its running Snooze carries on, against the Warranty's end date.
+  expect(item).toMatchObject({ snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-08-01" });
+  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00 a month");
+  // Both Documents, the one in Trash included, now belong to the Item.
+  for (const id of ["fridge-policy", "fridge-old"]) expect(await stored("documents", id)).toMatchObject({ owner_type: "product", owner_id: item?.id });
+  // The Contract is deleted, and out of the retired Category.
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] } }).__hearthStandaloneTest.sqliteRuns.find(
+      (run) => run.statement.startsWith("UPDATE contracts SET deleted_at = ?, category = ?") && run.values.at(-1) === "fridge-cover",
+    ),
+  );
+  expect(deleted?.values[1]).toBe("OTHER");
+  // The Item, its Documents and the Contract's delete went in as one transaction.
+  expect(deleted?.transaction).toBe(true);
+  expect(await stored("contracts", "fridge-cover")).toBeNull();
+  // Reminder attempts logged for its end date (no field, as a Warranty's) follow it to the Item.
+  const relogged = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.find((run) => run.statement.startsWith("UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE")),
+  );
+  expect(relogged?.values).toEqual(["PRODUCT", item?.id, "CONTRACT", "fridge-cover", ""]);
+  expect(await stored("reminder_delivery_logs", "fridge-log-end")).toMatchObject({ owner_type: "PRODUCT", owner_id: item?.id });
+  expect(await stored("reminder_delivery_logs", "fridge-log-review")).toMatchObject({ owner_type: "CONTRACT", owner_id: "fridge-cover" });
+  // Back from the new Item lists the Items, not an empty filtered list.
+  await page.locator("#back-button").click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toHaveCount(0);
+  // Search still finds it, by what only the Contract had a field for.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("FW-9");
+  await expect(view.locator("#search-results")).toContainText("Fridge warranty");
+  // The two that were neither moved nor kept are still flagged.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("2 contracts in the old warranty category");
+});
+
+test("standalone says so when a moved contract's reminders can't be rescheduled, and still moves it (#458)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "kettle-cover")) return;
+    rows.contracts.push({ id: "kettle-cover", title: "Kettle warranty", provider: "Boil Co", category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", end_date: "2099-08-01", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Kettle warranty/ }).click();
+  await page.evaluate(`state.localRemindersEnabled = true; window.syncLocalReminders = async () => { throw new Error("no permission"); };`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-warranty-contract-notice]").getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items, but reminders could not be rescheduled.");
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Kettle warranty" })).toBeVisible();
+  const items = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Kettle warranty").length);
+  expect(items).toBe(1);
 });
 
 test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
