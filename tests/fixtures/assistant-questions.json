@@ -126,6 +126,18 @@
     {"question": "what was due in July", "expected": {"type": "due", "from": "2026-07-01", "to": "2026-07-31", "ended": true, "upcoming": true, "subject": []}},
     {"question": "which contracts were due in May", "expected": {"type": "due", "from": "2026-05-01", "to": "2026-05-31", "ended": true, "upcoming": true, "records": "contracts", "subject": []}},
     {"question": "When is my flight to Japan in June?", "expected": {"type": "date", "from": "2027-06-01", "to": "2027-06-30", "field": null, "subject": ["flight", "japan"]}},
-    {"question": "when does anything end in March", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-31", "subject": []}}
+    {"question": "when does anything end in March", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-31", "subject": []}},
+    {"question": "Find the Gym renewal form", "expected": {"type": "find", "subject": ["gym", "renewal", "form"]}},
+    {"question": "open the gym renewal form", "expected": {"type": "find", "subject": ["gym", "renewal", "form"]}},
+    {"question": "show the gym renewal form", "expected": {"type": "find", "subject": ["gym", "renewal", "form"]}},
+    {"question": "show contracts and warranties ending", "expected": null},
+    {"question": "find contracts expiring", "expected": {"type": "due", "state": "due", "records": "contracts", "subject": []}},
+    {"question": "show what is overdue", "expected": {"type": "due", "state": "overdue", "subject": []}},
+    {"question": "Where is the gym renewal form", "expected": {"type": "find", "subject": ["gym", "renewal", "form"]}},
+    {"question": "do we have any contracts expiring", "expected": {"type": "due", "state": "due", "records": "contracts", "subject": []}},
+    {"question": "show insurance expiry for the ute", "expected": {"type": "due", "state": "due", "field": "insuranceExpiry", "word": "insurance", "subject": ["ute"]}},
+    {"question": "show renewals for the ute", "expected": {"type": "due", "state": "due", "subject": ["ute"]}},
+    {"question": "find contracts ending in March", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-31", "records": "contracts", "subject": []}},
+    {"question": "open renewals", "expected": {"type": "due", "state": "due", "subject": []}}
   ]
 }

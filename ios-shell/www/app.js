@@ -5269,13 +5269,18 @@ function dateAnswer(query) {
   const { from, to, word, subject } = query;
   const inRange = (fact) => !to || ((!from || fact.date >= from) && fact.date <= to);
   const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview" && inRange(fact)), query);
-  let facts = about(datedFacts({ ends: query.ends }));
-  if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
-  // "When is my trip" is about the one to come, and "when was" about one gone by.
   const today = localTermToday();
+  // "When did" is about what is over, such as the Tenancy before this one. A
+  // notice deadline gone by, or a Contract that renewed itself, isn't an end.
+  const isOver = (fact) => fact.date < today && (query.field || fact.field !== "noticeDeadline")
+    && !(fact.type === "contracts" && fact.field === "endDate" && fact.row.renewal_type === "AUTO_RENEW");
+  let facts = query.past ? about(datedFacts({ past: true, gone: true, ends: query.ends }).filter(isOver)) : [];
+  if (facts.length === 0) facts = about(datedFacts({ ends: query.ends }));
+  if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
+  // "When is my trip" is about the one to come.
   const isTravel = (fact) => fact.type === "trips" || fact.type === "tripSegments";
-  const asked = (fact) => (query.past ? fact.date < today : fact.date >= today);
-  if (!to && facts.some((fact) => isTravel(fact) && asked(fact))) facts = facts.filter((fact) => !isTravel(fact) || asked(fact));
+  const toCome = (fact) => fact.date >= today;
+  if (!to && !query.past && facts.some((fact) => isTravel(fact) && toCome(fact))) facts = facts.filter((fact) => !isTravel(fact) || toCome(fact));
   // A Covered date and its Contract's end date are one date.
   const covering = new Set(facts.map((fact) => fact.coveredBy?.id).filter(Boolean));
   facts = facts.filter((fact) => fact.type !== "contracts" || fact.field !== "endDate" || !covering.has(fact.row.id));

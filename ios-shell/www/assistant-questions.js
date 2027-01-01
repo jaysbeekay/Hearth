@@ -83,7 +83,7 @@
   const ENDING = /\b(?:due|overdue|expir(?:e|es|ed|ing|y|ies)|renew|renews|renewing|renewals?|end|ends|ended|ending|lapsed?|lapses|lapsing|runs? out|running out|finish(?:es|ed|ing)?|coming up|upcoming)\b/;
   const ENDING_WORD = /^(?:due|overdue|expir\w*|renew\w*|end|ends|ended|ending|laps\w*|runs?|running|finish\w*|coming|upcoming)$/;
   // Words that make it a question rather than part of a name, such as "Gym renewal".
-  const ASKING = /\b(?:what|whats|which|whichs|is|are|any|anything|does|do|did|have|show|list|how|due|overdue|expires|expired|expiring|renews|ends|ending|upcoming)\b/;
+  const ASKING = /\b(?:what|whats|which|whichs|is|are|any|anything|does|do|did|have|list|how|due|overdue|expires|expired|expiring|renews|renewals|ends|ending|upcoming)\b/;
   const ENDS = /\b(?:end|ends|ended|ending|finish|finishes|finished|finishing)\b/;
   const ENDED = /\b(?:expired|ended|lapsed|finished)\b/;
   const NEGATED = /\b(?:not|dont|doesnt|didnt|wont|isnt|arent|wasnt|havent|hasnt|cant|cannot|never|except|excluding|unless)\b/;
@@ -314,7 +314,7 @@
     // Numbers left beside a date, or alone, are part of a time this didn't read.
     const numbers = subject.filter((word) => /^\d+$/.test(word)).length;
     if (numbers > 0 && (range || numbers === subject.length)) return null;
-    if (subject.length > 0 && !range && !ASKING.test(text)) return null;
+    if (subject.length > 0 && !range && !ASKING.test(text) && !(field && text.startsWith("show "))) return null;
     const upcoming = kind === "trips" || /\b(?:due|coming|upcoming)\b/.test(text);
     const about = { ...(upcoming ? { upcoming } : {}), ...(kind === "trips" && ENDS.test(text) ? { ends: true } : {}), ...(kind ? { records: kind } : {}), ...(field ? { field: field.name, word: field.word } : {}), subject };
     if (ended) {
@@ -380,14 +380,18 @@
       }
     }
 
+    const find = text.match(/^(?:where(?:s| is| are)?|find|show|open|look for|search for|do (?:i|we) have)\b/);
     // One word is a search, unless it is the word for this.
     if ((ENDING.test(text) && text.includes(" ")) || text === "due" || text === "overdue") {
       const { range, rest } = readRange(text, today, ended);
       if (rest.split(" ").some(isTimeWord)) return null;
-      return dueQuestion(text, rest, range, ended, today);
+      // "Find" and "where is" aren't words to match, nor what makes it a date question.
+      const command = find && find[0] !== "show" ? find[0] : "";
+      const due = dueQuestion(text.slice(command.length), rest.replace(command, " "), range, ended, today);
+      // "Find the Gym renewal form" names a record; a date or a list of kinds doesn't.
+      if (due || !find || range || /\b(?:and|or)\b|\d/.test(rest)) return due;
     }
 
-    const find = text.match(/^(?:where(?:s| is| are)?|find|show|open|look for|search for|do (?:i|we) have)\b/);
     if (find) {
       const subject = subjectWords(text.slice(find[0].length), /^(?:document|documents|file|record)$/);
       if (subject.length > 0) return { type: "find", subject };

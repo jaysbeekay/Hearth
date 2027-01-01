@@ -2075,7 +2075,7 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     ];
     rows.vehicles = [{ id: "ute", label: "Ute", next_service_due: "2099-06-02", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }, { id: "shack", label: "Shack", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.rental_agreements = [{ id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.rental_agreements = [{ id: "before", property_id: "beach", tenant_name: "Alex", lease_start: "2097-06-01", lease_end: "2098-05-31", updated_at: "2098-01-01T00:00:00.000Z" }, { id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2099-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
   });
@@ -2115,8 +2115,11 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     // A lease whose Contract is linked only from the Tenancy is still the Property's.
     ["what is due for Shack this month", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack”", [/Lease papers/]],
     ["what properties are due this month", "2 property dates from 1 Jun 2099 to 30 Jun 2099", [/Beach House/, /Lease papers/]],
+    ["When did the tenancy at Beach House end?", "Beach House (past): lease end 31 May 2098, 373 days ago", [/Beach House/]],
+    ["when did the lease at Shack end", "Shack: lease end 25 Jun 2099, in 17 days", [/Shack/]],
+    ["Find the Gym renewal form", "1 match for “gym renewal form”", [/Gym renewal form/]],
     ["when did Netflix end", "Netflix (cancelled): contract ends 6 Sep 2099, in 90 days", [/Netflix \(cancelled\)/]],
-    ["how much did Beach House cost", "No cost saved for “beach house”", [/./, /./]],
+    ["how much did Beach House cost", "No cost saved for “beach house”", [/./, /./, /./]],
     ["When does the streaming service end?", "Streaming service: contract ends 5 Sep 2099, in 89 days", [/Streaming service/]],
     ["when did I buy the fridge", "1 match for “fridge”", [/Fridge/]],
     ["what do I pay for Netflix", "Netflix: $15.00 a month (cancelled)", [/Netflix/]],
