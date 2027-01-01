@@ -1524,7 +1524,10 @@ promoting it to closed testing or production is done in the Play Console.
 Without the secret that step is skipped. While the Play app is still a draft
 (its setup isn't finished, or nothing is published yet) the Play API takes
 draft releases only, so set the repository variable `PLAY_RELEASE_STATUS` to
-`draft` until then. Any other ref (a branch dispatch, for instance) builds
+`draft` until then. Google Play takes each version code once, so building
+the same tag a second time after a successful upload fails at this step.
+That is expected: the APK/AAB are already attached to the release by then.
+Any other ref (a branch dispatch, for instance) builds
 **unsigned** artifacts, named `hearth-release-apk-unsigned` /
 `hearth-release-aab-unsigned`, kept for 7 days. Docker `latest` only moves
 when the tag is the highest stable release.
