@@ -81,7 +81,16 @@ four tag workflows before they publish anything.
 `android-build.yml` signs **only tag runs** (`refs/tags/v*`) and only if the
 signing secrets exist; it then attaches the signed APK/AAB to the release. A
 tag run with no signing secrets fails on purpose rather than publish an
-unsigned build. Any other ref (a branch dispatch, for instance) builds
+unsigned build. If the `PLAY_SERVICE_ACCOUNT_JSON` secret is set, a tag run
+also uploads the signed AAB to Google Play's **internal testing** track;
+promoting it to closed testing or production is done in the Play Console.
+Without the secret that step is skipped. While the Play app is still a draft
+(its setup isn't finished, or nothing is published yet) the Play API takes
+draft releases only, so set the repository variable `PLAY_RELEASE_STATUS` to
+`draft` until then. Google Play takes each version code once, so building
+the same tag a second time after a successful upload fails at this step.
+That is expected: the APK/AAB are already attached to the release by then.
+Any other ref (a branch dispatch, for instance) builds
 **unsigned** artifacts, named `hearth-release-apk-unsigned` /
 `hearth-release-aab-unsigned`, kept for 7 days. Docker `latest` only moves
 when the tag is the highest stable release.
@@ -103,7 +112,8 @@ Docker Hub jobs run in a GitHub environment named `release` on tag runs:
    rule `v*`, so only release tags can read its secrets.
 3. Move `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `DOCKERHUB_USERNAME` and
-   `DOCKERHUB_TOKEN` into the environment's secrets, along with the iOS
+   `DOCKERHUB_TOKEN` into the environment's secrets (and add
+   `PLAY_SERVICE_ACCOUNT_JSON` there, if you use the Google Play upload), along with the iOS
    signing and App Store Connect secrets once the first iOS proof run (from
    `main`) has passed — see the iOS doc below.
 4. Delete the repository-level copies of those secrets.

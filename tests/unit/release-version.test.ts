@@ -53,6 +53,17 @@ describe("release version (#931)", () => {
     expect(waitedFor.sort()).toEqual(onTag.filter((name) => name !== "release.yml").sort());
   });
 
+  it("uploads to Google Play only from a signed tag build with the key set, and only to internal testing", () => {
+    const step = workflow("android-build.yml").match(/- name: Upload AAB to Google Play[\s\S]*?\n\n/)?.[0] ?? "";
+    expect(step).toContain("if: ${{ startsWith(github.ref, 'refs/tags/v') && env.HAS_SIGNING == 'true' && env.HAS_PLAY_UPLOAD == 'true' }}");
+    expect(workflow("android-build.yml")).toContain("HAS_PLAY_UPLOAD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}");
+    expect(step).toMatch(/uses: r0adkll\/upload-google-play@[0-9a-f]{40} # v/);
+    expect(step).toMatch(/^ +tracks: internal$/m);
+    expect(step).not.toMatch(/production/);
+    const appId = readFileSync("android/app/build.gradle", "utf8").match(/applicationId "([^"]+)"/)?.[1];
+    expect(step).toContain(`packageName: ${appId}`);
+  });
+
   it("marks an -rc.N release as a pre-release", () => {
     expect(workflow("release.yml")).toContain("prerelease: ${{ steps.tag.outputs.prerelease == 'true' }}");
   });

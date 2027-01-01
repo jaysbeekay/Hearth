@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **A release can upload itself to Google Play.** With the
+  `PLAY_SERVICE_ACCOUNT_JSON` secret set, the Android build for a release tag
+  sends the signed bundle to Google Play's internal testing track. Moving it
+  on to testers or production stays a step in the Play Console. Without the
+  secret nothing changes (see "Releasing" in the README).
 - **A demo you can host yourself.** `docker/demo/docker-compose.yml` and
   `docker/demo/refresh.sh` run the sample household on your own server and
   rebuild it from the latest release each night, so its dates stay current
