@@ -103,7 +103,11 @@ public class ServerConfigPlugin extends Plugin {
                     .setTitle("Switch Hearth server?")
                     .setMessage("Connect this app to " + ServerUrlRules.originOf(url) + " instead of "
                             + ServerUrlRules.originOf(prefs.getString(SERVER_URL_KEY, null)) + "?")
-                    .setPositiveButton("Switch", (dialog, which) -> save.run())
+                    .setPositiveButton("Switch", (dialog, which) -> {
+                        // #1112: a file sent to Hearth was meant for the server it left.
+                        SharedInbox.clear(getContext());
+                        save.run();
+                    })
                     .setNegativeButton("Cancel", (dialog, which) -> call.reject("Cancelled"))
                     .setCancelable(false)
                     .show();
@@ -161,7 +165,6 @@ public class ServerConfigPlugin extends Plugin {
     }
 
     private void pickCertificateFile(PluginCall call) {
-        saveCall(call);
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);

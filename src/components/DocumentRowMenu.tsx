@@ -5,7 +5,7 @@ import { DetailOverflowMenu, useCloseOverflowMenu } from "@/components/DetailOve
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { DocumentDeleteButton } from "@/components/DocumentDeleteButton";
 import { DocumentShareButton, useDocumentShare, type SharedDocument } from "@/components/DocumentShareButton";
-import type { OwnedDocumentKind } from "@/lib/documents/kinds";
+import type { ListedDocumentKind } from "@/lib/documents/kinds";
 import { menuItemClass } from "@/lib/ui";
 
 function ShareItem({ share, pending }: { share: () => Promise<boolean>; pending: boolean }) {
@@ -27,13 +27,14 @@ function ShareItem({ share, pending }: { share: () => Promise<boolean>; pending:
   );
 }
 
-type Props = SharedDocument & { kind: OwnedDocumentKind; ownerId: string };
+type Props = SharedDocument & { kind: ListedDocumentKind; ownerId: string };
 
 /** #795 — Share and Delete for one Document in a list, behind its ⋮ button. */
 export function DocumentRowMenu({ kind, ownerId, ...document }: Props) {
+  const canWrite = useCanWrite();
   // Read-only members can't delete, and a menu with only Share in it is one
   // tap too many.
-  return useCanWrite() ? (
+  return canWrite ? (
     <ShareAndDeleteMenu kind={kind} ownerId={ownerId} {...document} />
   ) : (
     <DocumentShareButton {...document} />

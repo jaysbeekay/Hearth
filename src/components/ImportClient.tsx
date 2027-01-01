@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, FileText, X, Check, Loader2 } from "lucide-react";
 import { importContract, importProduct, importInventoryItem, saveToInbox } from "@/lib/actions/import";
-import { cn, BILLING_LABELS, CATEGORY_LABELS, RENEWAL_LABELS } from "@/lib/utils";
+import { cn, BILLING_LABELS, contractCategoryChoices, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { BillingFrequencyNote, EndDateNote, lacksBillingFrequency } from "@/components/EndDateNote";
@@ -251,10 +251,8 @@ function appendReviewFields(
   autoFilled: Partial<Record<string, boolean>>,
   source: ExtractionSource,
 ) {
-  // #937 — the field-level review can't correct a billing frequency
-  // (CONTRACT_REVIEWABLE_FIELDS), so none is recorded for it.
   const reviewFields = Object.entries(autoFilled)
-    .filter(([fieldName, used]) => used && fieldName !== "billingFrequency")
+    .filter(([, used]) => used)
     .map(([fieldName]) => ({
       fieldName,
       value: fields[fieldName as keyof typeof fields] ?? "",
@@ -657,7 +655,7 @@ export function ImportClient({
                     className={fieldClass(false)}
                   >
                     <option value="">No change</option>
-                    {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                    {contractCategoryChoices().map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>
@@ -786,11 +784,11 @@ export function ImportClient({
                     </div>
                   </div>
 
-                  {/* #942 — the picked photo, over the form, to check the scanned values against.
-                      Not a PDF: it isn't stored yet, so it could only be framed from a blob: URL,
-                      which Safari and every iPhone draw blank (inlineView.ts). The Inbox, which
-                      frames the stored file, shows PDFs too. */}
-                  {row.status !== "saved" && isBrowserViewableImage(row.file.type) && (
+                  {/* #942 — the picked photo or PDF, over the form, to check the scanned values
+                      against. A PDF isn't stored yet, so it is framed from a blob: URL; Safari
+                      and every iPhone draw that blank (inlineView.ts), so the preview offers a
+                      new tab there instead. */}
+                  {row.status !== "saved" && (isBrowserViewableImage(row.file.type) || row.file.type === "application/pdf") && (
                     <div className="mb-3 empty:hidden">
                       <DocumentPreviewButton
                         file={row.file}
@@ -876,7 +874,7 @@ export function ImportClient({
                             }}
                             className={fieldClass(false)}
                           >
-                            {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                            {contractCategoryChoices().map(([value, label]) => (
                               <option key={value} value={value}>
                                 {label}
                               </option>
@@ -1220,7 +1218,7 @@ export function ImportClient({
                   {(row.status === "ready" || row.status === "saving" || row.status === "error") &&
                     row.type === "INBOX" && (
                       <p className="text-sm text-muted">
-                        Saved to the Inbox as-is — say whether it&apos;s a contract, warranty or other
+                        Saved to the Inbox as-is. Say whether it&apos;s a contract, warranty or other
                         record later from{" "}
                         <a href="/documents/inbox" className={inlineLinkClass}>
                           Inbox
@@ -1293,7 +1291,7 @@ function RowField({
             <span aria-hidden="true" className={pillClass("accent")}>
               Auto
             </span>
-            <span className="sr-only">(auto-filled from document — review before saving)</span>
+            <span className="sr-only">(auto-filled from the document. Review it before saving.)</span>
           </>
         )}
       </label>

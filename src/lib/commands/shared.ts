@@ -11,7 +11,7 @@ export class RecordNotFoundError extends Error {
 
 export class StaleEditError extends Error {
   constructor() {
-    super("This record was changed elsewhere since you edited it — review before retrying.");
+    super("This record was changed elsewhere since you edited it. Review it before trying again.");
     this.name = "StaleEditError";
   }
 }
@@ -247,4 +247,42 @@ export async function deleteFromTrash(
   if (count > 0) return;
   if (!(await lookup())) throw new RecordNotFoundError(what);
   throw new RecordNotInTrashError(what);
+}
+
+const KEEP_UPDATED_AT_ATTEMPTS = 3;
+
+/**
+ * A write that isn't an edit to the record (a Snooze, #354; a Cost review's
+ * Still needed, #243), so it leaves `updatedAt` alone and with it any open
+ * edit form's stale check. `read` loads the live record, throwing when
+ * there's none. `write` must match on the `updatedAt` it is given and write
+ * the same value back, returning how many rows it changed. It only lands
+ * while the record still has that `updatedAt`, so it can never put an older
+ * one back over a concurrent edit; when it misses, the record is read again
+ * and the write retried.
+ */
+export async function writeKeepingUpdatedAt<Row extends { updatedAt: Date }>(
+  read: () => Promise<Row>,
+  write: (row: Row) => Promise<{ count: number }>,
+): Promise<Row> {
+  for (let attempt = 0; attempt < KEEP_UPDATED_AT_ATTEMPTS; attempt++) {
+    const row = await read();
+    const { count } = await write(row);
+    // The row the write was conditional on.
+    if (count === 1) return row;
+  }
+  throw new RecordValidationError("This record was just changed by someone else. Please try again.");
+}
+
+/**
+ * The item's row (and its Document rows) are gone, but removing its files
+ * failed. Not a failed delete: the document-store reconciliation (#251,
+ * run by the scheduler) removes files with no row once they're stale, so
+ * callers report the delete as done and the cleanup as pending.
+ */
+export class PurgeFilesPendingError extends Error {
+  constructor(cause: unknown) {
+    super("The item was deleted; its files will be removed by the next cleanup.", { cause });
+    this.name = "PurgeFilesPendingError";
+  }
 }

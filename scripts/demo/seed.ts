@@ -3,8 +3,9 @@
 // seedDemo() fills an empty, migrated database with one fictional household
 // that touches every module, so each page of the demo has something on it.
 // Every record goes through the same record command (src/lib/commands) and
-// Zod schema the app's own forms use, so derived state (legacy Item rows,
-// link checks, the document search index) matches what the app would write.
+// Zod schema the app's own forms use, so derived state (link checks, the
+// document search index) matches what the app would write. It ends with the
+// household's move to Items, run the way Settings runs it.
 //
 // Dates are offsets from `now`, so the Due list keeps a mix of overdue,
 // due-soon and later entries whatever day the seed runs. The demo image runs
@@ -46,6 +47,7 @@ import {
   propertyValuationSchema,
 } from "@/lib/validation/wealth";
 import { MODULE_KEYS } from "@/lib/modules/registry";
+import { switchOverToItems } from "@/lib/items/switchOver";
 import { textPdfBytes } from "../../e2e/textPdf";
 
 export const DEMO_MEMBER_EMAIL = "demo@example.com";
@@ -351,6 +353,12 @@ export async function seedDemo(options: SeedDemoOptions) {
   await holding(crypto.id, { ticker: "ETH", name: "Ethereum", assetClass: "CRYPTO" }, [
     { type: "BUY", date: day(-400), units: 1.2, pricePerUnit: 4100 },
   ]);
+
+  // --- Items --------------------------------------------------------------
+  // Last, so the demo shows Items (#380) the way a household that has made
+  // the move sees them: each Warranty and Inventory item above becomes an
+  // Item, and the drill and its Warranty become one.
+  await switchOverToItems({ now });
 
   return { adminId: admin.id, memberId: member.id };
 }

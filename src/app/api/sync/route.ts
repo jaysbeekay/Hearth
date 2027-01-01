@@ -4,6 +4,8 @@ import { readOnlyApiResponse } from "@/lib/readOnly";
 import { prisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/lib/modules/enablement";
 import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { ItemsSwitchingError, itemsAreCanonical } from "@/lib/items/canonical";
+import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { ENTITY_SYNC_CONFIGS, normalizeSyncOperation, parseSyncFormValues } from "@/app/api/sync/entityHandlers";
 import {
   assertRequestWithinUploadBudget,
@@ -108,6 +110,13 @@ export async function POST(request: NextRequest) {
       results.push({ id: op.id, success: true });
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
+      // Held while records move to Items (#380): not an answer to keep. The
+      // claim is dropped, so the same change goes through when it is sent again.
+      if (err instanceof ItemsSwitchingError) {
+        await prisma.syncOperationReceipt.deleteMany({ where: { userId: session.user.id, opId: op.id, success: null } });
+        results.push({ id: op.id, success: false, error });
+        continue;
+      }
       await settleOperation(session.user.id, op.id, { success: false, error });
       results.push({ id: op.id, success: false, error });
     }
@@ -163,7 +172,7 @@ async function claimOperation(userId: string, opId: string): Promise<ClaimResult
   return {
     ok: false,
     success: false,
-    error: "This change is already being synced elsewhere — try again shortly.",
+    error: "This change is already being synced elsewhere. Try again shortly.",
   };
 }
 
@@ -189,6 +198,8 @@ function filesForOp(formData: FormData, opId: string): { fieldName: string; file
   return files;
 }
 
+const FILE_HELD_AFTER_SAVE = "Saved, but its file wasn't attached because your records were being moved to items. Add the file again.";
+
 async function processOperation(
   queued: SyncOperation,
   userId: string,
@@ -198,7 +209,9 @@ async function processOperation(
   const config = ENTITY_SYNC_CONFIGS[op.entity];
   if (!config) throw new Error(`Unsupported entity: ${op.entity}`);
 
-  if (config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
+  // #380 — once Items are switched on, an Inventory item is an Item, and Items are always on.
+  const gated = !(config.itemsReplaceModule && (await itemsAreCanonical()));
+  if (gated && config.requiresModule && !(await isModuleEnabled(config.requiresModule))) {
     throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
   }
 
@@ -228,7 +241,18 @@ async function processOperation(
 
   if (files.length > 0 && config.saveFile) {
     for (const { fieldName, file } of files) {
-      await config.saveFile(recordId, file, fieldName);
+      try {
+        await config.saveFile(recordId, file, fieldName);
+      } catch (error) {
+        if (!(error instanceof ItemsSwitchingError)) throw error;
+        // The record is already saved. Were this left as "held", the claim
+        // would be dropped and the same change sent again, adding the record
+        // twice. The file goes to the Inbox, as it does when a form's own
+        // attach fails, and the change counts as saved. Only if the Inbox
+        // can't take it either is the change reported as failed.
+        console.error(`[sync] ${op.entity} ${recordId} was saved, but its file was refused while records were being moved to items`);
+        if (!(await saveFileToInboxFallback(file, userId))) throw new Error(FILE_HELD_AFTER_SAVE);
+      }
     }
   }
 }

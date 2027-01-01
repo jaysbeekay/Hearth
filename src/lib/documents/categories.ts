@@ -37,3 +37,20 @@ export function documentCategoryLabel(category: string | null | undefined): stri
   if (!category) return null;
   return CATEGORY_LABEL_BY_KEY.get(category) ?? null;
 }
+
+// #350 — the upload form offers one "Document type" select; a Product
+// Document's legacy kind is derived from it, so a "Photo" upload still
+// becomes the warranty's hero image and an invoice/receipt is OCR'd.
+export function productKindFromCategory(category: DocumentCategory | null): "INVOICE" | "PHOTO" | "MANUAL" | "OTHER" {
+  switch (category) {
+    case "INVOICE":
+    case "RECEIPT":
+      return "INVOICE";
+    case "PHOTO":
+      return "PHOTO";
+    case "MANUAL":
+      return "MANUAL";
+    default:
+      return "OTHER";
+  }
+}

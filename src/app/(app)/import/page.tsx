@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth";
 import { redirectIfReadOnly } from "@/lib/readOnly";
@@ -17,7 +18,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   redirectIfReadOnly(await auth(), "/documents");
 
   const { from } = await searchParams;
-  const [enabledModules, { preferredCurrency }] = await Promise.all([getEnabledModuleKeys(), getUserPreferences()]);
+  const [enabledModules, { preferredCurrency }, itemsOn] = await Promise.all([getEnabledModuleKeys(), getUserPreferences(), itemsAreCanonical()]);
 
   const [properties, vehicles] = await Promise.all([
     enabledModules.has("HOME")
@@ -38,11 +39,11 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       <div>
         <h1 className="text-2xl font-medium">Upload documents</h1>
         <p className="text-sm text-muted">
-          Add a document, or several at once if you&apos;re migrating existing paperwork.
-          Hearth scans each one, you confirm what it is, review the details, and save.
+          Add one document or many. Hearth scans each one, then you check its details and save
+          it.
         </p>
       </div>
-      <ImportClient defaultCurrency={preferredCurrency} enabledModules={[...enabledModules]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
+      <ImportClient defaultCurrency={preferredCurrency} enabledModules={[...enabledModules, ...(itemsOn ? ["INVENTORY"] : [])]} properties={withArchivedLabel(properties)} vehicles={withArchivedLabel(vehicles)} />
     </PageShell>
   );
 }

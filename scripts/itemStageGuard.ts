@@ -89,3 +89,5 @@ export function assertDisposableTargets(targets: string[], env: Env = process.en
       `fresh backup, set ITEM_STAGE_PRIMARY=${PRIMARY_CONFIRMATION}.`,
   );
 }
+
+export { assertNotSwitchedOver } from "../src/lib/items/notSwitchedOver";

@@ -2,7 +2,9 @@
 
 import { auth } from "@/lib/auth";
 import { getHouseholdToday } from "@/lib/appSettings";
+import { snoozeItemWarrantyCommand, unsnoozeItemWarrantyCommand } from "@/lib/commands/items";
 import { snoozeRecordCommand, unsnoozeRecordCommand } from "@/lib/commands/snooze";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
 import { ModuleDisabledError } from "@/lib/modules/enablement";
 import { addDays, calendarDayOf, formatDueDate } from "@/lib/duePolicy";
@@ -12,6 +14,12 @@ import { issueState } from "@/lib/validation/issues";
 
 // #354 — Snooze ("remind me later") a Due Contract, Warranty or Vehicle, and
 // Unsnooze it. Open to every member who can edit records; READONLY can't.
+
+// #380 — once Items are switched on, a Warranty's id is its Item's (as the
+// Due loader hands it out), and its Snooze lives on the Item's Warranty.
+async function warrantyIsItems(kind: string): Promise<boolean> {
+  return kind === "warranty" && (await itemsAreCanonical());
+}
 
 async function requireUser() {
   const session = await auth();
@@ -44,7 +52,8 @@ export async function snoozeRecord(_prev: ActionState, formData: FormData): Prom
   const until = days != null ? addDays(today, days) : calendarDayOf(chosen);
   if (!until) return { error: "Choose a date." };
   try {
-    await snoozeRecordCommand(kind, id, until, today, user.id);
+    if (await warrantyIsItems(kind)) await snoozeItemWarrantyCommand(id, until, today, user.id);
+    else await snoozeRecordCommand(kind, id, until, today, user.id);
   } catch (error) {
     return commandError(error);
   }
@@ -56,7 +65,8 @@ export async function unsnoozeRecord(_prev: ActionState, formData: FormData): Pr
   const parsed = unsnoozeSchema.safeParse(fields(formData));
   if (!parsed.success) return { ...issueState(parsed.error) };
   try {
-    await unsnoozeRecordCommand(parsed.data.kind, parsed.data.id);
+    if (await warrantyIsItems(parsed.data.kind)) await unsnoozeItemWarrantyCommand(parsed.data.id);
+    else await unsnoozeRecordCommand(parsed.data.kind, parsed.data.id);
   } catch (error) {
     return commandError(error);
   }

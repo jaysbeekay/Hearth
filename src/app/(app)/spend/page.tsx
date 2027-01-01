@@ -151,8 +151,8 @@ export default async function SpendPage({
 
       {hasUnconverted && (
         <p className="text-xs text-warning">
-          Some contracts are billed in a currency that couldn&apos;t be converted right now — totals
-          below may be incomplete until exchange rates are available.
+          Some contracts are billed in a currency that couldn&apos;t be converted right now, so
+          totals below may be incomplete until exchange rates are available.
         </p>
       )}
 
@@ -283,7 +283,7 @@ export default async function SpendPage({
           <ChevronDown size={16} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
         </summary>
         <div className="px-4 pb-4 pointer-coarse:pt-2">
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="mb-4 flex items-center justify-between gap-3 text-scaled:flex-wrap">
             <p className="text-sm text-muted">{view === "yearly" ? "Last 5 years" : "Last 12 months"}</p>
             <div className="flex gap-2">
               <Link

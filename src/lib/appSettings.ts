@@ -3,7 +3,15 @@ import { env, isEncryptionConfigured } from "@/lib/env";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import type { BackupDestinationChoice } from "@/lib/backupDestination";
 import { isCurrencyCode } from "@/lib/currencyCodes";
-import { householdDay, resolveTimeZone, serverTimeZone, type CalendarDay, type DueContext } from "@/lib/duePolicy";
+import {
+  calendarDayOf,
+  householdDay,
+  MAX_COST_REVIEW_MONTHS,
+  resolveTimeZone,
+  serverTimeZone,
+  type CalendarDay,
+  type DueContext,
+} from "@/lib/duePolicy";
 import { envSmtpFromFallback, resolveSmtpFrom } from "@/lib/smtpFrom";
 
 // Keys whose values are encrypted at rest using ENCRYPTION_KEY.
@@ -428,8 +436,36 @@ export async function getHouseholdToday(now: Date = new Date()): Promise<Calenda
  * of a record with none of its own.
  */
 export async function getDueContext(now: Date = new Date()): Promise<DueContext> {
-  const [today, { defaultDays }] = await Promise.all([getHouseholdToday(now), getReminderConfig()]);
-  return { today, defaultReminderDays: defaultDays };
+  const [timeZone, { defaultDays }, costReview] = await Promise.all([
+    getHouseholdTimeZone(),
+    getReminderConfig(),
+    getCostReviewSetting(),
+  ]);
+  return {
+    today: householdDay(now, timeZone),
+    defaultReminderDays: defaultDays,
+    // #243 — off, no Contract has a Cost review anywhere (ADR 0005).
+    costReview: costReview.months == null ? null : { intervalMonths: costReview.months, since: costReview.since, timeZone },
+  };
+}
+
+/** How often Cost reviews come round until an admin chooses: every six months. */
+export const DEFAULT_COST_REVIEW_MONTHS = 6;
+
+/**
+ * The household's Cost review setting (#243, ADR 0005): how many months
+ * apart (null when an admin has switched them off), and the day they were
+ * last switched on, which a Contract never reviewed doesn't count from
+ * before. A stored interval that isn't a whole number of months from 1 to
+ * MAX_COST_REVIEW_MONTHS counts as the default.
+ */
+export async function getCostReviewSetting(): Promise<{ months: number | null; since: CalendarDay | null }> {
+  const s = await getAppSettings(["costReview.months", "costReview.since"]);
+  const since = calendarDayOf(s["costReview.since"]);
+  if (s["costReview.months"] === "off") return { months: null, since };
+  const months = Number(s["costReview.months"]);
+  const usable = Number.isInteger(months) && months >= 1 && months <= MAX_COST_REVIEW_MONTHS;
+  return { months: usable ? months : DEFAULT_COST_REVIEW_MONTHS, since };
 }
 
 export async function getAviationStackConfig() {

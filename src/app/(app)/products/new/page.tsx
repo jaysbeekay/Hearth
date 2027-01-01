@@ -1,3 +1,4 @@
+import { redirectToAddItem } from "@/lib/items/legacyRoutes";
 import Link from "next/link";
 import { createProduct } from "@/lib/actions/products";
 import { ProductForm } from "@/components/ProductForm";
@@ -15,7 +16,9 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Add a warranty" };
 
-export default async function NewProductPage() {
+export default async function NewProductPage({ searchParams }: { searchParams: Promise<{ scan?: string }> }) {
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToAddItem("PRODUCT");
   redirectIfReadOnly(await auth(), "/products");
   const [{ preferredCurrency }, enabledModules, barcodeLookupEnabled, { defaultDays }] = await Promise.all([
     getUserPreferences(),
@@ -32,14 +35,11 @@ export default async function NewProductPage() {
       <BackLink href="/products" label="Warranties" />
       <div>
         <h1 className="text-2xl font-medium">Add a warranty</h1>
-        <p className="text-sm text-muted">
-          Capture the purchase details so you never miss a warranty deadline.
-        </p>
         <p className="mt-1 text-xs text-muted">
           Warranties cover things you&apos;ve bought. Looking for insurance, a phone plan or
           another recurring cost instead? Try{" "}
           <Link href="/contracts/new" className={inlineLinkClass}>
-            add a contract
+            adding a contract
           </Link>
           .
           {enabledModules.has("INVENTORY") && (
@@ -62,6 +62,7 @@ export default async function NewProductPage() {
           properties={properties}
           homeEnabled={enabledModules.has("HOME")}
           barcodeLookupEnabled={barcodeLookupEnabled}
+          startScanning={(await searchParams).scan === "1"}
         />
       </Card>
     </PageShell>

@@ -1,7 +1,9 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil, Trash2, Home, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { addDocumentAction } from "@/lib/actions/documents";
 import { documentFileHref } from "@/lib/documents/kinds";
 import {
@@ -22,6 +24,7 @@ import { ProductDocumentUploadForm } from "@/components/ProductDocumentUploadFor
 import { DocumentList } from "@/components/DocumentList";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { RecordMeta } from "@/components/RecordMeta";
+import { RecordPhoto } from "@/components/RecordPhoto";
 import { AddEndDateCard } from "@/components/EndDateNote";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { getReminderHealth } from "@/lib/notifications/health";
@@ -53,10 +56,12 @@ export default async function ProductDetailPage({
   searchParams: Promise<{ docFallback?: string }>;
 }) {
   const { id } = await params;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("PRODUCT", { id });
   const session = await auth();
   const canWrite = sessionCanWrite(session);
   const { docFallback } = await searchParams;
-  const [product, { dateFormat, region }, memberCount, due] = await Promise.all([
+  const [found, { dateFormat, region }, memberCount, due, modules] = await Promise.all([
     prisma.product.findUnique({
       where: { id },
       include: {
@@ -71,8 +76,15 @@ export default async function ProductDetailPage({
     getUserPreferences(),
     getHouseholdMemberCount(),
     getDueContext(),
+    getEnabledModuleKeys(),
   ]);
-  if (!product || product.deletedAt) notFound();
+  if (!found || found.deletedAt) notFound();
+  // #1030 — a module that is off shows none of its records here.
+  const product = {
+    ...found,
+    property: modules.has("HOME") ? found.property : null,
+    warrantyForItems: modules.has("INVENTORY") ? found.warrantyForItems : [],
+  };
   const trashedLinks = await getTrashedVersionLinks("PRODUCT", [product.id]);
 
   const hasDetails = [
@@ -149,14 +161,7 @@ export default async function ProductDetailPage({
         </div>
       </div>
 
-      {photo && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={documentFileHref(photo.id)}
-          alt={product.description}
-          className="max-h-80 w-full rounded-lg border border-border object-contain"
-        />
-      )}
+      {photo && <RecordPhoto src={documentFileHref(photo.id)} alt={product.description} />}
 
       <DocFallbackBanner docFallback={docFallback} />
 
@@ -238,7 +243,7 @@ export default async function ProductDetailPage({
                 <Package size={16} className="text-muted" />
                 <span>
                   <span className="block text-sm font-medium">{invItem.label}</span>
-                  <span className="block text-xs text-muted">Item — warranty registered here</span>
+                  <span className="block text-xs text-muted">Item with this warranty</span>
                 </span>
               </Link>
             ))}

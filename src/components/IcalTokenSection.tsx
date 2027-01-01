@@ -90,8 +90,8 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
           </a>
           <p className="text-xs text-muted">
             Anyone with this URL can read your household&apos;s calendar, so treat it like a
-            password. It isn&apos;t stored in a readable form and won&apos;t be shown again —
-            generate a new one if you lose it.
+            password. It isn&apos;t stored in a readable form and won&apos;t be shown again.
+            Generate a new one if you lose it.
           </p>
         </div>
       )}
@@ -114,8 +114,8 @@ export function IcalTokenSection({ hasToken, appUrl, embedded, inRow }: Props) {
 
       {active && !justGenerated && (
         <p className="mb-3 text-sm text-muted">
-          A calendar feed is active. Its URL isn&apos;t stored and can&apos;t be shown again —
-          generate a new one to get a fresh URL, which replaces the old one.
+          A calendar feed is active. Its URL isn&apos;t stored and can&apos;t be shown again.
+          Generate a new one to get a fresh URL, which replaces the old one.
         </p>
       )}
 

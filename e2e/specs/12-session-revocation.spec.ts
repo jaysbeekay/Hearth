@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD } from "../env";
+import { ADMIN_AUTH_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
 import { passwordAlreadyChosen } from "../db";
 
 // #168: sessions are JWTs, and the role was stamped into the token at sign-in
@@ -124,6 +124,46 @@ test("a read-only member can delete their own account, and is signed out everywh
   await context.close();
   await otherContext.close();
   await adminContext.close();
+});
+
+// #1013: Sign out used to remove the cookie from the browser and nothing
+// else, so the session it named went on being accepted by the server.
+test("signing out ends that session on the server, and only that one", async ({ browser }) => {
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  await signIn(otherPage, MEMBER_EMAIL, MEMBER_PASSWORD);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, MEMBER_EMAIL, MEMBER_PASSWORD);
+  const beforeSignOut = await context.storageState();
+
+  await page.locator("aside").getByRole("button", { name: /account menu$/ }).click();
+  await page.locator("aside").getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/login/);
+
+  // The cookies this browser held before Sign out no longer open the app.
+  const replayContext = await browser.newContext({ storageState: beforeSignOut });
+  const replayPage = await replayContext.newPage();
+  await replayPage.goto("/dashboard");
+  await expect(replayPage).toHaveURL(/\/login/);
+  expect((await replayContext.request.get("/api/search?q=a")).status()).toBe(401);
+
+  // The member's other device was not signed out.
+  await otherPage.goto("/dashboard");
+  await expect(otherPage).toHaveURL(/\/dashboard/);
+
+  // NextAuth's own sign-out route ends the session too.
+  const beforeRouteSignOut = await otherContext.storageState();
+  const { csrfToken } = await (await otherContext.request.get("/api/auth/csrf")).json();
+  await otherContext.request.post("/api/auth/signout", { form: { csrfToken } });
+  const routeReplayContext = await browser.newContext({ storageState: beforeRouteSignOut });
+  expect((await routeReplayContext.request.get("/api/search?q=a")).status()).toBe(401);
+
+  await routeReplayContext.close();
+  await replayContext.close();
+  await context.close();
+  await otherContext.close();
 });
 
 test("changing a password signs out every session, including the current one", async ({

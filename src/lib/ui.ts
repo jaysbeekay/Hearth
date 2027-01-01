@@ -78,7 +78,7 @@ export function sectionHeadingClass(className?: string) {
  * Single-line UI text keeps Tailwind's default leading.
  */
 export function proseClass(className?: string) {
-  return mergeClasses("max-w-prose text-sm leading-6 text-foreground", className);
+  return mergeClasses("max-w-prose text-sm leading-[1.5rem] text-foreground", className);
 }
 
 // ── Card ────────────────────────────────────────────────────────────────
@@ -172,7 +172,7 @@ export function bannerToneClass(tone: BannerTone) {
  * lines (#558). A 16px leading icon takes mt-1 to centre on the first line.
  */
 export function bannerClass(tone: BannerTone = "neutral", className?: string) {
-  return mergeClasses(cn("rounded-lg border px-4 py-3 text-sm leading-6", BANNER_TONE.get(tone)), className);
+  return mergeClasses(cn("rounded-lg border px-4 py-3 text-sm leading-[1.5rem]", BANNER_TONE.get(tone)), className);
 }
 
 // ── Disabled ────────────────────────────────────────────────────────────
@@ -305,7 +305,7 @@ export function avatarClass(size: "md" | "lg" = "md", className?: string) {
 // ── Form controls ───────────────────────────────────────────────────────
 
 const INPUT_SHAPE =
-  "h-9 pointer-coarse:h-11 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
+  "h-9 pointer-coarse:h-11 text-scaled:h-auto text-scaled:min-h-11 w-full rounded-lg border px-3 text-sm outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-50";
 
 /**
  * The one input / select / textarea look: 36px tall (44px on a touch screen,

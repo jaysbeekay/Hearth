@@ -46,7 +46,9 @@ test.describe("signed in", () => {
 
   test("#342: Escape closes the dashboard Add picker and returns focus", async ({ page }) => {
     await page.goto("/dashboard");
-    const addButton = page.getByRole("button", { name: "Add", exact: true });
+    // The sheet is in the layout now (#204): it listens once the page has hydrated.
+    await page.waitForLoadState("networkidle");
+    const addButton = page.getByRole("main").getByRole("button", { name: "Add", exact: true });
     await addButton.click();
     const dialog = page.getByRole("dialog", { name: "What are you adding?" });
     await expect(dialog).toBeVisible();

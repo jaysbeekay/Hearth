@@ -25,6 +25,7 @@ import { ASSISTANT_ENABLED_KEY } from "@/lib/assistant/enablement";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { DATE_FORMAT_OPTIONS, REGION_OPTIONS } from "@/lib/utils";
 import { isUserTimeZoneOption } from "@/lib/timezones";
+import { OWN_EMAIL_PASSWORD_MESSAGE, isOwnEmail } from "@/lib/commonPasswords";
 import { isOfferedCurrency } from "@/lib/currencyCodes";
 import { env, isAppUrlConfigured, isSetupTokenRequired } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/crypto";
@@ -46,6 +47,7 @@ import { credentialsThrottle, throttleDetail } from "@/lib/signInThrottle";
 import { issueState } from "@/lib/validation/issues";
 import { pushEndpointSchema } from "@/lib/validation/push";
 import { CHANGE_PASSWORD_PATH } from "@/lib/passwordChangeDue";
+import { endSession } from "@/lib/sessionRevocation";
 
 export type ActionState = {
   error?: string;
@@ -156,7 +158,7 @@ export async function setupAdmin(
   }
 
   console.log(
-    `[security] first-run setup completed — admin account created for ${parsed.data.email}`,
+    `[security] first-run setup completed, admin account created for ${parsed.data.email}`,
   );
 
   try {
@@ -324,7 +326,10 @@ export async function createUser(
     });
 
     revalidatePath("/settings/users");
-    return { success: `${parsed.data.name} was added. They'll choose their own password when they first sign in.` };
+    // #944 — no email goes out on this path, so say what to pass on.
+    return {
+      success: `${parsed.data.name} was added. To sign in they need this site's address, their email address and the temporary password. They'll choose their own password when they first sign in.`,
+    };
   }
 
   const parsed = createUserSchema.safeParse({
@@ -342,7 +347,7 @@ export async function createUser(
   if (!isAppUrlConfigured()) {
     return {
       error:
-        "APP_URL isn't set — the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
+        "APP_URL isn't set, so the invitation link would point to http://localhost:3000, which the invitee can't reach. Set APP_URL to this app's real address first (see .env.example).",
       values: formDataToStringValues(formData, CREATE_USER_FORM_FIELDS),
     };
   }
@@ -391,7 +396,7 @@ export async function createUser(
     };
   }
 
-  return { success: `${parsed.data.name} was invited — an email was sent to set up their account.` };
+  return { success: `${parsed.data.name} was invited. An email was sent so they can set up their account.` };
 }
 
 export async function deleteUser(userId: string): Promise<ActionState> {
@@ -547,6 +552,9 @@ export async function setMemberPassword(
     if (target.role === "ADMIN") {
       return { error: "An admin's password can't be set here. Use the server's reset-password command." };
     }
+    if (isOwnEmail(parsed.data.password, target.email)) {
+      return { error: "A password can't be the account's email address." };
+    }
     await tx.user.update({
       where: { id: userId },
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
@@ -658,6 +666,10 @@ export async function changePassword(
   );
   if (!confirmation.ok) {
     return { error: confirmation.status === 403 ? "Current password is incorrect." : confirmation.error };
+  }
+
+  if (isOwnEmail(parsed.data.newPassword, user.email)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE, field: "newPassword" };
   }
 
   // #939 — the admin who chose the temporary password still knows it.
@@ -878,6 +890,12 @@ async function setPasswordWithToken(
   });
 }
 
+// #944 — a link's holder choosing their own email address as the password.
+async function isOwnEmailPassword(userId: string, password: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return user ? isOwnEmail(password, user.email) : false;
+}
+
 export async function resetPassword(
   token: string,
   _prevState: ActionState,
@@ -901,6 +919,9 @@ export async function resetPassword(
     })
   ) {
     return { error: "This reset link is invalid or has expired." };
+  }
+  if (await isOwnEmailPassword(resetToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
   }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -972,6 +993,9 @@ export async function acceptInvitation(
   ) {
     return { error: "This invitation link is invalid or has expired." };
   }
+  if (await isOwnEmailPassword(inviteToken.userId, parsed.data.password)) {
+    return { error: OWN_EMAIL_PASSWORD_MESSAGE };
+  }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   if (!(await setPasswordWithToken(inviteToken, passwordHash))) {
@@ -986,19 +1010,22 @@ export async function acceptInvitation(
 // The caller (SignOutButton) does a full page load to /login afterwards, so
 // no client-side router cache of the signed-out user's pages survives.
 export async function logout(pushEndpoint?: string) {
+  const session = await authIncludingPasswordChangeDue();
   // #375 — drop this device's push subscription with the session, so the
   // next person on it doesn't get this member's Reminders. Best effort: it
   // must never stop the sign-out itself.
   const parsed = pushEndpointSchema.safeParse({ endpoint: pushEndpoint });
-  if (parsed.success) {
+  if (parsed.success && session?.user?.id) {
     try {
-      const session = await authIncludingPasswordChangeDue();
-      if (session?.user?.id) {
-        await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
-      }
+      await prisma.pushSubscription.deleteMany({ where: { endpoint: parsed.data.endpoint, userId: session.user.id } });
     } catch (error) {
       console.error("[logout] couldn't drop this device's push subscription:", error);
     }
   }
+  // #1013 — end the session on the server before the cookie goes, so a copy
+  // of the cookie, or one put back by an answer that arrives late, is
+  // refused. Not best effort: if this fails the member is still signed in,
+  // and SignOutButton tells them so.
+  if (session?.user?.id) await endSession(session.user.id, session.sessionId);
   await signOut({ redirect: false });
 }

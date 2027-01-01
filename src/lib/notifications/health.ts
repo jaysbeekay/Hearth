@@ -1,4 +1,4 @@
-import { getReminderConfig, getHouseholdToday } from "@/lib/appSettings";
+import { getDueContext } from "@/lib/appSettings";
 import { activeChannels, channelList, memberReach, type MemberReminderState } from "@/lib/notifications/channels";
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import {
@@ -13,7 +13,8 @@ import {
   type PlannedRecord,
 } from "@/lib/notifications/reminderSchedule";
 import type { DueContext, VehicleDueField } from "@/lib/duePolicy";
-import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { warrantyHref } from "@/lib/dueRecords";
+import { DUE_OWNER_TYPES, loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { prisma } from "@/lib/prisma";
 import { pushDeviceFailing } from "@/lib/notifications/pushStatus";
 import type { NotificationOwnerType } from "@/generated/prisma/enums";
@@ -124,16 +125,17 @@ function summarize(
 
 async function loadContext(
   userId: string | undefined,
+  // The caller's Due context when it has already loaded one (#675), so a page loads it once.
+  given?: DueContext,
 ): Promise<{ ctx: DueContext; channels: Channels; reach: Awaited<ReturnType<typeof memberReach>> }> {
-  const [{ defaultDays }, today, active] = await Promise.all([
-    getReminderConfig(),
-    getHouseholdToday(),
+  const [ctx, active] = await Promise.all([
+    given ?? getDueContext(),
     // The channels the scheduler will really send on (#387 review).
     activeChannels(),
   ]);
   const { email, ntfy, webhook, push } = active;
   return {
-    ctx: { today, defaultReminderDays: defaultDays },
+    ctx,
     channels: { email, ntfy, webhook, push },
     reach: await memberReach(active, userId),
   };
@@ -154,17 +156,36 @@ export async function getReminderHealth(params: {
   /** #800 — the member looking, whose own push and email count. */
   userId?: string;
 }): Promise<ReminderHealth> {
+  const [health] = await getReminderHealths({ ...params, fields: [params.field] });
+  return health;
+}
+
+/**
+ * The same read-out for several of a record's dates at once (#675): one
+ * health per entry of `fields`, in that order, from one load of the Due
+ * context, the channels and the sent log. A detail view passes the context
+ * it already loaded.
+ */
+export async function getReminderHealths(params: {
+  ownerType: NotificationOwnerType;
+  ownerId: string;
+  record: ReminderHealthRecord;
+  /** A Vehicle's dates; `[undefined]` for a record with a single card. */
+  fields: (VehicleDueField | undefined)[];
+  userId?: string;
+  context?: DueContext;
+}): Promise<ReminderHealth[]> {
   const [{ ctx, channels, reach }, logsByOwner] = await Promise.all([
-    loadContext(params.userId),
+    loadContext(params.userId, params.context),
     getNotificationLogsByOwner(params.ownerType, [params.ownerId]),
   ]);
   const logs = logsByOwner.get(params.ownerId) ?? [];
   const plan = reminderPlan(params.record, ctx, logs.map(toSentLogRow));
-  return {
-    ...summarize(plan, params.field, logs, reach.channels, channels),
-    noReminder: noReminderReason(params.record, ctx, params.field),
+  return params.fields.map((field) => ({
+    ...summarize(plan, field, logs, reach.channels, channels),
+    noReminder: noReminderReason(params.record, ctx, field),
     memberState: reach.state,
-  };
+  }));
 }
 
 export interface UncoveredRecord {
@@ -205,11 +226,11 @@ function titleAndHref(loaded: LoadedDueRecord): [title: string, href: string] {
     case "contract":
       return [loaded.row.title, `/contracts/${loaded.id}`];
     case "warranty":
-      return [loaded.row.description, `/products/${loaded.id}`];
+      return [loaded.row.description, warrantyHref(loaded)];
     case "vehicle":
       return [loaded.row.label, `/vehicles/${loaded.id}`];
     case "tenancy":
-      return [`${loaded.row.propertyLabel} — Lease`, `/home/${loaded.row.propertyId}`];
+      return [`${loaded.row.propertyLabel} · Lease`, `/home/${loaded.row.propertyId}`];
   }
 }
 
@@ -246,7 +267,7 @@ export async function getHouseholdReminderHealth(userId?: string): Promise<House
     const { records } = await loadDueRecords({ context: ctx });
     const logsByType = new Map(
       await Promise.all(
-        (["CONTRACT", "PRODUCT", "VEHICLE", "TENANCY"] as const).map(
+        DUE_OWNER_TYPES.map(
           async (ownerType) =>
             [
               ownerType,
@@ -270,7 +291,7 @@ export async function getHouseholdReminderHealth(userId?: string): Promise<House
       for (const { entry } of plan.entries) {
         if (entry.daysLeft > UNCOVERED_HORIZON_DAYS) continue;
         const field = record.kind === "vehicle" ? (entry.field as VehicleDueField) : undefined;
-        const entryTitle = field ? `${title} — ${VEHICLE_FIELD_TITLES[field]}` : title;
+        const entryTitle = field ? `${title} · ${VEHICLE_FIELD_TITLES[field]}` : title;
         if (plan.thresholds.length === 0) {
           uncovered.push({ ownerType, title: entryTitle, href, reason: "No reminder thresholds set" });
         } else if (summarize(plan, field, logs, channels).lastFailure) {

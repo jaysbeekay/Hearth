@@ -26,6 +26,7 @@ import {
 } from "@/lib/actions/inventory";
 import { importInventoryItem } from "@/lib/actions/import";
 import { purgeExpiredTrash, TRASH_RETENTION_DAYS } from "@/lib/trash";
+import { ITEMS_SWITCHING_SETTING } from "@/lib/items/canonical";
 import { productSchema } from "@/lib/validation/product";
 import { inventoryItemSchema } from "@/lib/validation/inventory";
 import { revalidatePath } from "next/cache";
@@ -223,6 +224,15 @@ describe("Inventory delete and restore commands", () => {
     const { results } = await replay([{ id: "op-del", entity: "inventoryItem", operation: "delete", entityId: item.id }]);
     expect(results).toEqual([{ id: "op-del", success: true }]);
     expect((await row(item.id))?.deletedAt).toEqual(deletedAt);
+  });
+
+  it("doesn't keep the refusal of a change that arrives while records move to Items (#380)", async () => {
+    const op = { id: "op-held", entity: "inventoryItem", operation: "create", formValues: { label: "Saw" } };
+    await db.prisma.appSetting.create({ data: { key: ITEMS_SWITCHING_SETTING, value: `run|${new Date().toISOString()}` } });
+    expect((await replay([op])).results).toEqual([{ id: "op-held", success: false, error: "Your records are being moved to items. Try again in a few minutes." }]);
+    // Sent again once the hold is gone, the same change goes through.
+    await db.prisma.appSetting.deleteMany({ where: { key: ITEMS_SWITCHING_SETTING } });
+    expect((await replay([op])).results).toEqual([expect.objectContaining({ id: "op-held", success: true })]);
   });
 
   it("reports a missing item as not found", async () => {

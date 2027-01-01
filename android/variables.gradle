@@ -1,21 +1,25 @@
 ext {
-    minSdkVersion = 24
-    compileSdkVersion = 36
+    minSdkVersion = 26
+    compileSdkVersion = 37
+    // Capacitor 9's template says 37. An app that targets 37 can't reach a
+    // server on the home network on Android 17 until it asks for
+    // ACCESS_LOCAL_NETWORK, which Hearth doesn't do yet.
     targetSdkVersion = 36
-    androidxActivityVersion = '1.11.0'
-    androidxAppCompatVersion = '1.7.1'
+    androidxActivityVersion = '1.13.0'
+    androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'
-    androidxCoreVersion = '1.17.0'
-    androidxFragmentVersion = '1.8.9'
+    androidxCoreVersion = '1.19.1'
+    androidxFragmentVersion = '1.9.1'
     coreSplashScreenVersion = '1.2.0'
-    androidxWebkitVersion = '1.14.0'
+    androidxWebkitVersion = '1.17.1'
     // App lock (AppLockPlugin.java); the SQLite plugin already brings this version in.
     androidxBiometricVersion = '1.1.0'
     junitVersion = '4.13.2'
     androidxJunitVersion = '1.3.0'
     androidxEspressoCoreVersion = '3.7.0'
-    cordovaAndroidVersion = '14.0.1'
+    cordovaAndroidVersion = '15.1.0'
     // On-device scanning and OCR (HearthScanPlugin.java)
     mlkitDocumentScannerVersion = '16.0.0'
     mlkitTextRecognitionVersion = '16.0.1'
+    androidxWindowVersion = '1.5.1'
 }

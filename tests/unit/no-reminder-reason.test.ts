@@ -12,7 +12,8 @@ import { reminderSummary } from "@/lib/notifications/reminderSummary";
 import { getReminderHealth, type HouseholdReminderHealth, type ReminderHealth } from "@/lib/notifications/health";
 import { sendTestReminder } from "@/lib/actions/reminders";
 import { sendTestEmail } from "@/lib/notifications/email";
-import { isSmtpConfigured } from "@/lib/appSettings";
+import { isNtfyConfigured, isSmtpConfigured } from "@/lib/appSettings";
+import { sendTestNtfy } from "@/lib/notifications/ntfy";
 import { ReminderHealthCard } from "@/components/ReminderHealthCard";
 import { HouseholdReminderHealthCard } from "@/components/HouseholdReminderHealthCard";
 import { CanWriteProvider } from "@/components/CanWriteProvider";
@@ -28,6 +29,10 @@ vi.mock("@/lib/appSettings", async (importOriginal) => ({
 vi.mock("@/lib/notifications/email", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/notifications/email")>()),
   sendTestEmail: vi.fn(),
+}));
+vi.mock("@/lib/notifications/ntfy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notifications/ntfy")>()),
+  sendTestNtfy: vi.fn(),
 }));
 
 setupTestDb();
@@ -220,6 +225,16 @@ describe("a way to turn Reminders on (#809)", () => {
       vi.mocked(isSmtpConfigured).mockResolvedValue(true);
       vi.mocked(sendTestEmail).mockRejectedValue(new Error("SMTP refused"));
       expect(await sendTestReminder()).toEqual({ error: "SMTP refused", link });
+    });
+
+    it("when one channel sent and another failed, naming both (#946)", async () => {
+      vi.mocked(isSmtpConfigured).mockResolvedValue(true);
+      vi.mocked(isNtfyConfigured).mockResolvedValue(true);
+      vi.mocked(sendTestEmail).mockResolvedValue(undefined as never);
+      vi.mocked(sendTestNtfy).mockRejectedValue(new Error("ntfy request failed: HTTP 500"));
+      const result = await sendTestReminder();
+      expect(result?.success).toMatch(/^Test reminder sent via email to \S+\. Some channels failed: ntfy request failed: HTTP 500$/);
+      vi.mocked(isNtfyConfigured).mockResolvedValue(false);
     });
 
     it("shown with the message", () => {

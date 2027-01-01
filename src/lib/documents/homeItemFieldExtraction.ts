@@ -5,7 +5,6 @@ import {
   findCost,
   findCostCurrency,
   findLabeledDate,
-  findLabeledValue,
 } from "@/lib/documents/textHeuristics";
 import { type ClearLabels, KEY_FIELDS, mergeAiFields, needsAi, SERVICE_DATE_LABEL, TOTAL_LABEL } from "@/lib/documents/aiFallback";
 import { extractWithByok, isByokConfigured } from "@/lib/ai/extract";

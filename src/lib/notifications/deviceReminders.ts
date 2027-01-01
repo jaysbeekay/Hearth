@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getHouseholdToday, getReminderConfig } from "@/lib/appSettings";
+import { getDueContext } from "@/lib/appSettings";
 import { addDays, daysBetween, type CalendarDay, type DueEntry } from "@/lib/duePolicy";
 import { buildPushReminder } from "@/lib/notifications/reminderContent";
 import { plannedReminderRecords } from "@/lib/notifications/reminderRecords";
@@ -60,12 +60,12 @@ export interface DeviceReminder {
  * date format. Household-wide, like every other channel.
  */
 export async function deviceReminderSchedule(userId: string): Promise<DeviceReminder[]> {
-  const [{ defaultDays }, today, user] = await Promise.all([
-    getReminderConfig(),
-    getHouseholdToday(),
+  const [ctx, user] = await Promise.all([
+    getDueContext(),
     prisma.user.findUnique({ where: { id: userId }, select: { dateFormat: true } }),
   ]);
-  const records = await plannedReminderRecords({ today, defaultReminderDays: defaultDays });
+  const { today } = ctx;
+  const records = await plannedReminderRecords(ctx);
   const reminders = records.flatMap(({ ownerType, ownerId, plan, content }) =>
     upcomingReminderDays(plan, today, DEVICE_REMINDER_HORIZON_DAYS).map(({ entry, thresholdDays, day }) => {
       const { title, body, url } = buildPushReminder({

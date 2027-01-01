@@ -106,7 +106,10 @@ export type NoReminderReason =
  */
 export function noReminderReason(record: ReminderRecord, ctx: DueContext, field?: string): NoReminderReason | null {
   const ofField = (entry: DueEntry) => !field || entry.field === field;
-  const entry = dueEntries(record, ctx).find(ofField);
+  const entries = dueEntries(record, ctx).filter(ofField);
+  // The reason is about the record's own date. A Cost review (#243) that is
+  // Overdue only speaks for a Contract with no other date.
+  const entry = entries.find((e) => e.field !== "costReview") ?? entries[0];
   if (!entry || reminderEntries(record, ctx).some(ofField)) return null;
   if (entry.daysLeft < 0) return { kind: "date-passed" };
   if (record.kind !== "contract") return null;
@@ -275,7 +278,9 @@ export function isCurrentLogRow(row: Pick<SentLogRow, "field" | "dueDate">, entr
 }
 
 /** A household's records by log owner type and id. */
-export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>>;
+// ITEM: a Warranty's owner once Items are switched on (#380); none before then.
+export type ReminderRecordsByOwner = Record<"CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY", Map<string, ReminderRecord>> &
+  Partial<Record<"ITEM", Map<string, ReminderRecord>>>;
 
 /** The parts of a log row that decide whether a failure is still live. */
 export interface FailureLogRow {

@@ -128,7 +128,7 @@ export function HouseholdReminderHealthCard({
           </p>
           <ul className="space-y-1 pointer-coarse:space-y-0">
             {health.uncovered.map((item, i) => (
-              <li key={i} className="flex items-center justify-between gap-2 text-sm">
+              <li key={i} className="flex items-center justify-between gap-2 text-sm text-scaled:flex-wrap">
                 <Link href={item.href} className="min-w-0 truncate text-accent hover:underline pointer-coarse:py-3">
                   {item.title}
                 </Link>

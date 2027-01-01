@@ -95,7 +95,7 @@ export function WealthImportClient({ portfolioId }: Props) {
       {rows.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">{rows.length} trades found — review and confirm</p>
+            <p className="text-sm font-medium">{rows.length} trades found. Review and confirm them.</p>
             <button
               onClick={handleImport}
               disabled={isImporting}

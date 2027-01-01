@@ -12,8 +12,10 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SecureClipboardPlugin())
         bridge?.registerPluginInstance(ServerConfigPlugin())
         bridge?.registerPluginInstance(HearthScanPlugin())
+        bridge?.registerPluginInstance(BackupExclusionPlugin())
         bridge?.registerPluginInstance(IntentsPlugin())
         bridge?.registerPluginInstance(AppLockPlugin())
+        bridge?.registerPluginInstance(HearthSharePlugin())
 
         // instanceDescriptor() names a plain-http server as the bridge's
         // serverURL only so that its pages are trusted. Undo what else that
@@ -59,10 +61,17 @@ class MainViewController: CAPBridgeViewController {
     // be updated for an already-running bridge. Saving a new server URL
     // therefore needs a fresh MainViewController — instanceDescriptor() above
     // will then pick up the new host — rather than just navigating the
-    // existing WebView.
-    static func reloadForUpdatedServerUrl(in window: UIWindow) {
-        window.rootViewController = MainViewController()
+    // existing WebView. SwiftUI owns the window, so BridgeView builds it.
+    // Must be called on the main thread.
+    static func reloadForUpdatedServerUrl() {
+        BridgeReload.shared.generation += 1
     }
+
+    // #787 review: Capacitor would start, on every later launch, from other
+    // files that a page it trusts once named. Hearth never uses that, and a
+    // server's page mustn't. Capacitor 8 took this from the DisableDeploy
+    // preference; Capacitor 9 only reads that when a Cordova plugin is installed.
+    override func updateAppLocationIfNeeded() {}
 }
 
 // Stands in front of Capacitor's own message handler, which lets every page it
@@ -71,9 +80,10 @@ class MainViewController: CAPBridgeViewController {
 // message, so a page can't get past the check by navigating while its call is
 // waiting. The Android copy is PageMessageHandler.java.
 final class PageMessageHandler: NSObject, WKScriptMessageHandler {
-    // What the web app uses (src/lib/nativeReminders.ts and useOnlineStatus.ts),
-    // and Capacitor's own console logging.
-    static let serverPagePlugins: Set<String> = ["LocalNotifications", "Network", "Console"]
+    // What the web app uses (src/lib/nativeReminders.ts, nativeShare.ts and
+    // useOnlineStatus.ts), and Capacitor's own console logging. HearthShare
+    // holds only the file the member sent to Hearth, for the server to take (#1112).
+    static let serverPagePlugins: Set<String> = ["LocalNotifications", "Network", "Console", "HearthShare"]
     private static let handlerName = "bridge"
 
     private weak var bridge: CapacitorBridge?
@@ -94,13 +104,24 @@ final class PageMessageHandler: NSObject, WKScriptMessageHandler {
         let type = body["type"] as? String ?? ""
         let plugin = body["pluginId"] as? String ?? ""
         if type == "js.error" || isBundled(message.frameInfo.securityOrigin, bridge.config.localURL)
-            || (type == "message" && Self.serverPagePlugins.contains(plugin)) {
+            || (type == "message" && Self.serverPagePlugins.contains(plugin)
+                && (plugin != "HearthShare" || isSavedServer(message.frameInfo))) {
             bridge.webViewDelegationHandler.userContentController(controller, didReceive: message)
             return
         }
         CAPLog.print("Refused a server page's call to \(plugin)")
         // Capacitor takes no calls from an embedded frame, so it gets no answer.
         if message.frameInfo.isMainFrame { refuse(body, in: message.webView) }
+    }
+
+    // #1112: HearthShare hands over a document, so its caller must be the
+    // saved server itself. The web view lets the same host open on another
+    // port or scheme, which can be a different service.
+    private func isSavedServer(_ frame: WKFrameInfo) -> Bool {
+        let origin = frame.securityOrigin
+        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
+        let page = origin.port == 0 ? "\(origin.protocol)://\(host)" : "\(origin.protocol)://\(host):\(origin.port)"
+        return frame.isMainFrame && ServerConfigPlugin.isSavedOrigin(page)
     }
 
     private func isBundled(_ origin: WKSecurityOrigin, _ local: URL) -> Bool {

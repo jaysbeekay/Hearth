@@ -117,7 +117,7 @@ test.describe("bulk document import and extraction", () => {
       buffer: Buffer.from(csvData, "utf8"),
     });
 
-    await expect(page.locator("body")).toContainText("1 trades found — review and confirm");
+    await expect(page.locator("body")).toContainText("1 trades found. Review and confirm them.");
     await page.getByRole("button", { name: "Import 1 trades" }).click();
     await expect(page.locator("body")).toContainText(/import complete|imported/i);
 
@@ -296,7 +296,7 @@ test.describe("bulk document import and extraction", () => {
     brand = "Second Brand";
     await type.selectOption("PRODUCT");
     await expect(manufacturer).toHaveValue("Second Brand");
-    await expect(row.locator("label", { has: page.locator("span") }).filter({ hasText: "auto-filled from document" })).toHaveCount(2);
+    await expect(row.locator("label", { has: page.locator("span") }).filter({ hasText: "auto-filled from the document" })).toHaveCount(2);
 
     // What was typed after the failed Contract scan is still kept.
     failContract = false;

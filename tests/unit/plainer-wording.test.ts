@@ -90,7 +90,7 @@ describe("Registration", () => {
 
   it("is the word on Upcoming, badge included", async () => {
     const [event] = await getCalendarEvents(new Set(["VEHICLES"]), { today: "2026-12-20", defaultReminderDays: "30" }, "2027-01-31");
-    expect(event.title).toBe("Hatch — Registration");
+    expect(event.title).toBe("Hatch · Registration");
     expect(event.entry?.label).toBe("Registration due 10 Jan 2027");
   });
 

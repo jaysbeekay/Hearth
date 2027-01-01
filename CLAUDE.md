@@ -2,7 +2,7 @@
 
 ## Screenshots
 
-`docs/screenshots/*.png` (referenced from README.md's "## Screenshots" section)
+`docs/screenshots/*.png` (listed in `docs/screenshots/README.md`; a few are also in README.md)
 must stay in sync with the UI. Whenever a change in this session materially
 alters the visual appearance of a page that already has a screenshot (layout,
 new fields/sections, restyling), or adds a page worth documenting, regenerate
@@ -16,7 +16,7 @@ the affected screenshot(s) before considering the change complete:
    flow and capture the relevant page(s) at 1280x900.
 3. Visually check each screenshot with the Read tool before replacing the
    existing file — don't trust the script ran correctly without looking.
-4. Update `README.md`'s Screenshots table if a new page was added.
+4. Update the tables in `docs/screenshots/README.md` if a new page was added.
 5. Clean up the scratch DB, dev server process, and any scratch scripts —
    nothing scratch should be committed.
 6. This still respects the standing rule: don't push to `main` without
@@ -237,10 +237,8 @@ Because this shell duplicates app logic by hand rather than sharing code with `s
 change to a shared concept (a new field, a new module, a new record type) needs a matching
 update in `ios-shell/www/app.js` to keep the standalone shell in sync. For the rules it
 ports, the parity check is the shared case files, `tests/fixtures/*-cases.json` (Due policy,
-Covers, Missing key details, Reminder plan, Due versus Housekeeping): each runs against `src`
-in Vitest and against the shell in `npm run test:standalone`. The Snooze end cases run against
-`src` only, since the shell has no Snooze; the standalone suite fails if it gains a snooze
-function, so its cases get run there too. Change a rule's case file with the rule, and add a
+Covers, Missing key details, Reminder plan, Due versus Housekeeping, Cost review, Item merge): each runs against `src`
+in Vitest and against the shell in `npm run test:standalone`. Change a rule's case file with the rule, and add a
 file (plus its line in `tests/unit/sharedRuleCases.test.ts`) when porting another. `npm run
 test:mobile-packages` checks native dependency/config sync but not feature parity, so
 anything without a case file is still a manual review item. `CHANGELOG.md` entries for
@@ -276,7 +274,7 @@ for the full list and defaults before assuming a feature is unconfigured or misb
   household-administration actions (user management, webhooks, backups, module toggles).
   Creating, editing and deleting the household's own records is open to every
   non-`READONLY` member — deletion is deliberately *not* admin-only.
-- CHANGELOG.md follows Keep a Changelog; see the "Releasing" section of README.md for the
+- CHANGELOG.md follows Keep a Changelog; see "Releasing" in `docs/development.md` for the
   full release process (bump `[Unreleased]` → version section, bump `package.json`, tag).
 
 ## Coding behaviour

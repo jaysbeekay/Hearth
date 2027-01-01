@@ -20,9 +20,11 @@
 // Server-only: it reads the database. The pure Due record builders it uses
 // stay in dueRecords.ts, which the list cards import on the client.
 
-import type { Contract, Product, Prisma, Vehicle } from "@/generated/prisma/client";
+import type { Contract, Prisma, Vehicle } from "@/generated/prisma/client";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { DOCUMENT_COUNT, ITEM_WARRANTY_INCLUDE, itemWarrantyRow, type ItemWithWarranty, type WarrantyRow } from "@/lib/items/warrantyRows";
 import { getDueContext } from "@/lib/appSettings";
-import { COVERING_CONTRACTS } from "@/lib/covers";
+import { COVERING_CONTRACTS, vehicleCovers } from "@/lib/covers";
 import { dueEntries, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import {
   currentTenancy,
@@ -38,12 +40,11 @@ import { prisma } from "@/lib/prisma";
 export type DueRecordKind = "contract" | "warranty" | "vehicle" | "tenancy";
 
 /** How many Documents not in Trash the record has, for Needs attention's "no document" badge. */
-const DOCUMENT_COUNT = { select: { documents: { where: { deletedAt: null } } } } as const;
 type DocumentCount = { _count: { documents: number } };
 
 /** The rows behind each kind of Due record. One fixed shape per kind; callers can't pick their own. */
 export type DueContractRow = Contract & DocumentCount;
-export type DueWarrantyRow = Product & DocumentCount;
+export type DueWarrantyRow = WarrantyRow;
 export type DueVehicleRow = Vehicle & { contracts: Prisma.ContractGetPayload<{ select: typeof COVERING_CONTRACTS.select }>[] };
 export type DueTenancyRow = Prisma.RentalAgreementGetPayload<{ select: typeof TENANCY_AGREEMENT_SELECT }>;
 export interface DueTenancy {
@@ -65,9 +66,13 @@ interface Loaded<K extends DueRecordKind, O extends string, R> {
   entries: DueEntry[];
 }
 
+// A Warranty's owner is a Product until the Items switch-over (#380) and an
+// Item after it: the id is then the Item's, the Reminder log's owner type is
+// ITEM, and the row is the Item with its Warranty's fields under the names a
+// Product had, so readers take either.
 export type LoadedDueRecord =
   | Loaded<"contract", "CONTRACT", DueContractRow>
-  | Loaded<"warranty", "PRODUCT", DueWarrantyRow>
+  | Loaded<"warranty", "PRODUCT" | "ITEM", DueWarrantyRow>
   | Loaded<"vehicle", "VEHICLE", DueVehicleRow>
   | Loaded<"tenancy", "TENANCY", DueTenancy>;
 
@@ -103,12 +108,28 @@ function warrantyRecord(row: DueWarrantyRow, ctx: DueContext): LoadedDueRecord {
   return { kind: "warranty", ownerType: "PRODUCT", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
+// An Item with a Warranty, as a Warranty's Due record (#380). The Snooze
+// and thresholds live on the Warranty row; the rest is the Item's. An
+// Archived Item is never Due: what the Due policy and the Reminder schedule
+// read (`record`) then has no end date, so it has no Due entries and gets
+// no Reminders, test Reminders included. Its row keeps the date.
+function itemWarrantyRecord(item: ItemWithWarranty, ctx: DueContext): LoadedDueRecord[] {
+  const row = itemWarrantyRow(item);
+  if (!row) return [];
+  const record: PlannedRecord = { kind: "warranty", ...row, warrantyEndDate: item.archivedAt ? null : row.warrantyEndDate };
+  return [{ kind: "warranty", ownerType: "ITEM", id: row.id, row, record, entries: dueEntries(record, ctx) }];
+}
+
+/** Every owner type a loaded Due record's Reminder log can have. Leaving one out fails to compile. */
+const DUE_OWNER_TYPE_SET: Record<LoadedDueRecord["ownerType"], true> = { CONTRACT: true, PRODUCT: true, ITEM: true, VEHICLE: true, TENANCY: true };
+export const DUE_OWNER_TYPES = Object.keys(DUE_OWNER_TYPE_SET) as LoadedDueRecord["ownerType"][];
+
 function vehicleRecord(row: DueVehicleRow, ctx: DueContext): LoadedDueRecord {
   const record: PlannedRecord = vehicleDueRecord(row);
   return { kind: "vehicle", ownerType: "VEHICLE", id: row.id, row, record, entries: dueEntries(record, ctx) };
 }
 
-function tenancyRecord(row: DueTenancy, ctx: DueContext): LoadedDueRecord {
+function tenancyRecord(row: DueTenancy, ctx: DueContext): Extract<LoadedDueRecord, { kind: "tenancy" }> {
   const record: PlannedRecord = tenancyDueRecord(row.tenancy);
   return { kind: "tenancy", ownerType: "TENANCY", id: row.tenancy.id, row, record, entries: dueEntries(record, ctx) };
 }
@@ -127,16 +148,21 @@ async function currentTenancies(where: Prisma.PropertyWhereInput): Promise<DueTe
 
 /**
  * Every Due record in the household: Contracts that aren't Cancelled,
- * Warranties with an end date, Vehicles, and each rented
- * Property's current Tenancy. Nothing in Trash; no Archived Vehicle or
- * Property; no Vehicles while the Vehicles module is off, and no Tenancies
+ * Warranties with an end date (a Product's, or an Item's once Items are
+ * switched on, #380), Vehicles, and each rented
+ * Property's current Tenancy. Nothing in Trash; no Archived Vehicle,
+ * Property or (once Items are switched on) Item; no Vehicles while the Vehicles module is off, and no Tenancies
  * while Home is off.
  */
 export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promise<DueRecords> {
   const kinds = new Set(options.kinds ?? ALL_KINDS);
-  const [context, modules] = await Promise.all([options.context ?? getDueContext(), getEnabledModuleKeys()]);
+  const [context, modules, items] = await Promise.all([
+    options.context ?? getDueContext(),
+    getEnabledModuleKeys(),
+    itemsAreCanonical(),
+  ]);
 
-  const [contracts, products, vehicles, tenancies] = await Promise.all([
+  const [contracts, products, itemWarranties, vehicles, tenancies] = await Promise.all([
     kinds.has("contract")
       ? prisma.contract.findMany({
           where: { deletedAt: null, status: { not: "CANCELLED" } },
@@ -144,11 +170,18 @@ export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promi
           orderBy: { endDate: "asc" },
         })
       : [],
-    kinds.has("warranty")
+    kinds.has("warranty") && !items
       ? prisma.product.findMany({
           where: { deletedAt: null, warrantyEndDate: { not: null } },
           include: { _count: DOCUMENT_COUNT },
           orderBy: { warrantyEndDate: "asc" },
+        })
+      : [],
+    kinds.has("warranty") && items
+      ? prisma.item.findMany({
+          where: { deletedAt: null, archivedAt: null, warranty: { endDate: { not: null } } },
+          include: ITEM_WARRANTY_INCLUDE,
+          orderBy: { warranty: { endDate: "asc" } },
         })
       : [],
     kinds.has("vehicle") && modules.has("VEHICLES")
@@ -166,6 +199,7 @@ export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promi
     records: [
       ...contracts.map((row) => contractRecord(row, context)),
       ...products.map((row) => warrantyRecord(row, context)),
+      ...itemWarranties.flatMap((row) => itemWarrantyRecord(row, context)),
       ...vehicles.map((row) => vehicleRecord(row, context)),
       ...tenancies.map((row) => tenancyRecord(row, context)),
     ],
@@ -176,7 +210,9 @@ export async function loadDueRecords(options: LoadDueRecordsOptions = {}): Promi
  * One record by kind and id, for a page or action about that record. Null
  * when it doesn't exist, is in Trash, or its module is off. Unlike
  * `loadDueRecords` it returns a Cancelled Contract or an Archived Vehicle,
- * which simply has no Due entries. A Tenancy counts only while it is its
+ * which simply has no Due entries. Once Items are switched on, a Warranty's
+ * id is its Item's: an Item with no Warranty comes back null, and an Archived
+ * Item has no Due entries. A Tenancy counts only while it is its
  * Property's current one with a lease end; an older lease is history and
  * comes back null.
  */
@@ -195,6 +231,10 @@ export async function loadDueRecord(
         return row && contractRecord(row, context);
       }
       case "warranty": {
+        if (await itemsAreCanonical()) {
+          const item = await prisma.item.findFirst({ where: { id: owner.id, deletedAt: null }, include: ITEM_WARRANTY_INCLUDE });
+          return (item && itemWarrantyRecord(item, context)[0]) ?? null;
+        }
         const row = await prisma.product.findFirst({
           where: { id: owner.id, deletedAt: null },
           include: { _count: DOCUMENT_COUNT },
@@ -222,4 +262,35 @@ export async function loadDueRecord(
     }
   };
   return { context, record: await found() };
+}
+
+/**
+ * A Property's current Tenancy as a Due record, for the Property's page
+ * (#675). Null when the Property has none with a lease end, is Archived or
+ * in Trash, or the Home module is off.
+ */
+export async function loadPropertyTenancy(
+  propertyId: string,
+  options: Pick<LoadDueRecordsOptions, "context"> = {},
+): Promise<Extract<LoadedDueRecord, { kind: "tenancy" }> | null> {
+  const [context, modules] = await Promise.all([options.context ?? getDueContext(), getEnabledModuleKeys()]);
+  if (!modules.has("HOME")) return null;
+  const [current] = await currentTenancies({ id: propertyId });
+  return current ? tenancyRecord(current, context) : null;
+}
+
+/**
+ * A Vehicle's own dates and the dates its Contracts Cover, for what a
+ * Contract's page says about its Vehicle (#675). Unlike a Due record it comes
+ * back whatever the Vehicle's state: in Trash (`deletedAt` says so), Archived,
+ * or with the Vehicles module off. Null when there is no such Vehicle.
+ */
+export async function loadVehicleCovers(vehicleId: string) {
+  const row = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: { id: true, label: true, deletedAt: true, regoExpiry: true, insuranceExpiry: true, contracts: COVERING_CONTRACTS },
+  });
+  if (!row) return null;
+  const { contracts, ...vehicle } = row;
+  return { vehicle, covers: vehicleCovers(contracts) };
 }

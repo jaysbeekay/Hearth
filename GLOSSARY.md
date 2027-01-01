@@ -173,6 +173,7 @@ A Due entry whose date has passed, such as an Expired Contract or a Vehicle's re
 
 **Housekeeping**:
 A Needs attention entry about a record that needs tidying rather than a date, such as missing details, a Document waiting in the Inbox, a record that Needs review, an auto-renewing Contract past its end date that needs its new end date, or a Tenancy past its lease end that needs its new lease end.
+On screen, the Needs attention heading for these entries reads "To update".
 
 **Snoozed**:
 A Contract, Warranty or Vehicle someone has said to remind them about later, until a chosen day. While Snoozed it leaves Needs attention and gets no Reminders, but stays on Upcoming. A Snooze ends on its day, or as soon as the dates it was set against change (renewing ends it).

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { requireModuleEnabled } from "@/lib/modules/enablement";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency } from "@/lib/utils";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { deletePortfolio } from "@/lib/actions/wealth";
@@ -27,7 +26,7 @@ export default async function PortfoliosPage() {
 
   return (
     <PageShell width="list" data-focus-list>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between text-scaled:flex-wrap text-scaled:gap-2">
         <div>
           <BackLink href="/wealth" label="Wealth" />
           <h1 className="mt-1 text-2xl font-medium">Portfolios</h1>

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// render.yaml backs README's "Deploy to Render" button (#477). It was checked
+// render.yaml backs docs/self-hosting.md's "Deploy to Render" button (#477). It was checked
 // against Render's JSON schema (https://render.com/schema/render.yaml.json)
 // when written; these tests keep it in step with the Docker image it runs,
 // so a change to the image's paths or the health route can't silently

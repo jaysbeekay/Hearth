@@ -7,11 +7,14 @@ import { prisma } from "@/lib/prisma";
 // implemented and tested once per table. This module is deliberately
 // read-only and additive: it doesn't touch how any existing page queries its
 // own document list.
-import type { DocumentKind } from "@/lib/documents/kinds";
+import type { DocumentKind, ListedDocumentKind } from "@/lib/documents/kinds";
+import { LIVE_ITEM_DOCUMENT } from "@/lib/documents/itemDocumentRows";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 export type { DocumentKind };
 
 export interface DocumentRef {
-  kind: DocumentKind;
+  /** "ITEM" is an Item's Document, which the hash lookups return once Items are switched on (#380). */
+  kind: DocumentKind | ListedDocumentKind;
   id: string;
   /** The id of the record this document is attached to. Null for Inbox documents, which have no filed owner yet. */
   ownerId: string | null;
@@ -56,7 +59,7 @@ interface RawRow {
 }
 
 interface TableConfig {
-  kind: DocumentKind;
+  kind: DocumentRef["kind"];
   ownerField: string | null;
   // Each of the 9 Prisma delegates has a distinct generated where/select
   // type, so this dispatch table can't be expressed with one shared Prisma
@@ -117,7 +120,25 @@ const TABLES: TableConfig[] = [
   },
 ];
 
-function toRef(kind: DocumentKind, ownerField: string | null, row: RawRow): DocumentRef {
+// #380: once Items are switched on, a Warranty's and an Inventory item's
+// Documents are the Item's. The old rows stay in their tables until those
+// are retired, so they're left out here, or each file would match twice and
+// the old copy's link would lead to a record that has moved.
+const ITEM_TABLE: TableConfig = {
+  kind: "ITEM",
+  ownerField: "itemId",
+  // Live ones only: a match offers "Attach as new version" and a link to
+  // the Item, and neither works for a Document or an Item in Trash.
+  findMany: (where) =>
+    prisma.itemDocument.findMany({ where: { ...where, ...LIVE_ITEM_DOCUMENT }, select: { ...SELECT, itemId: true } }),
+};
+
+async function hashLookupTables(): Promise<TableConfig[]> {
+  if (!(await itemsAreCanonical())) return TABLES;
+  return [...TABLES.filter((t) => t.kind !== "PRODUCT" && t.kind !== "INVENTORY_ITEM"), ITEM_TABLE];
+}
+
+function toRef(kind: DocumentRef["kind"], ownerField: string | null, row: RawRow): DocumentRef {
   return {
     kind,
     id: row.id,
@@ -139,7 +160,7 @@ function toRef(kind: DocumentKind, ownerField: string | null, row: RawRow): Docu
  */
 export async function findDocumentsByHash(sha256: string): Promise<DocumentRef[]> {
   const results = await Promise.all(
-    TABLES.map(async (t) => (await t.findMany({ sha256 })).map((row) => toRef(t.kind, t.ownerField, row))),
+    (await hashLookupTables()).map(async (t) => (await t.findMany({ sha256 })).map((row) => toRef(t.kind, t.ownerField, row))),
   );
   return results.flat();
 }
@@ -159,7 +180,7 @@ export async function findDocumentsByHashBatch(
   if (uniqueHashes.length === 0) return byHash;
 
   const results = await Promise.all(
-    TABLES.map(async (t) =>
+    (await hashLookupTables()).map(async (t) =>
       (await t.findMany({ sha256: { in: uniqueHashes } })).map((row) => ({
         ref: toRef(t.kind, t.ownerField, row),
         sha256: row.sha256 as string,

@@ -5,6 +5,7 @@ import {
   tenancyDue,
   vehicleDueRecord,
   warrantyDue,
+  warrantyHref,
   type ContractDueRow,
   type TenancyDueRow,
   type VehicleDueRow,
@@ -12,6 +13,7 @@ import {
 import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
+import { formatCurrency, monthlyEquivalent } from "@/lib/utils";
 
 export type AttentionKind = "contract" | "warranty" | "vehicle" | "property" | "system";
 
@@ -55,6 +57,12 @@ export interface AttentionItem {
    * the row's (#651).
    */
   cancelContractId?: string;
+  /**
+   * #243 — set on a Cost review row: the Contract a "Still needed" button
+   * answers it for. The row offers that and Mark cancelled, the two ways a
+   * Cost review ends (ADR 0005).
+   */
+  stillNeededContractId?: string;
   /** Short status pill shown instead of/alongside the expiry badge — e.g. "Not configured", "Needs review", "Reminder failed" (#200/#201). */
   badge?: string;
   /**
@@ -73,10 +81,27 @@ export interface AttentionItem {
 
 type SnoozeColumns = "snoozedUntil" | "snoozedFor";
 
-type AttentionContract = Pick<Contract, "id" | "title" | "provider" | SnoozeColumns> &
+type AttentionContract = Pick<Contract, "id" | "title" | "provider" | "billingFrequency" | "currency" | SnoozeColumns> &
   ContractDueRow & { _count: { documents: number } };
 
-export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext): AttentionItem[] {
+/**
+ * #243 — what a Contract costs a year, worked out from its billing frequency:
+ * "$240.00 a year". With no billing frequency, or a one-off, the cost as
+ * entered. Empty with no cost.
+ */
+export function yearlyCostText(
+  contract: Pick<Contract, "cost" | "billingFrequency" | "currency">,
+  region?: string,
+): string {
+  if (contract.cost == null) return "";
+  const monthly = monthlyEquivalent(contract.cost, contract.billingFrequency);
+  return monthly > 0
+    ? `${formatCurrency(monthly * 12, contract.currency, undefined, region)} a year`
+    : formatCurrency(contract.cost, contract.currency, undefined, region);
+}
+
+/** `region`: the viewer's, for the yearly cost on a Cost review row. */
+export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext, region?: string): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const contract of contracts) {
     // #354 — a Snoozed Contract leaves the queue until its Snooze ends.
@@ -101,6 +126,24 @@ export function buildContractAttentionItems(contracts: AttentionContract[], ctx:
         continue;
       }
       if (!isDue(entry)) continue;
+      if (entry.field === "costReview") {
+        // #243 — "is this still needed?": what it costs a year, and the two
+        // answers. Nothing to renew, so no link button.
+        items.push({
+          id: `${contract.id}-${entry.field}`,
+          kind: "contract",
+          group: "due",
+          title: contract.title,
+          subtitle: [contract.provider, yearlyCostText(contract, region)].filter(Boolean).join(" · "),
+          entry,
+          href: `/contracts/${contract.id}`,
+          noDocument: contract._count.documents === 0,
+          cancelContractId: contract.id,
+          stillNeededContractId: contract.id,
+          snooze: { kind: "contract", recordId: contract.id },
+        });
+        continue;
+      }
       items.push({
         // #651: one row per Due entry, so the entry is part of its key.
         id: `${contract.id}-${entry.field}`,
@@ -136,6 +179,8 @@ type AttentionProduct = Pick<
   "id" | "description" | "manufacturer" | "warrantyEndDate" | "reminderDaysBefore" | SnoozeColumns
 > & {
   _count: { documents: number };
+  /** The Warranty's page when it isn't its Product's: its Item's, once Items are switched on (#380). */
+  href?: string;
 };
 
 export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: DueContext): AttentionItem[] {
@@ -145,6 +190,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
     // Only a Warranty ending soon is Due; a Lapsed one leaves the queue.
     const entry = warrantyDue(product, ctx).find(isDue);
     if (!entry) continue;
+    const href = product.href ?? `/products/${product.id}`;
     // A warranty running out is something to know, not something to do,
     // so the row has no action button (#357).
     items.push({
@@ -154,7 +200,7 @@ export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: D
       title: product.description,
       subtitle: product.manufacturer ?? undefined,
       entry,
-      href: `/products/${product.id}`,
+      href,
       noDocument: product._count.documents === 0,
       snooze: { kind: "warranty", recordId: product.id },
     });
@@ -267,16 +313,16 @@ function attentionTenancy({ propertyId, propertyLabel, tenancy }: DueTenancy): A
 export function attentionRows(records: LoadedDueRecord[]) {
   return {
     contracts: records.flatMap((r) => (r.kind === "contract" ? [r.row] : [])),
-    products: records.flatMap((r) => (r.kind === "warranty" ? [r.row] : [])),
+    products: records.flatMap((r) => (r.kind === "warranty" ? [{ ...r.row, href: warrantyHref(r) }] : [])),
     vehicles: records.flatMap((r) => (r.kind === "vehicle" ? [r.row] : [])),
     tenancies: records.flatMap((r) => (r.kind === "tenancy" ? [attentionTenancy(r.row)] : [])),
   };
 }
 
 /** Every row a Due entry gives, for the dashboard and Search's suggestions: Due ones, and a passed date that needs a new one. */
-export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext): AttentionItem[] {
+export function buildDueEntryItems(rows: ReturnType<typeof attentionRows>, ctx: DueContext, region?: string): AttentionItem[] {
   return [
-    ...buildContractAttentionItems(rows.contracts, ctx),
+    ...buildContractAttentionItems(rows.contracts, ctx, region),
     ...buildWarrantyAttentionItems(rows.products, ctx),
     ...buildVehicleAttentionItems(rows.vehicles, ctx),
     ...buildTenancyAttentionItems(rows.tenancies, ctx),
@@ -307,7 +353,8 @@ export function buildReminderNudgeItem({ onlyOthers = false }: { onlyOthers?: bo
 // nudge (no Due entry) since "needs review" isn't a decaying, date-driven gap.
 export function buildExtractionReviewItems(
   contracts: Contract[],
-  products: Product[],
+  // `href`: the Warranty's page when it isn't its Product's (its Item's, #380).
+  products: (Product & { href?: string })[],
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const contract of contracts) {
@@ -325,14 +372,15 @@ export function buildExtractionReviewItems(
   }
   for (const product of products) {
     if (!productRules.review.matches(product)) continue;
+    const href = product.href ?? `/products/${product.id}`;
     items.push({
       id: `review-product-${product.id}`,
       kind: "warranty",
       group: "housekeeping",
       title: product.description,
       subtitle: "Some auto-filled details haven't been confirmed yet.",
-      href: `/products/${product.id}`,
-      action: { label: "Confirm details", href: `/products/${product.id}` },
+      href,
+      action: { label: "Confirm details", href },
       badge: "Needs review",
     });
   }
@@ -356,7 +404,8 @@ export function buildExtractionReviewItems(
 }
 
 export interface FailedReminderLog {
-  ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY";
+  // "ITEM" rows only exist after the Items switch-over (#380): a Warranty's owner is then its Item.
+  ownerType: "CONTRACT" | "PRODUCT" | "VEHICLE" | "TENANCY" | "ITEM";
   ownerId: string;
   error: string | null;
 }
@@ -400,17 +449,18 @@ export function buildReminderFailureItems(
         action: { label: "View", href: `/contracts/${contract.id}` },
         badge: "Reminder failed",
       });
-    } else if (log.ownerType === "PRODUCT") {
+    } else if (log.ownerType === "PRODUCT" || log.ownerType === "ITEM") {
       const product = productMap.get(log.ownerId);
       if (!product) continue;
+      const href = warrantyHref({ ownerType: log.ownerType, id: product.id });
       items.push({
         id: `failed-product-${product.id}`,
         kind: "warranty",
         group: "housekeeping",
         title: product.description,
         subtitle: `Reminder delivery failed${suffix}`,
-        href: `/products/${product.id}`,
-        action: { label: "View", href: `/products/${product.id}` },
+        href,
+        action: { label: "View", href },
         badge: "Reminder failed",
       });
     } else if (log.ownerType === "TENANCY") {
@@ -466,6 +516,24 @@ export function buildInboxItem(inboxCount: number): AttentionItem[] {
   ];
 }
 
+// #458 — Contracts still in the retired Warranty Category, each waiting for
+// its answer on its own page: move it to an Item, or keep it as a Contract.
+export function buildWarrantyContractsItem(count: number): AttentionItem[] {
+  if (count === 0) return [];
+  const href = "/contracts?category=WARRANTY";
+  return [
+    {
+      id: "warranty-contracts",
+      kind: "contract",
+      group: "housekeeping",
+      title: `${plural(count, "contract looks", "contracts look")} like ${count === 1 ? "a warranty" : "warranties"}`,
+      subtitle: "Warranty is no longer a contract category",
+      href,
+      action: { label: "Review", href },
+    },
+  ];
+}
+
 // #395 — one row per record type, counted with the rules in
 // src/lib/recordFilters.ts and linking to the list filtered by the same rule.
 // A Contract's cost with no billing frequency (#303) is one of its key
@@ -484,8 +552,8 @@ function missingPartsText(records: number, parts: string[]): string {
 
 /** `parts`: what each counted record is missing (contractMissingParts, productMissingParts), all together. */
 export function buildMissingDetailsItems(
-  counts: { contracts: number; warranties: number; vehicles?: number },
-  parts: { contracts: string[]; warranties: string[] },
+  counts: { contracts: number; warranties: number; vehicles?: number; items?: number },
+  parts: { contracts: string[]; warranties: string[]; items?: string[] },
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (counts.contracts > 0) {
@@ -508,6 +576,19 @@ export function buildMissingDetailsItems(
       group: "housekeeping",
       title: `${plural(counts.warranties, "warranty is", "warranties are")} missing key details`,
       subtitle: missingPartsText(counts.warranties, parts.warranties),
+      href,
+      action: { label: "Fill in", href },
+    });
+  }
+  // #380: once Items are switched on, the Items list is the one this row opens.
+  if (counts.items && counts.items > 0) {
+    const href = listHref("/items", { missingDetails: true });
+    items.push({
+      id: "missing-details-items",
+      kind: "warranty",
+      group: "housekeeping",
+      title: `${plural(counts.items, "item is", "items are")} missing key details`,
+      subtitle: missingPartsText(counts.items, parts.items ?? []),
       href,
       action: { label: "Fill in", href },
     });

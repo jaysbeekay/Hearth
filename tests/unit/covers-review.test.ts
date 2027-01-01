@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, createTestUser, setModuleEnabled } from "../helpers/testDb";
 import { COVERING_CONTRACTS, coveredDateMessage, resumedDateMessage, withVehicleCovers } from "@/lib/covers";
-import { gainedCover, vehicleCoverSnapshot } from "@/lib/coverNotice";
+import { gainedCover, vehicleCoverSnapshot } from "@/lib/views/contractView";
 import { contractDue, vehicleDue, vehicleDueRecord } from "@/lib/dueRecords";
 import { renewContractCommand } from "@/lib/commands/contracts";
 import { updateVehicleCommand } from "@/lib/commands/vehicles";

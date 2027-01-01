@@ -2,8 +2,8 @@ import { enqueueJob } from "@/lib/jobs/runner";
 import type { SearchTextKind } from "@/lib/documents/documentText";
 
 // "contract"/"product"/"inbox" predate #398; the other kinds are named by
-// their Document kind (SEARCH_TEXT_KINDS).
-export type ExtractionJobKind = "contract" | "product" | "inbox" | SearchTextKind;
+// their Document kind (SEARCH_TEXT_KINDS). "item" is an Item's Document (#380).
+export type ExtractionJobKind = "contract" | "product" | "item" | "inbox" | SearchTextKind;
 
 export interface ExtractionJobPayload {
   kind: ExtractionJobKind;

@@ -1,3 +1,4 @@
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -9,7 +10,9 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { OfflineSyncManager } from "@/components/OfflineSyncManager";
 import { OfflineSessionGuard } from "@/components/OfflineSessionGuard";
 import { DeviceReminderSync } from "@/components/DeviceReminderSync";
+import { SharedFileIntake } from "@/components/SharedFileIntake";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { AddSheet } from "@/components/AddSheet";
 import { ToastContainer } from "@/components/Toast";
 import { getEnabledModuleKeys } from "@/lib/modules/enablement";
 import { getAssistantAvailability } from "@/lib/assistant/enablement";
@@ -32,12 +35,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // only pass the enabled module keys down and let Sidebar/BottomNav build
   // their own nav item list (with icons) on the client.
   // The Inbox badge count refreshes with this layout (after a server action, router.refresh() or a full load), not live.
-  const [enabledModulesSet, assistant, { dateFormat, displayTimeZone }, inboxCount, cookieStore] = await Promise.all([
+  const [enabledModulesSet, assistant, { dateFormat, displayTimeZone }, inboxCount, cookieStore, itemsCanonical] = await Promise.all([
     getEnabledModuleKeys(),
     getAssistantAvailability(),
     getUserPreferences(),
     getInboxCount(),
     cookies(),
+    itemsAreCanonical(),
   ]);
   const enabledModules = [...enabledModulesSet];
   // The Assistant nav item shows only when the household switched it on and
@@ -58,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         userEmail={session.user.email ?? ""}
         enabledModules={enabledModules}
         chatConfigured={chatConfigured}
+        itemsCanonical={itemsCanonical}
         inboxCount={inboxCount}
       />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -72,6 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           expires={session.expires}
         />
         <DeviceReminderSync userId={session.user.id} />
+        <SharedFileIntake canWrite={canWrite(session)} />
         <OfflineSyncManager />
         <main id="main" className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8 md:pt-[calc(2rem+env(safe-area-inset-top))]">
           {children}
@@ -88,11 +94,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <BottomNav
         enabledModules={enabledModules}
         chatConfigured={chatConfigured}
+        itemsCanonical={itemsCanonical}
         inboxCount={inboxCount}
         userName={session.user.name ?? ""}
         userEmail={session.user.email ?? ""}
       />
       <GlobalSearch />
+      <AddSheet enabledModules={enabledModules} itemsCanonical={itemsCanonical} />
       <ToastContainer />
     </div>
     </MemberIdProvider>

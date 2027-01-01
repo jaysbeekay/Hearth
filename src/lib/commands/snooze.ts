@@ -1,10 +1,12 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { RecordNotFoundError, RecordValidationError } from "@/lib/commands/shared";
+import { RecordNotFoundError, RecordValidationError, writeKeepingUpdatedAt } from "@/lib/commands/shared";
 import { assertModuleEnabled } from "@/lib/modules/enablement";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 import { addDays, daysBetween, type CalendarDay } from "@/lib/duePolicy";
 import { MAX_SNOOZE_DAYS, snoozeKey, type SnoozeKind } from "@/lib/snooze";
+import { assertLegacyRecordsLive } from "@/lib/items/canonical";
+import { syncLegacyProduct } from "@/lib/items/syncLegacyItem";
 
 // #354 — Snooze and Unsnooze, for a Contract, Warranty or Vehicle. A Snooze
 // isn't an edit to the record: it leaves `updatedAt` (and so any open edit
@@ -34,28 +36,26 @@ function revalidate(kind: SnoozeKind, id: string) {
 type SnoozeData = { snoozedUntil: Date | null; snoozedFor: string | null; snoozedById: string | null };
 
 // Reads the live record's Snooze key and writes `data` without moving
-// `updatedAt`. A record in Trash counts as not found. The write only lands
-// if the record still has the `updatedAt` it was read with, so a Snooze can
-// never restore an older `updatedAt` over a concurrent edit or key itself to
-// dates that edit just replaced; it re-reads and tries again instead.
-const SNOOZE_WRITE_ATTEMPTS = 3;
-
+// `updatedAt` (writeKeepingUpdatedAt). A record in Trash counts as not found,
+// and the key is of the dates the write lands on, never ones a concurrent
+// edit just replaced.
 type Snoozable = { updatedAt: Date; deletedAt: Date | null };
 
-async function writeSnoozeWith<Row extends Snoozable>(
+function writeSnoozeWith<Row extends Snoozable>(
   kind: SnoozeKind,
   read: () => Promise<Row | null>,
   keyOf: (row: Row) => string,
   write: (updatedAt: Date, data: SnoozeData & { updatedAt: Date }) => Promise<{ count: number }>,
   data: (key: string) => SnoozeData,
 ) {
-  for (let attempt = 0; attempt < SNOOZE_WRITE_ATTEMPTS; attempt++) {
-    const row = await read();
-    if (!row || row.deletedAt) throw new RecordNotFoundError(NOT_FOUND[kind]);
-    const { count } = await write(row.updatedAt, { ...data(keyOf(row)), updatedAt: row.updatedAt });
-    if (count === 1) return;
-  }
-  throw new RecordValidationError("This record was just changed by someone else. Please try again.");
+  return writeKeepingUpdatedAt(
+    async () => {
+      const row = await read();
+      if (!row || row.deletedAt) throw new RecordNotFoundError(NOT_FOUND[kind]);
+      return row;
+    },
+    (row) => write(row.updatedAt, { ...data(keyOf(row)), updatedAt: row.updatedAt }),
+  );
 }
 
 async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => SnoozeData) {
@@ -69,6 +69,8 @@ async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => 
         data,
       );
     case "warranty":
+      // Once Items are switched on, the Snooze is the Item's Warranty's (commands/items.ts).
+      await assertLegacyRecordsLive();
       return writeSnoozeWith(
         kind,
         () => prisma.product.findUnique({ where: { id } }),
@@ -88,6 +90,27 @@ async function writeSnooze(kind: SnoozeKind, id: string, data: (key: string) => 
   }
 }
 
+// #380 — the staged Warranty carries its Product's Snooze. Best-effort, like
+// the other staged mirrors: the Snooze itself is already saved, and the
+// backfill repairs a mirror that failed (docs/item-migration-stage.md).
+async function mirrorSnooze(kind: SnoozeKind, id: string) {
+  if (kind !== "warranty") return;
+  try {
+    await prisma.$transaction((tx) => syncLegacyProduct(tx, id));
+  } catch (error) {
+    console.error("[items] couldn't mirror the Snooze of Warranty %s", id, error);
+  }
+}
+
+/** A Snooze ends tomorrow at the earliest and runs for a year at most. */
+export function assertSnoozeLength(today: CalendarDay, until: CalendarDay) {
+  const days = daysBetween(today, until);
+  if (days < 1) throw new RecordValidationError("Choose a day after today.");
+  if (days > MAX_SNOOZE_DAYS) {
+    throw new RecordValidationError(`A snooze can run for a year at most (until ${addDays(today, MAX_SNOOZE_DAYS)}).`);
+  }
+}
+
 /** Snoozes the record until `until`, the day it comes back (tomorrow at the earliest). */
 export async function snoozeRecordCommand(
   kind: SnoozeKind,
@@ -96,16 +119,14 @@ export async function snoozeRecordCommand(
   today: CalendarDay,
   actorId: string,
 ) {
-  const days = daysBetween(today, until);
-  if (days < 1) throw new RecordValidationError("Choose a day after today.");
-  if (days > MAX_SNOOZE_DAYS) {
-    throw new RecordValidationError(`A snooze can run for a year at most (until ${addDays(today, MAX_SNOOZE_DAYS)}).`);
-  }
+  assertSnoozeLength(today, until);
   await writeSnooze(kind, id, (key) => ({ snoozedUntil: dayToDate(until), snoozedFor: key, snoozedById: actorId }));
+  await mirrorSnooze(kind, id);
   revalidate(kind, id);
 }
 
 export async function unsnoozeRecordCommand(kind: SnoozeKind, id: string) {
   await writeSnooze(kind, id, () => ({ snoozedUntil: null, snoozedFor: null, snoozedById: null }));
+  await mirrorSnooze(kind, id);
   revalidate(kind, id);
 }

@@ -24,7 +24,9 @@ import {
   type ProductRuleRow,
   type VehicleRuleRow,
 } from "@/lib/recordFilters";
+import { mergeItemSources, type InventoryItemSource, type LegacyItemFields, type ProductSource } from "@/lib/items/mergeSources";
 import { activeSnoozeUntil } from "@/lib/snooze";
+import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
 // #676 — the rules the standalone app ports by hand, each pinned by a case
 // file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
@@ -104,6 +106,25 @@ function attentionGroups(record: DueRecord & { extractionPending?: boolean }, ct
   };
 }
 
+// #380 — the case file writes a purchase date as a day and the other dates
+// as instants, which is how the shell stores them; src takes and gives Dates.
+type Dated<T> = { [K in keyof T]: T[K] extends Date | null | undefined ? string | null : T[K] };
+
+function itemMerge({ product, inventoryItems }: { product: Dated<ProductSource>; inventoryItems: Dated<InventoryItemSource>[] }) {
+  const date = (value: string | null | undefined) => (value ? new Date(value) : value === null ? null : undefined);
+  const fields = <T extends Dated<LegacyItemFields>>(source: T) => ({ ...source, purchaseDate: date(source.purchaseDate) });
+  const merged = mergeItemSources(
+    { ...fields(product), deletedAt: date(product.deletedAt) },
+    inventoryItems.map((item) => ({ ...fields(item), createdAt: new Date(item.createdAt ?? 0), deletedAt: date(item.deletedAt) })),
+  );
+  const { purchaseDate, ...rest } = merged.fields;
+  return {
+    ...merged,
+    fields: { ...rest, ...(purchaseDate ? { purchaseDate: calendarDayOf(purchaseDate) } : {}) },
+    deletedAt: merged.deletedAt?.toISOString() ?? null,
+  };
+}
+
 // Each case file's rule in src, called as the shell's is: (input, ctx).
 const RULES: Record<string, (input: never, ctx: DueContext) => unknown> = {
   "covers-cases.json": covers,
@@ -111,14 +132,20 @@ const RULES: Record<string, (input: never, ctx: DueContext) => unknown> = {
   "reminder-plan-cases.json": phoneReminders,
   "snooze-end-cases.json": (record: Parameters<typeof activeSnoozeUntil>[0], ctx) => calendarDayOf(activeSnoozeUntil(record, ctx.today)),
   "attention-group-cases.json": attentionGroups,
+  "item-merge-cases.json": itemMerge,
+  "warranty-length-cases.json": ({ purchaseDate, months }: { purchaseDate: string; months: string }) => {
+    const count = warrantyMonths(months);
+    return count === null ? null : warrantyEndFromLength(purchaseDate, count);
+  },
 };
 
 it("runs every case file", () => {
-  // These have their own tests: duePolicy.test.ts, invoice-scan-cases.test.ts (#788),
+  // These have their own tests: duePolicy.test.ts (the Due policy and Cost review), invoice-scan-cases.test.ts (#788),
   // text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
   // and server-address-cases.test.ts (#799).
   const ownTest = [
     "due-policy-cases.json",
+    "cost-review-cases.json",
     "invoice-scan-cases.json",
     "amount-scan-cases.json",
     "currency-scan-cases.json",

@@ -71,14 +71,26 @@ describe("native plugin registration", () => {
 
   // #787 review — a page the app trusts could otherwise make its own files
   // the app's start page for good, past the bundled-page checks of #712.
+  // Capacitor 9 reads its own DisableDeploy switch only when a Cordova plugin
+  // is installed, so the app does it: iOS skips the step that reads the saved
+  // path, and Android forgets the path before the bridge is made.
   it("never starts from a page other than the one in the app", () => {
-    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/cordova: \{\s+preferences: \{ DisableDeploy: "true" \}/);
-    expect(read(path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor/CAPBridgeViewController.swift"))).toContain(
-      "if !isNewBinary && !descriptor.cordovaDeployDisabled {",
+    const withoutComments = (source: string) => source.replace(/\/\/.*$/gm, "");
+    expect(withoutComments(read(path.join(iosDir, "MainViewController.swift")))).toContain("override func updateAppLocationIfNeeded() {}");
+    const iosController = read(path.join(root, "node_modules/@capacitor/ios/Sources/Capacitor/CAPBridgeViewController.swift"));
+    expect(iosController).toContain("open func updateAppLocationIfNeeded() {");
+    // The only reader of the saved path, and the only call to it.
+    expect(iosController.match(/KeyValueStore\.standard\["serverBasePath"/g)).toHaveLength(1);
+    expect(iosController.match(/updateAppLocationIfNeeded\(\)/g)).toHaveLength(2);
+
+    expect(withoutComments(read(path.join(androidDir, "MainActivity.java")))).toMatch(
+      /getSharedPreferences\(WebView\.WEBVIEW_PREFS_NAME, MODE_PRIVATE\)\.edit\(\)\.remove\(WebView\.CAP_SERVER_PATH\)\.apply\(\);\s+super\.onCreate\(savedInstanceState\);/,
     );
-    expect(
-      read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java")),
-    ).toContain("if (!isDeployDisabled() && !isNewBinary()) {");
+    const androidBridge = read(path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java"));
+    expect(androidBridge).toMatch(
+      /com\.getcapacitor\.plugin\.WebView\.WEBVIEW_PREFS_NAME,\s+Activity\.MODE_PRIVATE\s+\);\s+String path = prefs\.getString\(com\.getcapacitor\.plugin\.WebView\.CAP_SERVER_PATH, null\);/,
+    );
+    expect(androidBridge.match(/getString\(com\.getcapacitor\.plugin\.WebView\.CAP_SERVER_PATH/g)).toHaveLength(1);
   });
 
   // #787 — the above leans on parts of Capacitor that aren't documented. If an
@@ -86,7 +98,7 @@ describe("native plugin registration", () => {
   // call native plugins, can't read the app's files, and that the app opens on
   // its own page, before changing this test.
   it("still finds the Capacitor internals the http server fix relies on", () => {
-    const ios = path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor");
+    const ios = path.join(root, "node_modules/@capacitor/ios/Sources/Capacitor");
     expect(read(path.join(ios, "WebViewDelegationHandler.swift"))).toContain(
       "let isAppOrigin = !appURLs(scheme: origin.protocol, host: origin.host, port: origin.port).isEmpty",
     );
@@ -103,7 +115,7 @@ describe("native plugin registration", () => {
     const java = read(path.join(androidDir, "ServerUrlRules.java"));
     const names = (source: string, start: RegExp) => [...(start.exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
     const ios = names(swift, /serverPagePlugins: Set<String> = \[([^\]]*)\]/);
-    expect(ios).toEqual(["Console", "LocalNotifications", "Network"]);
+    expect(ios).toEqual(["Console", "HearthShare", "LocalNotifications", "Network"]);
     expect(names(java, /SERVER_PAGE_PLUGINS = Arrays\.asList\(([^)]*)\)/)).toEqual(ios);
 
     const packages = new Set<string>();
@@ -115,7 +127,7 @@ describe("native plugin registration", () => {
       for (const m of source.matchAll(/registerPlugin(?:<[^(]*>)?\("(\w+)"/g)) registered.add(m[1]);
     }
     expect([...packages].sort()).toEqual(["@capacitor/core", "@capacitor/local-notifications", "@capacitor/network"]);
-    expect([...registered]).toEqual(["LocalNotifications"]);
+    expect([...registered].sort()).toEqual(["HearthShare", "LocalNotifications"]);
   });
 
   // The guard replaces Capacitor's own handler, so it has to be installed, and
@@ -124,13 +136,22 @@ describe("native plugin registration", () => {
   it("puts the page check in front of Capacitor's message handler", () => {
     expect(read(path.join(iosDir, "MainViewController.swift"))).toContain("PageMessageHandler.install(on: bridge)");
     expect(read(path.join(androidDir, "ServerConfigPlugin.java"))).toMatch(/void load\(\) \{\s+PageMessageHandler\.install\(getBridge\(\)\);/);
-    const ios = path.join(root, "node_modules/@capacitor/ios/Capacitor/Capacitor");
+    const ios = path.join(root, "node_modules/@capacitor/ios/Sources/Capacitor");
     expect(read(path.join(ios, "WebViewDelegationHandler.swift"))).toContain('private let handlerName = "bridge"');
     const android = path.join(root, "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor");
     expect(read(path.join(android, "MessageHandler.java"))).toContain('addWebMessageListener(webView, "androidBridge"');
     expect(read(path.join(android, "Bridge.java"))).toMatch(
-      /this\.msgHandler = new MessageHandler\([\s\S]*this\.registerAllPlugins\(\);\s+this\.loadWebView\(\);/,
+      /this\.msgHandler = new MessageHandler\(this, webView\);[\s\S]*this\.registerAllPlugins\(\);\s+this\.loadWebView\(\);/,
     );
+  });
+
+  // The SQLite plugin excluded its folder from backups by itself up to 8.x.
+  // From 9.0.0 it sets the flag from this setting on every start, default off.
+  it("keeps the iPhone's database out of iCloud and computer backups", () => {
+    expect(read(path.join(root, "capacitor.config.ts"))).toMatch(/^\s+iosExcludeFromBackup: true,$/m);
+    expect(
+      read(path.join(root, "node_modules/@capacitor-community/sqlite/ios/Sources/CapacitorSQLitePlugin/CapacitorSQLitePlugin.swift")),
+    ).toContain('config.iosExcludeFromBackup = configPlugin.getBoolean("iosExcludeFromBackup", false)');
   });
 
   it("registers every Android plugin in MainActivity", () => {

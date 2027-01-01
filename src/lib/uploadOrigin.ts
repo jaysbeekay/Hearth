@@ -1,4 +1,4 @@
-import { getNavItems } from "@/components/nav-items";
+import { getNavItems, ITEMS_NAV_ITEM } from "@/components/nav-items";
 import { DOCUMENTS_TABS } from "@/lib/routeLabels";
 
 // #819 — Upload is opened from several pages, so its back link returns to the
@@ -8,6 +8,8 @@ const DEFAULT_ORIGIN = { href: "/documents", label: "Documents" };
 
 const ORIGINS = new Map<string, string>([
   ...getNavItems(new Set(), false).map(({ href, label }) => [href, label] as const),
+  // The Items list (#380), which takes the Warranties entry's place once Items are switched on.
+  [ITEMS_NAV_ITEM.href, ITEMS_NAV_ITEM.label],
   [DOCUMENTS_TABS.all.href, DEFAULT_ORIGIN.label],
   [DOCUMENTS_TABS.inbox.href, DOCUMENTS_TABS.inbox.label],
 ]);

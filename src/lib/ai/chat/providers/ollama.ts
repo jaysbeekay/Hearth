@@ -46,7 +46,7 @@ export const callOllamaChat: ChatProviderCall = async ({ model, system, messages
     return {
       ok: false,
       errorKind: "unknown",
-      message: "Ollama isn't configured — set a base URL in Settings > System.",
+      message: "Ollama isn't configured. Set a base URL in Settings > System.",
     };
   }
 

@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { AlertCircle, Ban } from "lucide-react";
 import { setContractStatus } from "@/lib/actions/contracts";
+import { StillNeededButton } from "@/components/StillNeededButton";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { UnlessOnForThisPhone } from "@/components/OnForThisPhone";
@@ -10,6 +11,7 @@ import { DismissibleRow } from "@/components/DismissibleRow";
 import { SnoozeButton } from "@/components/SnoozeButton";
 import type { AttentionItem } from "@/lib/needsAttention";
 import { ONLY_THIS_PHONE } from "@/lib/notifications/reminderSummary";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
 import { Card } from "@/components/ui/Card";
 import { buttonClass, emptyStateClass, inlineLinkClass, tapAreaClass } from "@/lib/ui";
 
@@ -61,7 +63,7 @@ export function NeedsAttentionQueue({
       {housekeeping.length > 0 && (
         <section className="space-y-2" aria-labelledby="attention-housekeeping" data-focus-list>
           <h3 id="attention-housekeeping" className="text-sm font-medium">
-            Housekeeping <span className="font-normal text-muted">({housekeeping.length})</span>
+            To update <span className="font-normal text-muted">({housekeeping.length})</span>
           </h3>
           <AttentionList items={housekeeping} canWrite={canWrite} />
         </section>
@@ -127,9 +129,7 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                 {item.cancelContractId && (
                   <ConfirmForm
                     action={setContractStatus.bind(null, item.cancelContractId, "CANCELLED")}
-                    confirmText="Mark this contract as cancelled? This just changes its status — it won't delete the contract or its documents."
-                    actionLabel="Mark as cancelled"
-                    dismissLabel="Keep contract"
+                    {...contractStatusConfirm(false)}
                     ariaLabel={`Mark cancelled: ${item.title}`}
                     className={buttonClass("secondary")}
                   >
@@ -140,6 +140,9 @@ function AttentionList({ items, canWrite }: { items: AttentionItem[]; canWrite: 
                 )}
                 {item.snooze && (
                   <SnoozeButton kind={item.snooze.kind} recordId={item.snooze.recordId} title={item.title} />
+                )}
+                {item.stillNeededContractId && (
+                  <StillNeededButton contractId={item.stillNeededContractId} title={item.title} />
                 )}
                 {item.action && (
                   <Link

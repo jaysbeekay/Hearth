@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { itemsAreCanonical } from "@/lib/items/canonical";
 import { TripCard } from "@/components/TripCard";
-import { AddEntryPicker } from "@/components/AddEntryPicker";
+import { AddButton } from "@/components/AddButton";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getNextDueEvent } from "@/lib/calendarEvents";
@@ -15,6 +16,7 @@ import { auth } from "@/lib/auth";
 import { activeChannels, memberReach } from "@/lib/notifications/channels";
 import { addDays, calendarDayOf } from "@/lib/duePolicy";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { householdWarrantyRows, warrantyRowsToReview } from "@/lib/items/warrantyRows";
 import { getCurrentReminderFailures } from "@/lib/notifications/logs";
 import { getDocumentStats } from "@/lib/documents/stats";
 import {
@@ -25,11 +27,15 @@ import {
   buildReminderFailureItems,
   buildInboxItem,
   buildMissingDetailsItems,
+  buildWarrantyContractsItem,
   groupAttentionItems,
 } from "@/lib/needsAttention";
 import {
   contractMissingParts,
   contractRules,
+  ITEM_MISSING_SELECT,
+  itemMissingParts,
+  itemRules,
   productMissingParts,
   productRules,
   VEHICLE_MISSING_SELECT,
@@ -57,14 +63,18 @@ export default async function DashboardPage() {
   // Someone who turned their own off isn't asked to turn them on.
   const nudgeReminders = reminderState === "others-only" || reminderState === "not-set-up";
 
-  const [{ context: due, records: dueRecords }, contracts, products, vehiclesMissingDetails, trips, memberCount, documentStats] =
+  // #380: once Items are switched on, the counts and the missing-details row are about Items.
+  const itemsOn = await itemsAreCanonical();
+  const [{ context: due, records: dueRecords }, contracts, products, productsToReview, vehiclesMissingDetails, trips, memberCount, documentStats, ownedItems] =
     await Promise.all([
       // The household's today and every Due record, from the one module that
       // loads them (#674): each Due row below comes from the Due policy (ADR 0002).
       loadDueRecords(),
       // Every live record, for the counts, Spending and Housekeeping.
       prisma.contract.findMany({ where: { deletedAt: null }, orderBy: { endDate: "asc" } }),
-      prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }),
+      householdWarrantyRows(),
+      // Scans to confirm: once Items are switched on, an Item with no Warranty too.
+      warrantyRowsToReview(),
       enabledModules.has("VEHICLES")
         ? prisma.vehicle.findMany({ where: vehicleRules.missingDetails.where, select: VEHICLE_MISSING_SELECT })
         : [],
@@ -77,6 +87,8 @@ export default async function DashboardPage() {
         : [],
       prisma.user.count(),
       getDocumentStats(enabledModules),
+      // Every Item the household still has, with what the missing-details rule reads.
+      itemsOn ? prisma.item.findMany({ where: itemRules.missingDetails.where, select: ITEM_MISSING_SELECT }) : [],
     ]);
 
   // #387 — the Reminder log is keyed by date, so a failure for a date that
@@ -88,6 +100,7 @@ export default async function DashboardPage() {
     {
       CONTRACT: dueRecordsOf("CONTRACT"),
       PRODUCT: dueRecordsOf("PRODUCT"),
+      ITEM: dueRecordsOf("ITEM"),
       VEHICLE: dueRecordsOf("VEHICLE"),
       TENANCY: dueRecordsOf("TENANCY"),
     },
@@ -106,7 +119,7 @@ export default async function DashboardPage() {
   const { total: monthlySpendTotal, unconvertedCurrencies } = monthlySpend(active, preferredCurrency, rateMap);
   if (unconvertedCurrencies.length > 0) {
     console.warn(
-      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")} — FX rate(s) to ${preferredCurrency} unavailable.`,
+      `[dashboard] Monthly spend excludes contracts billed in ${unconvertedCurrencies.join(", ")}: no FX rate to ${preferredCurrency}.`,
     );
   }
 
@@ -116,7 +129,8 @@ export default async function DashboardPage() {
   // add $0 to the monthly estimate) is part of a Contract's key details.
   const missingDetails = {
     contracts: contracts.filter(contractRules.missingDetails.matches).length,
-    warranties: products.filter(productRules.missingDetails.matches).length,
+    warranties: itemsOn ? 0 : products.filter(productRules.missingDetails.matches).length,
+    items: ownedItems.filter(itemRules.missingDetails.matches).length,
     vehicles: vehiclesMissingDetails.filter(vehicleRules.missingDetails.matches).length,
   };
 
@@ -124,7 +138,7 @@ export default async function DashboardPage() {
   // (Due) first, then records to tidy (Housekeeping), each with its next
   // action already decided (#170). Cancelled Contracts have no Due entries.
   const attention = groupAttentionItems([
-    ...buildDueEntryItems(dueRows, due),
+    ...buildDueEntryItems(dueRows, due, region),
     ...buildReminderFailureItems(
       currentFailedReminderLogs,
       dueRows.contracts,
@@ -132,11 +146,14 @@ export default async function DashboardPage() {
       dueRows.vehicles,
       dueRows.tenancies,
     ),
-    ...buildExtractionReviewItems(contracts, products),
+    ...buildExtractionReviewItems(contracts, productsToReview),
     ...buildInboxItem(documentStats.inboxCount),
+    // #458 — asked only once there is somewhere to move them, and of someone who can answer.
+    ...buildWarrantyContractsItem(itemsOn && sessionCanWrite(session) ? contracts.filter((contract) => contract.category === "WARRANTY").length : 0),
     ...buildMissingDetailsItems(missingDetails, {
       contracts: contracts.flatMap(contractMissingParts),
-      warranties: products.flatMap(productMissingParts),
+      warranties: itemsOn ? [] : products.flatMap(productMissingParts),
+      items: ownedItems.flatMap(itemMissingParts),
     }),
     // #793 — every member: anyone can turn on notifications for their own device.
     ...(nudgeReminders ? [buildReminderNudgeItem({ onlyOthers: reminderState === "others-only" })] : []),
@@ -149,7 +166,7 @@ export default async function DashboardPage() {
     return start != null && start >= due.today && start <= tripsUntil;
   });
 
-  const isEmpty = contracts.length === 0 && products.length === 0;
+  const isEmpty = contracts.length === 0 && (itemsOn ? ownedItems.length === 0 : products.length === 0);
   // #943 — an empty Due list names the next Due entry.
   const nextEvent = attention.due.length === 0 ? await getNextDueEvent(enabledModules, due) : null;
 
@@ -160,9 +177,6 @@ export default async function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-medium">Dashboard</h1>
-          <p className="text-sm text-muted">
-            What&apos;s due, what it costs, and what needs attention.
-          </p>
         </div>
         {/* Read-only members can't add or upload, so they get none of these (#400). */}
         {canWrite && (
@@ -175,7 +189,7 @@ export default async function DashboardPage() {
                 Upload<span className="hidden sm:inline"> a document</span>
               </span>
             </Link>
-            <AddEntryPicker enabledModules={[...enabledModules]} />
+            <AddButton />
           </div>
         )}
       </div>
@@ -197,9 +211,15 @@ export default async function DashboardPage() {
             {active.length} active {active.length === 1 ? "contract" : "contracts"}
           </Link>
           {" · "}
-          <Link href="/products" className="text-foreground hover:underline">
-            {products.length} {products.length === 1 ? "warranty" : "warranties"}
-          </Link>
+          {itemsOn ? (
+            <Link href="/items" className="text-foreground hover:underline">
+              {ownedItems.length} {ownedItems.length === 1 ? "item" : "items"}
+            </Link>
+          ) : (
+            <Link href="/products" className="text-foreground hover:underline">
+              {products.length} {products.length === 1 ? "warranty" : "warranties"}
+            </Link>
+          )}
           {" · "}
           <Link href="/spend" className="text-foreground hover:underline">
             about {formatCurrency(monthlySpendTotal, preferredCurrency, undefined, region)} a month

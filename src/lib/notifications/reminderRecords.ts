@@ -1,7 +1,7 @@
 import { getNotificationLogsByOwner, toSentLogRow } from "@/lib/notifications/logs";
 import { dayToDate, reminderPlan, type ReminderPlan } from "@/lib/notifications/reminderSchedule";
 import type { ReminderInput } from "@/lib/notifications/reminderContent";
-import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
+import { DUE_OWNER_TYPES, loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import type { DueContext, DueEntry, VehicleDueField } from "@/lib/duePolicy";
 import type { NotificationOwnerType } from "@/generated/prisma/enums";
 
@@ -28,7 +28,7 @@ export async function plannedReminderRecords(ctx: DueContext): Promise<PlannedRe
   const { records: loaded } = await loadDueRecords({ context: ctx });
   const logs = new Map(
     await Promise.all(
-      (["CONTRACT", "PRODUCT", "VEHICLE", "TENANCY"] as const).map(
+      DUE_OWNER_TYPES.map(
         async (ownerType) =>
           [
             ownerType,
@@ -63,7 +63,9 @@ function reminderContent(loaded: LoadedDueRecord): (entry: DueEntry) => Reminder
         title: contract.title,
         detail: contract.provider,
         daysRemaining: entry.daysLeft,
-        endDate: contract.endDate!,
+        // #243 — a Cost review's Reminder is about the review's own day.
+        endDate: entry.field === "costReview" ? dayToDate(entry.date) : contract.endDate!,
+        costReview: entry.field === "costReview" ? true : undefined,
         // #351 — a notice-deadline Reminder is about the last day to give notice.
         notice:
           entry.field === "noticeDeadline"
@@ -80,6 +82,7 @@ function reminderContent(loaded: LoadedDueRecord): (entry: DueEntry) => Reminder
         kind: "warranty",
         id: product.id,
         title: product.description,
+        item: loaded.ownerType === "ITEM" ? true : undefined,
         detail: product.manufacturer ?? product.vendor ?? "",
         daysRemaining: entry.daysLeft,
         endDate: product.warrantyEndDate!,

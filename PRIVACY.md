@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 23 December 2026
+Last updated: 30 December 2026
 
 Hearth is a household records app. This policy covers the web app and the
 Android and iOS apps. Your records are kept in one of two places:
@@ -41,8 +41,9 @@ as Files, iCloud Drive or Google Drive. Hearth doesn't receive the file or the
 password. Versions before encrypted backups saved unencrypted files; Settings
 offers to delete the ones it can still see.
 
-**The phone's own backups** are separate. On an iPhone, iCloud and computer
-backups can include Hearth's data if you have them turned on. On Android,
+**The phone's own backups** are separate. On an iPhone, Hearth marks
+its records and documents to be left out of iCloud and computer backups; small
+settings, such as which modules are shown, can still be in them. On Android,
 Hearth is left out of them.
 
 **Reminders** are scheduled on the phone, and only if you turn them on. A
@@ -223,7 +224,7 @@ described above.
 
 You are responsible for the information of the people who use it. This policy
 describes what the software does, not your legal obligations. See the
-[Security notes](README.md#security-notes-1) for the protections Hearth has.
+[Security notes](docs/self-hosting.md#security-notes) for the protections Hearth has.
 
 ## Changes to this policy
 

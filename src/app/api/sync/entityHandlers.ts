@@ -65,9 +65,14 @@ import {
   updateInventoryItemCommand,
 } from "@/lib/commands/inventory";
 import { fullFormUpdate } from "@/lib/validation/fullFormUpdate";
+import { addItemDocumentCommand } from "@/lib/commands/itemDocuments";
+import { createItemCommand, deleteItemCommand, updateItemCommand } from "@/lib/commands/items";
+import { itemFormPatch } from "@/lib/items/itemFormPatch";
+import { itemSchema, itemUncappedSchema } from "@/lib/validation/item";
 import {
   formToContractInput,
   formToProductInput,
+  formToItemInput,
   formToVehicleInput,
   formToVehicleItemInput,
   formToTripInput,
@@ -91,6 +96,16 @@ import {
   findDocumentAnyKind,
 } from "@/lib/commands/documents";
 import { isOwnedDocumentKind, LEGACY_DOCUMENT_SYNC_ENTITIES } from "@/lib/documents/kinds";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import {
+  addItemDocumentFromLegacy,
+  createItemFromInventory,
+  createItemFromWarranty,
+  deleteItemDocumentFromLegacy,
+  deleteItemFromLegacy,
+  updateItemFromInventory,
+  updateItemFromWarranty,
+} from "@/lib/items/legacySync";
 
 export interface SyncContext {
   userId: string;
@@ -111,7 +126,15 @@ export interface EntitySyncConfig<T = any> {
   // handling ("on" -> true, absent -> false) and its fallbacks (currency
   // "AUD", assetClass "SHARE", ...) instead of parsing raw strings (#413).
   input?: (formData: FormData) => unknown;
+  // An update's patch when it isn't simply fullFormUpdate of the parsed
+  // input: the online action's own rule for what the form did and didn't send.
+  patch?: (data: T, formData: FormData) => unknown;
+  // An update's schema when it differs from `schema` for what the form sent.
+  editSchema?: (formValues: Record<string, string>) => ZodObject | undefined;
   requiresModule?: ModuleKey;
+  // The module no longer gates this entity once Items are switched on
+  // (#380): what it queued is applied to an Item, and Items are always on.
+  itemsReplaceModule?: true;
   // Omitted for delete-only entities — an offline "create" for one of those
   // is rejected as unsupported (there's no such flow: documents are only
   // ever attached as part of their parent record's own create/update).
@@ -157,9 +180,11 @@ export function parseSyncFormValues(
   formValues: Record<string, string> = {},
 ) {
   if (!config.schema) throw new Error("This record type doesn't support this offline");
-  const parsed = config.schema.safeParse(config.input ? config.input(toFormData(formValues)) : formValues);
+  const schema = (operation === "update" && config.editSchema?.(formValues)) || config.schema;
+  const parsed = schema.safeParse(config.input ? config.input(toFormData(formValues)) : formValues);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid data");
-  return operation === "update" ? fullFormUpdate(config.schema, parsed.data, formValues) : parsed.data;
+  if (operation !== "update") return parsed.data;
+  return config.patch ? config.patch(parsed.data, toFormData(formValues)) : fullFormUpdate(config.schema, parsed.data, formValues);
 }
 
 export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
@@ -189,25 +214,66 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
   product: defineEntity({
     schema: productSchema,
     input: formToProductInput,
+    // Once Items are switched on (#380) a queued Warranty change is applied
+    // to its Item (src/lib/items/legacySync.ts), here and in the next entity.
     create: async (data, { userId }) => {
+      if (await itemsAreCanonical()) return createItemFromWarranty(data, userId);
       const product = await createProductCommand(data, userId);
       return { id: product.id };
     },
     update: async (id, data, ctx) => {
-      await updateProductCommand(id, data, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      const options = { baseUpdatedAt: ctx.baseUpdatedAt };
+      if (await itemsAreCanonical()) return updateItemFromWarranty(id, data, ctx.userId, options);
+      await updateProductCommand(id, data, ctx.userId, options);
     },
     // #287 — soft-delete, matching deleteProduct in actions/products.ts.
     remove: async (id) => {
+      if (await itemsAreCanonical()) return deleteItemFromLegacy("PRODUCT", id);
       await deleteProductCommand(id);
     },
     // Products carry two independent file fields (invoiceFile / photoFile);
     // only invoices are OCR'd for search, as in the live createProduct.
     saveFile: async (productId, file, fieldName) => {
       validateFile(file);
+      if (await itemsAreCanonical()) {
+        await addItemDocumentFromLegacy("PRODUCT", productId, file, fieldName);
+        return;
+      }
       const isPhoto = fieldName === "photoFile";
       await addDocumentCommand("PRODUCT", productId, {
         file,
         productKind: isPhoto ? ProductDocumentKind.PHOTO : ProductDocumentKind.INVOICE,
+        category: isPhoto ? "PHOTO" : "INVOICE",
+      });
+    },
+  }),
+
+  // ── Items (#380; always on once switched on, and refused by the Item
+  // commands until then) ─────────────────────────────────────────────────────
+  item: defineEntity({
+    schema: itemSchema,
+    input: formToItemInput,
+    patch: itemFormPatch,
+    // As the online action: an edit that sends no currency isn't capped to the
+    // default one's decimals, and the command rounds to the Item's own.
+    editSchema: (formValues) => (formValues.currency ? undefined : itemUncappedSchema),
+    create: async (data, { userId }) => {
+      const item = await createItemCommand(data, userId);
+      return { id: item.id };
+    },
+    update: async (id, patch, ctx) => {
+      await updateItemCommand(id, patch, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+    },
+    remove: async (id) => {
+      await deleteItemCommand(id);
+    },
+    // The form's two file fields, as a Warranty's: only the photo field is a photo.
+    saveFile: async (itemId, file, fieldName) => {
+      validateFile(file);
+      const isPhoto = fieldName === "photoFile";
+      await addItemDocumentCommand(itemId, {
+        file,
+        kind: isPhoto ? ProductDocumentKind.PHOTO : ProductDocumentKind.INVOICE,
         category: isPhoto ? "PHOTO" : "INVOICE",
       });
     },
@@ -380,20 +446,29 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     schema: inventoryItemSchema,
     input: formToInventoryItemInput,
     requiresModule: "INVENTORY",
+    itemsReplaceModule: true,
     create: async (data, { userId }) => {
+      if (await itemsAreCanonical()) return createItemFromInventory(data, userId);
       const item = await createInventoryItemCommand(data, userId);
       return { id: item.id };
     },
     update: async (id, data, ctx) => {
-      await updateInventoryItemCommand(id, data, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      const options = { baseUpdatedAt: ctx.baseUpdatedAt };
+      if (await itemsAreCanonical()) return updateItemFromInventory(id, data, ctx.userId, options);
+      await updateInventoryItemCommand(id, data, ctx.userId, options);
     },
     // #287 — soft-delete, matching deleteInventoryItem in actions/inventory.ts.
     // A replayed delete of an item already in Trash is a no-op (#471).
     remove: async (id) => {
+      if (await itemsAreCanonical()) return deleteItemFromLegacy("INVENTORY_ITEM", id);
       await deleteInventoryItemCommand(id);
     },
-    saveFile: async (itemId, file) => {
+    saveFile: async (itemId, file, fieldName) => {
       validateFile(file);
+      if (await itemsAreCanonical()) {
+        await addItemDocumentFromLegacy("INVENTORY_ITEM", itemId, file, fieldName);
+        return;
+      }
       await addDocumentCommand("INVENTORY_ITEM", itemId, { file });
     },
   }),
@@ -482,6 +557,12 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     // it succeeds rather than failing the sync. Already in Trash is a no-op
     // in the command.
     remove: async (documentId, ctx) => {
+      // #380 — a Warranty's or Inventory item's Document is the Item's now.
+      const itemKind = ctx.kind === "PRODUCT" || ctx.kind === "INVENTORY_ITEM" ? ctx.kind : undefined;
+      if (itemKind || ctx.kind === undefined) {
+        const trashed = (await itemsAreCanonical()) && (await deleteItemDocumentFromLegacy(documentId, { kind: itemKind, parentId: ctx.parentId }));
+        if (trashed) return;
+      }
       const doc = isOwnedDocumentKind(ctx.kind)
         ? await findDocument(ctx.kind, documentId)
         : await findDocumentAnyKind(documentId);

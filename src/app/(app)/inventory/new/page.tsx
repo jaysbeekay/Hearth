@@ -1,3 +1,4 @@
+import { redirectToAddItem } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getUserPreferences } from "@/lib/userPreferences";
@@ -15,6 +16,8 @@ import { inlineLinkClass } from "@/lib/ui";
 export const metadata: Metadata = { title: "Add item" };
 
 export default async function NewInventoryItemPage() {
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToAddItem("INVENTORY_ITEM");
   await requireModuleEnabled("INVENTORY");
   redirectIfReadOnly(await auth(), "/inventory");
 
@@ -32,10 +35,10 @@ export default async function NewInventoryItemPage() {
       <div>
         <h1 className="text-2xl font-medium">Add item</h1>
         <p className="mt-1 text-xs text-muted">
-          Inventory is a catalogue of what you own — no warranty tracking. Need to track a
+          Inventory is a catalogue of what you own, without warranty tracking. Need to track a
           warranty instead? Try{" "}
           <Link href="/products/new" className={inlineLinkClass}>
-            add a warranty
+            adding a warranty
           </Link>
           .
         </p>

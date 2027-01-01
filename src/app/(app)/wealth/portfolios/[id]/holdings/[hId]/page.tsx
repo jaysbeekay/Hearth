@@ -3,23 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { Pencil, Trash2, Plus } from "lucide-react";
-import { requireModuleEnabled } from "@/lib/modules/enablement";
-import { prisma } from "@/lib/prisma";
 import { addDocumentAction } from "@/lib/actions/documents";
 import { formatCurrency, formatDate, formatNumber, mixedCurrencyOptions } from "@/lib/utils";
-import { refreshPricesForTickers, getPriceMap, fetchAndStorePriceHistory, getPriceHistory } from "@/lib/prices";
 import { deleteHolding, deleteTrade, restoreTrade } from "@/lib/actions/wealth";
 import { DocumentList } from "@/components/DocumentList";
-import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { DetailOverflowMenu } from "@/components/DetailOverflowMenu";
 import { AddDocumentButton } from "@/components/AddDocumentButton";
 import { ASSET_CLASS_LABELS, TRADE_TYPE_LABELS, COST_METHOD_LABELS } from "@/lib/validation/wealth";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getHouseholdCurrency } from "@/lib/appSettings";
-import { costUsesTodaysRate, holdingUnitsAndCostIn, valueHolding } from "@/lib/wealth";
-import { refreshFxRates, getFxRateMap } from "@/lib/fx";
-import { isCryptoHolding, priceCacheKey } from "@/lib/priceSource";
+import { holdingView } from "@/lib/views/holdingView";
 import { auth } from "@/lib/auth";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
 import { BackLink } from "@/components/BackLink";
@@ -29,21 +23,6 @@ import { cardClass, buttonClass, emptyStateClass, menuItemClass, sectionHeadingC
 import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: "Holding" };
-
-/** Running units held at or before a given timestamp. Trades must be sorted ascending by date. */
-function unitsAtTime(
-  sortedTrades: { type: string; units: number; date: Date }[],
-  atMs: number,
-): number {
-  let units = 0;
-  for (const t of sortedTrades) {
-    if (t.date.getTime() > atMs) break;
-    if (t.type === "BUY") units += t.units;
-    else if (t.type === "SELL") units = Math.max(0, units - t.units);
-    else if (t.type === "SPLIT") units += t.units;
-  }
-  return units;
-}
 
 interface SvgChartProps {
   points: { date: Date; value: number }[];
@@ -191,93 +170,37 @@ export default async function HoldingPage({
 }: {
   params: Promise<{ id: string; hId: string }>;
 }) {
-  await requireModuleEnabled("WEALTH");
   const { id: portfolioId, hId: holdingId } = await params;
   const canWrite = sessionCanWrite(await auth());
 
-  const [holding, { dateFormat, region }, householdCurrency] = await Promise.all([
-    prisma.holding.findUnique({
-      where: { id: holdingId },
-      include: {
-        portfolio: true,
-        trades: {
-          where: { deletedAt: null },
-          include: { documents: { where: { deletedAt: null }, orderBy: { uploadedAt: "desc" }, omit: { extractedText: true } } },
-          orderBy: { date: "asc" },
-        },
-      },
-    }),
+  // #675 — the view decides what the page shows; the page only renders it.
+  const [view, { dateFormat, region }, householdCurrency] = await Promise.all([
+    holdingView(portfolioId, holdingId),
     getUserPreferences(),
     getHouseholdCurrency(),
   ]);
-  if (!holding || holding.portfolioId !== portfolioId) {
-    notFound();
-  }
-
-  const trashedLinks = await getTrashedVersionLinks(
-    "TRADE",
-    holding.trades.map((t) => t.id),
-  );
-
-  await refreshPricesForTickers([holding]).catch(() => {});
-  const priceMap = await getPriceMap([holding]);
-  const priceEntry = priceMap.get(priceCacheKey(holding));
-  const crypto = isCryptoHolding(holding);
-
-  const sortedTrades = [...holding.trades].sort((a, b) => a.date.getTime() - b.date.getTime());
-
-  // Price and value are in the price feed's currency; cost basis and
-  // gain/loss in the portfolio's, converting each Trade's currency (#404).
-  const currency = priceEntry?.currency ?? holding.portfolio.currency;
-  const costCurrency = holding.portfolio.currency;
-  // Only a BUY's price goes into cost (see holdingUnitsAndCostIn).
-  const buyCurrencies = sortedTrades.filter((t) => t.type === "BUY").map((t) => t.currency);
-  const fxPairs = [currency, ...buyCurrencies].map((from) => ({ from, to: costCurrency }));
-  await refreshFxRates(fxPairs).catch(() => {});
-  const rateMap = await getFxRateMap(fxPairs);
-  const { units, cost } = holdingUnitsAndCostIn(sortedTrades, holding.portfolio.costMethod, costCurrency, rateMap);
-  const todaysRate = cost != null && costUsesTodaysRate(sortedTrades, costCurrency);
-  const { currentPrice, currentValue, gainLoss, gainLossPct, unpricedReason } = valueHolding({
+  if (!view) notFound();
+  const {
+    holding,
+    trashedLinks,
+    priceEntry,
+    crypto,
+    currency,
+    costCurrency,
     units,
     cost,
-    price: priceEntry?.price,
-    priceCurrency: currency,
-    portfolioCurrency: costCurrency,
-    rateMap,
-  });
-
-  // #432 — the chart shows whatever history is stored; missing history is
-  // fetched after the response is sent, so a slow or hung Yahoo request
-  // never holds up the page.
-  const earliestTrade = sortedTrades[0];
-  // Crypto has no stored history (isCryptoHolding); any rows stored for its
-  // ticker came from Yahoo before #404 and are another asset's prices.
-  const tracksHistory = Boolean(earliestTrade) && !crypto;
-  if (earliestTrade && tracksHistory) {
-    const { ticker, exchange, assetClass } = holding;
-    after(() => fetchAndStorePriceHistory(ticker, { exchange, assetClass }, earliestTrade.date));
-  }
-
-  const priceHistory = earliestTrade && tracksHistory
-    ? await getPriceHistory(holding.ticker, earliestTrade.date)
-    : [];
-
-  // Build chart points: for each stored price day, compute units held × price
-  const chartPoints = priceHistory
-    .map((pt) => ({
-      date: pt.date,
-      value: unitsAtTime(sortedTrades, pt.date.getTime()) * pt.price,
-    }))
-    .filter((pt) => pt.value > 0);
-  // Stored prices can start later than the first Trade: history older than
-  // MAX_HISTORY_DAYS, a ticker Yahoo lists from a later date, or a backfill
-  // still running.
-  const chartStartsLate =
-    earliestTrade != null &&
-    chartPoints.length >= 2 &&
-    chartPoints[0].date.getTime() - earliestTrade.date.getTime() > 7 * 24 * 60 * 60 * 1000;
-
-  const tradesDesc = [...holding.trades].sort((a, b) => b.date.getTime() - a.date.getTime());
+    todaysRate,
+    currentPrice,
+    currentValue,
+    gainLoss,
+    gainLossPct,
+    unpricedReason,
+    tracksHistory,
+    chartPoints,
+    chartStartsLate,
+    tradesDesc,
+  } = view;
+  if (view.backfillHistory) after(view.backfillHistory);
 
   return (
     <PageShell width="detail">

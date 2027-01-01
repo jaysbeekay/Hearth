@@ -209,8 +209,9 @@ export async function purgeProperty(id: string, options: PurgeOptions = {}) {
   );
   // #445 review: the staged Item table has no FK to Property (it's a
   // snapshot of Product.propertyId), so clear the reference the FK just
-  // cleared on Products.
-  await prisma.item.updateMany({ where: { propertyId: id }, data: { propertyId: null } });
+  // cleared on Products. Plain SQL, as the FK is: it leaves updatedAt alone,
+  // which the staged Item carries from its Product (#380).
+  await prisma.$executeRaw`UPDATE items SET propertyId = NULL WHERE propertyId = ${id}`;
   // The sent-Reminder log isn't FK-linked either (#388).
   const tenancyIds = existing.rentalAgreements.map((agreement) => agreement.id);
   if (tenancyIds.length > 0) {

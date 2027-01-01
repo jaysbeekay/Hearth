@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
+import { switchMode } from "./buttons";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
 
@@ -237,7 +238,7 @@ test("moving between screens doesn't write it again, but a failed save is retrie
 test("leaving standalone mode deletes the summary, and a resume doesn't bring it back", async ({ page }) => {
   await boot(page, { mode: "standalone", rows: { contracts: [contract("c1", "Gym", "2026-12-25")] } });
   await written(page);
-  await page.locator("#switch-mode-button").click();
+  await switchMode(page);
   await expect(page.locator("#mode-screen")).toBeVisible();
   await expect.poll(() => latest(page)).toBeNull();
   const count = await writeCount(page);

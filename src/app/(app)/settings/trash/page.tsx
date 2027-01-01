@@ -51,6 +51,7 @@ import {
   permanentlyDeletePropertyValuation,
 } from "@/lib/actions/wealth";
 import { restoreInventoryItem, permanentlyDeleteInventoryItem } from "@/lib/actions/inventory";
+import { permanentlyDeleteItem, permanentlyDeleteItemDocumentAction, restoreItem, restoreItemDocumentAction } from "@/lib/actions/items";
 import { restoreDocumentAction, permanentlyDeleteDocumentAction } from "@/lib/actions/documents";
 import { DOCUMENT_KIND_LABEL, type OwnedDocumentKind } from "@/lib/documents/kinds";
 import { canWrite as sessionCanWrite } from "@/lib/readOnly";
@@ -62,7 +63,7 @@ import { PageShell } from "@/components/ui/PageShell";
 
 export const metadata: Metadata = { title: SETTINGS_ROUTES.trash.label };
 
-type RecordDomain = Exclude<TrashEntry["domain"], "document">;
+type RecordDomain = Exclude<TrashEntry["domain"], "document" | "itemDocument">;
 
 const DOMAIN_META: Record<
   RecordDomain,
@@ -74,6 +75,7 @@ const DOMAIN_META: Record<
   property: { label: "Property", icon: Home, restore: restoreProperty, permanentlyDelete: permanentlyDeleteProperty },
   trip: { label: "Trip", icon: Plane, restore: restoreTrip, permanentlyDelete: permanentlyDeleteTrip },
   inventoryItem: { label: "Item", icon: MODULE_REGISTRY.INVENTORY.icon, restore: restoreInventoryItem, permanentlyDelete: permanentlyDeleteInventoryItem },
+  item: { label: "Item", icon: MODULE_REGISTRY.INVENTORY.icon, restore: restoreItem, permanentlyDelete: permanentlyDeleteItem },
   homeItem: { label: "Maintenance record", icon: Wrench, restore: restoreHomeItem, permanentlyDelete: permanentlyDeleteHomeItem },
   vehicleItem: { label: "Service record", icon: Wrench, restore: restoreVehicleItem, permanentlyDelete: permanentlyDeleteVehicleItem },
   tripSegment: { label: "Trip segment", icon: Plane, restore: restoreTripSegment, permanentlyDelete: permanentlyDeleteTripSegment },
@@ -111,6 +113,7 @@ async function restoreAction(
     if (!documentKind) return { error: "Document not found." };
     return restoreDocumentAction(documentKind, id);
   }
+  if (domain === "itemDocument") return restoreItemDocumentAction(id);
   const meta = recordDomainMeta(domain);
   if (!meta) return { error: "Record not found." };
   return meta.restore(id);
@@ -126,6 +129,9 @@ function metaFor(entry: TrashEntry) {
       icon: FileText,
       permanentlyDelete: permanentlyDeleteDocumentAction.bind(null, kind, entry.id),
     };
+  }
+  if (entry.domain === "itemDocument") {
+    return { label: "Item document", icon: FileText, permanentlyDelete: permanentlyDeleteItemDocumentAction.bind(null, entry.id) };
   }
   const meta = recordDomainMeta(entry.domain);
   if (!meta) throw new Error(`Unknown Trash domain: ${entry.domain}`);
@@ -160,7 +166,7 @@ export default async function TrashPage() {
       <div>
         <h1 className="text-2xl font-medium" data-focus-list-fallback>{SETTINGS_ROUTES.trash.label}</h1>
         <p className="text-sm text-muted">
-          Deleted records stay here for {TRASH_RETENTION_DAYS} days — restore them, or delete
+          Deleted records stay here for {TRASH_RETENTION_DAYS} days. Restore them, or delete them
           permanently right away. Their documents are kept until then too.
         </p>
       </div>
@@ -201,7 +207,7 @@ export default async function TrashPage() {
                     <ConfirmForm
                       removesRow
                       action={meta.permanentlyDelete}
-                      confirmText={`Permanently delete "${entry.label}"? This removes it and its documents for everyone in the household — it can't be undone.`}
+                      confirmText={`Permanently delete "${entry.label}"? This removes it and its documents for everyone in the household. It can't be undone.`}
                       actionLabel="Delete permanently"
                       successMessage="Deleted permanently."
                       className={buttonClass("secondary", { destructive: true })}

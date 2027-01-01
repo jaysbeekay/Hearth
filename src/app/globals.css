@@ -148,8 +148,28 @@ body {
   input,
   select,
   textarea {
-    font-size: 16px;
+    /* 1rem is 16px, and more where the phone app follows a bigger text size (#815). */
+    font-size: max(16px, 1rem);
   }
+}
+
+/* #815 — styles for when the iPhone app has made the text bigger or smaller
+   than usual (PhoneTextSize sets data-text-scaled on <html>). Browsers and
+   the default text size never match it. */
+@custom-variant text-scaled ([data-text-scaled] &);
+
+/* #815 — how big iOS's body text is at the phone's text-size setting
+   (Dynamic Type). PhoneTextSize reads this element's size in the phone app.
+   A browser that doesn't know the system font drops that line and keeps
+   17px, iOS's default. */
+.text-size-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  font-size: 17px;
+  font: -apple-system-body;
 }
 
 /* #795 — iOS gives a date field a width of its own, wider than its card, and

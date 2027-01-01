@@ -16,7 +16,7 @@ export function DocFallbackBanner({ docFallback }: { docFallback?: string }) {
       <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden />
       {docFallback === "inbox" ? (
         <p>
-          This record saved, but your document couldn&apos;t be attached automatically — we saved it
+          This record saved, but your document couldn&apos;t be attached automatically, so we saved it
           to the{" "}
           <Link href="/documents/inbox" className="font-medium underline">
             Documents inbox

@@ -3,11 +3,14 @@ import { moneyInputValue } from "@/lib/utils";
 import type { ContractReviewCorrections } from "@/lib/commands/contracts";
 import type { ProductReviewCorrections } from "@/lib/commands/products";
 import { RecordValidationError } from "@/lib/commands/shared";
-import { contractSchema } from "@/lib/validation/contract";
+import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
+import { BILLING_FREQUENCIES, contractSchema } from "@/lib/validation/contract";
 import { productSchema } from "@/lib/validation/product";
 import type { ZodType } from "zod";
 
-export type ExtractionReviewOwnerType = "CONTRACT" | "PRODUCT";
+// ITEM (#380): an Item's scan review, once Items are the household's
+// records. Its reviewable fields are a Product's.
+export type ExtractionReviewOwnerType = "CONTRACT" | "PRODUCT" | "ITEM";
 
 interface SubmittedReviewField {
   fieldName: string;
@@ -53,16 +56,28 @@ function parseSubmittedReviewFields(formData: FormData): SubmittedReviewField[] 
   }
 }
 
+// Records which fields a scan filled in. A save that left the record for
+// later review writes them as waiting. A save that confirmed the scan (see
+// extractionFieldsFromForm) was the review, so it writes them as reviewed,
+// along with any still waiting from an earlier scan: otherwise they would
+// come back, as scanned, the next time the record is held for review (#1001).
 export async function saveExtractionReviewFieldsFromForm(
   ownerType: ExtractionReviewOwnerType,
   ownerId: string,
+  actorId: string,
   formData: FormData,
 ) {
-  const fields = parseSubmittedReviewFields(formData);
-  if (fields.length === 0) return;
+  const { extractionPending, extractionConfirmedAt } = extractionFieldsFromForm(formData);
+  // No scan this submission: the record's review state wasn't touched.
+  if (extractionPending === undefined) return;
+  const confirmed = !extractionPending;
+  const review = confirmed
+    ? { reviewedAt: extractionConfirmedAt ?? new Date(), reviewedById: actorId }
+    : { reviewedAt: null, reviewedById: null };
 
-  await prisma.$transaction(
-    fields.map((field) =>
+  const fields = parseSubmittedReviewFields(formData);
+  await prisma.$transaction([
+    ...fields.map((field) =>
       prisma.extractionReviewField.upsert({
         where: {
           ownerType_ownerId_fieldName: {
@@ -76,21 +91,25 @@ export async function saveExtractionReviewFieldsFromForm(
           ownerId,
           contractId: ownerType === "CONTRACT" ? ownerId : null,
           productId: ownerType === "PRODUCT" ? ownerId : null,
+          itemId: ownerType === "ITEM" ? ownerId : null,
           fieldName: field.fieldName,
           value: field.value,
           source: field.source ?? "unknown",
           confidence: field.confidence ?? null,
+          ...review,
         },
         update: {
           value: field.value,
           source: field.source ?? "unknown",
           confidence: field.confidence ?? null,
-          reviewedAt: null,
-          reviewedById: null,
+          ...review,
         },
       }),
     ),
-  );
+    ...(confirmed
+      ? [prisma.extractionReviewField.updateMany({ where: { ownerType, ownerId, reviewedAt: null }, data: review })]
+      : []),
+  ]);
 }
 
 export interface PendingReviewField {
@@ -107,7 +126,7 @@ export interface PendingReviewField {
 // appendReviewFields in each). Never widen this to an arbitrary
 // formData-supplied column name. The corrections built below name each
 // field explicitly; this list decides which pending fields the panel shows.
-const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "startDate", "endDate"] as const;
+const CONTRACT_REVIEWABLE_FIELDS = ["title", "provider", "cost", "billingFrequency", "startDate", "endDate"] as const;
 const PRODUCT_REVIEWABLE_FIELDS = [
   "description",
   "manufacturer",
@@ -150,19 +169,30 @@ export async function getPendingExtractionReview(
   const relevant = pending.filter((f) => allowed.includes(f.fieldName));
   if (relevant.length === 0) return [];
 
-  const record =
-    ownerType === "CONTRACT"
-      ? await prisma.contract.findUnique({ where: { id: ownerId } })
-      : await prisma.product.findUnique({ where: { id: ownerId } });
+  const record = await reviewedRecord(ownerType, ownerId);
   if (!record) return [];
 
-  return relevant.map((f) => ({
+  // An Item without a Warranty has no end date to check or set: the review
+  // would refuse any date typed for it ("Add a warranty to set its details.").
+  const noWarranty = "warranty" in record && record.warranty === null;
+  const shown = noWarranty ? relevant.filter((f) => f.fieldName !== "warrantyEndDate") : relevant;
+
+  return shown.map((f) => ({
     fieldName: f.fieldName,
     currentValue: fieldToInputValue(f.fieldName, (record as Record<string, unknown>)[f.fieldName], record.currency),
     currency: MONEY_FIELDS.has(f.fieldName) ? record.currency : undefined,
     source: f.source,
     confidence: f.confidence,
   }));
+}
+
+// The live record a review's values are read from. An Item's warranty end
+// date is on its Warranty.
+async function reviewedRecord(ownerType: ExtractionReviewOwnerType, ownerId: string) {
+  if (ownerType === "CONTRACT") return prisma.contract.findUnique({ where: { id: ownerId } });
+  if (ownerType === "PRODUCT") return prisma.product.findUnique({ where: { id: ownerId } });
+  const item = await prisma.item.findUnique({ where: { id: ownerId }, include: { warranty: true } });
+  return item && { ...item, warrantyEndDate: item.warranty?.endDate ?? null };
 }
 
 // The review panel's submitted value for a field that's still pending, or
@@ -188,6 +218,16 @@ function reviewedText(field: ZodType, raw: string | undefined): string | null | 
 // its schema field refuses a blank value.
 function requiredText(field: ZodType, raw: string | undefined): string | undefined {
   return reviewedText(field, raw) ?? undefined;
+}
+
+// #958 — a blank choice ("Not set") clears it; anything that isn't one of
+// the frequencies is refused, not saved.
+function optionalFrequency(raw: string | undefined): (typeof BILLING_FREQUENCIES)[number] | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === "") return null;
+  const frequency = BILLING_FREQUENCIES.find((value) => value === raw);
+  if (!frequency) throw new RecordValidationError("Choose a billing frequency from the list");
+  return frequency;
 }
 
 function optionalAmount(raw: string | undefined, label: string): number | null | undefined {
@@ -226,6 +266,7 @@ export function contractReviewCorrectionsFromForm(formData: FormData) {
       title: requiredText(shape.title, value("title")),
       provider: requiredText(shape.provider, value("provider")),
       cost: optionalAmount(value("cost"), "Cost"),
+      billingFrequency: optionalFrequency(value("billingFrequency")),
       startDate: optionalDate(value("startDate"), "Start date"),
       endDate: optionalDate(value("endDate"), "End date"),
     });

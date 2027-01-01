@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES } from "@/components/nav-items";
+import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES, ITEMS_NAV_ITEM, WARRANTIES_HREF } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
 import { Dialog } from "@/components/Dialog";
 import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
@@ -31,8 +31,10 @@ const PRIMARY_HREFS = ["/dashboard", "/contracts", "/products", "/calendar"];
 // Android's font size setting can make the labels wider than the screen. The
 // first four are then cut short: LABEL_CLASS caps each one so that, with 2px a
 // side, they always leave More its 44px (60px = 44 + 4 × 4).
+// The label is 12px on a 16px line, as text-xs. In the iPhone app it follows
+// the phone's text size up to 14px and no further, so five names still fit (#815).
 const TAB_CLASS =
-  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-xs font-medium";
+  "flex flex-1 flex-col items-center gap-1 whitespace-nowrap px-0.5 py-2.5 text-[min(0.75rem,14px)] leading-[calc(4/3)] font-medium";
 const LABEL_CLASS = "max-w-[calc((100vw-60px)/4)] truncate";
 
 function MoreLink({
@@ -81,19 +83,22 @@ function MoreLink({
 export function BottomNav({
   enabledModules,
   chatConfigured,
+  itemsCanonical = false,
   inboxCount,
   userName,
   userEmail,
 }: {
   enabledModules: ModuleKey[];
   chatConfigured: boolean;
+  /** #380 — Items are switched on: the nav shows Items in the Warranties entry's place. */
+  itemsCanonical?: boolean;
   inboxCount: number;
   userName: string;
   userEmail: string;
 }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const items = getNavItems(new Set(enabledModules), chatConfigured);
+  const items = getNavItems(new Set(enabledModules), chatConfigured, itemsCanonical);
   const version = versionLabel();
 
   // Close automatically on route change (link click).
@@ -103,10 +108,13 @@ export function BottomNav({
     setMoreOpen(false);
   }
 
-  const primary = PRIMARY_HREFS.map((href) => items.find((i) => i.href === href)).filter(
+  const primaryHrefs = itemsCanonical
+    ? PRIMARY_HREFS.map((href) => (href === WARRANTIES_HREF ? ITEMS_NAV_ITEM.href : href))
+    : PRIMARY_HREFS;
+  const primary = primaryHrefs.map((href) => items.find((i) => i.href === href)).filter(
     (i): i is NonNullable<typeof i> => i != null,
   );
-  const overflow = items.filter((i) => !PRIMARY_HREFS.includes(i.href));
+  const overflow = items.filter((i) => !primaryHrefs.includes(i.href));
   const overflowModules = overflow.filter((i) => i.group === "modules");
   const overflowTools = overflow.filter((i) => i.group === "tools");
   const overflowActive =

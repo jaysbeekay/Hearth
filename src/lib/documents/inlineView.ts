@@ -14,8 +14,9 @@ export function inlineViewHref(downloadHref: string): string {
   return `${downloadHref}${downloadHref.includes("?") ? "&" : "?"}${INLINE_PARAM}=1`;
 }
 
-// /api/documents/<id> and /api/documents/inbox/<id>: the two file routes.
-const FILE_ROUTE = /^\/api\/documents\/(?:inbox\/)?[^/]+$/;
+// /api/documents/<id>, /api/documents/inbox/<id> and an Item's
+// /api/items/documents/<id> (#380): the file routes.
+const FILE_ROUTE = /^\/api\/(?:documents\/(?:inbox\/)?|items\/documents\/)[^/]+$/;
 
 export function isInlineViewRequest(pathname: string, searchParams: URLSearchParams): boolean {
   return FILE_ROUTE.test(pathname) && searchParams.get(INLINE_PARAM) === "1";

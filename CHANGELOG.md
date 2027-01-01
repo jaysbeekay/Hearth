@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 ## [Unreleased]
 
 ### Added
+
 - **The phone app connects to a home network IP address over http** (#799),
   such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
   encrypted, so others on the same network could read it, and asks again each
@@ -15,14 +16,252 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   another network. This covers 10.x.x.x, 172.16.x.x to 172.31.x.x,
   192.168.x.x and IPv6 fc00::/7. Public addresses still need https. Use https
   where you can, and only connect to a server you trust.
+- **A release can upload itself to Google Play.** With the
+  `PLAY_SERVICE_ACCOUNT_JSON` secret set, the Android build for a release tag
+  sends the signed bundle to Google Play's internal testing track. Moving it
+  on to testers or production stays a step in the Play Console. Without the
+  secret nothing changes (see "Releasing" in the README).
+- **A demo you can host yourself.** `docker/demo/docker-compose.yml` and
+  `docker/demo/refresh.sh` run the sample household on your own server and
+  rebuild it from the latest release each night, so its dates stay current
+  and visitors' changes are cleared (see `docs/deployment/demo.md`). With
+  `DEMO_DOMAIN` set it is served over HTTPS with a Let's Encrypt certificate. The
+  sample household now ends with the move to Items, so the demo shows Items.
+- **One command sets up a demo server.** `docker/demo/setup-ubuntu.sh` takes a
+  new Ubuntu server to a running demo with HTTPS, a firewall, automatic
+  security updates and the nightly reset. With `--claude` it also installs
+  Claude Code, so the server can be looked after from the Claude app (see
+  `docs/deployment/demo-server.md`).
+- **Send a file to Hearth from another app (#1112; mobile shell, both
+  modes).** Hearth is now offered when a file is shared on Android, or shared
+  or opened on iPhone, for example a warranty that arrived as an email
+  attachment. The file is added to Documents → Inbox with the same checks as
+  a picked file (15MB, contents must be a supported type), and one that is
+  refused isn't kept; one that couldn't be saved is kept, outside the cache
+  and outside phone backups, and tried again. Android lists Hearth for sharing PDFs, photos and Word
+  documents and for opening PDFs and Word documents; it reads only an address
+  the sending app granted, never a file path or one of Hearth's own files.
+  With app lock on, the file is added after unlocking. One file at a time.
+  In connected mode the file is uploaded to the server's Documents → Inbox
+  once a member is signed in, and kept on the phone for another try if the
+  upload doesn't get through, with a Discard button; update the server before
+  the app, since an older server leaves the file waiting on the phone.
+  Switching the app to another server drops a waiting file.
+- **Restore a backup on a new phone, and say where standalone data lives
+  (#491, #492; mobile shell).** Once the standalone unlock is confirmed, by
+  buying it or with Restore purchases, a phone with no records offers
+  "Restore from a backup" on its dashboard, next to "Start fresh". It
+  runs the same Replace restore as Settings; if the file picker is closed or
+  the restore fails, the phone stays empty and the offer stays. Before
+  replacing, it checks again, inside the restore's write lock, that the
+  phone still has no records, so one added while the backup is being
+  checked is never wiped. "Start fresh" is saved in the encrypted database,
+  not iOS preferences, so a new iPhone set up from an iCloud backup still
+  gets the offer. On iOS, the standalone document folders are now left out
+  of iCloud and computer backups (a small `BackupExclusion` plugin; the
+  database was already excluded). The "Use on this
+  device" choice and the paywall now say that standalone data is kept only on
+  this phone and that backups are up to the user, and Help repeats it, links
+  to Back up this phone and lists the new-phone steps (also in the README's
+  mobile section). App Store and Google Play listing drafts are in
+  `docs/mobile/store-listing.md`, and the accepted backup proposal is in
+  `docs/proposals/standalone-backup-226.md`. The Android manifest now says
+  why `android:allowBackup` stays `false`. Changes are in
+  `ios-shell/www/app.js`, `index.html`, `style.css` and
+  `ios/App/App/BackupExclusionPlugin.swift`.
+- **Archive an item you no longer have** (#355). Once your household has
+  moved to items, an item's page has Archive, as a vehicle or property does.
+  An archived item leaves the list, its counts, reminders and Needs
+  attention, and waits under "Archived" at the foot of the list, where
+  Restore brings it back. Search still finds it, marked as archived.
+- **Move to items** (#380). An admin can now move the household's warranties
+  and inventory into one list of items, under Household settings → Move to
+  items. A warranty and the inventory record linked to it become a single
+  item, with their documents, reminders and history. The move asks you to
+  confirm a backup first, because nothing inside Hearth undoes it; it holds
+  changes to those records while it runs, and if anything doesn't add up
+  (a lost document file, a record in Trash on one side only) it stops,
+  changes nothing and lists why. Until an admin runs it, nothing changes.
+
+### Changed
+
+- **A shorter README.** It now has Hearth's logo, what the app does, how to
+  install it, the phone app and account recovery. The reference sections
+  moved to guides under `docs/`: self-hosting, configuration,
+  document scanning and AI, MCP, phone app and development. The full
+  screenshot set is in `docs/screenshots/README.md`, with the main pages
+  recaptured. Docker Hub's overview now follows the README's links and images.
+
+- **iPhone builds use Xcode 27 and the iOS 27 SDK** (mobile shell). Apple
+  accepts only builds made with the iOS 27 SDK from April 2027, and warned
+  about it (ITMS-90725) on each upload made with Xcode 26. The TestFlight
+  workflow and the pull request iOS check now run on GitHub's `xcode-27`
+  image. From April 2027 this also means the App Store listing needs iPhone
+  Duo screenshots; see `docs/deployment/app-store.md`.
+
+- **Add is on every page (#204).** One Add sheet opens from the sidebar on a
+  desktop and from the top bar on a phone, as well as from the dashboard, and
+  leaves the page behind it where it was. It starts with what you have: take
+  a photo (phones; it waits in the Inbox), upload a document, or scan a
+  barcode, which opens the item or warranty form with the scanner ready.
+  Below that is a blank form for every record type the household has switched
+  on, now including properties, vehicles, trips and portfolios. A repair, a
+  vehicle service record and a trip booking ask which property, vehicle or
+  trip they belong to, go straight to the form when there is only one, and
+  say what to add first when there is none, so no choice ends on a list. Add
+  is not shown on a create, edit or renew screen, on Upload, or to read-only
+  members.
+- **Warranty is no longer a contract category (#458).** A warranty belongs on
+  an item, so the category is gone from the contract form, Upload, the Inbox,
+  the Assistant, MCP import proposals and the phone app, and a scan that reads
+  as a warranty no longer suggests it. A contract already in the category
+  keeps it and stays editable. Once your household has moved to items, each
+  one shows a notice with two answers, and the dashboard's Needs attention
+  lists how many are waiting. **Move to items** makes an item with a warranty
+  from it, with its dates, cost, notes, reminder settings, a running snooze
+  and a copy of every document; writes what an item has no field for (the
+  contract number, contact, renewal, notice period, tax and vehicle) into the
+  item's notes; and puts the contract in Recently deleted. Nothing is cut to
+  fit: if the notes would be too long, the move says by how much. **Keep as
+  a contract** files it under Other. A cancelled contract, and cover that is
+  billed regularly, can only be kept, and scanned details still waiting to
+  be checked are checked first. Nothing is moved without a tap.
+- **SFTP backups use `ssh2-sftp-client` 13.** It needs Node 22.12 or later
+  (the Docker image ships Node 26). The release also fixes a path traversal in
+  `downloadDir()`, which Hearth never calls. Three type packages that only
+  duplicated types their libraries now ship were removed, and Dependabot no
+  longer proposes Prisma 8: it drops `prisma generate` and the generated
+  client, and its SQLite support is still Early Access.
+- **Email is sent with `nodemailer` 11.** It reads addresses more strictly: a
+  From or recipient that isn't one plain address (text after the address, two
+  addresses in one entry, a space inside the domain) is now refused with an
+  error instead of being repaired, and nothing is sent. `Name <you@example.com>`
+  and `you@example.com` work as before. The `package.json` override that held
+  every copy at version 10 now follows Hearth's own version, so Dependabot can
+  propose updates again.
+
+### Fixed
+
+- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
+  such an address, but iOS then blocked the connection.
+- **Docker Compose passes on every documented setting, and starts with the
+  defaults** (#1139). `TZ`, `SQLITE_JOURNAL_MODE`,
+  `BLOCK_PRIVATE_NETWORK_TARGETS`, GitHub sign-in and the `EMAIL_INGEST_*`
+  settings were missing from both Compose files, so setting them in `.env`
+  did nothing. Update your copy of the Compose file to use them, and check
+  `.env` for values that were ignored until now. `AUTH_SECRET` can now stay
+  blank with Docker: the container makes one on first start and keeps it in
+  `./data/auth-secret`.
+
+- **Phone app, standalone: a refused reminder top-up no longer clears the
+  phone's reminders** (#1101). When the app came back and tried to add the
+  Reminders that hadn't fitted, it first cancelled every one already
+  scheduled. If the phone then refused, none were left until the app was
+  restarted or something was saved. A top-up now leaves what is scheduled
+  where it is and only adds the rest.
+- **Scans no longer read a tax rate or a phone number as the cost (#1090;
+  web and mobile shell).** "Total 45.00 EUR 8.1% VAT" filled the cost with
+  8.1, and a phone number grouped with non-breaking spaces before a currency
+  code was read as an amount. A percentage is now never taken for an amount or
+  for the number a currency code belongs to. A line that only states a rate
+  ("Annual payment discount: 10%") no longer decides the billing frequency
+  either, so a monthly cost isn't pre-selected as Annually.
+- **Phone app, iPhone: the standalone unlock can be bought** (#399). The
+  iPhone app shipped a placeholder RevenueCat key, so the unlock screen said
+  it couldn't load the price and Buy stayed disabled. It now has the real
+  public key. Android still has its placeholder until the Play product is
+  set up.
+- **Inbox: adding a document to an existing record waits for its parent to be
+  chosen (#1092).** With more than one Vehicle, Property, Trip or Holding, the
+  record list was filled with the first one's records while the parent list
+  still said "Choose…", so a document could be filed under a parent nobody
+  picked. The record list now stays disabled until a parent is chosen.
+- **Phone app, standalone: reminders past the phone's limit are no longer
+  lost** (#1080). An iPhone keeps only the soonest 64 notifications an app
+  has waiting and drops the rest without saying, and the app scheduled every
+  future reminder at once. With the usual four reminders per date, about 16
+  dated records was enough to lose the later ones. On an iPhone it now
+  schedules the soonest 60 and adds the rest as the earlier ones pass, each
+  time the app is opened; a phone already over the limit is put right the
+  first time the updated app is opened. Android holds far more, so there the
+  limit is 400.
+- **Cost review: two Undos in a row no longer erase an earlier review
+  (#1095).** When two members answered "Still needed" on the same Contract
+  on the same day and the second pressed Undo, the first member's Undo then
+  cleared the Contract's Cost review altogether, losing the review from
+  before both answers. The first member's answer now stays and can't be
+  undone once another member's Undo has brought it back.
+- **Phone app, standalone: tapping a reminder opens its record** (#1080), as
+  it already did when connected to a server. A lease's reminder opens its
+  property. With App lock on it opens after the check, and a half-filled
+  form is left alone.
+- **Phone reminders: an unanswered permission check no longer blocks the ones
+  after it (#1096; connected mode).** While updating the phone's reminders,
+  Hearth asked the app for the notification permission a second time with no
+  time limit. If the app dropped that call, every later update and cancel on
+  that page waited forever, so signing out or turning Phone reminders off
+  could leave reminders on the phone. The check now gives up after five
+  seconds like the first one, and the update reports that the app didn't
+  respond.
+- **Phone app: the unlock screen only ever sells the unlock** (#399). If the
+  store's current offering didn't contain the standalone unlock, the app
+  offered whatever product came first under the unlock's name. It now says
+  the purchase isn't available.
+
+### Security
+
+- **Docker image: musl from Alpine edge (#1104).** CVE-2026-107891 (HIGH) is
+  fixed in musl 1.2.6-r6, which Alpine v3.24 still doesn't have, so the image
+  now takes `musl` and `musl-utils` from edge (1.2.6-r9 today). The build
+  stops if edge moves to a newer upstream musl than 1.2.6. The Docker Scout
+  exception for this CVE is removed.
+
+## [0.23.0] - 2026-12-29
+
+### Added
+
+- **Cost reviews** (#243). A contract that renews automatically, has a cost
+  and has no notice deadline now comes up in Needs attention every six
+  months, with what it costs a year, so a subscription nobody uses gets
+  looked at. **Still needed** sets the next review, with an Undo on the
+  toast in case of a slip; **Mark as cancelled** ends them. The contract's page shows who last reviewed it and when. A
+  review is on Upcoming and in the calendar feed, can be snoozed, and sends
+  reminders like any other date. They are on from this release: contracts
+  already in Hearth get their first review six months after you update, so
+  nothing is overdue straight away. An admin can change how often, or switch
+  them off, under Household settings → Reminders → Cost reviews. Webhooks
+  get a new event for them, `contract.cost_review`, with the review's day as
+  `costReviewOn` (see README). The MCP and Assistant tools list a review in
+  `whats_due` and in a contract's `due` entries, and contracts carry
+  `lastCostReviewAt`. The phone app's own (standalone) mode has them too:
+  the same rule, **Still needed** with an Undo on the toast (the contract
+  shows when it was last reviewed, and by whom once the phone's profile has
+  a name), **Mark as cancelled**, phone reminders, and the interval under Reminders → Cost
+  reviews, which is kept in backups. There, the first review of a contract
+  already on the phone is six months after the app is updated.
+
+- **Add an Inbox document to an existing record** (#581). The Inbox's type
+  list now also offers Service record, Maintenance record, Rental statement,
+  Trip segment and Trade, for the modules that are switched on. Pick the
+  vehicle, property, trip or holding, then the record, and the document is
+  added to it. Text the Inbox already read goes with the file, so Search
+  finds it by its contents straight away. The record has to exist already:
+  the Inbox doesn't create one.
+
+- **Billing frequency in the review panel and Quick check** (#958). A billing
+  frequency read by a scan is now listed with the other scanned fields when a
+  contract is saved for later review, so a wrong one can be changed there
+  before confirming. One you chose yourself isn't listed.
+
 - **View document on the Upload and Inbox review cards** (#942). A View
   document button opens the preview over the form, so scanned values can be
   checked against the file without leaving the page or losing what was
-  typed. The Inbox offers it for photos and PDFs; Upload offers it for
-  photos, since a PDF that isn't saved yet can't be shown in Safari. Word
-  files have no preview, as before.
+  typed. Both offer it for photos and PDFs. In Safari and on an
+  iPhone, a PDF picked on Upload opens in a new tab, since those browsers
+  can't show one inside the page before it is saved. Word files have no
+  preview, as before.
 
-- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named.
+- **"Next is …" when nothing is due (#943).** An empty Due list on the dashboard now names the next dated entry and links to it ("Next is Car insurance on 1 Mar 2027."), as Upcoming does. The phone app's own dashboard names it too. A Snoozed record and a Trip are never named. For a vehicle or a rented property, the phone app says which date it is too ("Next is Corolla · Registration expires on 15 Feb 2027.").
 
 - **Warranty length (months)** (#941). When a warranty has no end date yet,
   type the length printed on the receipt ("24") beside Warranty end date, on
@@ -30,77 +269,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   purchase date, Hearth offers the end date it gives, and fills it in only
   when you take it; without one, it says a purchase date is needed. The length
   is only a calculator and isn't saved. A scanned length still fills it in.
+  The phone app's on-device mode has the same field on its warranty form.
 
-### Changed
-
-- **Contracts and Warranties show as rows on a computer** (#952). From 1024px
-  wide each record is one row with Name, Provider, Ends and Cost columns that
-  line up, and each column sorts when you click its header (or press Enter or
-  Space on it). The end date is said once per row. Phones and narrower
-  tablets keep the cards, with the same search, filters and chips. A
-  recurring cost sorts by what it comes to a month. Swipe to delete stays on
-  the cards; on the rows, delete from the record's page.
-- **Phone app: plainer standalone screens** (#947). The small capital line
-  above every title ("Standalone", "Private local records") is gone, along
-  with the "More Hearth" card and its "0.16 baseline tools" label. The
-  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
-  the Spending, Import, Assistant, Help and Settings screens describe what
-  they do instead of how the app is built. The purchase screen's price line,
-  the Help heading "Needs a Hearth server" and the Upcoming summary are
-  reworded the same way.
-- **The web app looks more like Hearth** (#953). Sign-in and setup show the
-  Hearth flame and name, drawn from the app icon, which the sidebar and phone
-  header now use too. The name and page titles are set in Fraunces, a serif
-  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
-  are gone, with a gap between the groups instead. Kinds, types and places
-  and informational states (ETF, Media, Living room, Latest, Snoozed, Admin
-  only) are plain grey text rather than pills, so pills mark states that need
-  action. AI settings has a chip icon instead of
-  sparkles. Wealth and Spending show the household's own currency as other
-  pages do ("$1,716,279.17"), and other currencies with their code.
-
-### Fixed
-
-- **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
-  such an address, but iOS then blocked the connection.
-- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
-- **Clearer wording when cancelling a contract** (#938). The dashboard button
-  says "Mark cancelled", and the confirmation's way out says "Keep contract"
-  instead of "Cancel".
-- **Search lists warranties under "Warranties"** (#940), as the navigation
-  does, not "Products", and properties under "Properties". The warranties
-  PDF export is titled "Warranties Export".
-- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
-- **Contracts saved from an upload now have a billing frequency and renewal
-  type** (#937). Upload documents and the Inbox review ask for both, and pick
-  the frequency the document states ("Monthly premium"), marked Auto. When a
-  document names more than one, the one beside the amount wins, or none is
-  picked. Left blank, a note says the cost won't be counted. Before,
-  every such contract had no frequency, so its cost was left out of the
-  monthly total and Spending, and it was always Manual renewal. A contract
-  with a cost but no frequency now says so on its page, with a link to add
-  one. On Spending, the line about contracts that renew manually now leads
-  with the Next 12 months total if they are renewed.
-
-### Security
-
-- **A temporary password must be changed at first sign-in** (#939). When an
-  admin adds a member and chooses a "Temporary password" for them (households
-  without email set up), that member is now asked to choose their own password
-  the first time they sign in. Until they do, they can't open any other page
-  or sync. This applies to anyone added with a temporary password, admins
-  included. Members who already exist are not asked.
-- **An admin can set a new password for a member who is locked out** (#939).
-  Household settings, Members has "Set new password" for members and
-  read-only users. The member is signed out everywhere and chooses their own
-  password when they next sign in; their passkeys and two-factor stay, and
-  any reset or invitation link they still had stops working. The admin enters
-  their own password to confirm. It is written to the Security log. Another
-  admin's password is still reset with the server's reset-password command.
-
-## [0.23.0] - 2026-12-24
-
-### Added
+- **Phone app: says when a contract's cost isn't counted** (#957). On the
+  standalone Contract form, a cost with no billing frequency gets the web's
+  note under Billing, and the contract's screen says the cost isn't counted
+  in the monthly total or Spending, with an Add billing frequency button.
 
 - **Snooze in the phone app without a server** (#914), as on the web. A
   contract, warranty or vehicle in Needs attention can be snoozed for 1 week,
@@ -138,6 +312,167 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   and has no password has to set one first.
 
 ### Changed
+- **A release now includes the iPhone build.** `release.yml` starts
+  `ios-testflight.yml` for the new tag and waits for it beside Docker and
+  Android, so a release run is green only when the build was uploaded to
+  TestFlight, and a failed iPhone build fails the run with a link to it. The
+  GitHub Release, Docker image and Android files are still published by their
+  own runs. If GitHub had no macOS runner, run the iOS workflow again against
+  the tag (`docs/deployment/ios-testflight.md`).
+
+- **The phone app's ID is now `com.cjak.hearth`**, on iPhone (bundle ID) and
+  Android (application ID), replacing `com.hearthapp.app`. A test build
+  installed under the old ID, including an Android APK from a GitHub release,
+  is not updated by a new one: the new build installs beside it as a separate
+  app with its own data. To carry standalone data across, export a backup in
+  the old app, import it in the new one, then remove the old app. An app
+  connected to a server needs the server address, any client certificate and
+  the app lock set up again.
+
+- **The phone app is built on Capacitor 9** (#991), up from 8, with every
+  plugin moved to its matching version. The Android app now needs Android 8.0
+  or later (it was 7.0), which Capacitor 9 requires, and on Android 14 and
+  older it now draws behind the status and navigation bars, as it already
+  did on newer phones. The iPhone app still needs iOS 16. Nothing else is
+  meant to look or work differently. Building the apps now needs Node 24 and
+  Gradle 9.8.2 (the Gradle wrapper fetches it). The Android app still targets Android 16
+  rather than 17: an app that targets 17 has to ask before it can reach a
+  server on the home network, and Hearth doesn't ask yet.
+- **Staged Items keep a warranty's snooze and scan-review state (#380).**
+  Groundwork for merging Warranties and Inventory into Items; nothing you
+  can see changes yet. The staged copy of each warranty now keeps its
+  snooze, whether a scan is still waiting for review, and who last edited
+  it and when, and the migration check fails if any of them is missing.
+  The step that hands a warranty's reminder history to its Item at the
+  switch-over is built and tested, ready for the Items reminders to use.
+  Rerunning the migration's backfill now repairs a staged copy that fell
+  behind (a failed cleanup after a permanent delete, a lost file copy), and
+  a document whose file was already missing no longer stops it: it is
+  listed, and the migration check asks you to confirm how many are lost.
+- **A contract with only a cost review has a Reminders card** (#675). A
+  contract with no end date used to have no Reminders card, even while its
+  cost review was sending reminders. Its page now shows the card, with when
+  the next reminder goes out and the test button, like any other date.
+- **Hearth's pages follow the iPhone's text size inside the app** (#815).
+  When the iPhone app is connected to your server, the pages' text now grows
+  and shrinks with the text size chosen in iOS Settings, up to twice its
+  usual size. Spacing, icons and buttons keep their size, and the bottom
+  bar's names grow a little and then stop so all five still fit. Android's
+  app already enlarged the text itself. Browsers, the desktop and the
+  default setting are unchanged. With bigger text, rows that would run off
+  the screen wrap instead (Upcoming, Spending, Documents tabs, Wealth,
+  settings rows), and fields grow taller. Not yet checked on a real iPhone
+  or Android phone.
+- **The phone app's text follows the phone's text-size setting** (#621). In
+  its own (standalone) mode and on its first screens, text now grows and
+  shrinks with the text size chosen in iOS Settings, as it already did with
+  Android's font size. With the setting at its default nothing changes. With
+  bigger text, buttons that sat side by side go onto more rows and the page
+  leaves more room for the tab bar, so nothing is cut off or covered. On
+  iPhone, tab names grow a little and then stop, as they do in iOS's own
+  apps, so all five still fit, and text stops growing at twice its normal
+  size. Not yet checked on a real iPhone or Android phone.
+- **A vehicle's Reminders card follows its Due dates** (#675). The vehicle
+  page now gets everything it shows from one place, which also decides the
+  Reminders card: a date has a line there exactly when it is due on the page.
+  The one visible difference: once a fixed-term contract that covered a
+  vehicle's registration or insurance has ended, the card now says that date
+  has passed, where it used to say nothing.
+
+- **A property's Lease reminders card follows its lease banner** (#675). Once
+  a fixed-term contract that covered the lease end has ended and the banner
+  asks for the new lease end, the card now says that date has passed, and
+  the note that reminders come from the linked contract is gone, since they
+  no longer do.
+
+- **Phone app: a tab bar drawn as each phone draws its own** (#951). In
+  standalone mode, the current tab is shown on iPhone by the accent colour
+  and a filled icon, and on Android by a filled icon with a pill behind it.
+  The line along the top of the current tab is gone. On Android,
+  every button, field and tab is now at least 48px tall and wide to press,
+  as Android asks; on iPhone the least stays 44px.
+
+- **Phone app: controls that look and feel like the phone's own** (#950). In
+  standalone mode, Back is a drawn chevron with its label on iPhone and an
+  arrow on Android, in place of typed characters in boxes. Switch mode has
+  left the header of every screen and is in Settings and Help, where it
+  already was. Choosing a file is a Choose file button with the file's name
+  beside it. A delete asks in the phone's own sheet on iPhone, with Delete
+  marked in red, and in the phone's own dialog on Android. Buttons, tabs and
+  rows show when they are pressed, and a save or delete that went through
+  gives a short tap. The apps now include Capacitor's Dialog, Action Sheet
+  and Haptics plugins.
+
+- **Phone app: the dashboard leads with what is due, and lists are rows (#949).** The standalone dashboard opens on the Needs attention list instead of a grid of count tiles. The counts are one line under it, the money figures are plain rows, and a "missing key details" row shows only when there is something to fix. Lists are full-width rows with dividers, and only an Overdue or Due soon row keeps its card. A list no longer repeats the record types above its filters: reach them from the tab bar and More, which stays marked while you are in a module. Filter chips are lighter pills, and the link beside the dashboard heading now opens Upcoming.
+
+- **Plainer sentences in the web app** (#946, part 1). Sentences that used an
+  em dash to tack on a clarification are now two short sentences or one plain
+  one, across forms, settings, toasts and banners. The em dash is left only as
+  the empty-value placeholder, and a unit test keeps it that way. The Tenancy
+  label "Lease ended — set the new lease end" now reads "Lease ended: set the
+  new lease end" on the web and in the phone app. On the web, currency options
+  read "AUD · Australian Dollar" and a detail page's due line reads "Renews
+  3 Jan (10 days left)."
+- **Phone app: readable dates, money and status** (#948). Standalone cards and
+  record screens read "Ends 30 Jun 2099 · $89.00 a month · Active" instead of
+  "Ends 2099-06-30 · AUD 89 · ACTIVE", as the web app writes them. Money
+  follows the phone's region and each amount's currency; dates read "Jun 30,
+  2099" where the region puts the month first. Upload and deletion days are
+  the day on the phone's clock. Stored values don't change.
+- **Plainer messages and Help answers** (#946, part 2). Toasts and errors from
+  settings, invites, imports and webhooks, the auto-fill notes on upload, and
+  the Help answers no longer tack a clarification on with an em dash.
+  Calendar and Upcoming entries, and the reminder card's list of uncovered
+  records, read "Hatch · Registration" instead of "Hatch — Registration".
+- **Less brochure copy** (#946, part 3). The sign-in page says "Sign in to
+  Hearth" instead of "Welcome back". Subtitles that restated the page title
+  are gone (Dashboard, Add a contract, Add a warranty, Add a property,
+  Add a vehicle, and the Integrations and Reminders settings pages), the
+  upload cards say "Upload an invoice to fill in the details" instead of
+  "Save time: …", and the Modules, Security log, Passkeys, Upload documents
+  and Assistant intros are shorter. In Needs attention, the Housekeeping list
+  is headed "To update".
+
+- **Contract and warranty cards say their date once** (#944). The badge
+  already reads "Expires 1 Mar 2027" or "No end date", so the line under it
+  no longer repeats it. Titles now have the card's full width and run to a
+  second line instead of being cut short.
+- **Costs read "a month", "a year"** (#944) instead of "/ monthly" and
+  "/ annually", on the contract card, the contract page and its history.
+- **After adding a member with a temporary password** (#944), the message
+  also says what they need to sign in: this site's address, their email
+  address and the temporary password.
+- **Documents on a phone: filters behind one button** (#944). The "Belongs to"
+  chips and the document type and sort menus filled the first screen. Below
+  tablet width they are in the Filters sheet the Contracts and Warranties
+  lists use, beside the search box, so the first document shows straight away.
+
+- **Contracts and Warranties show as rows on a computer** (#952). From 1024px
+  wide each record is one row with Name, Provider, Ends and Cost columns that
+  line up, and each column sorts when you click its header (or press Enter or
+  Space on it). The end date is said once per row. Phones and narrower
+  tablets keep the cards, with the same search, filters and chips. A
+  recurring cost sorts by what it comes to a month. Swipe to delete stays on
+  the cards; on the rows, delete from the record's page.
+
+- **Phone app: plainer standalone screens** (#947). The small capital line
+  above every title ("Standalone", "Private local records") is gone, along
+  with the "More Hearth" card and its "0.16 baseline tools" label. The
+  dashboard now says "1 thing needs a look" or "Nothing needs attention", and
+  the Spending, Import, Assistant, Help and Settings screens describe what
+  they do instead of how the app is built. The purchase screen's price line,
+  the Help heading "Needs a Hearth server" and the Upcoming summary are
+  reworded the same way.
+- **The web app looks more like Hearth** (#953). Sign-in and setup show the
+  Hearth flame and name, drawn from the app icon, which the sidebar and phone
+  header now use too. The name and page titles are set in Fraunces, a serif
+  bundled with Hearth (no font is fetched from Google). The "Modules" and "Tools" headings in the navigation
+  are gone, with a gap between the groups instead. Kinds, types and places
+  and informational states (ETF, Media, Living room, Latest, Snoozed, Admin
+  only) are plain grey text rather than pills, so pills mark states that need
+  action. AI settings has a chip icon instead of
+  sparkles. Wealth and Spending show the household's own currency as other
+  pages do ("$1,716,279.17"), and other currencies with their code.
 
 - **AI document extraction is asked more often** (#798). If you've set up an AI
   provider, a scan is now also sent to it when a contract, warranty or lease has
@@ -233,6 +568,46 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   both iOS and Android. The Play Store images are blue too.
 
 ### Fixed
+
+- **Phone app: deleting a trade works again** (#1041). In the app's own data mode, deleting a trade showed "row is not defined" and left its holding with the old units and cost. Deleting a holding or portfolio that had trades stopped part-way and left some of them behind. All three now delete fully, and the holding is worked out again.
+- **Phone app: deleting a record no longer leaves others linked to it** (#1038). In the app's own data mode, a warranty kept pointing at a deleted property and showed "Property: Record"; the same went for an item whose warranty was deleted and a tenancy whose contract was deleted. Deleting a property, vehicle, warranty or contract now clears those links, and a link left over from before is no longer shown.
+- **Search's Overdue filter now finds a vehicle whose cover has run out** (#994). A vehicle with no insurance or registration date of its own is overdue once the fixed-term contract that covered it ends. The dashboard and reminders said so, but Search's Overdue filter left it out. The Contracts and Warranties lists' due chips and Search's due filters now read the same list of what's due as the dashboard, Upcoming and reminders, so they can't disagree.
+- **Phone app: a warranty no longer names its property while Properties is hidden** (#1035). In the app's own data mode, the warranty still showed the linked property, and its form listed every property. Both are gone while the module is hidden. The link is kept, saving the warranty keeps it too, and the property shows again when the module is back. Upcoming also listed trip bookings while Travel was hidden, and recently deleted documents named the record of a hidden module; both now leave them out until the module is shown again.
+- **A contract's page no longer shows a vehicle it has nothing to do with** (#1028). The note that a vehicle's own date applies again came from the page's address, so an address edited by hand could show any vehicle's name and date. The note now shows only after a save that really stopped the contract covering that date. And while Vehicles or Home is switched off, a contract's page no longer shows its linked vehicle, property or tenancy.
+- **A switched-off module's records no longer show on the Contracts list or a warranty's page** (#1030). While Vehicles is off, the Contracts list no longer says which vehicle a contract covers. While Home or Inventory is off, a warranty's page no longer shows its linked property or the items that use it. The links are kept, and show again when the module is switched back on.
+- **Deleting your own account no longer writes an error to the server log** (#1023). The sign-out that follows tried to record the ended session for an account that was already gone. The account was deleted and signed out either way; only the log was wrong.
+- **Scanned fields you already confirmed no longer come back for review** (#1001). Saving a contract or warranty after a scan confirms what the scan filled in, but those fields were kept as waiting behind the scenes. If the record was later scanned again and saved for later review, they showed up in the review panel and on Quick check as scanned, even where you had since typed the value yourself. Only the fields the latest scan filled in are listed now. Fields left over from earlier saves are cleared on upgrade, except on a record that is waiting for review at that moment, which keeps its list until it is confirmed once.
+- **The ⋮ menu closes after a status change** (#996). Confirming "Mark as cancelled" or "Mark as active" from a contract's ⋮ menu left the menu open over the page. It now closes and focus goes back to the ⋮ button. The same goes for a delete confirmed from a row's ⋮ menu, including one queued while offline. Backing out of the confirmation leaves the menu open, as before.
+- **Signing out in one tab reloads the other tabs once** (#927). A tab told more than once started a second reload that cut off the first.
+- **Vehicle buttons on the dashboard say what they do (#936).** "Book service", "Renew registration" and "Renew insurance" booked and renewed nothing: they opened the whole Edit vehicle form. They now read "Update service date", "Update registration" and "Update insurance", and open the form at that date with a line saying what to enter.
+- **Clearer wording when cancelling a contract** (#938). The dashboard button
+  says "Mark cancelled", and the confirmation's way out says "Keep contract"
+  instead of "Cancel" ("Keep cancelled" when marking it active again). The
+  toast afterwards says "Contract cancelled." or "Contract reactivated.", not
+  "Removed.", and stopping a property's tenancy tracking says "Stopped
+  tracking tenancy.".
+- **Red confirm buttons only where something is deleted** (#997). Confirming
+  "Mark as active", "Mark as cancelled" or "Stop tracking tenancy" now uses
+  the normal primary button. Deletes and removes keep the red one.
+- **Search lists warranties under "Warranties"** (#940), as the navigation
+  does, not "Products", and properties under "Properties". The warranties
+  PDF export is titled "Warranties Export".
+- **Phone app: a turned-off Vehicles module no longer shows in Upcoming** (#943). A vehicle saved before Vehicles was turned off still had its dates listed there.
+- **Contracts saved from an upload now have a billing frequency and renewal
+  type** (#937). Upload documents and the Inbox review ask for both, and pick
+  the frequency the document states ("Monthly premium"), marked Auto. When a
+  document names more than one, the one beside the amount wins, or none is
+  picked. Left blank, a note says the cost won't be counted. Before,
+  every such contract had no frequency, so its cost was left out of the
+  monthly total and Spending, and it was always Manual renewal. A contract
+  with a cost but no frequency now says so on its page, with a link to add
+  one. On Spending, the line about contracts that renew manually now leads
+  with the Next 12 months total if they are renewed.
+
+- **Test releases such as `v0.24.0-rc.1` now build** (#931). The Android build
+  failed on the suffix, and GitHub would have listed the test release as the
+  latest one. It is now marked as a pre-release. Android version codes have two
+  more digits, so a test release and the final version get different codes.
 
 - **Phone app: reminders for a contract's end date once its cancel-by date has
   passed** (#933). In standalone mode, a contract with a notice period only had
@@ -508,6 +883,32 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a failed one.
 
 ### Security
+
+- **Signing out ends that session on the server** (#1013). Sign out removed
+  the session from the browser, but the server went on accepting it until it
+  expired. A session that was signed out is now refused from then on. Your
+  other browsers and devices stay signed in. A session that began before this
+  update is signed out everywhere the first time you choose Sign out.
+
+- **The most common passwords are refused** (#944). Setting up Hearth, adding a
+  member, changing a password, and a reset or invitation link all refuse about
+  a hundred of the passwords people reach for first (`password123`,
+  `qwertyuiop` and the like), whatever their capitals, and refuse an account's
+  own email address as its password. Passwords already in use are not affected.
+
+- **A temporary password must be changed at first sign-in** (#939). When an
+  admin adds a member and chooses a "Temporary password" for them (households
+  without email set up), that member is now asked to choose their own password
+  the first time they sign in. Until they do, they can't open any other page
+  or sync. This applies to anyone added with a temporary password, admins
+  included. Members who already exist are not asked.
+- **An admin can set a new password for a member who is locked out** (#939).
+  Household settings, Members has "Set new password" for members and
+  read-only users. The member is signed out everywhere and chooses their own
+  password when they next sign in; their passkeys and two-factor stay, and
+  any reset or invitation link they still had stops working. The admin enters
+  their own password to confirm. It is written to the Security log. Another
+  admin's password is still reset with the server's reset-password command.
 
 - **A server's pages can use only the phone features Hearth needs.** In the
   phone app, pages from your server can now use notifications and the network

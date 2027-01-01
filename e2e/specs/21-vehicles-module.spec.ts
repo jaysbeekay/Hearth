@@ -3,6 +3,7 @@ import path from "path";
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN_AUTH_FILE, UPLOADS_DIR } from "../env";
 import { openFormSections } from "../formSections";
+import { withModuleOff } from "../modules";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
@@ -259,10 +260,50 @@ test.describe.serial("Vehicles module", () => {
       await expect(page.getByRole("link", { name: `From ${policyTitle}` })).toBeVisible();
     });
 
+    // #1030 — the Contracts list names the Vehicle a Contract Covers, but not while Vehicles is off.
+    test("the Contracts list says which Vehicle it Covers only while Vehicles is on", async ({ page }) => {
+      // By id, not title: a CI retry re-creates the policy under the same title.
+      const row = () =>
+        page.locator("#main").locator("li, tr", { has: page.locator(`a[href="/contracts/${policyId}"]`) }).first();
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
+
+      await withModuleOff(page, "Vehicles", async () => {
+        await page.goto("/contracts");
+        await expect(row()).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+
+        // The edit form keeps the link selectable (#413) without naming the Vehicle.
+        await page.goto(`/contracts/${policyId}/edit`);
+        await expect(page.getByRole("heading", { name: "Edit contract" })).toBeVisible();
+        await expect(page.locator("#main")).not.toContainText(VEHICLE_LABEL);
+      });
+
+      await page.goto("/contracts");
+      await expect(row()).toContainText(`Covers ${VEHICLE_LABEL}`);
+    });
+
     test("saving the Vehicle keeps its manual date for when the Contract is cancelled", async ({ page }) => {
       await page.goto(`/vehicles/${vehicleId}/edit`);
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.waitForURL(/\/vehicles\/(?!new$)[^/]+$/);
+
+      // #1028 — a save that stops the Contract Covering the date says so,
+      // and the note needs the proof that save put on the address.
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "OTHER");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}\\?.*resumed=`));
+      await expect(page.getByText("will apply again")).toBeVisible();
+      const signed = new URL(page.url());
+      const [resumedVehicle, resumedField] = (signed.searchParams.get("resumed") ?? "").split(":");
+      await page.goto(`/contracts/${policyId}?resumed=${resumedVehicle}:${resumedField}`);
+      await expect(page.getByRole("heading", { name: policyTitle })).toBeVisible();
+      await expect(page.getByText("will apply again")).toHaveCount(0);
+      await page.goto(`/contracts/${policyId}/edit`);
+      await page.selectOption("#category", "CAR_INSURANCE");
+      await page.locator("main button[type=submit]").click();
+      await page.waitForURL(new RegExp(`/contracts/${policyId}(\\?.*)?$`));
 
       await page.goto(`/contracts/${policyId}/edit`);
       await page.selectOption("#status", "CANCELLED");

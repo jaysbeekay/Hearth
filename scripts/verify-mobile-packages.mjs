@@ -71,6 +71,10 @@ const requiredDependencies = [
   "@capacitor/preferences",
   "@capacitor/network",
   "@capacitor/share",
+  // #950: native confirmations and haptics.
+  "@capacitor/dialog",
+  "@capacitor/action-sheet",
+  "@capacitor/haptics",
   "@revenuecat/purchases-capacitor",
 ];
 for (const dependency of requiredDependencies) {
@@ -124,6 +128,10 @@ for (const marker of [
   "Local profile",
   "Default currency",
   "const Purchases = Plugins.Purchases",
+  "const Dialog = Plugins.Dialog",
+  "const ActionSheet = Plugins.ActionSheet",
+  "const Haptics = Plugins.Haptics",
+  "function confirmAction",
   "function ensurePurchasesConfigured",
   "function isStandaloneUnlocked",
   "function purchaseStandaloneUnlock",
@@ -149,6 +157,11 @@ assertEqual(
   "standalone HTML tabs",
 );
 
+// #492: standalone document folders stay out of iOS device backups.
+assertIncludes(shell, "BackupExclusion.excludeFolders", "standalone shell");
+assertIncludes(text(join(root, "ios/App/App/MainViewController.swift")), "registerPluginInstance(BackupExclusionPlugin())", "iOS MainViewController");
+assertIncludes(text(join(root, "ios/App/App/BackupExclusionPlugin.swift")), "values.isExcludedFromBackup = true", "iOS BackupExclusion plugin");
+
 const androidPublic = join(root, "android/app/src/main/assets/public");
 const iosPublic = join(root, "ios/App/App/public");
 requireDir(androidPublic);
@@ -164,6 +177,9 @@ for (const plugin of [
   "Network",
   "Purchases",
   "Share",
+  "Dialog",
+  "ActionSheet",
+  "Haptics",
 ]) {
   assertIncludes(androidPlugins, plugin, "Android Capacitor plugins");
 }
@@ -270,9 +286,11 @@ assertEqual(
     "android.permission.RECEIVE_BOOT_COMPLETED",
     "android.permission.USE_BIOMETRIC",
     "android.permission.USE_FINGERPRINT",
+    // #950: the Haptics plugin's, for the tap after a save or delete. No prompt.
+    "android.permission.VIBRATE",
     "android.permission.WAKE_LOCK",
     "com.android.vending.BILLING",
-    "com.hearthapp.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
   ].join("\n"),
   "Android merged manifest permissions",
 );
@@ -309,7 +327,7 @@ if (!iosAppPath) {
     assertEqual(sha(join(root, "ios-shell/www", file)), sha(join(iosAppPath, "public", file)), `iOS App.app public/${file}`);
   }
   const iosInfo = text(join(iosAppPath, "Info.plist"));
-  assertIncludes(iosInfo, "com.hearthapp.app", "iOS Info.plist");
+  assertIncludes(iosInfo, "com.cjak.hearth", "iOS Info.plist");
   // #841: without it, iOS ends the app when it asks for Face ID.
   assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
 }
@@ -320,7 +338,7 @@ for (const marker of [
   "bridge?.registerPluginInstance(AppLockPlugin())",
   "override func instanceDescriptor() -> InstanceDescriptor",
   "descriptor.allowedNavigationHostnames += [host]",
-  "static func reloadForUpdatedServerUrl(in window: UIWindow)",
+  "static func reloadForUpdatedServerUrl()",
 ]) {
   assertIncludes(iosMainViewController, marker, "iOS connected-mode view controller");
 }
@@ -340,7 +358,7 @@ for (const marker of [
   "title: \"Import a client certificate?\"",
   "ServerConfigPlugin.normalisedOrigin(",
   "Self.isSavedServer(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)",
-  "MainViewController.reloadForUpdatedServerUrl(in: window)",
+  "MainViewController.reloadForUpdatedServerUrl()",
   "public override func handleWKWebViewURLAuthenticationChallenge",
   "ClientCertManager.shared.storedIdentity()",
 ]) {

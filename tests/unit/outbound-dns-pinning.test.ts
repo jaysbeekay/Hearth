@@ -204,7 +204,7 @@ describe("aiProviderFetch connects to the address it checked (#769)", () => {
     useOllama(`http://${host}:${port}`);
     const deltas: string[] = [];
 
-    expect(await testOllamaConnection()).toEqual({ success: "Connected — 1 model available." });
+    expect(await testOllamaConnection()).toEqual({ success: "Connected. 1 model available." });
     expect(await chat((text) => deltas.push(text))).toMatchObject({ ok: true, text: "Hello" });
     expect(deltas).toEqual(["Hel", "lo"]);
     expect(hits).toBe(2);

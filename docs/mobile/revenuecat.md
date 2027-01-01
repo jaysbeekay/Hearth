@@ -11,7 +11,7 @@ the matching constant at the top of `ios-shell/www/app.js` too.
 
 | What | Value | Constant in `app.js` |
 | --- | --- | --- |
-| Bundle ID / package name | `com.hearthapp.app` | (from `capacitor.config.ts`) |
+| Bundle ID / package name | `com.cjak.hearth` | (from `capacitor.config.ts`) |
 | Store product ID (both stores) | `standalone_unlock` | `STANDALONE_PRODUCT_ID` |
 | RevenueCat entitlement ID | `standalone_mode` | `STANDALONE_ENTITLEMENT_ID` |
 | iOS public SDK key | starts `appl_` | `REVENUECAT_API_KEY_IOS` |
@@ -19,7 +19,7 @@ the matching constant at the top of `ios-shell/www/app.js` too.
 
 ## 1. Store products
 
-**App Store Connect** (app `com.hearthapp.app`):
+**App Store Connect** (app `com.cjak.hearth`):
 
 1. Monetization → In-App Purchases → create a **Non-Consumable** with product
    ID `standalone_unlock`. Fill in price, display name, description and the
@@ -30,7 +30,7 @@ the matching constant at the top of `ios-shell/www/app.js` too.
    **In-App Purchase Key** (`.p8`). Note the Key ID and Issuer ID; RevenueCat
    needs all three.
 
-**Google Play Console** (app `com.hearthapp.app`):
+**Google Play Console** (app `com.cjak.hearth`):
 
 1. Play only lets you create in-app products after a build that includes
    the billing library has been uploaded to a track. Upload a release AAB to
@@ -47,9 +47,9 @@ the matching constant at the top of `ios-shell/www/app.js` too.
 ## 2. RevenueCat project
 
 1. Create a project (e.g. "Hearth") and add two apps:
-   - **App Store** app: bundle ID `com.hearthapp.app`, upload the `.p8`
+   - **App Store** app: bundle ID `com.cjak.hearth`, upload the `.p8`
      In-App Purchase Key with its Key ID and Issuer ID.
-   - **Play Store** app: package `com.hearthapp.app`, upload the service
+   - **Play Store** app: package `com.cjak.hearth`, upload the service
      account JSON.
 2. **Products**: import or add `standalone_unlock` for each app.
 3. **Entitlements**: create `standalone_mode` and attach both
@@ -117,7 +117,7 @@ both platforms. Record the results (date, build number, device, pass/fail)
 on #399 so the release has evidence, not just this document.
 
 **Configuration**
-- [ ] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders.
+- [ ] `app.js` has the real `appl_`/`goog_` keys and no `REPLACE` placeholders. (iOS key added 29 December 2026; Android still a placeholder.)
 - [ ] Each key belongs to the right app (iOS key ↔ App Store app, Android key ↔ Play app) in the same RevenueCat project.
 - [ ] Entitlement `standalone_mode` is attached to `standalone_unlock` in both apps.
 - [ ] The current offering contains `standalone_unlock`, and the paywall shows the store's live price.

@@ -35,20 +35,46 @@ final class ServerUrlRules {
             "Only continue if you chose Import certificate on Hearth's setup screen.";
 
     /**
-     * What the web app uses in the phone app (src/lib/nativeReminders.ts and
-     * useOnlineStatus.ts), and Capacitor's own console logging. The iOS copy
-     * is in MainViewController.swift.
+     * What the web app uses in the phone app (src/lib/nativeReminders.ts,
+     * nativeShare.ts and useOnlineStatus.ts), and Capacitor's own console
+     * logging. HearthShare holds only the file the member sent to Hearth, for
+     * the server to take (#1112). The iOS copy is in MainViewController.swift.
      */
-    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console");
+    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console", "HearthShare");
 
     private ServerUrlRules() {}
 
     /**
      * Whether a page may call a native plugin: any for the app's own page, only
      * the ones above for a server's. The rest reach data kept on the phone.
+     * HearthShare hands over a document, so it also needs the page to be on
+     * the saved server itself: the WebView lets the same host open on another
+     * port or scheme, which can be a different service.
      */
-    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl) {
-        return isBundledPage(pageUrl, localUrl) || SERVER_PAGE_PLUGINS.contains(pluginId);
+    static boolean mayCallPlugin(String pluginId, String pageUrl, String localUrl, String savedServerUrl) {
+        if (isBundledPage(pageUrl, localUrl)) return true;
+        if (!SERVER_PAGE_PLUGINS.contains(pluginId)) return false;
+        if (!"HearthShare".equals(pluginId)) return true;
+        String page = asciiOrigin(pageUrl);
+        return page != null && page.equals(asciiOrigin(savedServerUrl));
+    }
+
+    /**
+     * originOf with an international name in the xn-- form the WebView
+     * reports, so a server saved as typed still matches its own pages.
+     */
+    private static String asciiOrigin(String url) {
+        URL parsed = parse(url);
+        String host = parsed == null ? null : normaliseHost(parsed.getHost());
+        if (host == null) return null;
+        if (!host.contains(":")) {
+            try {
+                host = IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).toLowerCase(Locale.ROOT);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        return parsed.getProtocol().toLowerCase(Locale.ROOT) + "://" + host + ":" + portOf(url);
     }
 
     private static URL parse(String value) {

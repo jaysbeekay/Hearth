@@ -13,25 +13,30 @@ App Store distribution and uploads it to TestFlight.
 
 **Expected failure until it is configured.** Until the secrets and variable below exist,
 every pushed `v*` tag starts a run that fails at its first step ("Require
-signing and App Store Connect secrets") and lists the missing names. That
-failure is expected and doesn't affect `release.yml`, Docker or Android. Once
-the secrets are in place, a red run on a tag is a real failure and needs
-looking at. Check the Actions tab after each release until the proof run has
-passed.
+signing and App Store Connect secrets") and lists the missing names. With
+the secrets in place, a red run on a tag is a real failure and needs looking
+at.
 
-This workflow is deliberately **not yet** one of the builds `release.yml`'s
-`artifacts` job dispatches and waits for, so a missing or broken iOS setup
-can't fail a release. Until it is, a tag created by running `release.yml` from
-the Actions tab (which doesn't fire push workflows, because GitHub doesn't for
-refs its own token creates) needs this workflow run manually against it:
-Actions → Build iOS and upload to TestFlight → Run workflow, with "Use workflow
-from" set to the tag.
+**Part of the release.** The proof run reached TestFlight on 29 December 2026
+(version 0.23.0, build 20261229.81444), so this workflow is now one of the
+builds `release.yml`'s `artifacts` job starts and waits for, in the
+`workflows=(…)` array beside Docker and Android. A tag created by running
+`release.yml` from the Actions tab gets its iOS build started for it, and a
+failed iOS build fails the release run, with a link to the failed run in its
+summary. The GitHub Release, the Docker image and the Android files are
+published by their own runs and are not undone by a failed iOS build.
 
-**Joining the release.** Once a proof run (below) has reached TestFlight, add
-`ios-testflight.yml` to the `workflows=(…)` array in `release.yml`'s
-`artifacts` job. That job's `timeout-minutes` must stay at 90 or more, since
-the iOS job has a 45-minute timeout plus macOS runner queueing. From then on a
-failed iOS build fails the release run.
+That job's `timeout-minutes` must stay at 90 or more, since the iOS job has a
+45-minute timeout plus macOS runner queueing.
+
+**If only the iOS build failed.** GitHub sometimes has no macOS runner free
+and cancels the run after about 15 minutes in the queue, before any step
+runs. Start it again by hand: Actions → Build iOS and upload to TestFlight →
+Run workflow, with "Use workflow from" set to the tag. The release run stays
+red, but the build reaches TestFlight. Its two "Verify" steps still ran, so
+they show whether Docker and Android were published. Don't re-run the release
+run's `artifacts` job to turn it green: on a release made from the Actions tab
+it would start all three builds again.
 
 Tag runs use the `release` GitHub environment, like the Android and Docker
 jobs. Keep the iOS secrets at repository level until the proof run from `main`
@@ -81,7 +86,7 @@ the upload step. Bump the version instead.
 The project uses automatic signing with an Apple Development certificate for
 local Xcode work. In CI the workflow switches only the App target's Release
 configuration to manual signing with an **Apple Distribution** certificate and
-an **App Store Connect** provisioning profile for `com.hearthapp.app` (team
+an **App Store Connect** provisioning profile for `com.cjak.hearth` (team
 `NANJZZ9DQR`). Swift Package targets are left alone. The certificate is
 imported into a temporary keychain that is deleted at the end of the job.
 
@@ -97,7 +102,7 @@ profile has expired, or the profile is missing an entitlement the app declares.
 | --- | --- |
 | `IOS_DIST_CERT_P12_BASE64` | Apple Distribution certificate and its private key, exported as `.p12`, base64-encoded |
 | `IOS_DIST_CERT_PASSWORD` | The password you set when exporting that `.p12` |
-| `IOS_PROVISIONING_PROFILE_BASE64` | App Store Connect distribution profile for `com.hearthapp.app`, base64-encoded |
+| `IOS_PROVISIONING_PROFILE_BASE64` | App Store Connect distribution profile for `com.cjak.hearth`, base64-encoded |
 | `ASC_API_KEY_ID` | App Store Connect API key ID (10 characters) |
 | `ASC_API_ISSUER_ID` | App Store Connect issuer ID (a UUID shown above the keys list) |
 | `ASC_API_KEY_P8_BASE64` | The downloaded `AuthKey_<KEY_ID>.p8` file, base64-encoded |
@@ -126,7 +131,7 @@ secret, so it doesn't go in the secrets list:
 1. developer.apple.com → Certificates, Identifiers & Profiles → Profiles →
    **+**.
 2. Choose **App Store Connect** (under Distribution), App ID
-   `com.hearthapp.app`, and the certificate from step 1.
+   `com.cjak.hearth`, and the certificate from step 1.
 3. Download the `.mobileprovision`, then
    `base64 -i Hearth_AppStore.mobileprovision | pbcopy` into
    `IOS_PROVISIONING_PROFILE_BASE64`.
@@ -136,8 +141,8 @@ development profile.
 
 The profile must also cover every capability in the app's entitlements. If
 `ios/App/App/App.entitlements` exists (iCloud Documents, container
-`iCloud.com.hearthapp.app`), first enable **iCloud** with that container on the
-`com.hearthapp.app` identifier (Identifiers → the App ID → Capabilities). Then
+`iCloud.com.cjak.hearth`), first enable **iCloud** with that container on the
+`com.cjak.hearth` identifier (Identifiers → the App ID → Capabilities). Then
 generate or regenerate the profile, because a profile made before a capability
 was added won't include it, and archiving will fail. A profile is tied to its
 certificate, so regenerate it whenever the certificate is renewed (yearly) and
@@ -164,9 +169,9 @@ from App Store Connect → the app → App Information into the
 The upload step runs `xcrun altool --upload-package` with the API key.
 Apple's App Store Connect help still lists altool as a supported way to
 upload builds; only its older `--upload-app` command is deprecated. The step
-passes `--apple-id` because Xcode 26's altool can otherwise send the build to
+passes `--apple-id` because altool, since Xcode 26, can otherwise send the build to
 a different app whose bundle ID shares the same prefix, a problem Apple has
-confirmed. Xcode 26's altool has also been reported to exit successfully
+confirmed. Since Xcode 26, altool has also been reported to exit successfully
 after a failed upload, so the step reads altool's JSON result as well and
 fails if it reports errors or isn't valid JSON. If Apple drops altool
 uploads, the fallback is the Transporter command-line tool with the same API
@@ -188,9 +193,10 @@ key.
   - the export-compliance question, if asked, is answered;
   - re-running the job uploads a second build with a higher number.
 
-  Then add the workflow to `release.yml` (see "Joining the release" above).
+  This passed on 29 December 2026, and the workflow has joined `release.yml`
+  (see "Part of the release" above).
 
-- The app record for `com.hearthapp.app` must exist in App Store Connect (My
+- The app record for `com.cjak.hearth` must exist in App Store Connect (My
   Apps → **+** → New App). Uploads to a bundle ID with no app record fail.
 - **Export compliance.** `Info.plist` has no `ITSAppUsesNonExemptEncryption`
   key, so App Store Connect asks the encryption question on every build and
@@ -206,7 +212,7 @@ key.
 - **A bad build in TestFlight:** expire it in App Store Connect (the app →
   TestFlight → the build → Expire Build). Nothing reaches the App Store until
   you submit a build for review yourself.
-- **The pipeline is blocking releases** (after it joins `release.yml`): remove
+- **The pipeline is blocking releases**: remove
   `ios-testflight.yml` from the `artifacts` job's `workflows` array. Docker and
   Android releases then go ahead without it.
 - **Turn it off entirely:** disable the workflow (Actions → Build iOS and upload
@@ -214,6 +220,16 @@ key.
 
 ## Runner
 
-The job runs on `macos-26` (Xcode 26, iOS 26 SDK), which App Store Connect
-requires for new uploads. The **Show Xcode version** step logs what the runner
-actually used.
+The job runs on GitHub's `xcode-27` image (macOS 27 on Apple silicon, Xcode 27,
+iOS 27 SDK). From April 2027 App Store Connect only accepts uploads built with
+the iOS 27 SDK; a build made with Xcode 26 gets the warning ITMS-90725 until
+then. The `macos-26` image, which `macos-latest` still points to, has Xcode 26
+only, so it can't be used. The pull request check (`ios-check.yml`) runs on the
+same image.
+
+The workflow uses the image's default Xcode, which GitHub moves forward within
+Xcode 27 as it updates the image. The **Show Xcode version** step logs what the
+runner actually used. For Xcode 28, GitHub is expected to publish a new image
+label; check the
+[runner images list](https://github.com/actions/runner-images#available-images)
+and change the `runs-on` line in both workflows.

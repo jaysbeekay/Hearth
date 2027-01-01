@@ -6,6 +6,14 @@ import { stringify } from "csv-stringify/sync";
 import { formatDate, formatCurrency } from "@/lib/utils";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { sanitizeCsvRow } from "@/lib/csvSafety";
+import { itemsAreCanonical } from "@/lib/items/canonical";
+import { ownedItemRows } from "@/lib/items/warrantyRows";
+import { INVENTORY_ITEM_CATEGORY_LABELS } from "@/lib/validation/inventory";
+
+// An Item's category and place, which a Warranty never had.
+const CATEGORY_LABELS = new Map<string, string>(Object.entries(INVENTORY_ITEM_CATEGORY_LABELS));
+const categoryLabel = (category: string | null): string => (category ? (CATEGORY_LABELS.get(category) ?? category) : "");
+const orDash = (text: string | null): string => (text ? text : "—");
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -13,13 +21,13 @@ export async function GET(request: NextRequest) {
 
   const format = request.nextUrl.searchParams.get("format") ?? "csv";
 
-  const [products, { dateFormat, region }] = await Promise.all([
-    prisma.product.findMany({
-      where: { deletedAt: null },
-      orderBy: { warrantyEndDate: "asc" },
-    }),
-    getUserPreferences(),
-  ]);
+  // #380 — once Items are switched on, this is the Items list's export:
+  // every Item still owned, with or without a Warranty.
+  const itemsOn = await itemsAreCanonical();
+  const [items, { dateFormat, region }] = await Promise.all([itemsOn ? ownedItemRows() : null, getUserPreferences()]);
+  const products = items ?? (await prisma.product.findMany({ where: { deletedAt: null }, orderBy: { warrantyEndDate: "asc" } }));
+  const itemsById = new Map(items?.map((item) => [item.id, item]));
+  const name = itemsOn ? "items" : "products";
 
   if (format === "pdf") {
     const doc = new PDFDocument({ margin: 40, size: "A4" });
@@ -31,7 +39,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    doc.fontSize(18).text("Warranties Export", { align: "center" });
+    doc.fontSize(18).text(itemsOn ? "Items Export" : "Warranties Export", { align: "center" });
     doc.moveDown(0.5);
     doc.fontSize(9).fillColor("#666").text(`Generated ${new Date().toLocaleDateString("en-AU")}`, { align: "center" });
     doc.moveDown();
@@ -43,6 +51,8 @@ export async function GET(request: NextRequest) {
         .text(`Purchased: ${formatDate(p.purchaseDate, dateFormat)}   Warranty ends: ${formatDate(p.warrantyEndDate, dateFormat)}`)
         .text(`Price: ${formatCurrency(p.price, p.currency, undefined, region)}`);
       if (p.serialNumber) doc.text(`Serial: ${p.serialNumber}`);
+      const item = itemsById.get(p.id);
+      if (item) doc.text(`Category: ${orDash(categoryLabel(item.category))}   Location: ${orDash(item.location)}`);
       doc.moveDown(0.5);
     }
 
@@ -50,7 +60,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(stream, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": "attachment; filename=\"products.pdf\"",
+        "Content-Disposition": `attachment; filename="${name}.pdf"`,
       },
     });
   }
@@ -65,17 +75,18 @@ export async function GET(request: NextRequest) {
     p.price ?? "",
     p.currency,
     p.serialNumber ?? "",
+    ...(items ? [categoryLabel(itemsById.get(p.id)?.category ?? null), itemsById.get(p.id)?.location ?? ""] : []),
   ]);
 
   const csv = stringify([
-    ["Description", "Brand", "Model", "Vendor", "Purchase Date", "Warranty End", "Price", "Currency", "Serial Number"],
+    ["Description", "Brand", "Model", "Vendor", "Purchase Date", "Warranty End", "Price", "Currency", "Serial Number", ...(items ? ["Category", "Location"] : [])],
     ...rows.map(sanitizeCsvRow),
   ]);
 
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": "attachment; filename=\"products.csv\"",
+      "Content-Disposition": `attachment; filename="${name}.csv"`,
     },
   });
 }

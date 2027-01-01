@@ -43,7 +43,7 @@ export function reminderSummary(
     return { tone: "neutral", text: `Snoozed: reminders resume on ${formatDate(health.snoozedUntil, dateFormat)}.` };
   }
   if (health.lastFailure) {
-    const error = health.lastFailure.error ? ` — ${health.lastFailure.error}` : "";
+    const error = health.lastFailure.error ? `: ${health.lastFailure.error}` : "";
     return { tone: "danger", text: `The last reminder failed via ${channelLabel(health.lastFailure.channel)}${error}.` };
   }
   // #806 — nothing to be reminded of, and why.

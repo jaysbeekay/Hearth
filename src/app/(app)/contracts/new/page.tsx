@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { BackLink } from "@/components/BackLink";
 import { auth } from "@/lib/auth";
 import { redirectIfReadOnly } from "@/lib/readOnly";
-import { CONTRACT_CATEGORIES } from "@/lib/validation/contract";
+import { NEW_CONTRACT_CATEGORIES } from "@/lib/validation/contract";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";
 import { inlineLinkClass } from "@/lib/ui";
@@ -49,11 +49,8 @@ export default async function NewContractPage({
       <BackLink href="/contracts" label="Contracts" />
       <div>
         <h1 className="text-2xl font-medium">Add a contract</h1>
-        <p className="text-sm text-muted">
-          Capture the key details so you never miss a renewal or cancellation deadline.
-        </p>
         <p className="mt-1 text-xs text-muted">
-          Contracts have a term or a recurring cost — insurance, a phone plan, a lease, a loan.
+          Contracts have a term or a recurring cost, such as insurance, a phone plan, a lease or a loan.
           For something you bought that&apos;s under warranty, try{" "}
           <Link href="/products/new" className={inlineLinkClass}>
             add a warranty
@@ -70,7 +67,7 @@ export default async function NewContractPage({
           vehicles={vehicles}
           defaultPropertyId={propertyId}
           defaultVehicleId={vehicleId}
-          defaultCategory={category && CONTRACT_CATEGORIES.some((c) => c === category) ? category : undefined}
+          defaultCategory={category && NEW_CONTRACT_CATEGORIES.some((c) => c === category) ? category : undefined}
           homeEnabled={homeEnabled}
           vehiclesEnabled={vehiclesEnabled}
         />

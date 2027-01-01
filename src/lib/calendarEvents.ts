@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { addDays, calendarDayOf, noticeDeadline, type CalendarDay, type DueContext, type DueEntry } from "@/lib/duePolicy";
 import { dayStart } from "@/lib/listDue";
+import { warrantyHref } from "@/lib/dueRecords";
 import { loadDueRecords, type LoadedDueRecord } from "@/lib/loadDueRecords";
 import { activeSnoozeUntil } from "@/lib/snooze";
 
@@ -89,6 +90,8 @@ function contractEvents({ row, entries }: Extract<LoadedDueRecord, { kind: "cont
   const dates = [
     { field: "noticeDeadline", id: `contract-${row.id}-notice`, date: noticeDeadline(row), name: "Last day to give notice", summary: "last day to give notice" },
     { field: "endDate", id: `contract-${row.id}`, date: calendarDayOf(row.endDate), name: "End date", summary: verb },
+    // #243 — its Cost review (ADR 0005), when it has one.
+    { field: "costReview", id: `contract-${row.id}-cost-review`, date: entries.find((e) => e.field === "costReview")?.date ?? null, name: "Cost review", summary: "cost review" },
   ];
   return dates.flatMap(({ field, id, date, name, summary }) =>
     date
@@ -126,7 +129,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
         date: entry.date,
         title: description,
         subtitle: manufacturer ?? undefined,
-        href: `/products/${id}`,
+        href: warrantyHref(loaded),
         kind: "warranty",
         entry,
         feed: { summary: `${description} warranty ends`, description: manufacturer ?? undefined },
@@ -137,7 +140,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
       return entries.map((entry) => ({
         id: `${VEHICLE_FEED.get(entry.field)?.id ?? entry.field}-${id}`,
         date: entry.date,
-        title: `${label} — ${VEHICLE_TITLES.get(entry.field) ?? entry.field}`,
+        title: `${label} · ${VEHICLE_TITLES.get(entry.field) ?? entry.field}`,
         href: `/vehicles/${id}`,
         kind: "vehicle",
         entry,
@@ -149,7 +152,7 @@ function dueRecordEvents(loaded: LoadedDueRecord): CalendarEvent[] {
       return entries.map((entry) => ({
         id: `lease-${tenancy.id}`,
         date: entry.date,
-        title: `${propertyLabel} — Lease end`,
+        title: `${propertyLabel} · Lease end`,
         subtitle: tenancy.tenantName ?? undefined,
         href: `/home/${propertyId}/rental`,
         kind: "tenancy",

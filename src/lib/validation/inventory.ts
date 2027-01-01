@@ -13,6 +13,19 @@ export const INVENTORY_ITEM_CATEGORIES = [
   "OTHER",
 ] as const;
 
+/** What each category is called on a form. */
+export const INVENTORY_ITEM_CATEGORY_LABELS: Record<string, string> = {
+  APPLIANCE: "Appliance",
+  ELECTRONICS: "Electronics",
+  FURNITURE: "Furniture",
+  TOOL: "Tool",
+  CLOTHING: "Clothing",
+  SPORTING: "Sporting",
+  BOOK: "Book",
+  MEDIA: "Media",
+  OTHER: "Other",
+};
+
 const emptyToUndefined = (val: unknown) =>
   val == null || (typeof val === "string" && val.trim() === "") ? undefined : val;
 

@@ -7,8 +7,8 @@
  * app's 10% tints (bg-accent/10 and so on) of the same tokens.
  *
  * Shapes follow src/lib/ui.ts (#411): 8px corners (rounded-lg) on controls,
- * cards and badges, full rounding only on the current-entry bar; no card
- * shadows, one overlay shadow for the floating status toast.
+ * cards and badges, full rounding only on chips and Android's current-tab
+ * pill; no card shadows, one overlay shadow for the floating status toast.
  */
 :root {
   color-scheme: light dark;
@@ -42,6 +42,35 @@
   --muted-soft: color-mix(in srgb, var(--muted) 10%, transparent);
 }
 
+/* #951 — the smallest hit area: 44px as Apple asks, 48px on Android, as
+   Material asks (app.js sets data-platform). Kept out of :root, which mirrors
+   globals.css. */
+html {
+  --tap: 44px;
+}
+
+html[data-platform="android"] {
+  --tap: 48px;
+}
+
+/* #621 — text follows the phone's text-size setting. Every font size below is
+   a number of --text-unit, which is 1px while that setting is at its default.
+   On iOS the root takes the system's body size (Dynamic Type), which is 17px
+   at the default setting, so there the unit is a 17th of it. The unit stops
+   at 2px (200%): iOS's largest accessibility sizes go past 300%, where these
+   screens no longer fit a phone. Android's WebView multiplies the text by the
+   system font scale itself, whatever the unit. */
+html {
+  --text-unit: min(calc(1rem / 16), 2px);
+}
+
+@supports (font: -apple-system-body) {
+  html {
+    font: -apple-system-body;
+    --text-unit: min(calc(1rem / 17), 2px);
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
@@ -71,6 +100,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-ui);
+  /* Set here, not left to the root, whose own size is 17px on iOS. */
+  font-size: calc(16 * var(--text-unit));
   font-variant-numeric: tabular-nums;
 }
 
@@ -113,19 +144,19 @@ p {
 
 h1 {
   margin-bottom: 0;
-  font-size: 22px;
+  font-size: calc(22 * var(--text-unit));
   font-weight: 500;
 }
 
 h2 {
   margin-bottom: 10px;
-  font-size: 18px;
+  font-size: calc(18 * var(--text-unit));
   font-weight: 600;
 }
 
 h3 {
   margin-bottom: 6px;
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -143,7 +174,25 @@ h3 {
 .hint {
   margin: 8px 0 24px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14 * var(--text-unit));
+}
+
+/* #491: Help's numbered new-phone steps. */
+.steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.steps li {
+  margin-bottom: 4px;
+}
+
+/* #492: the "only on this phone" notice before purchase reads at full
+   strength, not as a muted hint. */
+.notice {
+  margin: 8px 0 16px;
+  color: var(--foreground);
+  font-size: calc(14 * var(--text-unit));
 }
 
 .choice-grid,
@@ -172,7 +221,7 @@ h3 {
 }
 
 .choice span {
-  font-size: 16px;
+  font-size: calc(16 * var(--text-unit));
 }
 
 .choice small,
@@ -185,7 +234,7 @@ h3 {
 
 label {
   text-align: left;
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -193,13 +242,14 @@ input,
 select,
 textarea {
   width: 100%;
-  min-height: 46px;
+  min-height: calc(var(--tap) + 2px);
   border: 1px solid var(--border-control);
   border-radius: 8px;
   padding: 11px 12px;
   background: var(--background);
   color: var(--foreground);
-  font-size: 16px;
+  /* Never under 16px, or iOS zooms the page in when a field takes focus. */
+  font-size: max(16px, calc(16 * var(--text-unit)));
 }
 
 /* iOS's own date field adds its padding and border to the full width, so it
@@ -218,20 +268,21 @@ textarea {
 }
 
 button {
-  min-height: 44px;
+  min-height: var(--tap);
   border: 0;
   border-radius: 8px;
   padding: 10px 14px;
   background: var(--accent);
   color: var(--accent-foreground);
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   font-weight: 500;
 }
 
 .secondary,
 .link-button,
 .chip,
-.icon-button,
+.back-button,
+.file-picker-button,
 .subtle-button,
 .inline-copy {
   background: transparent;
@@ -242,14 +293,75 @@ button {
 a.link-button {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 10px 14px;
-  font-size: 15px;
+  font-size: calc(15 * var(--text-unit));
   text-decoration: underline;
 }
 
-.secondary {
+.secondary,
+.file-picker-button {
   border: 1px solid var(--border-control);
+}
+
+/* #950 — every control shows it is being pressed, in place of the browser's
+   grey tap flash. */
+button,
+a.link-button,
+.file-field {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):active,
+a.link-button:active,
+.file-field:active .file-picker-button {
+  opacity: 0.6;
+}
+
+/* #950 — the browser's file control, drawn as a button with the chosen file's
+   name beside it (fileField in app.js). The control itself lies unseen under
+   the button, so the form's own "choose a file" message points at it. */
+.file-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.file-field input {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.file-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: calc(var(--tap) + 2px);
+}
+
+.file-picker-button {
+  flex: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: calc(15 * var(--text-unit));
+}
+
+.file-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-field input:focus-visible + .file-picker .file-picker-button {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* #630, the web app's Buttons rule (src/lib/ui.ts, #411): at most one primary
@@ -277,7 +389,7 @@ button:disabled {
 
 .status {
   color: var(--danger);
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
 }
 
 .status.ok {
@@ -299,17 +411,18 @@ button:disabled {
   box-shadow: var(--overlay-shadow);
 }
 
+/* The room under the page for the tab bar. Bigger text makes the bar taller,
+   so app.js measures it (--bar-height) and the room grows with it. */
 .mobile-app {
   min-height: 100vh;
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: max(calc(76px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
 }
 
 .mobile-header {
   position: sticky;
   z-index: 2;
   top: 0;
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  display: flex;
   align-items: center;
   gap: 8px;
   padding: max(12px, env(safe-area-inset-top)) 16px 12px;
@@ -318,23 +431,66 @@ button:disabled {
   backdrop-filter: blur(16px);
 }
 
+/* A title too long for the bar at big text goes onto more lines. */
 .mobile-header h1 {
-  font-size: 20px;
+  min-width: 0;
+  font-size: calc(20 * var(--text-unit));
+  overflow-wrap: anywhere;
 }
 
-.icon-button {
-  width: 44px;
-  min-height: 44px;
+/* The title keeps the header's height on a screen with no Back. */
+.mobile-header > div {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--tap);
+}
+
+/* #950 — Back as each platform draws it: a chevron and the word on iOS, an
+   arrow alone on Android (app.js sets data-platform). */
+.back-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-left: -8px;
+  padding: 0 6px 0 0;
+  font-size: calc(17 * var(--text-unit));
+}
+
+.back-button svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.back-button .back-arrow,
+[data-platform="android"] .back-button .back-chevron,
+[data-platform="android"] .back-button span {
+  display: none;
+}
+
+[data-platform="android"] .back-button {
+  justify-content: center;
+  margin-left: -10px;
   padding: 0;
-  border: 1px solid var(--border-control);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 22px;
+  color: var(--foreground);
 }
 
-.icon-button.is-hidden {
-  visibility: hidden;
-  pointer-events: none;
+[data-platform="android"] .back-button .back-arrow {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.back-button.is-hidden {
+  display: none;
 }
 
 .mobile-view {
@@ -358,8 +514,8 @@ button:disabled {
   display: grid;
   /* Each tab gets its label's width and an equal share of what's left. If
      Android's font size setting makes the labels wider than the screen, they
-     are cut short instead, and More keeps a 44px tap area. */
-  grid-template-columns: repeat(4, minmax(0, auto)) minmax(44px, auto);
+     are cut short instead, and More keeps its tap area. */
+  grid-template-columns: repeat(4, minmax(0, auto)) minmax(var(--tap), auto);
   padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -373,7 +529,10 @@ button:disabled {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  /* On iOS it grows to 14px and no further, as iOS's own tab bars keep their
+     labels small: five names fit at that size on any phone 360px wide or
+     more. Android enlarges it past that itself, and then cuts names short. */
+  font-size: min(calc(12 * var(--text-unit)), 14px);
 }
 
 .nav-item span {
@@ -395,22 +554,86 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* The current entry is marked by a bar as well as the accent colour, as the
-   web app's tabActiveClass (#590): accent and muted text differ in hue alone,
-   so colour can't be the only cue (WCAG 1.4.1). app.js sets aria-current. */
+/* #951 — the current tab, as each platform marks it (app.js sets aria-current
+   and data-platform). On both, the icon is filled, so colour is never the
+   only cue (WCAG 1.4.1). The icons are the web's outlines
+   (tests/unit/standalone-tab-icons.test.ts), so the fill is drawn here: the
+   shape is filled and the lines inside it are cut out in the colour behind
+   the icon (--tab-cut). iOS adds the accent colour on the whole tab. */
+.nav-item {
+  --tab-cut: var(--surface);
+}
+
 .nav-item[aria-current] {
   color: var(--accent);
 }
 
-.nav-item[aria-current]::after {
+.nav-item[aria-current] svg > rect,
+.nav-item[aria-current] svg > path:first-child {
+  fill: currentColor;
+}
+
+.nav-item[aria-current] svg > path:not(:first-child) {
+  stroke: var(--tab-cut);
+}
+
+/* Documents: the folded corner is filled in the colour behind, and the sheet
+   behind stays an outline. */
+.nav-item[aria-current][data-nav="documents"] svg > path:nth-child(2) {
+  fill: var(--tab-cut);
+  stroke: currentColor;
+}
+
+.nav-item[aria-current][data-nav="documents"] svg > path:nth-child(3) {
+  stroke: currentColor;
+}
+
+/* More's dots have nothing to fill, so they are drawn heavier. */
+.nav-item[aria-current] svg > circle {
+  fill: currentColor;
+  stroke-width: 3;
+}
+
+/* Android adds a pill behind the icon, which alone takes the accent colour.
+   The label keeps one weight, so the tabs don't shift when the current one
+   changes. */
+[data-platform="android"] .mobile-app {
+  padding-bottom: max(calc(92px + env(safe-area-inset-bottom)), calc(var(--bar-height, 0px) + 8px));
+}
+
+[data-platform="android"] .nav-item {
+  --tab-pill: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --tab-cut: var(--tab-pill);
+  min-height: 64px;
+  padding-top: 6px;
+  font-weight: 500;
+}
+
+[data-platform="android"] .nav-item svg {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: 4px auto 8px;
+}
+
+[data-platform="android"] .nav-item[aria-current] {
+  color: var(--foreground);
+}
+
+[data-platform="android"] .nav-item[aria-current] svg {
+  color: var(--accent);
+}
+
+[data-platform="android"] .nav-item[aria-current]::before {
   content: "";
   position: absolute;
-  top: 0;
-  right: 12px;
-  left: 12px;
-  height: 2px;
+  top: 6px;
+  left: 50%;
+  width: min(56px, 100% - 4px);
+  height: 32px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--tab-pill);
+  transform: translateX(-50%);
 }
 
 .hero-card,
@@ -432,28 +655,46 @@ button:disabled {
   color: var(--muted);
 }
 
+/* With big text the button goes under the heading, not off the screen. */
 .section-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
+/* Two or three equal columns. A cell is never narrower than its longest
+   word, so with big text there are fewer cells to a row and no word is cut
+   (Android enlarges the text itself, so this can't key off a font size). The
+   0.1px keeps a full row from wrapping when the widths round up. */
 .grid-2,
 .grid-3 {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
-.grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.grid-2 > * {
+  flex: none;
+  width: calc((100% - 10px) / 2 - 0.1px);
+  min-width: min-content;
+  max-width: 100%;
 }
 
-.grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.grid-3 > * {
+  flex: none;
+  width: calc((100% - 20px) / 3 - 0.1px);
+  min-width: min-content;
+  max-width: 100%;
 }
 
-.stat-card,
+/* A button's label is centred, so with less padding it looks the same, and
+   the longest label still fits a third of a 320px phone at the default size. */
+.grid-3 > button {
+  padding-inline: 4px;
+}
+
 .mini-card {
   display: grid;
   gap: 4px;
@@ -466,15 +707,9 @@ button:disabled {
   text-align: left;
 }
 
-.stat-card strong {
-  font-size: 26px;
-  font-weight: 500;
-}
-
-.stat-card span,
 .mini-card span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 /* The web app's banner tones: a 30% tone border on its 10% tint. */
@@ -488,7 +723,6 @@ button:disabled {
   background: var(--danger-soft);
 }
 
-.tabs,
 .chips,
 .actions {
   display: flex;
@@ -502,36 +736,24 @@ button:disabled {
   overflow-x: visible;
 }
 
-.tab,
+/* #949 — a filter chip is a pill with small text and no fill, so it reads
+   lighter than the navigation in the bottom bar. It keeps a --tap hit area. */
 .chip {
   position: relative;
   flex: 0 0 auto;
-  min-height: 44px;
+  min-height: var(--tap);
   border: 1px solid var(--border-control);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 999px;
+  background: transparent;
   color: var(--muted);
+  font-size: calc(13 * var(--text-unit));
   white-space: nowrap;
 }
 
-.tab[aria-current],
 .chip[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-/* The current record-type tab: a bar along its bottom edge, the in-page
-   counterpart of the bottom nav's bar. */
-.tab[aria-current]::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 3px;
-  left: 12px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--accent);
 }
 
 /* A pressed filter chip leads with a check mark (an aria-hidden span from
@@ -562,7 +784,31 @@ button:disabled {
 
 .list {
   display: grid;
-  gap: 10px;
+}
+
+/* #949 — a list is full-width rows with a divider between them. Only a row
+   that is Overdue or Due soon keeps its card. */
+.list .record-card:not(.warning-card, .danger-card) {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.list .warning-card,
+.list .danger-card {
+  margin-block: 5px;
+}
+
+.list .empty {
+  margin-top: 10px;
+}
+
+/* #950 — a pressed row dims its background, as a list row does on a phone. */
+.list button.record-card:not(:disabled):active,
+button.record-card:not(:disabled):active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--foreground) 8%, var(--surface));
 }
 
 .record-card {
@@ -578,6 +824,11 @@ button:disabled {
   margin: 0;
 }
 
+/* A badge straight in a row is as wide as its label, not the row. */
+.record-card > .badge {
+  justify-self: start;
+}
+
 /* A Needs attention card with its Snooze button under it. */
 .attention-item {
   display: grid;
@@ -588,7 +839,7 @@ button:disabled {
 .card-meta,
 .detail-label,
 .badge {
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .badge-row {
@@ -632,14 +883,19 @@ button:disabled {
   gap: 10px;
 }
 
-/* The whole label is the checkbox's tap target, so it's at least 44px tall. */
+/* A field is as wide as the form, however wide its longest option is. */
+.field-grid > * {
+  min-width: 0;
+}
+
+/* The whole label is the checkbox's tap target, so it's at least --tap tall. */
 .checkbox-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: var(--tap);
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13 * var(--text-unit));
 }
 
 .checkbox-row input {
@@ -652,17 +908,18 @@ button:disabled {
 
 .field-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
   line-height: 1.5;
 }
 
 /* An inline link in a hint: the text stays in the line, and the ::before
-   reaches past it so the hit area is 44px tall, as the web app's buttons.
-   The hint pads itself by the same 13px (an 18px line + 2 x 13px = 44px), so
+   reaches past it so the hit area is --tap tall, as the web app's buttons.
+   The hint pads itself to match (an 18px line + 2 x 13px = 44px on iOS, and
+   less padding as bigger text makes the line taller), so
    the hit area stays inside the hint's own box and never reaches over the
    field above or below; the link doesn't wrap, so it's one box. */
 .field-hint:has(.link-button) {
-  padding-block: 13px;
+  padding-block: max(0px, calc((var(--tap) - 18 * var(--text-unit)) / 2));
 }
 
 .field-hint .link-button {
@@ -682,7 +939,7 @@ button:disabled {
   top: 50%;
   left: -4px;
   right: -4px;
-  height: 44px;
+  height: var(--tap);
   transform: translateY(-50%);
 }
 
@@ -723,8 +980,8 @@ button:disabled {
 }
 
 /* A small Copy button beside a value, quiet like the web's DetailField copy
-   button: 28px to look at, with a ::before that reaches 8px past each edge
-   for a 44px hit area. */
+   button: 28px to look at, with a ::before that reaches past each edge
+   (8px, for 44px) for a --tap hit area. */
 .inline-copy {
   position: relative;
   display: inline-flex;
@@ -733,13 +990,13 @@ button:disabled {
   margin-left: 6px;
   padding: 4px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .inline-copy::before {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: calc((28px - var(--tap)) / 2);
 }
 
 .version-history {
@@ -748,10 +1005,10 @@ button:disabled {
 }
 
 .version-history summary {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 12px 0;
   color: var(--accent);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
   font-weight: 500;
 }
 
@@ -762,7 +1019,7 @@ button:disabled {
   border-top: 1px solid var(--border);
   padding-top: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12 * var(--text-unit));
 }
 
 .empty {
@@ -775,8 +1032,8 @@ button:disabled {
 }
 
 .subtle-button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 7px 0;
 }
 
@@ -786,7 +1043,7 @@ button:disabled {
   }
 }
 
-/* Undo button in the status toast: the default button's 44px height, quiet
+/* Undo button in the status toast: the default button's --tap height, quiet
    like the web toast's action (buttonClass("quiet") with accent text), so the
    toast never adds a second filled primary to the screen under it (#630).
    Accent text on the toast's surface clears 4.5:1 in both themes. */

@@ -57,18 +57,13 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         onBundledPage(call) { [weak self] in
             let save = {
-                // Checked before saving, so a failure leaves nothing half done.
-                guard let window = self?.bridge?.viewController?.view.window else {
-                    call.reject("Hearth couldn't open this server just now. Please try again.")
-                    return
-                }
                 UserDefaults.standard.set(url, forKey: ServerConfigPlugin.serverUrlDefaultsKey)
                 call.resolve()
                 // Restart so the new host is added to the bridge's
                 // allowedNavigationHostnames — see MainViewController.instanceDescriptor().
                 // Without this, navigating the WebView straight to `url` would get
                 // bounced out to Safari instead of loading in-app.
-                MainViewController.reloadForUpdatedServerUrl(in: window)
+                MainViewController.reloadForUpdatedServerUrl()
             }
             // #712 review: the page check runs when the call is handled, not
             // when it was sent, so a server page could race it by navigating
@@ -91,7 +86,10 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
                 message: "Connect this app to \(newOrigin ?? url) instead of \(savedOrigin)?",
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.reject("Cancelled") })
-            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in save() })
+            alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in
+                // #1112: a file sent to Hearth was meant for the server it left.
+                SharedInbox.clear(id: nil) { DispatchQueue.main.async { save() } }
+            })
             viewController.present(alert, animated: true)
         }
     }
@@ -150,6 +148,16 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let port = components.port ?? (scheme == "http" ? 80 : 443)
         return "\(scheme)://\(host):\(port)"
+    }
+
+    // #1112: whether `page` is on the saved server's own origin. The web view
+    // reports an international name in its xn-- form, which URL(string:)
+    // gives too, so the saved address is tried as typed and in that form.
+    static func isSavedOrigin(_ page: String?) -> Bool {
+        guard let page = normalisedOrigin(page),
+              let saved = UserDefaults.standard.string(forKey: serverUrlDefaultsKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return page == normalisedOrigin(saved) || page == normalisedOrigin(URL(string: saved)?.absoluteString)
     }
 
     // #712: whether a client-certificate challenge from host:port is the

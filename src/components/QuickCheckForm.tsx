@@ -4,27 +4,17 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { confirmAllExtractions } from "@/lib/actions/review";
 import type { ActionState } from "@/lib/actions/auth";
-import { fieldLabel, type ReviewFieldSpec } from "@/components/ExtractionReviewPanel";
+import type { QuickCheckRecord } from "@/lib/documents/quickCheckRecords";
+import { fieldLabel, ReviewFieldInput } from "@/components/ExtractionReviewPanel";
 import { FormMessage } from "@/components/FormMessage";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
-import { inputClass } from "@/lib/ui";
-import { amountStep } from "@/lib/currencies";
 
-export interface QuickCheckRecord {
-  kind: "CONTRACT" | "PRODUCT";
-  id: string;
-  title: string;
-  subtitle?: string;
-  href: string;
-  /** The record's updatedAt when this page loaded, so a newer edit isn't overwritten. */
-  version: string;
-  fields: ReviewFieldSpec[];
+function kindLabel(kind: QuickCheckRecord["kind"]) {
+  if (kind === "CONTRACT") return "Contract";
+  return kind === "ITEM" ? "Item" : "Warranty";
 }
-
-const DATE_FIELDS = new Set(["startDate", "endDate", "purchaseDate", "warrantyEndDate"]);
-const NUMBER_FIELDS = new Set(["cost", "price"]);
 
 // #358 — every record waiting for a check, its auto-filled fields editable
 // in place, and one "Confirm all". Each record is confirmed on its own (see
@@ -48,7 +38,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                 </Link>
                 {record.subtitle && <p className="truncate text-xs text-muted">{record.subtitle}</p>}
               </div>
-              <Pill tone="plain">{record.kind === "CONTRACT" ? "Contract" : "Warranty"}</Pill>
+              <Pill tone="plain">{kindLabel(record.kind)}</Pill>
             </div>
             {record.fields.length === 0 ? (
               <p className="text-sm text-muted">Nothing left to check on its own: confirming keeps it as it is.</p>
@@ -61,15 +51,7 @@ export function QuickCheckForm({ records, canWrite }: { records: QuickCheckRecor
                       <label htmlFor={id} className="text-xs font-medium text-muted">
                         {fieldLabel(field)}
                       </label>
-                      <input
-                        id={id}
-                        name={id}
-                        type={DATE_FIELDS.has(field.fieldName) ? "date" : NUMBER_FIELDS.has(field.fieldName) ? "number" : "text"}
-                        step={NUMBER_FIELDS.has(field.fieldName) ? amountStep(field.currency, field.currentValue) : undefined}
-                        defaultValue={field.currentValue}
-                        disabled={!canWrite}
-                        className={inputClass}
-                      />
+                      <ReviewFieldInput id={id} field={field} disabled={!canWrite} />
                     </div>
                   );
                 })}

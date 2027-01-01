@@ -68,8 +68,14 @@ test("the phone app says On for this phone, only to the member who turned Phone 
   // Another member signs in on the same phone.
   const saved = await page.evaluate(() => localStorage.getItem("hearth.deviceReminders.user"));
   expect(saved).toBeTruthy();
+  // #995: every answer from the server sets the session cookie again, and
+  // in the phone app the dashboard asks for this phone's Reminders once it
+  // has loaded. An answer landing after the cookies are cleared signs the
+  // admin back in, so the app is left first, which drops what it's waiting on.
+  await page.goto("about:blank");
   await context.clearCookies();
   await page.goto("/login");
+  await expect(page).toHaveURL(/\/login/);
   await page.locator("#email").fill(MEMBER_EMAIL);
   await page.locator("#password").fill(MEMBER_PASSWORD);
   await page.locator('button[type="submit"]').first().click();

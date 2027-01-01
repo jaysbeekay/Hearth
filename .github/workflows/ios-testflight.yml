@@ -28,10 +28,11 @@ concurrency:
 
 jobs:
   build:
-    # Xcode 26 / iOS 26 SDK: the project was last upgraded with Xcode 26
-    # (LastUpgradeCheck 2660), and App Store Connect rejects uploads built
-    # with an older SDK.
-    runs-on: macos-26
+    # Xcode 27 / iOS 27 SDK, on GitHub's `xcode-27` image (macOS 27, Apple
+    # silicon). From April 2027 App Store Connect rejects uploads built with
+    # an older SDK (ITMS-90725). The macos-26 image has no Xcode 27. The
+    # image's default Xcode is used; "Show Xcode version" logs which one.
+    runs-on: xcode-27
     timeout-minutes: 45
     # Same as android-build/docker-publish: tag runs read secrets from the
     # `release` environment (tag rule v*) once the owner has moved them there.
@@ -44,7 +45,7 @@ jobs:
       # Information → Apple ID). Not a secret, so it's a repository variable.
       ASC_APP_APPLE_ID: ${{ vars.ASC_APP_APPLE_ID }}
       TEAM_ID: NANJZZ9DQR
-      BUNDLE_ID: com.hearthapp.app
+      BUNDLE_ID: com.cjak.hearth
       PBXPROJ: ios/App/App.xcodeproj/project.pbxproj
       ARCHIVE_PATH: ${{ github.workspace }}/build/Hearth.xcarchive
       EXPORT_PATH: ${{ github.workspace }}/build/export
@@ -64,6 +65,11 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The same check as release.yml, so a mistyped tag publishes nothing.
+      - name: Check the tag's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: scripts/release-version.sh "${GITHUB_REF_NAME#v}"
 
       - name: Install distribution certificate and provisioning profile
         id: signing
@@ -143,7 +149,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -268,7 +274,7 @@ jobs:
           test -f "$EXPORT_PATH/App.ipa"
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hearth-ios-${{ steps.version.outputs.version }}-${{ steps.version.outputs.build }}
           path: ${{ env.EXPORT_PATH }}/App.ipa
@@ -294,9 +300,9 @@ jobs:
             exit 1
           fi
           # --upload-package replaces the deprecated --upload-app. Passing
-          # --apple-id matters on Xcode 26: without it altool can pick another
-          # app whose bundle ID shares this prefix. Xcode 26's altool has also
-          # been reported to exit 0 on a failed upload, so the JSON result is
+          # --apple-id matters since Xcode 26: without it altool can pick
+          # another app whose bundle ID shares this prefix. Since Xcode 26 altool
+          # has also been reported to exit 0 on a failed upload, so the JSON result is
           # checked as well as the exit code.
           RESULT="$RUNNER_TEMP/altool-upload.json"
           STATUS=0
@@ -328,7 +334,7 @@ jobs:
 
       - name: Upload xcodebuild logs
         if: ${{ failure() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xcodebuild-logs
           path: ${{ runner.temp }}/xcodebuild-*.log

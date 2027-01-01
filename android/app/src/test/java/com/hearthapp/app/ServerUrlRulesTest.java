@@ -3,12 +3,12 @@ package com.hearthapp.app;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.io.File;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -34,7 +34,7 @@ public class ServerUrlRulesTest {
         assertNull(ServerUrlRules.validServerUrl(null));
         assertNull(ServerUrlRules.validServerUrl(""));
         assertNull(ServerUrlRules.validServerUrl("javascript:alert(1)"));
-        assertNull(ServerUrlRules.validServerUrl("file:///data/data/com.hearthapp.app"));
+        assertNull(ServerUrlRules.validServerUrl("file:///data/data/com.cjak.hearth"));
         assertNull(ServerUrlRules.validServerUrl("http://hearth.example.com"));
         assertNull(ServerUrlRules.validServerUrl("https://user:pass@hearth.example.com"));
         assertNull(ServerUrlRules.validServerUrl("hearth.example.com"));
@@ -142,28 +142,52 @@ public class ServerUrlRulesTest {
                 ServerUrlRules.allowedNavigation("https://b\u00fccher.example"));
     }
 
+    // #1112: the plugin that hands over a shared file.
+    @Test
+    public void onlyTheSavedServerItselfMayTakeASharedFile() {
+        String local = "https://localhost";
+        String saved = "http://nas.local:3000";
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, saved));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "http://NAS.local:3000/documents/inbox", local, saved + "/"));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://hearth.example.com", local, "https://hearth.example.com:443"));
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://localhost/index.html", local, null));
+        for (String page : new String[] {"https://nas.local", "https://nas.local:3000", "http://nas.local", "http://nas.local:8443", "http://other.local:3000", "null", null}) {
+            assertFalse(page, ServerUrlRules.mayCallPlugin("HearthShare", page, local, saved));
+        }
+        // Saved as typed; the WebView reports the xn-- form.
+        assertTrue(ServerUrlRules.mayCallPlugin("HearthShare", "https://xn--bcher-kva.example", local, "https://b\u00fccher.example"));
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "https://bucher.example", local, "https://b\u00fccher.example"));
+        // An old WebView, or no saved server.
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, null));
+        assertFalse(ServerUrlRules.mayCallPlugin("HearthShare", "http://nas.local:3000", local, ""));
+    }
+
     @Test
     public void aServerPageMayCallOnlyThePluginsItUses() {
         String local = "https://localhost";
         for (String server : new String[] {"http://hearth.local:3000", "https://hearth.example.com", "https://localhost:3000", "http://localhost", "null", null}) {
-            assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local));
-            assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local));
+            assertTrue(ServerUrlRules.mayCallPlugin("LocalNotifications", server, local, null));
+            assertTrue(ServerUrlRules.mayCallPlugin("Network", server, local, null));
             for (String plugin : new String[] {"CapacitorSQLite", "Filesystem", "Preferences", "WebView", "CapacitorHttp", "ServerConfig", "SecureClipboard", "Purchases", "AnythingNew", null}) {
-                assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local));
+                assertFalse(plugin + " from " + server, ServerUrlRules.mayCallPlugin(plugin, server, local, server));
             }
         }
     }
 
     @Test
     public void theAppsOwnPageMayCallEveryPlugin() {
-        assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost"));
-        assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost"));
+        assertTrue(ServerUrlRules.mayCallPlugin("CapacitorSQLite", "https://localhost", "https://localhost", null));
+        assertTrue(ServerUrlRules.mayCallPlugin("Filesystem", "https://localhost/index.html", "https://localhost", null));
     }
 
     /** #799: the addresses the shell's and the iPhone app's copies are tested with too. */
     private static List<String> addressCases(String list) throws Exception {
-        // Gradle runs unit tests from android/app.
-        String json = new String(Files.readAllBytes(new File("../../tests/fixtures/server-address-cases.json").toPath()), StandardCharsets.UTF_8);
+        String json;
+        // build.gradle adds tests/fixtures to the test resources.
+        try (InputStream cases = ServerUrlRulesTest.class.getResourceAsStream("/server-address-cases.json")) {
+            assertNotNull("server-address-cases.json is a test resource", cases);
+            json = new String(cases.readAllBytes(), StandardCharsets.UTF_8);
+        }
         String block = json.substring(json.indexOf("\"" + list + "\": ["));
         List<String> urls = new ArrayList<>();
         Matcher line = Pattern.compile("\n    \"([^\"]+)\"").matcher(block.substring(0, block.indexOf("\n  ]")));

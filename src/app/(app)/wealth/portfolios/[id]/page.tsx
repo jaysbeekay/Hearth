@@ -108,9 +108,9 @@ export default async function PortfolioPage({
       )}
 
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between text-scaled:flex-wrap text-scaled:gap-2">
           <h2 className={sectionHeadingClass()}>Holdings</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 text-scaled:flex-wrap">
             {canWrite && (
               <Link
                 href={`/wealth/portfolios/${id}/import`}

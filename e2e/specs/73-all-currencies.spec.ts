@@ -24,7 +24,7 @@ test("a warranty in a three-decimal currency keeps its price", async ({ page }) 
   await currency.selectOption("JPY");
   await price.fill("12.5");
   await expect.poll(refused).toBe(true);
-  await currency.selectOption({ label: "KWD — Kuwaiti Dinar" });
+  await currency.selectOption({ label: "KWD · Kuwaiti Dinar" });
   await page.locator("#description").fill("Dinar kettle");
   await price.fill("12.345");
   await expect.poll(refused).toBe(false);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNtfyReminder,
+  buildPushReminder,
   buildReminderEmail,
   buildReminderWebhookBody,
   formatReminderDate,
@@ -257,5 +258,58 @@ describe("Tenancy lease-end Reminders (#388)", () => {
 
   it("links a Tenancy to the Property's page", () => {
     expect(reminderRecordUrl("https://h.example", "tenancy", "p1")).toBe("https://h.example/home/p1");
+  });
+});
+
+describe("Cost review Reminders (#243)", () => {
+  const review = {
+    kind: "contract" as const,
+    id: "c1",
+    title: "Gym <Gold>",
+    detail: "FitCo",
+    daysRemaining: 14,
+    endDate: new Date("2026-11-10T00:00:00.000Z"),
+    costReview: true,
+    appUrl: "https://hearth.example",
+  };
+
+  it("emails that the Contract is up for a cost review, on the review's day", () => {
+    const email = buildReminderEmail(review);
+    expect(email.subject).toBe('Reminder: cost review for "Gym <Gold>" in 14 days');
+    expect(email.text).toContain(
+      'Your contract "Gym <Gold>" (FitCo) is up for a cost review on 10 November 2026 (in 14 days). It renews automatically, so check that it\'s still needed.',
+    );
+    expect(email.text).toContain("https://hearth.example/contracts/c1");
+    expect(email.html).toContain("<strong>Gym &lt;Gold&gt;</strong>");
+    expect(email.html).toContain("<strong>10 November 2026</strong>");
+    expect(email.html).toContain("check that it&#39;s still needed.");
+  });
+
+  it("titles ntfy and Web Push as a cost review, with its own tag", () => {
+    const { headers, body } = buildNtfyReminder(review);
+    expect(headers.Title).toBe("Gym <Gold>: cost review in 14 days");
+    expect(body).toBe(
+      'Your contract "Gym <Gold>" (FitCo) is up for a cost review on 10 November 2026. It renews automatically, so check that it\'s still needed.',
+    );
+    expect(buildPushReminder(review)).toMatchObject({ url: "/contracts/c1", tag: "hearth-contract-c1-cost-review" });
+  });
+
+  it("marks a test send, and words a review whose day has passed", () => {
+    const email = buildReminderEmail({ ...review, test: true, daysRemaining: -3 });
+    expect(email.subject).toBe('[Test] Reminder: cost review for "Gym <Gold>" 3 days ago');
+    expect(buildNtfyReminder({ ...review, test: true }).headers.Title).toBe("[Test] Gym <Gold>: cost review in 14 days");
+  });
+
+  it("sends its own webhook event with the review's day and no end date", () => {
+    expect(buildReminderWebhookBody(review)).toEqual({
+      event: "contract.cost_review",
+      kind: "contract",
+      id: "c1",
+      title: "Gym <Gold>",
+      detail: "FitCo",
+      daysRemaining: 14,
+      costReviewOn: "2026-11-10",
+      url: "https://hearth.example/contracts/c1",
+    });
   });
 });

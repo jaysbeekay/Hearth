@@ -1,3 +1,4 @@
+import { redirectToItems } from "@/lib/items/legacyRoutes";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,9 +43,11 @@ export default async function InventoryItemPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
+  // #380 — once Items are switched on, this page is the Item's.
+  await redirectToItems("INVENTORY_ITEM", { id });
   await requireModuleEnabled("INVENTORY");
 
-  const { id } = await params;
   const canWrite = sessionCanWrite(await auth());
   const [item, { dateFormat, region }, memberCount] = await Promise.all([
     prisma.inventoryItem.findUnique({

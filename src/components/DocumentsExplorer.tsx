@@ -8,18 +8,20 @@ import { SelectWrapper, inputClass } from "@/components/SelectWrapper";
 import { DocumentLink } from "@/components/DocumentLink";
 import { DocumentPreviewModal, isPreviewable } from "@/components/DocumentPreviewModal";
 import { DocumentShareButton } from "@/components/DocumentShareButton";
-import { documentFileHref } from "@/lib/documents/kinds";
+import { ListFilterSheet } from "@/components/ListFilterSheet";
+import { documentFileHref, listedDocumentHref } from "@/lib/documents/kinds";
 
-import { humanFileSize } from "@/lib/utils";
+import { cn, humanFileSize } from "@/lib/utils";
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from "@/lib/documents/categories";
 import { buttonClass, emptyStateClass, selectClass, tapAreaClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { uploadHref } from "@/lib/uploadOrigin";
 
-// #374 — a Document attached to a record can be shared; an Inbox file
-// (served from its own route) can't.
-const shareable = (doc: DocRow) => doc.downloadHref === documentFileHref(doc.id);
+// #374 — a Document attached to a record can be shared, an Item's included
+// (#380); an Inbox file (served from its own route) can't.
+const shareable = (doc: DocRow) =>
+  doc.downloadHref === documentFileHref(doc.id) || doc.downloadHref === listedDocumentHref("ITEM", doc.id);
 
 // #366 — the area a Document belongs to (Contracts, Vehicles…) is "Belongs
 // to"; "Document type" is only its category (invoice, manual…).
@@ -56,10 +58,15 @@ const SORT_LABELS: Record<SortKey, string> = {
 export function DocumentsExplorer({
   docs,
   emptyMessage,
+  belongsTo,
+  belongsToActive = false,
 }: {
   docs: DocRow[];
   /** Shown when a type filter has no matches; null means no documents exist at all. */
   emptyMessage: string | null;
+  /** #944 — the page's "Belongs to" chips, for the phone's Filters sheet. */
+  belongsTo?: React.ReactNode;
+  belongsToActive?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("date-desc");
@@ -92,14 +99,10 @@ export function DocumentsExplorer({
     return sorted;
   }, [docs, query, sort, category]);
 
-  if (docs.length === 0) {
-    if (emptyMessage) {
-      return (
-        <p className={emptyStateClass()}>
-          {emptyMessage}
-        </p>
-      );
-    }
+  // An empty "Belongs to" (emptyMessage set) keeps the Filters button below:
+  // on a phone the chips live in its sheet, so it is the way back.
+  const empty = docs.length === 0;
+  if (empty && !emptyMessage) {
     return (
       <div className={emptyStateClass("flex flex-col items-center gap-3")}>
         <p className="text-sm text-muted">No documents uploaded yet.</p>
@@ -111,52 +114,72 @@ export function DocumentsExplorer({
     );
   }
 
+  // #944 — below `md` these sit in the Filters sheet with the page's "Belongs
+  // to" chips, so the first document is on the first screen.
+  const selects = (
+    <>
+      <SelectWrapper>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value as "ALL" | DocumentCategory)}
+          aria-label="Filter by document type"
+          className={selectClass}
+        >
+          <option value="ALL">All document types</option>
+          {DOCUMENT_CATEGORIES.map((key) => (
+            <option key={key} value={key}>{DOCUMENT_CATEGORY_LABELS[key]}</option>
+          ))}
+        </select>
+      </SelectWrapper>
+      <SelectWrapper>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as SortKey)}
+          aria-label="Sort documents"
+          className={selectClass}
+        >
+          {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+            <option key={key} value={key}>
+              {SORT_LABELS[key]}
+            </option>
+          ))}
+        </select>
+      </SelectWrapper>
+    </>
+  );
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          // #252: docs is now one bounded, paginated page rather than the
-          // household's entire document history, so this only searches
-          // what's currently loaded — the global search bar (⌘K) covers
-          // every document regardless of page.
-          placeholder="Search this page by filename or record…"
-          className={`${inputClass} sm:max-w-xs`}
-        />
-        <div className="flex flex-wrap gap-2">
-          <SelectWrapper>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as "ALL" | DocumentCategory)}
-              aria-label="Filter by document type"
-              className={selectClass}
-            >
-              <option value="ALL">All document types</option>
-              {DOCUMENT_CATEGORIES.map((key) => (
-                <option key={key} value={key}>{DOCUMENT_CATEGORY_LABELS[key]}</option>
-              ))}
-            </select>
-          </SelectWrapper>
-          <SelectWrapper>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
-            aria-label="Sort documents"
-            className={selectClass}
-          >
-            {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-              <option key={key} value={key}>
-                {SORT_LABELS[key]}
-              </option>
-            ))}
-          </select>
-          </SelectWrapper>
-        </div>
+      {/* One sheet at one place in the tree whether or not the chosen "Belongs
+          to" has documents, so choosing a chip in it never closes it. */}
+      <div className={cn("flex items-center gap-2 md:justify-between", empty && "md:hidden")}>
+        {!empty && (
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            // #252: docs is now one bounded, paginated page rather than the
+            // household's entire document history, so this only searches
+            // what's currently loaded — the global search bar (⌘K) covers
+            // every document regardless of page.
+            placeholder="Search this page by filename or record…"
+            className={`${inputClass} min-w-0 flex-1 md:max-w-xs`}
+          />
+        )}
+        {(belongsTo || !empty) && (
+          <ListFilterSheet active={(belongsToActive ? 1 : 0) + (!empty && category !== "ALL" ? 1 : 0)}>
+            {belongsTo}
+            {!empty && <div className="flex flex-col gap-2">{selects}</div>}
+          </ListFilterSheet>
+        )}
+        {!empty && <div className="hidden flex-wrap gap-2 md:flex">{selects}</div>}
       </div>
 
-      {visible.length === 0 ? (
+      {empty ? (
+        <p className={emptyStateClass()}>
+          {emptyMessage}
+        </p>
+      ) : visible.length === 0 ? (
         <p className={emptyStateClass()}>
           No documents match the selected filters.
         </p>

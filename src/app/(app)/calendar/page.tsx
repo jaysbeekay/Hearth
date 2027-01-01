@@ -144,7 +144,8 @@ export default async function CalendarPage({
                   href={event.href}
                   className={cardClass(
                     { interactive: true },
-                    event.snoozedUntil ? "flex items-start gap-3 opacity-70" : "flex items-start gap-3",
+                    // With bigger text in the iPhone app the badges go under the title (#815).
+                    event.snoozedUntil ? "flex items-start gap-3 opacity-70 text-scaled:flex-wrap" : "flex items-start gap-3 text-scaled:flex-wrap",
                   )}
                 >
                   <div className="mt-0.5 w-10 shrink-0 text-center">
@@ -162,7 +163,7 @@ export default async function CalendarPage({
                       <p className="text-xs text-muted">until {formatDate(event.endDate, dateFormat)}</p>
                     )}
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <div className="flex shrink-0 flex-col items-end gap-1.5 text-scaled:max-w-full text-scaled:basis-full text-scaled:[&>span]:whitespace-normal">
                     <span className="text-xs text-muted">
                       {calendarKindLabel(event.kind)}
                     </span>

@@ -31,7 +31,9 @@ concurrency:
 
 jobs:
   ios-build:
-    runs-on: macos-latest
+    # The same image as ios-testflight.yml, so a pull request compiles with
+    # the Xcode that builds the release. macos-latest is still Xcode 26.
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -40,7 +42,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies

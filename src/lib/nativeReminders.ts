@@ -275,12 +275,15 @@ export function deviceNotificationsOff(): boolean {
 /**
  * Asks the phone. Anything but "granted" is off: Android answers "prompt" for
  * a permission taken away in Settings. A check that fails says nothing new, so
- * the last answer stands.
+ * the last answer stands. Throws DeviceAppNotAnswering if the app doesn't answer.
  */
 async function checkNotificationsOff(): Promise<boolean> {
-  const display = await localNotifications()
-    .checkPermissions()
-    .then((status) => status.display, () => null);
+  // With the time limit: a sync asks this while it holds the queue, and a
+  // call the app dropped there would hold every schedule and cancel behind it (#1096).
+  return noteNotificationsOff(await nativePermission());
+}
+
+function noteNotificationsOff(display: string | null): boolean {
   const off = display ? display !== "granted" : notificationsOff;
   if (off !== notificationsOff) {
     notificationsOff = off;
@@ -293,7 +296,13 @@ async function checkNotificationsOff(): Promise<boolean> {
 export function watchDeviceNotifications(onChange: () => void): () => void {
   if (!deviceRemindersAvailable()) return () => {};
   function onVisible() {
-    if (document.visibilityState === "visible") void checkNotificationsOff();
+    if (document.visibilityState !== "visible") return;
+    void checkNotificationsOff().catch(async (error: unknown) => {
+      // No answer says nothing new. A late one still counts: nothing waits on the watcher.
+      if (!(error instanceof DeviceAppNotAnswering)) return;
+      const late = await error.answered;
+      noteNotificationsOff(typeof late === "string" ? late : null);
+    });
   }
   offListeners.add(onChange);
   onVisible();

@@ -15,7 +15,7 @@
       <div class="choice-grid">
         <button id="choose-standalone" class="choice">
           <span>Use on this device</span>
-          <small>One-time purchase. Records stay on this device.</small>
+          <small>One-time purchase. Kept only on this phone, with no copy at Hearth. You make the backups.</small>
         </button>
         <button id="choose-connected" class="choice">
           <span>Connect to my server</span>
@@ -33,6 +33,7 @@
         Connecting to your own self-hosted server is always free. Using
         Hearth fully offline on this device is a one-time purchase.
       </p>
+      <p class="notice" data-device-only-notice></p>
       <p id="paywall-price" class="hint">Loading price…</p>
       <div class="choice-grid">
         <button id="paywall-retry-button" class="secondary" hidden>Try again</button>
@@ -108,11 +109,15 @@
 
     <div id="standalone-screen" class="mobile-app" hidden>
       <header class="mobile-header">
-        <button id="back-button" class="icon-button is-hidden" aria-label="Back" aria-hidden="true" disabled>‹</button>
+        <!-- #950: iOS shows the chevron and label, Android the arrow (style.css); lucide chevron-left and arrow-left. -->
+        <button id="back-button" class="back-button is-hidden" aria-label="Back" aria-hidden="true" disabled>
+          <svg class="back-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          <svg class="back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>
+          <span>Back</span>
+        </button>
         <div>
           <h1 id="view-title">Dashboard</h1>
         </div>
-        <button id="switch-mode-button" class="icon-button" aria-label="Switch mode">⌁</button>
       </header>
 
       <p id="standalone-status" class="status floating-status" role="status" aria-live="polite" hidden></p>

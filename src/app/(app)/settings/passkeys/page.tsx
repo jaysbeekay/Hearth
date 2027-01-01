@@ -33,9 +33,8 @@ export default async function PasskeysPage() {
       <div>
         <h1 className="text-2xl font-medium">{SETTINGS_ROUTES.passkeys.label}</h1>
         <p className="mt-1 text-sm text-muted">
-          Sign in with Face ID, Touch ID, or a hardware security key instead of your password.
-          Passkeys are per-device — register one on each device you want to use. Your password
-          remains as a fallback.
+          Sign in with Face ID, Touch ID or a security key instead of your password. Add one on
+          each device you use. Your password still works.
         </p>
       </div>
 

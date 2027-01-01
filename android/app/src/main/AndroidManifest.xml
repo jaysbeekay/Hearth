@@ -2,6 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Keep android:allowBackup="false" and the exclusions in
+         res/xml/data_extraction_rules.xml (#492). Standalone mode keeps its
+         records in an encrypted SQLite database. Its passphrase is stored
+         in EncryptedSharedPreferences under an Android Keystore key, and
+         Keystore keys never leave this device. Auto Backup or device
+         transfer would copy the encrypted database without that key, so
+         the copy could not be opened. It would also send the connected
+         mode session cookie and server address off the phone. Standalone
+         users back up with Settings > Back up this phone, an encrypted file
+         they keep themselves (docs/proposals/standalone-backup-226.md). -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -28,6 +38,44 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+        <!-- #1112: a file shared to Hearth, or opened with it, from another
+             app. It has no screen: it copies the file and opens MainActivity
+             (see ShareReceiverActivity for why MainActivity doesn't take
+             these). The types are the ones the app's own file picker takes;
+             keep them in step with ALLOWED_MIME_TYPES in
+             ios-shell/www/app.js. Photos are offered for sharing only, so
+             Hearth isn't listed as a photo viewer. -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/heic" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </intent-filter>
+
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </intent-filter>
 
         </activity>

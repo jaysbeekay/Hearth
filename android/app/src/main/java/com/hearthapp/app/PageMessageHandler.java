@@ -1,5 +1,6 @@
 package com.hearthapp.app;
 
+import android.content.Context;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.webkit.JavaScriptReplyProxy;
@@ -30,7 +31,7 @@ final class PageMessageHandler extends MessageHandler {
     private final Bridge bridge;
     private final WebView webView;
     private final Map<String, JavaScriptReplyProxy> replies = new ConcurrentHashMap<>();
-    private boolean fallback = false;
+    private static volatile boolean fallback = false;
 
     /** Must run before the first page loads: a plugin's load() does. */
     static void install(Bridge bridge) {
@@ -39,9 +40,25 @@ final class PageMessageHandler extends MessageHandler {
     }
 
     private PageMessageHandler(Bridge bridge) {
-        super(bridge, bridge.getWebView(), null);
+        super(bridge, bridge.getWebView());
         this.bridge = bridge;
         this.webView = bridge.getWebView();
+    }
+
+    /**
+     * The saved server, for the plugin only it may call. An old WebView can't
+     * say which frame or page sent a message, so there it has none.
+     */
+    private static String savedServer(Bridge bridge) {
+        if (fallback) return null;
+        return bridge.getContext()
+                .getSharedPreferences(ServerConfigPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ServerConfigPlugin.SERVER_URL_KEY, null);
+    }
+
+    /** Whether `page` may take a file sent to Hearth (#1112). */
+    static boolean mayTake(Bridge bridge, String page) {
+        return ServerUrlRules.mayCallPlugin("HearthShare", page, bridge.getLocalUrl(), savedServer(bridge));
     }
 
     private static void removeListener(WebView webView) {
@@ -100,7 +117,7 @@ final class PageMessageHandler extends MessageHandler {
                 replies.values().removeIf(other -> other != reply);
                 replies.put(callbackId, reply);
             }
-            if (!ServerUrlRules.mayCallPlugin(pluginId, page, bridge.getLocalUrl())) {
+            if (!ServerUrlRules.mayCallPlugin(pluginId, page, bridge.getLocalUrl(), savedServer(bridge))) {
                 Logger.warn("Refused a server page's call to " + pluginId);
                 call.reject("Not available to a server's pages.");
                 return;

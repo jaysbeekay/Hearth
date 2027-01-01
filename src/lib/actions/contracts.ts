@@ -1,8 +1,9 @@
 "use server";
 
-import { coverSnapshot, gainedCover, lostCover, vehicleCoverSnapshot } from "@/lib/coverNotice";
+import { coverSnapshot, gainedCover, lostCover, vehicleCoverSnapshot } from "@/lib/views/contractView";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { getHouseholdToday } from "@/lib/appSettings";
 import {
   contractSchema,
   contractPatchSchema,
@@ -25,16 +26,21 @@ import { saveFileToInboxFallback } from "@/lib/documents/inboxFallback";
 import { parseDocumentCategory } from "@/lib/documents/categories";
 import {
   createContractCommand,
+  markContractStillNeededCommand,
   updateContractCommand,
   renewContractCommand,
   confirmContractExtractionCommand,
   deleteContractCommand,
   restoreContractCommand,
   permanentlyDeleteContractCommand,
+  undoContractStillNeededCommand,
 } from "@/lib/commands/contracts";
 import { RecordNotFoundError, RecordValidationError, StaleEditError } from "@/lib/commands/shared";
 import { issueState } from "@/lib/validation/issues";
 import { ASSISTANT_OFF_MESSAGE, isAssistantEnabled } from "@/lib/assistant/enablement";
+import { contractStatusConfirm } from "@/lib/contractStatusConfirm";
+import { keepWarrantyContractCommand, moveWarrantyContractToItemCommand } from "@/lib/commands/warrantyContractMove";
+import { ItemsNotCanonicalError } from "@/lib/items/canonical";
 
 export type ActionState = {
   error?: string;
@@ -128,7 +134,7 @@ export async function createContract(
   } catch (error) {
     return { ...commandError(error), values: formDataToStringValues(formData, CONTRACT_FORM_FIELDS) };
   }
-  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, formData);
+  await saveExtractionReviewFieldsFromForm("CONTRACT", contract.id, user.id, formData);
   await logExtractionConfirmedFromForm("CONTRACT", contract.id, user.id, formData);
 
   let docFallback: "inbox" | "failed" | null = null;
@@ -179,7 +185,7 @@ export async function updateContract(
       { ...fullFormUpdate(contractSchema, parsed.data, formData), ...extractionFieldsFromForm(formData) },
       user.id,
     );
-    await saveExtractionReviewFieldsFromForm("CONTRACT", contractId, formData);
+    await saveExtractionReviewFieldsFromForm("CONTRACT", contractId, user.id, formData);
     await logExtractionConfirmedFromForm("CONTRACT", contractId, user.id, formData);
   } catch (error) {
     // Keep what was entered, e.g. when a newly linked Property is in Trash (#447).
@@ -407,6 +413,33 @@ export async function permanentlyDeleteContract(contractId: string): Promise<Act
   return { success: "Deleted permanently." };
 }
 
+// #243 — answers a Contract's Cost review: it is still needed, so the next
+// one is an interval on. Open to every member who can edit records.
+export async function markContractStillNeeded(contractId: string): Promise<ActionState & { canUndo?: boolean }> {
+  const user = await requireUser();
+  // A bound server action's arguments can still be tampered with.
+  if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
+  try {
+    const canUndo = await markContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+    return { success: "Marked as still needed.", canUndo };
+  } catch (error) {
+    return commandError(error);
+  }
+}
+
+/** The toast's Undo for Still needed: the member's own answer of today, taken back. */
+export async function undoContractStillNeeded(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  // A bound server action's arguments can still be tampered with.
+  if (typeof contractId !== "string" || contractId === "") return { error: "Contract not found." };
+  try {
+    await undoContractStillNeededCommand(contractId, await getHouseholdToday(), user.id);
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Cost review is due again." };
+}
+
 export async function setContractStatus(
   contractId: string,
   status: "ACTIVE" | "CANCELLED",
@@ -422,5 +455,30 @@ export async function setContractStatus(
   } catch (error) {
     return commandError(error);
   }
-  return { success: status === "CANCELLED" ? "Contract cancelled." : "Contract reactivated." };
+  // The same words the confirmation's toast uses (#938).
+  return { success: contractStatusConfirm(status !== "CANCELLED").successMessage };
+}
+
+// #458 — the two answers to "This looks like a warranty": move it to an
+// Item, or keep it as a Contract under Other.
+export async function moveWarrantyContractToItem(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  let itemId: string;
+  try {
+    itemId = await moveWarrantyContractToItemCommand(contractId, user.id);
+  } catch (error) {
+    if (error instanceof ItemsNotCanonicalError) return { error: error.message };
+    return commandError(error);
+  }
+  redirect(`/items/${itemId}`);
+}
+
+export async function keepWarrantyContract(contractId: string): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    await keepWarrantyContractCommand(contractId, user.id);
+  } catch (error) {
+    return commandError(error);
+  }
+  return { success: "Kept as a contract." };
 }

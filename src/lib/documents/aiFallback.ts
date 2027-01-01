@@ -18,7 +18,7 @@ const LOW_CONFIDENCE_THRESHOLD = 2;
  * in when it's asked.
  *
  * Asking sends the document to the household's provider, so Settings > AI &
- * privacy and the README list the same cases: change them together.
+ * privacy and docs/document-scanning-and-ai.md list the same cases: change them together.
  */
 export const KEY_FIELDS = {
   CONTRACT: ["endDate"],

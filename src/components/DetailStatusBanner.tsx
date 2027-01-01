@@ -20,7 +20,7 @@ function Message({ entry, newEndDateMessage }: { entry: DueEntry; newEndDateMess
   if (entry.state !== "needs-new-end-date" && entry.daysLeft > 0) {
     return (
       <>
-        <DueLabelText entry={entry} /> — {entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left.
+        <DueLabelText entry={entry} /> ({entry.daysLeft} day{entry.daysLeft === 1 ? "" : "s"} left).
       </>
     );
   }
@@ -53,6 +53,7 @@ export function DetailStatusBanner({
   newEndDateMessage,
   needsReview,
   snooze,
+  costReviewActions,
 }: {
   /** The record's Due entries, as the Due policy returns them. */
   entries: DueEntry[];
@@ -71,6 +72,8 @@ export function DetailStatusBanner({
   newEndDateLabel?: string;
   /** That row's text in place of the policy's label, so it doesn't repeat the button. */
   newEndDateMessage?: string;
+  /** #243 — the two answers to a Cost review row, in place of Renew: Still needed, and Mark as cancelled. */
+  costReviewActions?: React.ReactNode;
   /** Set when extractionPending is true — some critical fields were auto-filled and haven't been confirmed yet. */
   needsReview?: { onConfirm: () => Promise<ActionState> };
   /**
@@ -116,17 +119,23 @@ export function DetailStatusBanner({
                     {snooze && entry === snoozeOn && (
                       <SnoozeButton kind={snooze.kind} recordId={snooze.recordId} title={snooze.title} />
                     )}
-                    {secondaryAction}
-                    {!renewLabel ? null : hasDocuments ? (
-                      <Link href={renewHref} className={actionClass}>
-                        <RotateCw size={16} />
-                        {renewLabel}
-                      </Link>
+                    {entry.field === "costReview" ? (
+                      costReviewActions
                     ) : (
-                      <Link href={documentsHref} className={actionClass}>
-                        <Upload size={16} />
-                        Upload document
-                      </Link>
+                      <>
+                        {secondaryAction}
+                        {!renewLabel ? null : hasDocuments ? (
+                          <Link href={renewHref} className={actionClass}>
+                            <RotateCw size={16} />
+                            {renewLabel}
+                          </Link>
+                        ) : (
+                          <Link href={documentsHref} className={actionClass}>
+                            <Upload size={16} />
+                            Upload document
+                          </Link>
+                        )}
+                      </>
                     )}
                   </>
                 )}
@@ -141,7 +150,7 @@ export function DetailStatusBanner({
         >
           <p className="flex items-center gap-2 text-sm font-medium">
             <AlertCircle size={16} className="shrink-0" aria-hidden />
-            Needs review — some details were filled in automatically and haven&apos;t been confirmed
+            Needs review. Some details were filled in automatically and haven&apos;t been confirmed
             yet. Reminders are on hold until then.
           </p>
           <WriteOnly>

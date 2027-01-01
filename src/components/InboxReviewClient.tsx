@@ -10,7 +10,7 @@ import {
   keepInboxDocumentSeparate,
   attachInboxDocumentAsVersion,
 } from "@/lib/actions/import";
-import { BILLING_LABELS, CATEGORY_LABELS, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
+import { BILLING_LABELS, contractCategoryChoices, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
@@ -26,6 +26,9 @@ import { DocumentPreviewButton } from "@/components/DocumentPreviewButton";
 import { Banner } from "@/components/ui/Banner";
 import { CurrencyOptions } from "@/components/CurrencySelect";
 import { countScannedFields } from "@/lib/documents/scannedCurrency";
+import { InboxFileOntoPicker } from "@/components/InboxFileOntoPicker";
+import { inboxFileTargetLabels, isInboxFileKind } from "@/lib/documents/inboxFileKinds";
+import type { SearchTextKind } from "@/lib/documents/documentText";
 import { buttonClass, chipClass, emptyStateClass, pillClass, inputClass, reviewFieldClass, tapAreaClass } from "@/lib/ui";
 
 export type InboxDocumentStatus =
@@ -57,6 +60,7 @@ const KIND_LABELS: Record<string, string> = {
   HOME_ITEM: "a maintenance record",
   VEHICLE_ITEM: "a service record",
   INVENTORY_ITEM: "an item",
+  ITEM: "an item",
   TRADE: "a wealth trade",
   INBOX: "another unfiled document",
 };
@@ -193,6 +197,8 @@ interface RowState {
   /** #920 — the scanned amount's, when the document said which. */
   scannedCurrency?: string;
   contract: ContractFields;
+  /** #581 — set while the row files onto an existing record of this kind instead. */
+  fileOnto?: SearchTextKind;
   // #327 — link a filed policy/warranty to a home or vehicle during review.
   // Kept outside ContractFields/ProductFields since it's a user selection,
   // not an extracted field (appendReviewFields only tracks the latter).
@@ -249,10 +255,8 @@ function appendReviewFields(
   source: ExtractionSource | undefined,
 ) {
   const effectiveSource = source ?? "none";
-  // #937 — the field-level review can't correct a billing frequency
-  // (CONTRACT_REVIEWABLE_FIELDS), so none is recorded for it.
   const reviewFields = Object.entries(autoFilled)
-    .filter(([fieldName, used]) => used && fieldName !== "billingFrequency")
+    .filter(([, used]) => used)
     .map(([fieldName]) => ({
       fieldName,
       value: fields[fieldName as keyof typeof fields] ?? "",
@@ -319,7 +323,7 @@ function RowField({
             >
               Auto
             </span>
-            <span className="sr-only">(auto-filled from document — review before saving)</span>
+            <span className="sr-only">(auto-filled from the document. Review it before saving.)</span>
           </>
         )}
       </label>
@@ -457,6 +461,7 @@ async function previewFields(docId: string, type: EntityType, rescan: boolean) {
 export function InboxReviewClient({
   docs,
   inventoryEnabled,
+  fileOntoKinds = [],
   properties = [],
   vehicles = [],
   homeEnabled = false,
@@ -466,6 +471,8 @@ export function InboxReviewClient({
   defaultCurrency: string;
   docs: InboxDocSummary[];
   inventoryEnabled: boolean;
+  /** #581 — the kinds of existing record a Document can be filed onto: only enabled modules'. */
+  fileOntoKinds?: SearchTextKind[];
   properties?: { id: string; label: string }[];
   vehicles?: { id: string; label: string }[];
   homeEnabled?: boolean;
@@ -626,7 +633,7 @@ export function InboxReviewClient({
 
   async function attachAsVersion(doc: InboxDocSummary, match: DuplicateMatch) {
     if (!match.ownerId) return;
-    const targetKind = match.kind as "CONTRACT" | "PRODUCT" | "INVENTORY_ITEM";
+    const targetKind = match.kind as "CONTRACT" | "PRODUCT" | "INVENTORY_ITEM" | "ITEM";
     setAttaching((prev) => new Set(prev).add(doc.id));
     const result = await attachInboxDocumentAsVersion(doc.id, targetKind, match.ownerId, match.docId);
     setAttaching((prev) => {
@@ -703,6 +710,9 @@ export function InboxReviewClient({
           row.type === "CONTRACT" && !row.contract.provider.trim() ? ["Provider"] : [];
         const isDuplicatePending = doc.status === "POSSIBLE_DUPLICATE" && !keptSeparate.has(doc.id);
         const isAttaching = attaching.has(doc.id);
+        // #581 — the scan and its form are for a new record; filing onto an
+        // existing one shows the record picker instead.
+        const showForm = !isDuplicatePending && !row.fileOnto;
         return (
           <Card key={doc.id}>
             {/* #403 — header and type select shared one flex line; at 390px
@@ -722,11 +732,21 @@ export function InboxReviewClient({
               <div className="flex shrink-0 items-center gap-2">
                 <select
                   aria-label={`File ${doc.filename} as`}
-                  value={row.type}
+                  value={row.fileOnto ?? row.type}
                   disabled={row.status === "scanning" || row.status === "saving"}
                   onChange={(e) => {
+                    if (isInboxFileKind(e.target.value)) {
+                      updateRow(doc.id, { fileOnto: e.target.value, error: undefined });
+                      return;
+                    }
                     const type = e.target.value as EntityType;
-                    updateRow(doc.id, { type });
+                    // Back to the type the form already holds: its values
+                    // stay, and nothing is scanned again.
+                    if (row.fileOnto && type === row.type) {
+                      updateRow(doc.id, { fileOnto: undefined });
+                      return;
+                    }
+                    updateRow(doc.id, { type, fileOnto: undefined });
                     scan(doc.id, type, doc.filename);
                   }}
                   className={inputClass}
@@ -734,6 +754,15 @@ export function InboxReviewClient({
                   <option value="CONTRACT">Contract</option>
                   <option value="PRODUCT">Warranty</option>
                   {inventoryEnabled && <option value="INVENTORY">Item</option>}
+                  {fileOntoKinds.length > 0 && !isDuplicatePending && (
+                    <optgroup label="Add to an existing">
+                      {fileOntoKinds.map((kind) => (
+                        <option key={kind} value={kind}>
+                          {inboxFileTargetLabels(kind).record}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
                 <button
                   type="button"
@@ -800,19 +829,33 @@ export function InboxReviewClient({
               </Banner>
             )}
 
-            {!isDuplicatePending && row.status === "scanning" && (
+            {!isDuplicatePending && row.fileOnto && (
+              <InboxFileOntoPicker
+                inboxId={doc.id}
+                filename={doc.filename}
+                kind={row.fileOnto}
+                onFiling={(filing) => {
+                  updateRow(doc.id, { status: filing ? "saving" : "ready" });
+                }}
+                onFiled={() => {
+                  setVisibleIds((prev) => prev.filter((id) => id !== doc.id));
+                }}
+              />
+            )}
+
+            {showForm && row.status === "scanning" && (
               <p role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 size={16} className="animate-spin" /> Scanning…
               </p>
             )}
 
-            {!isDuplicatePending && row.scanMessage && row.status !== "scanning" && (
+            {showForm && row.scanMessage && row.status !== "scanning" && (
               <p role="status" aria-live="polite" className="mb-2 text-xs text-muted">
                 {row.scanMessage}
               </p>
             )}
 
-            {!isDuplicatePending && (row.status === "ready" || row.status === "error") && (
+            {showForm && (row.status === "ready" || row.status === "error") && (
               <button
                 type="button"
                 onClick={() => void scan(doc.id, row.type, doc.filename, true)}
@@ -822,14 +865,14 @@ export function InboxReviewClient({
               </button>
             )}
 
-            {!isDuplicatePending && row.status !== "scanning" && missingRequired.length > 0 && (
+            {showForm && row.status !== "scanning" && missingRequired.length > 0 && (
               <p className="mb-2 flex items-center gap-1 text-xs font-medium text-warning">
                 <AlertTriangle size={16} />
                 Missing required: {missingRequired.join(", ")}
               </p>
             )}
 
-            {!isDuplicatePending &&
+            {showForm &&
               (row.status === "ready" || row.status === "saving" || row.status === "error") &&
               row.type === "CONTRACT" && (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -871,7 +914,7 @@ export function InboxReviewClient({
                       }}
                       className={fieldClass(false)}
                     >
-                      {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                      {contractCategoryChoices().map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -999,7 +1042,7 @@ export function InboxReviewClient({
                 </div>
               )}
 
-            {!isDuplicatePending &&
+            {showForm &&
               (row.status === "ready" || row.status === "saving" || row.status === "error") &&
               row.type === "PRODUCT" && (
                 <div className="grid gap-2 sm:grid-cols-3">
@@ -1134,7 +1177,7 @@ export function InboxReviewClient({
                 </div>
               )}
 
-            {!isDuplicatePending &&
+            {showForm &&
               (row.status === "ready" || row.status === "saving" || row.status === "error") &&
               row.type === "INVENTORY" && (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1217,11 +1260,11 @@ export function InboxReviewClient({
                 </div>
               )}
 
-            {!isDuplicatePending && row.error && (
+            {showForm && row.error && (
               <p className="mt-2 text-xs text-danger">{row.error}</p>
             )}
 
-            {!isDuplicatePending && row.status !== "scanning" && (
+            {showForm && row.status !== "scanning" && (
               <button
                 type="button"
                 onClick={() => classify(doc)}

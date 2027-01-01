@@ -11,7 +11,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { FormActions } from "@/components/FormActions";
 import { FormMessage } from "@/components/FormMessage";
 import { Field } from "@/components/FormField";
-import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
+import { INVENTORY_ITEM_CATEGORIES, INVENTORY_ITEM_CATEGORY_LABELS as CATEGORY_LABELS } from "@/lib/validation/inventory";
 import { SelectWrapper, inputClass, textareaClass, selectClass } from "@/components/SelectWrapper";
 import { FileDropZone } from "@/components/FileDropZone";
 import { applyIfEmpty, applyScannedCurrency, markAutoFilled, extractionMessage } from "@/lib/autoFillHighlight";
@@ -27,18 +27,6 @@ import { DateInput } from "@/components/DateInput";
 import { bannerClass } from "@/lib/ui";
 import { Card } from "@/components/ui/Card";
 import { AmountInput } from "@/components/AmountInput";
-
-const CATEGORY_LABELS: Record<string, string> = {
-  APPLIANCE: "Appliance",
-  ELECTRONICS: "Electronics",
-  FURNITURE: "Furniture",
-  TOOL: "Tool",
-  CLOTHING: "Clothing",
-  SPORTING: "Sporting",
-  BOOK: "Book",
-  MEDIA: "Media",
-  OTHER: "Other",
-};
 
 function toDateInputValue(date: Date | null | undefined) {
   if (!date) return "";
@@ -73,7 +61,7 @@ export function InventoryItemForm({
       entityId: item?.id,
       baseUpdatedAt: item?.updatedAt?.toISOString(),
     }),
-    { success: "Saved offline — will sync when you reconnect." },
+    { success: "Saved offline. It will sync when you reconnect." },
   );
 
   const [state, formAction] = useActionState<ActionState, FormData>(offlineAwareAction, null);
@@ -160,14 +148,14 @@ export function InventoryItemForm({
     >
       {pendingOp && (
         <p className={bannerClass("warning")}>
-          Editing an offline entry that hasn&apos;t synced yet — saving updates it in place.
+          Editing an offline entry that hasn&apos;t synced yet. Saving updates it in place.
         </p>
       )}
       {!item && (
         <Card className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Upload size={16} />
-            Save time: upload a receipt or invoice and Hearth fills in the details
+            Upload a receipt or invoice to fill in the details
           </p>
           <FileDropZone
             name="file"

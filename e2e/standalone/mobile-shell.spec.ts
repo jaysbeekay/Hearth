@@ -3,12 +3,12 @@ import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { axeViolations } from "../axe";
-import { colourLook, filledPrimaryButtons } from "./buttons";
+import { colourLook, filledPrimaryButtons, switchMode } from "./buttons";
 import { tooSmallHitAreas } from "./hitArea";
 
 const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toString();
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
@@ -36,6 +36,7 @@ test.beforeEach(async ({ page }) => {
     const preferences = new Map<string, string>();
     const sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] = [];
     const scheduledNotifications: unknown[] = [];
+    let notificationTapped: ((action: { notification: unknown }) => void) | null = null;
     const fileWrites: { directory?: string; path?: string; data?: string }[] = [];
     const fileDeletes: { directory?: string; path?: string }[] = [];
     // Files written through the Filesystem mock, by "DIRECTORY:path" (#226).
@@ -44,6 +45,27 @@ test.beforeEach(async ({ page }) => {
     const fileTimes = new Map<string, number>();
     // Every Share.share call, with the text of each shared file at the time.
     const shares: { files: string[]; contents: (string | null)[] }[] = [];
+    const backupExclusions: string[][] = [];
+    // Folder removals, backup exclusions and staged-file writes, in order (#492).
+    const folderEvents: { op: string; path?: string; paths?: string[]; ifExists?: boolean }[] = [];
+    // Every Dialog, Action Sheet and Haptics call (#950).
+    const nativeCalls: { plugin: string; options: unknown }[] = [];
+    // A file another app sent to Hearth (HearthSharePlugin, #1112), for the
+    // tests that set "hearth-test-shared-file": the file waiting at launch
+    // ("none" for nothing yet), and every call the shell makes.
+    type SharedFile = { id?: string; name?: string; mimeType?: string; data?: string; error?: string };
+    const sharedFiles: Record<string, SharedFile> = {
+      pdf: { name: "warranty.pdf", mimeType: "application/pdf", data: btoa("%PDF-1.7\n% from an email\n") },
+      "too-large": { error: "too-large" },
+      empty: { name: "empty.pdf", mimeType: "application/pdf", data: "" },
+      "not-a-document": { name: "notes.pdf", mimeType: "application/pdf", data: btoa("just some text") },
+    };
+    let sharedFileCount = 0;
+    const sharedFileNamed = (name: string): SharedFile | null => (sharedFiles[name] ? { id: `shared-${(sharedFileCount += 1)}`, ...sharedFiles[name] } : null);
+    let sharedFile = sharedFileNamed(testFlag("hearth-test-shared-file") === "two" ? "pdf" : testFlag("hearth-test-shared-file") ?? "");
+    let sharedFileArrived: (() => void) | null = null;
+    const sharedFileCalls: string[] = [];
+    let sharedFileClearFails = false;
     let renames = 0;
     const fileKey = (args: { directory?: string; path?: string }) => `${args.directory ?? ""}:${args.path ?? ""}`;
     // See Filesystem.stat in the mock.
@@ -337,6 +359,11 @@ test.beforeEach(async ({ page }) => {
     // "hearth-test-no-properties": the Home module is on but has no
     // Properties yet, so the warranty form shows its "add one" hint (#616).
     if (testFlag("hearth-test-no-properties")) rowsByTable.properties = [];
+    // "hearth-test-empty-db": a freshly unlocked phone with no records yet,
+    // only the profile row every install has (#491).
+    if (testFlag("hearth-test-empty-db")) {
+      for (const table of Object.keys(rowsByTable)) if (table !== "local_profile") rowsByTable[table] = [];
+    }
 
     // #455 — Broadband Plan's three-version Document (v1 <- v2 <- v3), and
     // variations on it. "1": all live. "middle": v2 in Trash. "expired":
@@ -425,6 +452,13 @@ test.beforeEach(async ({ page }) => {
       if (!match) return [];
       const table = match[1];
       const rows = rowsByTable[table] ?? [];
+      const metadataKey = table === "schema_metadata" ? /key = '([a-z_]+)'/.exec(statement)?.[1] : undefined;
+      if (metadataKey) return (rows as { key?: unknown }[]).filter((row) => row.key === metadataKey);
+      // The Items' switch-over marker, and the Items in use (#380).
+      if (table === "items" && /deleted_at IS NULL/i.test(statement)) {
+        const byId = /WHERE id = \?/i.test(statement);
+        return (rows as { id?: unknown; deleted_at?: string | null }[]).filter((row) => !row.deleted_at && (!byId || row.id === values[0]));
+      }
       if (table === "documents") {
         // Each clause narrows the rows, like the WHERE it mirrors.
         let documents = rows as { id?: string; deleted_at?: string | null; storage_key?: string; uploaded_at?: string }[];
@@ -485,10 +519,22 @@ test.beforeEach(async ({ page }) => {
         rowsByTable[clearTable[1]] = [];
         return;
       }
+      // A staged Item no record stands behind any more (#380).
+      if (/^DELETE FROM items WHERE id = \?$/i.test(sql)) {
+        rowsByTable.items = ((rowsByTable.items ?? []) as { id?: unknown }[]).filter((row) => row.id !== values[0]);
+        return;
+      }
       const restoreRow = /^INSERT OR REPLACE INTO ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
-      // A restore's commit marker (#226).
-      if (restoreRow?.[1] === "schema_metadata" && /'last_restore_id'/.test(sql)) {
-        rowsByTable.schema_metadata = [...((rowsByTable.schema_metadata ?? []) as { key?: unknown }[]).filter((row) => row.key !== "last_restore_id"), { key: "last_restore_id", value: values[0] }];
+      // The Items' switch-over marker (#380).
+      if (restoreRow?.[1] === "schema_metadata" && /'items_switched_on'/.test(sql)) {
+        rowsByTable.schema_metadata = [...(rowsByTable.schema_metadata ?? []), { key: "items_switched_on", value: "1" }];
+        return;
+      }
+      // schema_metadata rows by key: a restore's commit marker (#226), the
+      // new-phone offer's "Start fresh" (#491).
+      const metadataKey = restoreRow?.[1] === "schema_metadata" ? /VALUES \('([a-z_]+)', \?\)/.exec(sql)?.[1] : undefined;
+      if (metadataKey) {
+        rowsByTable.schema_metadata = [...((rowsByTable.schema_metadata ?? []) as { key?: unknown }[]).filter((row) => row.key !== metadataKey), { key: metadataKey, value: values[0] }];
         return;
       }
       if (restoreRow && !["documents", "local_profile", "schema_metadata"].includes(restoreRow[1])) {
@@ -500,8 +546,8 @@ test.beforeEach(async ({ page }) => {
       // Tenancy edits and deletes land in the rows, so a resync of local
       // Reminders sees them (#388); a deleted contract goes too (#455), and
       // so does archiving a Vehicle or Property (#355); a saved contract's link (#456).
-      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties) SET (.+) WHERE id = \?$/i.exec(sql);
-      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?/.test(rowUpdate[2]))) {
+      const rowUpdate = /^UPDATE (rental_agreements|contracts|products|vehicles|properties|items) SET (.+) WHERE id = \?$/i.exec(sql);
+      if (rowUpdate && (!["contracts", "products"].includes(rowUpdate[1]) || /deleted_at = \?|vehicle_id = \?|snoozed_until = \?|last_cost_review_at = \?|^status = \?|^category = \?/.test(rowUpdate[2]))) {
         const table = rowUpdate[1];
         const id = values[values.length - 1];
         const columns = [...rowUpdate[2].matchAll(/(\w+) = \?/g)].map((m) => m[1]);
@@ -511,22 +557,32 @@ test.beforeEach(async ({ page }) => {
           columns.forEach((column, index) => {
             row[column] = values[index];
           });
+          // #243 - a Cost review answer's Undo checks the version it wrote.
+          if (/last_cost_review_at = \?, last_cost_review_by = \?, updated_at = \?, version = version \+ 1/.test(rowUpdate[2])) row.version = Number(row.version) + 1;
           if (row.deleted_at) rowsByTable[table] = rows.filter((candidate) => candidate !== row);
         }
       }
       // A saved contract lands in the rows, so the next render reads back what the form wrote (#456).
-      const contractInsert = /^INSERT INTO contracts \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
+      // So does a saved Item (#380).
+      const contractInsert = /^INSERT INTO (contracts|items) \(([^)]+)\) VALUES \(([^)]+)\)$/i.exec(sql);
       if (contractInsert) {
-        const columns = contractInsert[1].split(",").map((column) => column.trim());
-        const placeholders = contractInsert[2].split(",").map((placeholder) => placeholder.trim());
+        const columns = contractInsert[2].split(",").map((column) => column.trim());
+        const placeholders = contractInsert[3].split(",").map((placeholder) => placeholder.trim());
         let next = 0;
         const row: Record<string, unknown> = {};
         columns.forEach((column, index) => {
           row[column] = placeholders[index] === "?" ? values[next++] : Number(placeholders[index]);
         });
-        (rowsByTable.contracts as Record<string, unknown>[]).push(row);
+        rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
+      // A moved Contract's Reminder attempts go to its Item (#458).
+      if (sql === "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?") {
+        const [ownerType, ownerId, fromType, fromId, field] = values;
+        for (const log of (rowsByTable.reminder_delivery_logs ?? []) as Record<string, unknown>[]) {
+          if (log.owner_type === fromType && log.owner_id === fromId && log.field === field) Object.assign(log, { owner_type: ownerType, owner_id: ownerId });
+        }
+      }
       if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
         const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
         // Settings bumps the version and keeps created_at; a first launch or a
@@ -559,6 +615,11 @@ test.beforeEach(async ({ page }) => {
       }
       if (/^DELETE FROM documents WHERE id = \? AND deleted_at IS NOT NULL$/i.test(sql)) {
         rowsByTable.documents = documents.filter((row) => !(row.id === values[0] && row.deleted_at));
+        return;
+      }
+      // A Warranty contract's Documents move to its Item (#458).
+      if (/^UPDATE documents SET owner_type = \?, owner_id = \?, version = version \+ 1 WHERE owner_type = \? AND owner_id = \?$/i.test(sql)) {
+        for (const row of documents.filter((candidate) => candidate.owner_type === values[2] && candidate.owner_id === values[3])) Object.assign(row, { owner_type: values[0], owner_id: values[1] });
         return;
       }
       const update = /^UPDATE documents SET (.+) WHERE (id|supersedes_id) = \?$/i.exec(sql);
@@ -625,16 +686,30 @@ test.beforeEach(async ({ page }) => {
       nativeClipboard,
       sqliteRuns,
       scheduledNotifications,
+      tapNotification: (notification: unknown) => notificationTapped?.({ notification }),
       fileWrites,
       fileDeletes,
       files,
       fileTimes,
       shares,
+      backupExclusions,
+      folderEvents,
+      nativeCalls,
+      sharedFileCalls,
+      shareFile: (name: string) => {
+        sharedFile = sharedFileNamed(name);
+        sharedFileArrived?.();
+      },
+      // The native side says again that the same file is waiting.
+      sharedFileStillWaiting: () => sharedFileArrived?.(),
+      failSharedFileClear: (fail: boolean) => (sharedFileClearFails = fail),
       preferences,
       get renames() {
         return renames;
       },
       rowsByTable,
+      // "hearth-test-items-canonical" = "1" runs the shell with Items switched on (#380).
+      itemsCanonical: testFlag("hearth-test-items-canonical") === "1",
     };
     (window as Window & { Capacitor?: unknown; __hearthStandaloneTest?: unknown }).Capacitor = {
       // "hearth-test-platform" = "android" runs the shell as on Android.
@@ -691,13 +766,26 @@ test.beforeEach(async ({ page }) => {
         },
         Filesystem: {
           writeFile: async (args: { directory?: string; path?: string; data?: string }) => {
+            // "hearth-test-inbox-write-error": an Inbox file can't be saved.
+            if (testFlag("hearth-test-inbox-write-error") && String(args.path).includes("/inbox/")) throw new Error("Disk full");
+            // "hearth-test-pause-at-staging": a restore's first staged file
+            // waits until the test calls __hearthResumeStaging(), so the test
+            // can act while the backup is being checked (#491).
+            if (testFlag("hearth-test-pause-at-staging") && String(args.path).startsWith("standalone-restore-staging/")) {
+              localStorage.removeItem("hearth-test-pause-at-staging");
+              await new Promise((resolve) => {
+                (window as unknown as { __hearthResumeStaging?: () => void }).__hearthResumeStaging = () => resolve(undefined);
+              });
+            }
             fileWrites.push(args);
+            if (String(args.path).startsWith("standalone-restore-staging/")) folderEvents.push({ op: "write", path: String(args.path) });
             if (String(args.path).startsWith("standalone-restore-staging/")) strictFiles = true;
             files.set(fileKey(args), args.data ?? "");
             fileTimes.set(fileKey(args), Date.now());
             return {};
           },
           appendFile: async (args: { directory?: string; path?: string; data?: string }) => {
+            if (String(args.path).startsWith("standalone-restore-staging/")) folderEvents.push({ op: "write", path: String(args.path) });
             if (String(args.path).startsWith("standalone-restore-staging/")) strictFiles = true;
             // "hearth-test-append-error": appends fail (a full disk mid-export).
             if (testFlag("hearth-test-append-error") && String(args.path).startsWith("hearth-backups/")) throw new Error("Disk full");
@@ -729,7 +817,8 @@ test.beforeEach(async ({ page }) => {
           getUri: async (args: { directory?: string; path?: string }) => ({ uri: `file:///${String(args.directory).toLowerCase()}/${args.path}` }),
           mkdir: async () => ({}),
           readdir: async (args: { directory?: string; path?: string }) => {
-            const prefix = `${fileKey(args)}/`;
+            // An empty path lists the directory itself.
+            const prefix = args.path ? `${fileKey(args)}/` : fileKey(args);
             const entries = new Map<string, { name: string; type: string; mtime: number }>();
             for (const key of files.keys()) {
               if (!key.startsWith(prefix)) continue;
@@ -740,6 +829,7 @@ test.beforeEach(async ({ page }) => {
             return { files: [...entries.values()] };
           },
           rmdir: async (args: { directory?: string; path?: string }) => {
+            folderEvents.push({ op: "rmdir", path: String(args.path) });
             for (const key of [...files.keys()]) if (key.startsWith(`${fileKey(args)}/`)) files.delete(key);
           },
           rename: async (args: { directory?: string; from: string; to: string }) => {
@@ -808,6 +898,54 @@ test.beforeEach(async ({ page }) => {
                 },
               },
             }),
+        // iOS's backup exclusion (#492): records each call's folder names.
+        BackupExclusion: {
+          excludeFolders: async ({ paths, ifExists }: { paths: string[]; ifExists?: boolean }) => {
+            backupExclusions.push([...paths]);
+            folderEvents.push({ op: "exclude", paths: [...paths], ifExists: Boolean(ifExists) });
+            // "hearth-test-backup-exclusion" = "error": iOS refuses to mark the folders.
+            if (testFlag("hearth-test-backup-exclusion") === "error") throw new Error("Operation not permitted");
+            return {};
+          },
+        },
+        // #950: "hearth-test-native-confirm" = "accept" or "cancel" gives the
+        // shell the native Dialog and Action Sheet plugins, which answer every
+        // confirmation that way. "hold" leaves the sheet open until the test
+        // calls window.__hearthAnswerConfirm(index), and "error" fails it.
+        // Without the flag the shell has neither plugin, as outside the apps,
+        // and asks with the browser's confirm.
+        ...(testFlag("hearth-test-native-confirm")
+          ? {
+              Dialog: {
+                confirm: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "Dialog", options });
+                  return { value: testFlag("hearth-test-native-confirm") === "accept" };
+                },
+              },
+              ActionSheet: {
+                showActions: async (options: unknown) => {
+                  nativeCalls.push({ plugin: "ActionSheet", options });
+                  const outcome = testFlag("hearth-test-native-confirm");
+                  if (outcome === "error") throw new Error("The sheet could not open");
+                  if (outcome === "hold") {
+                    const index = await new Promise<number>((resolve) => {
+                      (window as Window & { __hearthAnswerConfirm?: (index: number) => void }).__hearthAnswerConfirm = resolve;
+                    });
+                    return { index, canceled: false };
+                  }
+                  // A tap outside the sheet answers with the Cancel button's index.
+                  return { index: testFlag("hearth-test-native-confirm") === "accept" ? 0 : 1, canceled: false };
+                },
+              },
+            }
+          : {}),
+        // "hearth-test-haptics" = "error": the phone can't play it.
+        Haptics: {
+          notification: async (options: unknown) => {
+            nativeCalls.push({ plugin: "Haptics", options });
+            if (testFlag("hearth-test-haptics") === "error") throw new Error("Haptics unavailable");
+          },
+        },
         // "hearth-test-share" = "cancel" (the user closes the share sheet) or
         // "error" (it fails); otherwise sharing succeeds.
         Share: {
@@ -836,16 +974,26 @@ test.beforeEach(async ({ page }) => {
           },
           createChannel: async () => ({}),
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
+            // "hearth-test-schedule" = "error": the phone refuses.
+            if (testFlag("hearth-test-schedule") === "error") throw new Error("Could not schedule");
             scheduledNotifications.push(...notifications);
             return {};
           },
           cancel: async ({ notifications = [] }: { notifications?: { id: unknown }[] }) => {
+            // "hearth-test-cancel" = "error": the phone can't cancel.
+            if (testFlag("hearth-test-cancel") === "error") throw new Error("Could not cancel");
             const cancelled = new Set(notifications.map((notification) => notification.id));
             const kept = scheduledNotifications.filter((notification) => !cancelled.has((notification as { id?: unknown }).id));
             scheduledNotifications.splice(0, scheduledNotifications.length, ...kept);
             return {};
           },
-          getPending: async () => ({ notifications: [] }),
+          // "hearth-test-pending" = "lost": the phone dropped them all.
+          getPending: async () => ({ notifications: testFlag("hearth-test-pending") === "lost" ? [] : [...scheduledNotifications] }),
+          // A test taps a Reminder with __hearthStandaloneTest.tapNotification.
+          addListener: async (event: string, listener: (action: { notification: unknown }) => void) => {
+            if (event === "localNotificationActionPerformed") notificationTapped = listener;
+            return { remove: async () => undefined };
+          },
         },
         // On-device scanning/OCR (HearthScanPlugin), only for the tests that
         // ask (withHearthScan): without it the shell hides Scan and Read text.
@@ -882,6 +1030,30 @@ test.beforeEach(async ({ page }) => {
             },
           },
         }),
+        ...(!testFlag("hearth-test-shared-file") ? {} : {
+          HearthShare: {
+            pending: async () => {
+              sharedFileCalls.push("pending");
+              const waiting = sharedFile ?? {};
+              // "two": another file replaces the first just after it is read.
+              if (testFlag("hearth-test-shared-file") === "two" && sharedFileCalls.length === 1) {
+                sharedFile = sharedFileNamed("pdf");
+                sharedFileArrived?.();
+              }
+              return waiting;
+            },
+            // As the native side: with an id, only that file is forgotten.
+            clear: async ({ id }: { id?: string } = {}) => {
+              sharedFileCalls.push("clear");
+              if (sharedFileClearFails) throw new Error("Bridge timed out");
+              if (id === undefined || id === sharedFile?.id) sharedFile = null;
+            },
+            addListener: async (_event: string, listener: () => void) => {
+              sharedFileArrived = listener;
+              return { remove: async () => undefined };
+            },
+          },
+        }),
         ServerConfig: {
           getServerUrl: async () => ({ url: "" }),
           importClientCertificate: async () => ({ label: "Test certificate" }),
@@ -900,10 +1072,13 @@ test.beforeEach(async ({ page }) => {
     };
   });
 
-  await page.goto(shellUrl);
+  // #951: the standalone-android project runs its tests as on Android.
+  await page.goto(testInfo.project.name.endsWith("android") ? `${shellUrl}?hearth-test-platform=android` : shellUrl);
   await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
+  // So a renamed project can't quietly run its tests as on iOS.
+  await expect(page.locator("html")).toHaveAttribute("data-platform", testInfo.project.name.endsWith("android") ? "android" : "ios");
   expect(pageErrors).toEqual([]);
 });
 
@@ -1016,7 +1191,7 @@ test("standalone tabs show an icon above a label that fits at 320px (#814)", asy
 // chosen a size, and after a minimum of 8px, so the page can't undo it. No
 // browser setting does that here, so the test forces the enlarged size.
 for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as const) {
-  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, async ({ page }) => {
+  test(`standalone tabs all stay on screen with text ${scale}x bigger at ${width}px (#814)`, { tag: "@android" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     const nav = page.locator(".bottom-nav");
     await page.addStyleTag({ content: `.bottom-nav .nav-item { font-size: ${12 * scale}px; }` });
@@ -1052,7 +1227,98 @@ for (const [width, scale] of [[320, 1.3], [320, 2], [390, 1.3], [390, 2]] as con
   });
 }
 
-test("standalone nav, tabs and chips expose the current entry beyond colour (#616)", async ({ page }) => {
+// How a tab is drawn: its colours, its icon's fill, and what is drawn around it.
+function tabLook(tab: import("@playwright/test").Locator) {
+  return tab.evaluate((el) => {
+    const shape = el.querySelector("svg > :first-child")!;
+    const pseudo = (which: string) => {
+      const style = getComputedStyle(el, which);
+      return style.content === "none" ? "none" : { width: style.width, height: style.height, radius: style.borderTopLeftRadius };
+    };
+    return {
+      colour: getComputedStyle(el).color,
+      iconColour: getComputedStyle(el.querySelector("svg")!).color,
+      fill: getComputedStyle(shape).fill,
+      before: pseudo("::before"),
+      after: pseudo("::after"),
+    };
+  });
+}
+
+test("standalone tab bar on Android marks the current tab with a pill behind a filled icon (#951)", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+  const nav = page.locator(".bottom-nav");
+  const [accent, foreground] = await page.evaluate(() =>
+    ["--accent", "--foreground"].map((token) => {
+      const probe = document.createElement("div");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    }),
+  );
+  for (const name of ["Dashboard", "Contracts", "More"]) {
+    await nav.getByRole("button", { name }).click();
+    await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", /.+/);
+    expect(await tabLook(nav.getByRole("button", { name })), name).toEqual({
+      colour: foreground,
+      iconColour: accent,
+      fill: accent,
+      before: { width: "56px", height: "32px", radius: "999px" },
+      after: "none",
+    });
+    // The pill sits behind the icon, centred on it.
+    const [pill, icon] = await nav.getByRole("button", { name }).evaluate((el) => {
+      const [tab, svg, before] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(el, "::before")];
+      return [
+        { x: tab.left + tab.width / 2, y: tab.top + parseFloat(before.top) + parseFloat(before.height) / 2 },
+        { x: svg.left + svg.width / 2, y: svg.top + svg.height / 2 },
+      ];
+    });
+    expect(Math.abs(pill.x - icon.x), name).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(pill.y - icon.y), name).toBeLessThanOrEqual(0.5);
+  }
+  expect(await tabLook(nav.getByRole("button", { name: "Documents" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  // The label has one weight, so the tabs don't move when the current one changes.
+  const weights = await nav.locator(".nav-item").evaluateAll((items) => items.map((el) => getComputedStyle(el).fontWeight));
+  expect(new Set(weights)).toEqual(new Set(["500"]));
+  // The last record screen clears the taller bar.
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const [lastBottom, barTop] = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const rows = document.querySelectorAll("#mobile-view > *");
+    return [rows[rows.length - 1].getBoundingClientRect().bottom, document.querySelector(".bottom-nav")!.getBoundingClientRect().top];
+  });
+  expect(lastBottom).toBeLessThanOrEqual(barTop);
+
+  // The title starts where the Back arrow ends, at the start of the bar.
+  await page.getByRole("button", { name: /Broadband Plan/ }).click();
+  const [back, title] = [await page.locator("#back-button").boundingBox(), await page.locator("#view-title").boundingBox()];
+  expect(title!.x - (back!.x + back!.width)).toBeLessThanOrEqual(8.5);
+
+  // On a narrow phone the taller bar still fits: no label is cut, the page
+  // clears the bar, and the pill narrows to stay inside More's tab.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await nav.getByRole("button", { name: "More" }).click();
+  const narrow = await page.evaluate(() => {
+    const more = document.querySelector('.nav-item[data-nav="more"]')!;
+    return {
+      cut: [...document.querySelectorAll(".nav-item span")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      bar: document.querySelector(".bottom-nav")!.getBoundingClientRect().height,
+      padding: parseFloat(getComputedStyle(document.querySelector(".mobile-app")!).paddingBottom),
+      tab: more.getBoundingClientRect().width,
+      pill: parseFloat(getComputedStyle(more, "::before").width),
+    };
+  });
+  expect(narrow.cut).toEqual([]);
+  expect(narrow.bar).toBeLessThanOrEqual(narrow.padding);
+  expect(narrow.pill).toBeLessThan(56);
+  expect(narrow.pill).toBeLessThanOrEqual(narrow.tab);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+});
+
+test("standalone nav and chips expose the current entry beyond colour (#616)", async ({ page }) => {
   const accent = await page.evaluate(() => {
     // The computed --accent, as the rgb() string a background resolves to.
     const probe = document.createElement("div");
@@ -1062,11 +1328,6 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
     probe.remove();
     return colour;
   });
-  const bar = (locator: import("@playwright/test").Locator) =>
-    locator.evaluate((el) => {
-      const after = getComputedStyle(el, "::after");
-      return { content: after.content, height: after.height, background: after.backgroundColor };
-    });
 
   const nav = page.locator(".bottom-nav");
   await expect(nav.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
@@ -1075,16 +1336,21 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
   await nav.getByRole("button", { name: "Contracts" }).click();
   await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Dashboard" })).not.toHaveAttribute("aria-current", /.*/);
-  // The current nav entry carries an accent bar, not just the accent colour;
-  // the others have none.
-  expect(await bar(nav.getByRole("button", { name: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(nav.getByRole("button", { name: "Dashboard" }))).content).toBe("none");
+  // #951: the current tab has a filled icon, not just the accent colour, and
+  // no line along its top edge; the others are outlines.
+  expect(await tabLook(nav.getByRole("button", { name: "Contracts" }))).toEqual({ colour: accent, iconColour: accent, fill: accent, before: "none", after: "none" });
+  expect(await tabLook(nav.getByRole("button", { name: "Dashboard" }))).toMatchObject({ fill: "none", before: "none", after: "none" });
+  expect((await tabLook(nav.getByRole("button", { name: "Dashboard" }))).colour).not.toBe(accent);
+  // More has only dots, which are drawn heavier when it is current.
+  const dots = () => nav.locator('[data-nav="more"] circle').first().evaluate((el) => getComputedStyle(el).strokeWidth);
+  expect(await dots()).toBe("2px");
+  await nav.getByRole("button", { name: "More" }).click();
+  expect(await dots()).toBe("3px");
+  await nav.getByRole("button", { name: "Contracts" }).click();
 
-  const tabs = page.locator(".tabs .tab");
-  await expect(tabs.filter({ hasText: "Contracts" })).toHaveAttribute("aria-current", "true");
-  await expect(page.locator(".tabs [aria-current]")).toHaveCount(1);
-  expect(await bar(tabs.filter({ hasText: "Contracts" }))).toEqual({ content: '""', height: "2px", background: accent });
-  expect((await bar(tabs.filter({ hasText: "Warranties" }))).content).toBe("none");
+  // #949: the bottom bar is the only navigation here; the list has no row of
+  // record-type tabs repeating it.
+  await expect(page.locator("#mobile-view [aria-current]")).toHaveCount(0);
 
   const chips = page.locator('.chips[aria-label="Filters"] .chip');
   const chip = (name: string) => chips.and(page.getByRole("button", { name, exact: true }));
@@ -1113,7 +1379,8 @@ test("standalone nav, tabs and chips expose the current entry beyond colour (#61
   await expect(docChips.and(page.getByRole("button", { name: "All", exact: true }))).toHaveAttribute("aria-pressed", "false");
 });
 
-test("standalone interactive elements have a 44px hit area (#616)", async ({ page }) => {
+// Also run by the standalone-android project, where the least is 48px (#951).
+test("standalone interactive elements have a 44px hit area, 48px on Android (#616, #951)", { tag: "@android" }, async ({ page }) => {
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
   const title = page.locator("#view-title");
@@ -1351,6 +1618,60 @@ test("contract and warranty forms say what a blank end date costs (#789)", async
   }
 });
 
+test("a warranty length offers the end date it gives, and isn't saved (#941)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const length = view.getByLabel("Warranty length (months)");
+  const end = view.locator('[name="warrantyEndDate"]');
+  const savedWarranties = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter(
+        (run) => run.statement.includes("INSERT INTO products") && run.values.includes("Length Kettle"),
+      ),
+    );
+
+  // Without a purchase date there's nothing to count from.
+  await length.fill("24");
+  await expect(view.getByText("Add a purchase date to work out the end date.")).toBeVisible();
+  await expect(view.getByRole("button", { name: /^Use / })).toBeHidden();
+  await length.fill("two years");
+  await expect(view.getByText("Enter a whole number of months, up to 600.")).toBeVisible();
+  // Typing a length alone is nothing to lose: the form isn't marked as changed.
+  expect(await page.evaluate("state.formDirty")).toBe(false);
+
+  await view.locator('[name="purchaseDate"]').fill("2026-08-31");
+  await length.fill("18");
+  const offer = view.getByRole("button", { name: /^Use .*\b2028\b.* \(18 months from purchase\)$/ });
+  await expect(offer).toBeVisible();
+  // The date is only offered: nothing is filled in until it's taken.
+  await expect(end).toHaveValue("");
+  // Enter in the calculator doesn't save the form, though it is complete.
+  await view.getByLabel("Description").fill("Length Kettle");
+  await length.press("Enter");
+  await expect(length).toBeVisible();
+  expect(await savedWarranties()).toEqual([]);
+
+  await offer.click();
+  await expect(end).toHaveValue("2028-02-29");
+  await expect(length).toBeHidden();
+  await expect(view.getByText("Without an end date, Hearth can't remind you.")).toBeHidden();
+
+  // Clearing the end date brings the calculator back.
+  await end.fill("");
+  await expect(length).toBeVisible();
+  await expect(length).toHaveValue("18");
+  await view.getByRole("button", { name: /^Use .*\b2028\b.* \(18 months from purchase\)$/ }).click();
+
+  // Saved: the end date, and nothing about the length.
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await savedWarranties()).length).toBe(1);
+  const [saved] = await savedWarranties();
+  expect(saved.values).toContain("2028-02-29");
+  expect(saved.statement).not.toMatch(/month|length/i);
+  expect(saved.values.filter((value) => value === "18" || value === 18)).toEqual([]);
+});
+
 // #789, #806 — a Contract that renews by itself needs a notice period to be
 // reminded of, not an end date.
 test("a contract that renews by itself asks for a notice period, on the form and the record (#789, #806)", async ({ page }) => {
@@ -1410,8 +1731,65 @@ test("a contract that renews by itself asks for a notice period, on the form and
   await page.clock.setFixedTime(new Date("2099-09-17T12:00:00"));
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await view.getByRole("button", { name: /Quiet Cover/ }).click();
-  await expect(view).toContainText("The notice deadline has passed. This contract renews on 2099-10-16.");
+  await expect(view).toContainText("The notice deadline has passed. This contract renews on 16 Oct 2099.");
   await expect(view.getByRole("button", { name: "Add notice period" })).toHaveCount(0);
+});
+
+// #957 — as on the web (#937): a cost with no billing frequency isn't counted
+// in the monthly total or Spending, and the form and the record say so.
+test("the contract form says when a cost has no billing frequency (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  const note = view.getByText(
+    "This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set.",
+  );
+  const cost = view.locator('input[name="cost"]');
+  const billing = view.getByLabel("Billing");
+  await expect(note).toBeHidden();
+  await cost.fill("0");
+  await expect(note).toBeVisible();
+  await cost.fill("49.95");
+  await expect(note).toBeVisible();
+  await billing.selectOption("MONTHLY");
+  await expect(note).toBeHidden();
+  await billing.selectOption("");
+  await expect(note).toBeVisible();
+  await cost.fill("");
+  await expect(note).toBeHidden();
+});
+
+test("a contract with a cost but no billing frequency offers to add one (#957)", async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  const nav = page.locator(".bottom-nav");
+  const missing = "There's no billing frequency, so this cost isn't counted in the monthly total or Spending.";
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.locator('input[name="title"]').fill("Uncounted Gym");
+  await view.locator('input[name="provider"]').fill("Gym Co");
+  await view.locator('input[name="cost"]').fill("49.95");
+  await view.getByRole("button", { name: "Save" }).click();
+  await view.getByRole("button", { name: /Uncounted Gym/ }).click();
+  await expect(view).toContainText(missing);
+
+  // The form opens with its note showing, since the saved cost has no frequency.
+  await view.getByRole("button", { name: "Add billing frequency" }).click();
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeVisible();
+  await view.getByLabel("Billing").selectOption("MONTHLY");
+  await view.getByRole("button", { name: "Save" }).click();
+  await expect(view.locator(".hero-card")).toContainText("Uncounted Gym");
+  await expect(view).toContainText("a month");
+  await expect(view).not.toContainText(missing);
+  await expect(view.getByRole("button", { name: "Add billing frequency" })).toHaveCount(0);
+
+  // With both saved, the edit form opens with no note.
+  await view.getByRole("button", { name: "Edit" }).click();
+  await expect(view.locator('input[name="cost"]')).toHaveValue("49.95");
+  await expect(
+    view.getByText("This cost won't count toward the dashboard's monthly total or Spending until a billing frequency is set."),
+  ).toBeHidden();
 });
 
 test("standalone screens have at most one filled primary button (#630)", async ({ page }) => {
@@ -1482,7 +1860,7 @@ test("standalone screens have at most one filled primary button (#630)", async (
   await openModule("portfolios", /Family Portfolio/, "Wealth");
 });
 
-test("standalone warranty form's inline \"add one\" link has a 44px hit area inside its hint (#616)", async ({ page }) => {
+test("standalone warranty form's inline \"add one\" link has its hit area inside its hint (#616)", { tag: "@android" }, async ({ page }) => {
   await reloadWithTestFlags(page, { "hearth-test-no-properties": "1" });
   await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
   await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
@@ -1505,15 +1883,15 @@ test("standalone warranty form's inline \"add one\" link has a 44px hit area ins
 
 test("standalone dashboard header and stats remain readable on mobile", async ({ page }) => {
   const titleBox = await page.locator("#view-title").boundingBox();
-  const switchBox = await page.locator("#switch-mode-button").boundingBox();
   expect(titleBox).not.toBeNull();
-  expect(switchBox).not.toBeNull();
-  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(switchBox!.x);
+  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // #950: Switch mode is in Settings and Help, not in every screen's header.
+  await expect(page.locator(".mobile-header button:visible")).toHaveCount(0);
 
   await expect(page.locator("#back-button")).not.toHaveAttribute("hidden", "");
   await expect(page.locator("#back-button")).toHaveAttribute("aria-hidden", "true");
 
-  const statValueColor = await page.locator(".stat-card strong").first().evaluate((node) => {
+  const statValueColor = await page.locator("[data-dashboard-figures] .detail-value").first().evaluate((node) => {
     return window.getComputedStyle(node).color;
   });
   expect(statValueColor).not.toBe("rgb(255, 255, 255)");
@@ -1646,11 +2024,11 @@ test("standalone property screens expose 0.16 tenancies and statements", async (
   await expect(page.getByRole("heading", { name: "Tenancies" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Tenancy · Alex Tenant/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rental statements" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Statement · 2099-02-01/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Statement · 1 Feb 2099/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Tenancy · Alex Tenant/ }).click();
   await expect(page.getByText("Weekly rent")).toBeVisible();
-  await expect(page.getByText("AUD 650", { exact: true })).toBeVisible();
+  await expect(page.getByText("$650.00", { exact: true })).toBeVisible();
   await page.locator("#back-button").click();
 
   await page.locator('button[data-form-type="rentalStatements"]').click();
@@ -1739,7 +2117,7 @@ test("standalone detail screens expose copyable baseline identifiers", async ({ 
 test("standalone reminders hold unconfirmed records and record local schedule history", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
-  await expect(page.getByText("Last scheduled 2099-02-13 (30d)")).toBeVisible();
+  await expect(page.getByText("Last scheduled 13 Feb 2099 (30d)")).toBeVisible();
   await page.getByRole("button", { name: "Enable reminders" }).click();
 
   const snapshot = await page.evaluate(() => {
@@ -1836,6 +2214,177 @@ test("standalone says when notifications are off in the phone's Settings, and re
   await expect.poll(scheduled).toBe(before);
   await openReminders();
   await expect(badge).toHaveText("On");
+});
+
+// iOS keeps only the soonest 64 pending notifications and drops the rest
+// without saying. So the app schedules the soonest 60, and adds the later
+// ones as the earlier ones pass, when it's next opened.
+test("standalone schedules the soonest 60 reminders, and the rest once there's room", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const plan = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "30,14,7,1", updated_at: "2099-01-01T00:00:00.000Z" };
+    // 20 plans, 4 Reminders each: one ends each day from 1 August.
+    for (let i = 0; i < 20; i += 1) {
+      rows.contracts.push({ ...plan, id: `many-${i}`, title: `Many Plan ${i}`, end_date: `2099-08-${String(i + 1).padStart(2, "0")}` });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  const many = () =>
+    page.evaluate(() =>
+      ((window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { schedule: { at: string | Date }; extra?: { recordId?: string } }[] } }).__hearthStandaloneTest.scheduledNotifications)
+        .filter((n) => (n.extra?.recordId ?? "").startsWith("many-"))
+        .map((n) => new Date(n.schedule.at).toISOString().slice(0, 10))
+        .sort(),
+    );
+  const total = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length);
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("60 reminders scheduled.");
+  expect(await total()).toBe(60);
+  // The 1-day Reminders of the last plans are the latest, so they wait.
+  const first = await many();
+  expect(first).not.toContain("2099-08-19");
+  expect(first.at(-1)! < "2099-08-19").toBe(true);
+
+  // Coming back with nothing passed schedules nothing again.
+  const logs = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs")).length);
+  const before = await logs();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  expect(await logs()).toBe(before);
+
+  // A month on, the earlier ones have passed: opening the app adds the rest.
+  // The phone has also lost the ones it held (a force-stop, a restore to a
+  // new phone) while the list of them survived: the top-up puts those back.
+  await page.evaluate(() => {
+    localStorage.setItem("hearth-test-pending", "lost");
+    (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: unknown[] } }).__hearthStandaloneTest.scheduledNotifications.length = 0;
+  });
+  await page.clock.setFixedTime(new Date("2099-07-20T09:00:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(many).toContain("2099-08-19");
+  await page.evaluate(() => localStorage.removeItem("hearth-test-pending"));
+  expect(await total()).toBeLessThanOrEqual(60);
+  expect(await total()).toBe(
+    await page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number),
+  );
+  // Only the ones it added went in the history, not all 60 again.
+  expect((await logs()) - before).toBeLessThan(60);
+
+  // A build without the limit asked for all of them and kept every id, though
+  // the phone held 64: that is put right the next time the app is opened.
+  const storedIds = () =>
+    page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]").length as number);
+  await page.evaluate(() => {
+    const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+    const ids = JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[];
+    preferences.set("hearth.mobile.scheduledReminderIds", JSON.stringify([...ids, ...Array.from({ length: 20 }, (_, i) => 5000 + i)]));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(storedIds).toBeLessThanOrEqual(60);
+
+  // A Reminder that's no longer wanted, which the phone fails to cancel, stays
+  // on the list, so the next sync cancels it (#1101). Each top-up here is
+  // started by taking a wanted Reminder off the phone and the list.
+  const topUpWith = (stale: boolean) =>
+    page.evaluate((stale) => {
+      const { preferences, scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string>; scheduledNotifications: { id: number }[] } }).__hearthStandaloneTest;
+      const ids = JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[];
+      const wanted = ids.filter((id) => id !== 4242);
+      const missing = wanted.pop();
+      scheduledNotifications.splice(0, scheduledNotifications.length, ...scheduledNotifications.filter((n) => n.id !== missing));
+      if (stale) scheduledNotifications.push({ id: 4242 });
+      preferences.set("hearth.mobile.scheduledReminderIds", JSON.stringify([...wanted, ...(stale || ids.includes(4242) ? [4242] : [])]));
+      document.dispatchEvent(new Event("visibilitychange"));
+      return missing;
+    }, stale);
+  const listed = () =>
+    page.evaluate(() => JSON.parse((window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[]);
+  await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+  const putBack = await topUpWith(true);
+  await expect.poll(listed).toContain(putBack);
+  expect(await listed()).toContain(4242);
+  await page.evaluate(() => localStorage.removeItem("hearth-test-cancel"));
+  const putBackAgain = await topUpWith(false);
+  await expect.poll(listed).toContain(putBackAgain);
+  expect(await listed()).not.toContain(4242);
+  expect(await storedIds()).toBe(await total());
+
+  // A top-up the phone refuses is tried once, not each time the app comes back.
+  await page.evaluate(() => localStorage.setItem("hearth-test-schedule", "error"));
+  await page.clock.setFixedTime(new Date("2099-07-30T09:00:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
+  // The ones already on the phone stay, and stay known, so they still fire
+  // and can still be cancelled.
+  expect(await total()).toBeGreaterThan(0);
+  expect(await storedIds()).toBe(await total());
+  const failed = () =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
+  const failedOnce = await failed();
+  expect(failedOnce).toBeGreaterThan(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  expect(await failed()).toBe(failedOnce);
+});
+
+// Android's own limit is 500 alarms, so it keeps far more.
+test("standalone schedules every reminder on Android when there are 80", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const plan = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "30,14,7,1", updated_at: "2099-01-01T00:00:00.000Z" };
+    for (let i = 0; i < 20; i += 1) {
+      rows.contracts.push({ ...plan, id: `many-${i}`, title: `Many Plan ${i}`, end_date: `2099-08-${String(i + 1).padStart(2, "0")}` });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page, { "hearth-test-platform": "android" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  await page.getByRole("button", { name: "Enable reminders" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("reminders scheduled.");
+  const many = await page.evaluate(() =>
+    ((window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { extra?: { recordId?: string } }[] } }).__hearthStandaloneTest.scheduledNotifications).filter((n) => (n.extra?.recordId ?? "").startsWith("many-")).length,
+  );
+  expect(many).toBe(80);
+});
+
+test("tapping a standalone reminder opens its record", async ({ page }) => {
+  const tap = (extra: Record<string, unknown>) =>
+    page.evaluate((extra) => (window as unknown as { __hearthStandaloneTest: { tapNotification: (n: unknown) => void } }).__hearthStandaloneTest.tapNotification({ id: 1, extra }), extra);
+  const heading = page.locator("#mobile-view .hero-card h2");
+
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "contract-1" });
+  await expect(heading).toHaveText("Broadband Plan");
+
+  // Not one of this app's, or a record that has gone: the screen stays.
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  const more = await page.locator("#mobile-view").innerHTML();
+  await tap({ source: "hearth-server", url: "/contracts/contract-1" });
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "gone" });
+  await tap({ source: "hearth-standalone", recordType: "nonsense", recordId: "contract-1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  expect(await page.locator("#mobile-view").innerHTML()).toBe(more);
+
+  // A Lease's opens its Property, also one from a build that didn't say so.
+  await tap({ source: "hearth-standalone", recordType: "rentalAgreements", recordId: "rental-agreement-1" });
+  await expect(heading).toHaveText("Home");
+  // Back goes to the Dashboard, not a list it didn't come from.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Dashboard");
+
+  // A half-filled form stays.
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await page.locator("#mobile-view").getByRole("button", { name: "Add", exact: true }).click();
+  const title = page.locator('#mobile-view form[data-save-type] input[name="title"]');
+  await title.fill("Half typed");
+  await tap({ source: "hearth-standalone", recordType: "contracts", recordId: "contract-1" });
+  await expect(title).toHaveValue("Half typed");
 });
 
 test("standalone reminder setup states are neutral and counted once (#412)", async ({ page }) => {
@@ -2500,6 +3049,317 @@ test("standalone dashboard asks for a backup until one is made", async ({ page }
   await expect(page.locator("[data-backup-nudge]")).toHaveCount(0);
 });
 
+// #491: a new phone restores through the first screen's offer, not Settings.
+const newPhoneOffer = (page: ShellPage) => page.locator("[data-new-phone-restore]");
+
+async function restoreThroughOffer(page: ShellPage, text: string, password: string) {
+  const form = page.locator("form[data-new-phone-restore-form]");
+  await form.getByLabel("Backup file").setInputFiles({ name: "backup.hearthbackup", mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  await form.getByLabel("Backup password").fill(password);
+  await form.getByRole("button", { name: "Restore backup" }).click();
+}
+
+// Exports this phone's fixture data with Wealth hidden, then "moves" to a new
+// phone: a reload with an empty database and no files or preferences.
+async function exportThenOpenNewPhone(page: ShellPage) {
+  await openBackupSettings(page);
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Wealth" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Wealth hidden");
+  const { text } = await exportBackup(page);
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1" });
+  return text;
+}
+
+test("standalone does not offer Restore from a backup when the phone has records (#491)", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+test("standalone new phone restores records, Documents and settings from the first screen (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await expect(newPhoneOffer(page)).toBeVisible();
+  expect((await backupHarness(page)).rowsByTable.contracts).toEqual([]);
+
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+
+  const restored = await page.evaluate(() => {
+    const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+    return {
+      contracts: harness.rowsByTable.contracts.map((row) => row.title),
+      documents: harness.rowsByTable.documents.map((row) => row.id),
+      documentFiles: [...harness.files.keys()].filter((key) => key.includes(":standalone-documents/")),
+      modules: harness.preferences.get("hearth.mobile.enabledStandaloneModules") ?? null,
+    };
+  });
+  expect(restored.contracts).toContain("Broadband Plan");
+  expect(restored.documents.length).toBeGreaterThan(0);
+  expect(restored.documentFiles.length).toBeGreaterThan(0);
+  expect(restored.modules).not.toBeNull();
+  expect(restored.modules).not.toContain("portfolios");
+  // Hidden on the old phone, so hidden here too.
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("button", { name: /Wealth/ })).toHaveCount(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  await expect(page.getByText("Broadband Plan").first()).toBeVisible();
+});
+
+test("standalone new-phone restore that is cancelled or fails leaves the phone empty and the offer shown (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  const form = page.locator("form[data-new-phone-restore-form]");
+  const emptyAndOffered = async () => {
+    await expect(newPhoneOffer(page)).toBeVisible();
+    const { sqliteRuns, rowsByTable } = await backupHarness(page);
+    expect(sqliteRuns.some((run) => run.transaction === true)).toBe(false);
+    expect(rowsByTable.contracts).toEqual([]);
+    expect(rowsByTable.documents).toEqual([]);
+  };
+
+  // The file picker is closed without choosing a file.
+  const chooser = page.waitForEvent("filechooser");
+  await form.locator(".file-picker-button").click();
+  await (await chooser).setFiles([]);
+  await form.getByRole("button", { name: "Restore backup" }).click();
+  await emptyAndOffered();
+
+  await restoreThroughOffer(page, text, "not the password");
+  await expect(page.locator("#standalone-status")).toContainText("Wrong backup password");
+  await emptyAndOffered();
+
+  const truncated = text.trim().split("\n").slice(0, -1).join("\n");
+  await restoreThroughOffer(page, truncated, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("incomplete");
+  await emptyAndOffered();
+
+  // And it still works after all that.
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+test("standalone new-phone restore refuses to replace records added since the offer was shown (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await expect(newPhoneOffer(page)).toBeVisible();
+  await page.evaluate(() => {
+    const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+    harness.rowsByTable.contracts.push({ id: "contract-new-phone", title: "Added on the new phone" });
+  });
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("already has records");
+  // Redrawn: the phone has a record, so the offer is gone.
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+  const { sqliteRuns, rowsByTable } = await backupHarness(page);
+  expect(sqliteRuns.some((run) => run.transaction === true)).toBe(false);
+  expect(rowsByTable.contracts.map((row) => row.id)).toEqual(["contract-new-phone"]);
+});
+
+test("standalone new-phone restore checks again for records added while the backup was being checked (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await page.evaluate(() => localStorage.setItem("hearth-test-pause-at-staging", "1"));
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Checking backup");
+  await page.waitForFunction(() => typeof (window as unknown as { __hearthResumeStaging?: () => void }).__hearthResumeStaging === "function");
+  // A record lands while the backup is being decrypted and staged.
+  await page.evaluate(() => {
+    const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+    harness.rowsByTable.contracts.push({ id: "contract-during-check", title: "Added during the check" });
+    (window as unknown as { __hearthResumeStaging: () => void }).__hearthResumeStaging();
+  });
+  await expect(page.locator("#standalone-status")).toContainText("already has records");
+  const { sqliteRuns, rowsByTable } = await backupHarness(page);
+  expect(sqliteRuns.some((run) => run.transaction === true)).toBe(false);
+  expect(rowsByTable.contracts.map((row) => row.id)).toEqual(["contract-during-check"]);
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+test("standalone new-phone restore refuses when a Document goes to Trash while the backup is being checked (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await page.evaluate(() => localStorage.setItem("hearth-test-pause-at-staging", "1"));
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Checking backup");
+  await page.waitForFunction(() => typeof (window as unknown as { __hearthResumeStaging?: () => void }).__hearthResumeStaging === "function");
+  await page.evaluate(() => {
+    const harness = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest;
+    harness.rowsByTable.documents.push({ id: "trashed-during-check", owner_type: "contract", owner_id: "gone", filename: "old.pdf", storage_key: "old.pdf", mime_type: "application/pdf", size: 10, is_head: 1, uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z" });
+    (window as unknown as { __hearthResumeStaging: () => void }).__hearthResumeStaging();
+  });
+  await expect(page.locator("#standalone-status")).toContainText("already has records");
+  const { sqliteRuns, rowsByTable } = await backupHarness(page);
+  expect(sqliteRuns.some((run) => run.transaction === true)).toBe(false);
+  expect(rowsByTable.documents.map((row) => row.id)).toEqual(["trashed-during-check"]);
+});
+
+test("standalone Start fresh keeps the offer hidden after a relaunch, in the database not Preferences (#491)", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1" });
+  await newPhoneOffer(page).getByRole("button", { name: "Start fresh" }).click();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+  const saved = await page.evaluate(() => {
+    const harness = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]>; preferences: Map<string, string> } }).__hearthStandaloneTest;
+    return { metadata: harness.rowsByTable.schema_metadata ?? [], preferences: [...harness.preferences.keys()] };
+  });
+  expect(saved.metadata).toContainEqual({ key: "new_phone_offer_dismissed", value: "true" });
+  expect(saved.preferences.some((key) => /newPhone/i.test(key))).toBe(false);
+
+  // Relaunch with that database: the offer stays hidden.
+  await page.evaluate((metadata) => {
+    window.name = `hearth-test-seed:${JSON.stringify({ rows: { schema_metadata: metadata } })}`;
+  }, saved.metadata);
+  await page.reload();
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#standalone-screen")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+test("standalone does not offer Restore from a backup when the only Document is in Trash (#491)", async ({ page }) => {
+  await page.evaluate(() => {
+    const trashed = { id: "trashed-only", owner_type: "contract", owner_id: "gone", filename: "old.pdf", storage_key: "old.pdf", mime_type: "application/pdf", size: 10, is_head: 1, uploaded_at: "2099-01-01T00:00:00.000Z", deleted_at: "2099-01-02T00:00:00.000Z" };
+    window.name = `hearth-test-seed:${JSON.stringify({ rows: { documents: [trashed] } })}`;
+  });
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1" });
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+// After the Items switch-over the old Warranty rows stay in their table, but
+// they are no longer the records: only the tables in use count (#380).
+test("standalone new-phone restore with Items on isn't stopped by a Warranty row left from before Items (#491)", async ({ page }) => {
+  const text = await exportThenOpenNewPhone(page);
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1", "hearth-test-items-canonical": "1" });
+  await expect(newPhoneOffer(page)).toBeVisible();
+  await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.products = [{ id: "left-behind", description: "From before Items", deleted_at: null, version: 1 }];
+  });
+
+  await restoreThroughOffer(page, text, "correct horse battery");
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+test("standalone with Items on does not offer Restore from a backup when the phone has an Item (#491)", async ({ page }) => {
+  await page.evaluate(() => {
+    const item = { id: "ladder", description: "Ladder", has_warranty: 0, legacy_inventory_ids: "[]", currency: "AUD", created_at: "2099-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+    const marker = { key: "items_switched_on", value: "1" };
+    window.name = `hearth-test-seed:${JSON.stringify({ rows: { items: [item], schema_metadata: [marker] } })}`;
+  });
+  await reloadWithTestFlags(page, { "hearth-test-empty-db": "1", "hearth-test-items-canonical": "1" });
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+});
+
+// A new install is asked for its currency before the dashboard (#818).
+test("standalone new install picks a currency, then restores from the offer and takes the backup's currency (#491)", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-new-install", "1");
+  await page.goto(url.toString());
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.getByRole("heading", { name: "Your currency" })).toBeVisible();
+  await page.locator("#first-currency").selectOption("ZAR");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(newPhoneOffer(page)).toBeVisible();
+
+  const profile = { id: "local", display_name: "Us", default_currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", version: 3 };
+  const contract = { id: "c1", title: "Power", status: "ACTIVE", currency: "NZD", created_at: "2020-01-01T00:00:00.000Z", updated_at: "2020-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+  const backup = { kind: "hearth-standalone-backup", version: 1, schemaVersion: 7, exportedAt: "2099-01-01T00:00:00.000Z", tables: { profile: [profile], contracts: [contract] } };
+  const form = page.locator("form[data-new-phone-restore-form]");
+  await form.getByLabel("Backup file").setInputFiles({ name: "hearth-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await form.getByRole("button", { name: "Restore backup" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Restored 2 records");
+  await expect(newPhoneOffer(page)).toHaveCount(0);
+  const { rowsByTable } = await backupHarness(page);
+  expect((rowsByTable.local_profile as unknown as { default_currency: string }[]).map((row) => row.default_currency)).toEqual(["NZD"]);
+});
+
+type FolderEvent = { op: string; path?: string; paths?: string[]; ifExists?: boolean };
+const folderEvents = (page: ShellPage) => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { folderEvents: FolderEvent[] } }).__hearthStandaloneTest.folderEvents);
+
+test("standalone excludes its document folders from iOS device backups at launch and after a restore (#492)", async ({ page }) => {
+  const folders = ["standalone-documents", "standalone-restore-staging", "standalone-restore-previous"];
+  const exclusions = () => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { backupExclusions: string[][] } }).__hearthStandaloneTest.backupExclusions);
+  expect(await exclusions()).toContainEqual(folders);
+  // Old plaintext backups' folder is excluded only if it is already there:
+  // the plugin must not create it (the legacy-backup card looks for it).
+  expect(await folderEvents(page)).toContainEqual({ op: "exclude", paths: ["hearth-backups"], ifExists: true });
+  await openBackupSettings(page);
+  const { text } = await exportBackup(page);
+  const before = (await exclusions()).length;
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  // The staging and aside folders were removed and recreated: excluded again.
+  expect((await exclusions()).length).toBeGreaterThan(before);
+  expect((await exclusions()).at(-1)).toEqual(folders);
+});
+
+test("standalone logs a backup exclusion iOS refuses, and still opens (#492)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await reloadWithTestFlags(page, { "hearth-test-backup-exclusion": "error" });
+  await expect(page.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  expect(errors).toContain("[backup-exclusion] standalone-documents, standalone-restore-staging, standalone-restore-previous: Operation not permitted");
+});
+
+test("standalone excludes document files kept from a cleared restore, at launch and when they are kept (#492)", async ({ page }) => {
+  await page.evaluate(() => {
+    window.name = `hearth-test-seed:${JSON.stringify({
+      preferences: { "hearth.mobile.restoreJournal": "{not json" },
+      files: { "DATA:standalone-restore-previous-kept-1700000000000/vehicle/old.pdf": "OLD", "DATA:standalone-restore-previous/vehicle/insurance.pdf": "ORIGINAL" },
+    })}`;
+  });
+  await relaunchStandalone(page);
+  // One kept by an earlier version is marked at launch.
+  expect(await folderEvents(page)).toContainEqual({ op: "exclude", paths: ["standalone-restore-previous-kept-1700000000000"], ifExists: true });
+
+  await openBackupSettings(page);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-unreadable-restore-journal]").getByRole("button", { name: "Clear unfinished restore" }).click();
+  await expect(page.locator("[data-unreadable-restore-journal]")).toHaveCount(0);
+  const last = (await folderEvents(page)).filter((event) => event.op === "exclude").at(-1);
+  expect(last?.paths).toHaveLength(2);
+  expect(last?.paths).toContain("standalone-restore-previous-kept-1700000000000");
+  expect(last?.paths?.some((path) => /^standalone-restore-previous-kept-(?!1700000000000)\d+$/.test(path))).toBe(true);
+});
+
+test("standalone excludes the restore staging folder again before staging into it after each removal (#492)", async ({ page }) => {
+  await openBackupSettings(page);
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  await restoreFile(page, text, { password: "correct horse battery" });
+  // Each restore clears the staging folder before and after: wait for both
+  // restores' clears, since the status already says "Restored".
+  const stagingRemovals = (events: FolderEvent[]) => events.flatMap((event, index) => (event.op === "rmdir" && event.path === "standalone-restore-staging" ? [index] : []));
+  await expect.poll(async () => stagingRemovals(await folderEvents(page)).length).toBeGreaterThanOrEqual(4);
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  const events = await folderEvents(page);
+  const removals = stagingRemovals(events);
+  let checkedWrites = 0;
+  for (const [n, removal] of removals.entries()) {
+    const nextRemoval = removals[n + 1] ?? events.length;
+    const nextWrite = events.findIndex((event, index) => index > removal && index < nextRemoval && event.op === "write");
+    if (nextWrite === -1) continue;
+    checkedWrites += 1;
+    const between = events.slice(removal + 1, nextWrite);
+    expect(between.some((event) => event.op === "exclude" && event.paths?.includes("standalone-restore-staging")), `exclude between event ${removal} and ${nextWrite}`).toBe(true);
+  }
+  // Both restores staged files after clearing the folder.
+  expect(checkedWrites).toBe(2);
+});
+
+test("standalone Help says the data lives only on this phone and links to the backup steps (#492)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="help"]').click();
+  const notice = page.locator("#mobile-view [data-device-only-notice]");
+  await expect(notice).toContainText("Standalone mode keeps everything on this phone only. Nothing is sent to Hearth or any cloud.");
+  await expect(page.locator("[data-new-phone-steps]")).toContainText("Restore from a backup");
+  await notice.getByRole("button", { name: "Back up this phone" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Settings");
+  await expect(page.getByRole("heading", { name: "Back up this phone" })).toBeVisible();
+});
+
 test("standalone backup that can't read a document file is not counted as complete", async ({ page }) => {
   await page.evaluate(() => localStorage.setItem("hearth-test-unreadable-file", "receipt.pdf"));
   await openBackupSettings(page);
@@ -2691,7 +3551,9 @@ async function crashRestoreAt(page: ShellPage, crash: { rename?: number; commit?
   let left: CrashSnapshot = await snapshot();
   await expect.poll(async () => {
     left = await snapshot();
-    return left.done || (crash.commit ? left.rows.schema_metadata.length > 0 : left.renames >= target);
+    // schema_metadata also holds other keys (the schema version, #491's
+    // Start fresh): only the restore's marker means it committed.
+    return left.done || (crash.commit ? left.rows.schema_metadata.some((row) => (row as { key?: string }).key === "last_restore_id") : left.renames >= target);
   }).toBe(true);
   if (left.done) return { reached: false };
   const committed = left.rows.schema_metadata.some((row) => (row as { key?: string }).key === "last_restore_id");
@@ -2914,7 +3776,7 @@ test("standalone launch retries a restore recovery that failed, instead of reusi
 
   // Entering standalone mode again in the same session runs recovery again.
   await page.evaluate(() => localStorage.removeItem("hearth-test-query-error"));
-  await page.locator("#switch-mode-button").click();
+  await switchMode(page);
   await page.getByRole("button", { name: "Use on this device" }).click();
   await expect(page.locator("#standalone-screen")).toBeVisible();
   await expect.poll(journalKept).toBe(false);
@@ -2946,7 +3808,7 @@ test("standalone help and local module settings mirror baseline settings/help su
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("button", { name: /Wealth/ })).toHaveCount(0);
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs")).not.toContainText("Wealth");
+  await expect(page.locator("#mobile-view")).not.toContainText("Wealth");
   await page.locator(".search-row").getByRole("button", { name: "Add" }).click();
   await page.locator('input[name="title"]').fill("USD Contract");
   await page.locator('input[name="provider"]').fill("Provider");
@@ -2980,15 +3842,15 @@ test("standalone wealth portfolio imports generic CSV trades locally", async ({ 
 });
 
 test("standalone dashboard lists net-worth parts separately and they sum to the total (#440)", async ({ page }) => {
-  const cards = page.locator(".mini-card");
+  const cards = page.locator("[data-dashboard-figures] .detail-row");
   // Fixture: property 900,000 + items 1,800 + holdings (10 × 100) = 902,800.
-  await expect(cards.filter({ hasText: "Net worth" }).locator("strong")).toHaveText("AUD 902,800");
-  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator("strong")).toHaveText("AUD 1,000");
-  await expect(cards.filter({ hasText: "Property" }).locator("strong")).toHaveText("AUD 900,000");
-  await expect(cards.filter({ hasText: "Items" }).locator("strong")).toHaveText("AUD 1,800");
+  await expect(cards.filter({ hasText: "Net worth" }).locator(".detail-value")).toHaveText("$902,800.00");
+  await expect(cards.filter({ hasText: "Shares, ETFs and crypto" }).locator(".detail-value")).toHaveText("$1,000.00");
+  await expect(cards.filter({ hasText: /^Property/ }).locator(".detail-value")).toHaveText("$900,000.00");
+  await expect(cards.filter({ hasText: /^Items/ }).locator(".detail-value")).toHaveText("$1,800.00");
   // The old combined tile is gone, and the listed parts add up to the total.
   await expect(cards.filter({ hasText: "Home + inventory" })).toHaveCount(0);
-  const parts = await cards.filter({ hasText: /Shares, ETFs and crypto|Property|Items/ }).locator("strong").allTextContents();
+  const parts = await cards.filter({ hasText: /^(Shares, ETFs and crypto|Property|Items)/ }).locator(".detail-value").allTextContents();
   const total = parts.reduce((sum, text) => sum + Number(text.replace(/[^0-9.]/g, "")), 0);
   expect(total).toBe(902800);
 });
@@ -3057,8 +3919,9 @@ test("standalone document import accepts content-sniffed files with generic mobi
 
 test("standalone records view uses the policies/warranties terminology", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Contracts" })).toBeVisible();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toBeVisible();
+  await expect(page.locator("#view-title")).toHaveText("Contracts");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
 });
 
 test("standalone warranty form links a warranty to a property", async ({ page }) => {
@@ -3077,6 +3940,214 @@ test("standalone warranty form links a warranty to a property", async ({ page })
       (run) => run.statement.includes("UPDATE products SET") && run.statement.includes("property_id = ?") && run.values.includes("property-1"),
     ),
   ).toBe(true);
+});
+
+test("standalone warranty names its property only while the Home module is shown, and keeps the link (#1035)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.properties[0].label = "Beach House";
+    rows.products[0].property_id = "property-1";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const openLaptop = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+    await page.getByRole("button", { name: /Laptop/ }).click();
+    await expect(view.getByRole("button", { name: "Edit" })).toBeVisible();
+  };
+  const setHome = async (action: "Hide module" | "Show module") => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: action }).click();
+    await expect(page.locator("#standalone-status")).toContainText(action === "Hide module" ? "hidden" : "shown");
+  };
+  const picker = page.locator('select[name="propertyId"]');
+
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+
+  await setHome("Hide module");
+  await openLaptop();
+  await expect(view).not.toContainText("Beach House");
+  await view.getByRole("button", { name: "Edit" }).click();
+  // The form keeps the link without naming the Property, as the web's does (#413).
+  await expect(picker.locator("option")).toHaveText(["Not linked", "Current property"]);
+  await expect(picker).toHaveValue("property-1");
+  await expect(view).not.toContainText("Beach House");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const updates = () =>
+    page.evaluate(() =>
+      (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns
+        .filter((run) => run.statement.includes("UPDATE products SET description"))
+        .map((run) => run.values.includes("property-1")),
+    );
+  await expect.poll(updates).toEqual([true]);
+
+  await setHome("Show module");
+  await openLaptop();
+  await expect(view).toContainText("Beach House");
+});
+
+test("standalone warranty with no property shows no picker while the Home module is hidden (#1035)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("hidden");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+  await expect(page.locator("#mobile-view")).toContainText("Enable the Home module");
+});
+
+test("standalone Upcoming and Trash leave out a hidden module's records (#1035)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.properties[0].label = "Beach House";
+    rows.documents.push({
+      id: "trashed-deed", owner_type: "property", owner_id: "property-1", filename: "deed.pdf", storage_key: "deed.pdf", mime_type: "application/pdf",
+      size: 1024, important: 0, supersedes_id: null, is_head: 1, uploaded_at: "2099-01-05T00:00:00.000Z", deleted_at: "2099-01-20T00:00:00.000Z",
+    });
+  });
+  await page.clock.setFixedTime(new Date("2099-01-21T12:00:00Z"));
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const goTo = async (screen: string) => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${screen}"]`).click();
+  };
+  const setModule = async (title: string, action: "Hide module" | "Show module") => {
+    await goTo("settings");
+    await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: title }) }).getByRole("button", { name: action }).click();
+    await expect(page.locator("#standalone-status")).toContainText(action === "Hide module" ? "hidden" : "shown");
+  };
+  const openTrash = async () => {
+    await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
+    await view.getByRole("button", { name: "Recently deleted documents" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Recently deleted documents");
+  };
+  const openUpcoming = async () => {
+    await goTo("calendar");
+    await expect(view).toContainText("Laptop");
+  };
+
+  await openUpcoming();
+  await expect(view).toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).toContainText("Beach House");
+
+  await setModule("Travel", "Hide module");
+  await setModule("Properties", "Hide module");
+  await openUpcoming();
+  await expect(view).not.toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).not.toContainText("deed.pdf");
+  await expect(view).not.toContainText("Beach House");
+
+  await setModule("Travel", "Show module");
+  await setModule("Properties", "Show module");
+  await openUpcoming();
+  await expect(view).toContainText("Flight to Tokyo");
+  await openTrash();
+  await expect(view).toContainText("Beach House");
+});
+
+// #1038: the links the web clears when a record is deleted for good (onDelete: SetNull).
+for (const [title, open, unlink] of [
+  ["Property", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.getByRole("button", { name: /Properties/ }).click(); await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click(); }, [["products", "property_id", "property-1"], ["contracts", "property_id", "property-1"]]],
+  ["Vehicle", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click(); await page.locator('#mobile-view button[data-record-type="vehicles"]').click(); await page.getByRole("button", { name: /Family Car/ }).click(); }, [["contracts", "vehicle_id", "vehicle-1"]]],
+  ["Warranty", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click(); await page.getByRole("button", { name: /Laptop/ }).click(); }, [["inventory_items", "warranty_product_id", "product-1"]]],
+  ["Contract", async (page: ShellPage) => { await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click(); await page.getByRole("button", { name: /Broadband Plan/ }).click(); }, [["rental_agreements", "contract_id", "contract-1"]]],
+] as const) {
+  test(`standalone deleting a ${title} clears the links to it (#1038)`, async ({ page }) => {
+    page.on("dialog", (dialog) => void dialog.accept());
+    await open(page);
+    await page.locator("#mobile-view button[data-delete-record]").click();
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    const cleared = await page.evaluate(
+      (unlink) => {
+        const runs = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns;
+        return unlink.map(([table, column, id]) => runs.some((run) => run.statement.startsWith(`UPDATE ${table} SET ${column} = NULL`) && run.statement.endsWith(`WHERE ${column} = ?`) && run.values.length === 1 && run.values[0] === id));
+      },
+      unlink.map((entry) => [...entry]),
+    );
+    expect(cleared).toEqual(unlink.map(() => true));
+  });
+}
+
+test("standalone shows no row for a link whose record is gone (#1038)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].property_id = "property-gone";
+    rows.inventory_items[0].warranty_product_id = "product-gone";
+    rows.rental_agreements[0].contract_id = "contract-gone";
+  });
+  await reloadStandalone(page);
+  const view = page.locator("#mobile-view");
+  const more = async () => page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(view).toContainText("Tech Store");
+  const label = (text: string) => view.locator(".detail-label").filter({ hasText: new RegExp(`^${text}$`) });
+  await expect(label("Vendor")).toHaveCount(1);
+  await expect(label("Property")).toHaveCount(0);
+
+  await more();
+  await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(label("Category")).toHaveCount(1);
+  await expect(label("Warranty")).toHaveCount(0);
+
+  await more();
+  await page.getByRole("button", { name: /Properties/ }).click();
+  await page.getByRole("button", { name: /Home.*1 Hearth Street/ }).click();
+  await page.getByRole("button", { name: /Tenancy/ }).first().click();
+  await expect(label("Weekly rent")).toHaveCount(1);
+  await expect(label("Linked contract")).toHaveCount(0);
+
+  // Hidden module: no "Current property" for a Property that is gone.
+  await more();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator(".module-setting-card").filter({ has: page.getByRole("heading", { name: "Properties" }) }).getByRole("button", { name: "Hide module" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("hidden");
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties" }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.locator('form[data-save-type="products"]')).toBeVisible();
+  await expect(page.locator('select[name="propertyId"]')).toHaveCount(0);
+});
+
+test("standalone deleting a trade works out its holding again (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("trades");
+  await page.locator("#search-results").getByRole("button", { name: /BUY VAS/ }).first().click();
+  await page.locator("#mobile-view button[data-delete-record]").click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const runs = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns,
+  );
+  expect(runs.some((run) => run.statement.startsWith("UPDATE trades SET deleted_at") && run.values.at(-1) === "trade-1")).toBe(true);
+  expect(runs.some((run) => run.statement.startsWith("UPDATE holdings SET units") && run.values.at(-1) === "holding-1")).toBe(true);
+});
+
+test("standalone deleting a portfolio deletes its holdings and trades with it (#1041)", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-record-type="portfolios"]').click();
+  await page.locator("#mobile-view .list button[data-open-record]").first().click();
+  await page.locator('#mobile-view button[data-delete-record="portfolios"]').click();
+  await expect(page.locator("#standalone-status")).toHaveText("Deleted.");
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns
+      .filter((run) => / SET deleted_at = \?, updated_at/.test(run.statement))
+      .map((run) => run.statement.split(" ")[1]),
+  );
+  // Each once: the Trade goes with its Holding, not a second time with the Portfolio.
+  expect(deleted.sort()).toEqual(["holdings", "portfolios", "trades"]);
 });
 
 test("standalone inventory item links to a warranty, and the warranty lists it back", async ({ page }) => {
@@ -3100,7 +4171,8 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
     rows.contracts.push(
       { ...contract, id: "contract-2", title: "Gym Membership", renewal_type: "MANUAL_RENEWAL" },
       { ...contract, id: "contract-3", title: "Fixed Hire", renewal_type: "FIXED_TERM" },
-      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW" },
+      // No cost, so it has no Cost review to list either (#243).
+      { ...contract, id: "contract-4", title: "Auto Streaming", renewal_type: "AUTO_RENEW", cost: null },
     );
     rows.products.push({ id: "product-2", description: "Old Kettle", warranty_end_date: "2099-09-01", currency: "AUD", reminder_days_before: "30,14,7,1", updated_at });
     rows.vehicles.push({ id: "vehicle-2", label: "Old Ute", rego_expiry: "2099-09-01", reminder_days_before: "30,14,7,1", updated_at });
@@ -3140,7 +4212,7 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   // at today but says In progress and keeps its real start date. Neutral.
   const stay = card("Tokyo Hotel");
   await expect(stay).toContainText("In progress");
-  await expect(stay).toContainText("Since 2099-09-05");
+  await expect(stay).toContainText("Since 5 Sep 2099");
   await expect(stay).not.toHaveClass(/warning-card|danger-card/);
   await expect(card("Kyoto Car")).toContainText("In progress");
   await expect(card("Sumo Tickets")).toHaveCount(0);
@@ -3154,9 +4226,12 @@ test("standalone Upcoming has no history and colours only Due dates, never a Tri
   await expect(card("Due Insurance")).toHaveClass(/warning-card/);
   await expect(card("Cancelled Phone")).toHaveCount(0);
   for (const neutral of ["Renewing Music", "Short Window Plan", "Unreviewed Scan"]) {
-    await expect(card(neutral)).toContainText("In 10d");
-    await expect(card(neutral)).not.toHaveClass(/warning-card|danger-card/);
+    const ends = card(neutral).filter({ hasText: "Contract ends" });
+    await expect(ends).toContainText("In 10d");
+    await expect(ends).not.toHaveClass(/warning-card|danger-card/);
   }
+  // #243 - it auto-renews and has a cost, so its Cost review is listed too, six months on.
+  await expect(card("Renewing Music").filter({ hasText: "Cost review" })).toContainText("In 181d");
 
   // A segment starting in 3 days is a neutral date, not Due soon.
   const soon = card("Flight to Bali");
@@ -3393,11 +4468,11 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 // #386, #676 — the shell's hand-ported rules run the same case files as the
 // web's (tests/unit), so a rule changed on one side only fails one of the two
 // suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
-// function, called with (input, { today, defaultReminderDays }).
+// function, called with (input, { today, defaultReminderDays, costReview }).
 type RuleCases = {
   shell: string;
-  defaults: { now: string; timezone: string; defaultReminderDays: string };
-  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; input?: unknown; record?: unknown; expected: unknown }[];
+  defaults: { now: string; timezone: string; defaultReminderDays: string; costReview?: unknown };
+  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
@@ -3410,16 +4485,18 @@ const RUN_ELSEWHERE = [
   "billing-frequency-scan-cases.json",
   "server-address-cases.json",
 ];
-for (const file of readdirSync(fixturesDir).filter((name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name))) {
+for (const file of readdirSync(fixturesDir).filter(
+  (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name),
+)) {
   test(`standalone rules match the shared cases: ${file}`, async ({ page }) => {
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);
     const results = await page.evaluate((input) => {
       const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
       return input.cases.map((c) => {
-        const { now, timezone, defaultReminderDays } = { ...input.defaults, ...c };
+        const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
         const today = shell.dueHouseholdDay(new Date(now), timezone);
-        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays }) };
+        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays, costReview }) };
       });
     }, fixture);
     expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
@@ -3456,12 +4533,381 @@ test("standalone Needs attention and Missing key details follow the shared rules
   // Its own card still has the one badge.
   await expect(results).toContainText(["Needs review"]);
   await expect(results).not.toContainText(["Due soon"]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
   await page.locator('button[data-record-filter="missing-info"]').click();
   await expect(results).toHaveText([/Blank Ute/]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-record-type="inventoryItems"]').click();
   await page.locator('button[data-record-filter="missing-info"]').click();
   await expect(results).toHaveText([/Old Bike/]);
+});
+
+// #380 — the Items a device's Warranties and Inventory items become are
+// staged beside them at each launch. No screen reads them yet.
+test("standalone stages Items from Warranties and Inventory items, and shows none of it (#380)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [
+      { id: "fridge", description: "Fridge", manufacturer: "Old brand", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1, property_id: "property-1", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null },
+      { id: "kettle", description: "Kettle", currency: "NZD", warranty_end_date: null, created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-01-05") },
+    ];
+    rows.inventory_items = [
+      { id: "later", label: "Fridge (garage)", category: "APPLIANCE", location: "Garage", warranty_product_id: "fridge", warranty_extended: 1, currency: "AUD", created_at: at("2098-04-01"), updated_at: at("2098-04-01"), deleted_at: at("2099-02-01") },
+      { id: "first", label: "Kitchen fridge", category: "APPLIANCE", brand: "New brand", serial_number: "S1", purchase_price: 900, location: "Kitchen", warranty_product_id: "fridge", warranty_registered: 1, currency: "AUD", created_at: at("2098-03-01"), updated_at: at("2098-03-01"), deleted_at: null },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", notes: "Blue", warranty_product_id: null, warranty_registered: 1, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+      { id: "orphan", label: "Lamp", category: "OTHER", currency: "AUD", warranty_product_id: "gone", created_at: at("2098-05-03"), updated_at: at("2098-05-03"), deleted_at: null },
+    ];
+    rows.items = [{ id: "stale", description: "Left from an earlier launch" }];
+  });
+  await reloadStandalone(page);
+
+  const staged = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    return Object.fromEntries(rows.items.map((row) => [row.id, row]));
+  });
+  expect(Object.keys(staged).sort()).toEqual(["bike", "fridge", "kettle", "orphan"]);
+  // A Warranty and its Inventory items are one Item: the Inventory item
+  // added first wins, the Warranty fills the gaps, and it keeps the Warranty's id.
+  expect(staged.fridge).toMatchObject({
+    description: "Kitchen fridge", manufacturer: "New brand", serial_number: "S1", price: 900, vendor: "Shop", barcode: "123",
+    category: "APPLIANCE", location: "Kitchen", property_id: "property-1",
+    has_warranty: 1, warranty_end_date: "2099-12-01", reminder_days_before: "30,7", warranty_registered: 1, warranty_extended: 1,
+    snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1,
+    legacy_product_id: "fridge", legacy_inventory_ids: '["first","later"]', merge_conflict_fields: '["description","manufacturer","price"]',
+    created_at: "2098-01-01T00:00:00.000Z", updated_at: "2098-06-01T00:00:00.000Z",
+    // In Trash since the first of its records was.
+    deleted_at: "2099-02-01T00:00:00.000Z",
+  });
+  expect(staged.kettle).toMatchObject({ description: "Kettle", currency: "NZD", has_warranty: 1, warranty_end_date: null, legacy_inventory_ids: "[]", merge_conflict_fields: null, deleted_at: "2099-01-05T00:00:00.000Z" });
+  // An Inventory item with no Warranty, or whose Warranty is gone, is an
+  // Item without one; its warranty switches have nowhere to go.
+  expect(staged.bike).toMatchObject({
+    description: "Bike", manufacturer: "Trek", price: 500, location: "Shed", notes: "Blue", category: "OTHER",
+    has_warranty: 0, warranty_registered: 0, warranty_end_date: null, legacy_product_id: null, legacy_inventory_ids: '["bike"]',
+    created_at: "2098-05-01T00:00:00.000Z", updated_at: "2098-05-02T00:00:00.000Z", deleted_at: null,
+  });
+  expect(staged.orphan).toMatchObject({ description: "Lamp", has_warranty: 0, legacy_inventory_ids: '["orphan"]' });
+
+  // Staging again with nothing changed writes nothing; one changed record rewrites only its Item.
+  const restaged = await page.evaluate(async () => {
+    const test = (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[]; rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest;
+    const stage = (window as unknown as { stageItems: () => Promise<void> }).stageItems;
+    const itemWrites = () => test.sqliteRuns.filter((run) => /\bitems\b/.test(run.statement)).length;
+    const start = itemWrites();
+    await stage();
+    const unchanged = itemWrites() - start;
+    test.rowsByTable.inventory_items.find((row) => row.id === "bike")!.location = "Garage";
+    await stage();
+    return { unchanged, changed: test.sqliteRuns.slice(-1)[0].values[0], writes: itemWrites() - start };
+  });
+  expect(restaged).toEqual({ unchanged: 0, changed: "bike", writes: 1 });
+
+  // The old records are untouched and still the ones on screen.
+  const counts = await page.evaluate(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(counts).toEqual([2, 4]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await expect(page.locator('#mobile-view button[data-record-type="inventoryItems"]')).toBeVisible();
+  await expect(page.locator('#mobile-view button[data-record-type="items"]')).toHaveCount(0);
+});
+
+test("standalone still opens, on the old records, when staging Items fails (#380)", async ({ page }) => {
+  await reloadStandalone(page, { "hearth-test-query-error": "FROM items" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Warranties", exact: true }).click();
+  await expect(page.locator("#record-results")).not.toBeEmpty();
+  const staged = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable.items ?? []);
+  expect(staged).toEqual([]);
+});
+
+test("standalone with Items switched on shows one Items list in place of Warranties and Inventory (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    if ((rows.schema_metadata ?? []).length > 0 || (rows.items ?? []).length > 0) return;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null }];
+    rows.inventory_items = [
+      // A deleted duplicate doesn't take the Warranty's Item to Trash at the switch-over.
+      { id: "dupe", label: "Old fridge entry", category: "APPLIANCE", warranty_product_id: "fridge", currency: "AUD", created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-02-01") },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+    ];
+    // Documents filed on the Inventory items, as they were stored.
+    const doc = (id: string, ownerId: string, filename: string) => ({ id, owner_type: "inventory_item", owner_id: ownerId, filename, storage_key: filename, mime_type: "application/pdf", size: 10, kind: "RECEIPT", important: 0, is_head: 1, uploaded_at: at("2098-06-01"), deleted_at: null });
+    rows.documents = [doc("bike-receipt", "bike", "bike-receipt.pdf"), doc("dupe-manual", "dupe", "fridge-manual.pdf")];
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const items = (): Promise<Record<string, Record<string, unknown>>> => page.evaluate(() => Object.fromEntries((window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => [row.id, row])));
+
+  // One Items entry; Inventory is gone from More and from Settings.
+  await expect(nav.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Warranties", exact: true })).toHaveCount(0);
+  // The dashboard counts Items, and what they cost counts toward net worth.
+  await expect(view).toContainText("2 items");
+  await expect(view).not.toContainText("1 warranty");
+  await expect(view).toContainText("1 item missing key details");
+  // An Item without a Warranty is missing only a way to identify it, as on the web.
+  const missing = await page.evaluate(() => {
+    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    return [parts("products", { has_warranty: 0 }), parts("products", { has_warranty: 0, barcode: "123" }), parts("products", { has_warranty: 0, deleted_at: "2099-01-01" })];
+  });
+  expect(missing).toEqual([["No serial number or barcode"], [], []]);
+  await expect(view.locator("[data-dashboard-figures]")).toContainText("Items$1,300.00");
+  await expect(view.getByRole("button", { name: "Item", exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "More" }).click();
+  await expect(view.locator('button[data-record-type="inventoryItems"]')).toHaveCount(0);
+  // Search still finds an Item by what it used to be called: "warranty" only those with one.
+  await view.locator('button[data-nav="search"]').click();
+  const found = view.locator("#search-results");
+  await page.locator("#global-search").fill("inventory");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).toContainText("Bike");
+  await page.locator("#global-search").fill("warranty");
+  await expect(found).toContainText("Old fridge entry");
+  await expect(found).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="settings"]').click();
+  await expect(view).toContainText("Items");
+  await expect(view).not.toContainText("Warranties");
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.getByPlaceholder("Search items…")).toBeVisible();
+  await expect(view.locator("#record-results")).toContainText("Old fridge entry");
+  await expect(view.locator("#record-results")).toContainText("Warranty 1 Dec 2099");
+  await expect(view.locator("#record-results")).toContainText("Bike");
+  await expect(view.locator("#record-results")).toContainText("No warranty");
+  expect((await items()).fridge).toMatchObject({ has_warranty: 1, deleted_at: null, legacy_inventory_ids: '["dupe"]' });
+
+  // An Item without a Warranty has no Reminder card and no thresholds, and isn't on the Reminders screen.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await expect(view).toContainText("Location");
+  await expect(view).not.toContainText("Reminds you");
+  await expect(view).not.toContainText("Add a target date");
+  // A Document filed on the Inventory item is the Item's; one filed on a
+  // merged duplicate is on the Item it was merged into.
+  await expect(view).toContainText("bike-receipt.pdf");
+  await nav.getByRole("button", { name: "Documents", exact: true }).click();
+  await expect(view).toContainText("Item · Old fridge entry");
+  await expect(view.getByRole("button", { name: "Inventory", exact: true })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Items", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.getByRole("button", { name: /Reminders/ }).click();
+  await expect(view).toContainText("Old fridge entry");
+  await expect(view).not.toContainText("Bike");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // An Item without a Warranty is saved as one: unticking drops the Warranty's fields.
+  await view.getByRole("button", { name: "Add", exact: true }).click();
+  await view.getByLabel("Description").fill("Ladder");
+  await view.getByLabel("Location").fill("Garage");
+  await view.getByLabel("Warranty end").fill("2099-03-01");
+  await view.getByLabel("This item has a warranty").uncheck();
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  const saved = Object.values(await items()).find((row) => row.description === "Ladder");
+  expect(saved).toMatchObject({ location: "Garage", has_warranty: 0, warranty_end_date: null, reminder_days_before: null, extraction_pending: 0 });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+
+  // An end date typed on an Item that had no Warranty gives it one.
+  await view.getByRole("button", { name: /Bike/ }).click();
+  await view.getByRole("button", { name: "Edit", exact: true }).click();
+  await view.getByLabel("Warranty end").fill("2099-09-01");
+  await page.locator('form[data-save-type="products"]').getByRole("button", { name: "Save" }).click();
+  expect((await items()).bike).toMatchObject({ has_warranty: 1, warranty_end_date: "2099-09-01", location: "Shed" });
+  // Snooze reads and writes the Item: this one was never a Warranty.
+  await page.evaluate(() => (window as unknown as { writeSnooze: (type: string, id: string, until: string | null) => Promise<boolean> }).writeSnooze("products", "bike", "2099-02-01"));
+  expect((await items()).bike).toMatchObject({ snoozed_until: "2099-02-01", snoozed_for: "warranty:2099-09-01" });
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+
+  // The old records are left as they were, and a later launch stages nothing over the Items.
+  const old = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.products[0].description = "Changed behind the Items";
+    return [rows.products.length, rows.inventory_items.length];
+  });
+  expect(old).toEqual([1, 2]);
+  const left = await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    return { products: rows.products, inventory_items: rows.inventory_items, items: rows.items, schema_metadata: rows.schema_metadata };
+  });
+  await page.evaluate((rows) => {
+    window.name = `hearth-test-seed:${JSON.stringify({ local: { "hearth-test-items-canonical": "1" }, rows })}`;
+  }, left);
+  await page.reload();
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(view.locator("#record-results")).toContainText("Ladder");
+  await expect(view.locator("#record-results")).not.toContainText("Changed behind the Items");
+});
+
+test("standalone with Items switched on restores an older backup as Items, and backs the Items up (#380)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = (day: string) => `${day}T00:00:00.000Z`;
+    rows.products = [{ id: "fridge", description: "Fridge", currency: "AUD", warranty_end_date: "2099-12-01", snoozed_until: null, snoozed_for: null, created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null, version: 4 }];
+    rows.inventory_items = [{ id: "bike", label: "Bike", category: "OTHER", currency: "AUD", location: "Shed", warranty_product_id: null, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null, version: 1 }];
+  });
+  const itemIds = () => page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.map((row) => `${row.id}:${row.description}:${row.has_warranty}`).sort());
+
+  // A backup made before Items: it holds the Warranty and the Inventory item.
+  await reloadStandalone(page);
+  await openBackupSettings(page);
+  const older = (await exportBackup(page)).text;
+
+  // On a phone with Items on, it is restored as the Items those two make.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "only-here", description: "Only on this phone", has_warranty: 0, legacy_inventory_ids: "[]", version: 1 }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+  const { sqliteRuns } = await backupHarness(page);
+  expect(sqliteRuns.filter((run) => run.transaction === true && /^DELETE FROM (products|inventory_items)$/.test(run.statement))).toEqual([]);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.locator("#record-results")).toContainText("Bike");
+  await expect(page.locator("#record-results")).not.toContainText("Only on this phone");
+
+  // A backup made now holds the Items, and brings them back.
+  await openBackupSettings(page);
+  const newer = (await exportBackup(page)).text;
+  await page.evaluate(() => {
+    (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items = [];
+  });
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText(/restored/i);
+  expect(await itemIds()).toEqual(["bike:Bike:0", "fridge:Fridge:1"]);
+
+  // Merging a backup of what is already here keeps both, Snooze and all.
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect(page.locator("#standalone-status")).toContainText("kept");
+
+  // Merging the older backup: the Warranty's own version decides, and an
+  // Inventory item already inside an Item here isn't added a second time. It
+  // stays inside that Item, as the switch would have made it (the Inventory
+  // item's name leads), though the backup has the two apart.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 2, updated_at: "2098-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["fridge:Bike:1"]);
+
+  // Review findings on #1072. An Inventory item that is an Item of its own
+  // here is merged like any record (the newer copy wins), and an Item edited
+  // since the switch outranks its Warranty in the older backup.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "bike", description: "Bike, older here", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 0, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: "[]", version: 5, updated_at: "2098-07-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  await openBackupSettings(page);
+  await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
+  await expect.poll(itemIds).toEqual(["bike:Bike:0", "fridge:Fridge, edited here:1"]);
+  // The switch gives each Item its record's version, which is what makes the edit above the newer copy.
+  const versions = await page.evaluate(() =>
+    (window as unknown as { switchedItemRows: (products: object[], inventory: object[]) => { id: string; version: number }[] })
+      .switchedItemRows([{ id: "p", description: "P", currency: "AUD", version: 7 }], [{ id: "i", label: "I", warranty_product_id: null, version: 3 }])
+      .map((row) => `${row.id}:${row.version}`),
+  );
+  expect(versions).toEqual(["p:7", "i:3"]);
+  // A backup an iPhone made before #782 starts each table with a row of column names.
+  const withHeader = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> })
+      .buildRestoreStatements({ products: [{ ios_columns: ["id"] }, { id: "p", description: "P", currency: "AUD", version: 1 }], inventoryItems: [{ ios_columns: ["id"] }] }, "replace")
+      .then(() => "read", (error: Error) => error.message),
+  );
+  expect(withHeader).toBe("read");
+
+  // The reverse of the case above: the older backup links two records this
+  // phone holds as two Items. Each stays one Item, brought up to date; the
+  // Inventory item isn't also folded into the Warranty's Item as a duplicate.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "tv", description: "TV", has_warranty: 1, legacy_inventory_ids: "[]", version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "speaker", description: "Speaker", has_warranty: 0, legacy_inventory_ids: '["speaker"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  const linkedInBackup = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+      .buildRestoreStatements(
+        {
+          products: [{ id: "tv", description: "TV", currency: "AUD", serial_number: null, version: 9 }],
+          inventoryItems: [{ id: "speaker", label: "Speaker, newer", serial_number: "SPK-1", warranty_product_id: "tv", version: 9 }],
+        },
+        "merge",
+      )
+      .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+  );
+  expect(linkedInBackup.map((values) => values[0]).sort()).toEqual(["speaker", "tv"]);
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain("SPK-1");
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain('["speaker"]');
+  expect(linkedInBackup.find((values) => values[0] === "speaker")).toContain("Speaker, newer");
+
+  // Which Inventory item is inside which Item is this phone's to say. The
+  // bike is inside the fridge here: a backup that has it on its own, or
+  // linked to another Warranty, still brings its details into the fridge, and
+  // into nothing else.
+  const itemWrites = (tables: object) =>
+    page.evaluate(
+      (tables) =>
+        (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+          .buildRestoreStatements(tables, "merge")
+          .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+      tables,
+    );
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  const fridge = { id: "fridge", description: "Fridge", currency: "AUD", serial_number: null, version: 9 };
+  const shed = { id: "shed", description: "Shed", currency: "AUD", serial_number: null, version: 9 };
+  for (const link of [null, "shed"]) {
+    const writes = await itemWrites({ products: [fridge, shed], inventoryItems: [{ id: "bike", label: "Bike", serial_number: "BK-7", warranty_product_id: link, version: 9 }] });
+    expect(writes.map((values) => values[0]).sort()).toEqual(["fridge", "shed"]);
+    expect(writes.find((values) => values[0] === "fridge")).toEqual(expect.arrayContaining(["BK-7", '["bike"]']));
+    expect(writes.find((values) => values[0] === "shed")).not.toContain("BK-7");
+  }
+  // A phone that already holds it both ways keeps its own Item up to date.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items.push({ id: "bike", description: "Bike", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null });
+  });
+  const both = await itemWrites({ products: [], inventoryItems: [{ id: "bike", label: "Bike, newer", warranty_product_id: "fridge", version: 9 }] });
+  expect(both.map((values) => values[0])).toEqual(["bike"]);
+  expect(both[0]).toContain("Bike, newer");
+
+  // A damaged list of Warranties is refused, not read as none.
+  const damaged = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<unknown> }).buildRestoreStatements({ products: {} }, "replace").then(
+      () => "restored",
+      (error: Error) => error.message,
+    ),
+  );
+  expect(damaged).toBe("The backup contains a record Hearth cannot read.");
+
+  // A phone still on the old records refuses a backup that holds Items, and deletes nothing.
+  await reloadStandalone(page, { "hearth-test-items-canonical": "0" });
+  await openBackupSettings(page);
+  await restoreFile(page, newer, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("made by a newer version of Hearth");
+  const after = await backupHarness(page);
+  expect(after.sqliteRuns.filter((run) => /^DELETE FROM/.test(run.statement))).toEqual([]);
+  expect(after.rowsByTable.products.map((row) => row.id)).toEqual(["fridge"]);
 });
 
 test.describe("east of UTC+12", () => {
@@ -3669,7 +5115,7 @@ test("standalone a Tenancy's lease end comes back when its Contract stops Coveri
     review: ["due-soon: Lease ends 20 Sep"],
     otherDay: ["due-soon: Lease ends 20 Sep"],
     unlinked: ["due-soon: Lease ends 20 Sep"],
-    fixedEnded: ["needs-new-end-date: Lease ended — set the new lease end"],
+    fixedEnded: ["needs-new-end-date: Lease ended: set the new lease end"],
   });
 });
 
@@ -3713,7 +5159,7 @@ test("standalone notice deadlines feed Upcoming and Reminders; an auto-renew end
   const power = scheduled.filter((n) => n.extra?.recordId === "contract-notice");
   // 2099-09-16 is 10 days out: the 7- and 1-day Reminders are still ahead.
   expect(power.map((n) => n.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7]);
-  expect(power.every((n) => n.body?.includes("Cancel by 2099-09-16"))).toBe(true);
+  expect(power.every((n) => n.body?.includes("Cancel by 16 Sep 2099"))).toBe(true);
   expect(scheduled.filter((n) => n.extra?.recordId === "contract-renews")).toEqual([]);
 });
 
@@ -3742,8 +5188,8 @@ test("standalone schedules a Contract's end date Reminders along with its notice
       const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
       return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
     }, id);
-  const cancelBy = [1, 7, 14].map((days) => `Cancel by 2099-12-11 or it renews (${days} days to go).`);
-  const ends = [1, 7, 14].map((days) => `Contract is due 2100-01-10 (${days} days to go).`);
+  const cancelBy = [1, 7, 14].map((days) => `Cancel by 11 Dec 2099 or it renews (${days} days to go).`);
+  const ends = [1, 7, 14].map((days) => `Contract is due 10 Jan 2100 (${days} days to go).`);
   expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
   expect(await bodies("auto")).toEqual(cancelBy);
   // Back on 1 January: only the end date's last two are still ahead.
@@ -3816,7 +5262,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('#mobile-view button[data-nav="reminders"]').click();
   const card = page.locator(".record-card").filter({ hasText: "Lease" }).filter({ hasText: "Home" });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText("2099-12-31");
+  await expect(card).toContainText("31 Dec 2099");
 
   await page.getByRole("button", { name: "Enable reminders" }).click();
   const scheduled = await page.evaluate(() => {
@@ -3829,7 +5275,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   const lease = scheduled.filter((notification) => notification.extra?.recordId === "rental-agreement-1");
   expect(lease.map((notification) => notification.extra?.threshold).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([1, 7, 14, 30]);
   expect(lease.every((notification) => notification.extra?.ownerType === "TENANCY" && notification.extra?.field === "leaseEnd")).toBe(true);
-  expect(lease[0].body).toContain("Lease for Home ends 2099-12-31");
+  expect(lease[0].body).toContain("Lease for Home ends 31 Dec 2099");
 
   // A Tenancy has no page of its own: the card opens its Property.
   await card.click();
@@ -3854,7 +5300,7 @@ test("standalone schedules a local Reminder for a tenancy's lease end (#388)", a
   await page.locator('form[data-save-type="rentalAgreements"]').getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#standalone-status")).toContainText("Saved");
   await expect.poll(leaseBodies).toHaveLength(4);
-  expect((await leaseBodies()).every((body) => body.includes("ends 2099-11-30"))).toBe(true);
+  expect((await leaseBodies()).every((body) => body.includes("ends 30 Nov 2099"))).toBe(true);
 
   // Deleting the Tenancy cancels them.
   page.once("dialog", (dialog) => dialog.accept());
@@ -3922,12 +5368,296 @@ test("standalone Archiving a Property stops its lease-end Reminder (#355)", asyn
   await expect(leaseCard()).toHaveCount(0);
 });
 
-test("standalone dashboard's missing-info stat card deep-links into a pre-filtered warranty list", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Warranties missing key details/ })).toContainText("No end date, or no serial number or barcode");
-  await page.getByRole("button", { name: /Warranties missing key details/ }).click();
-  await expect(page.locator(".tabs").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "true");
+test("standalone Archive takes an Item out of the counts and Upcoming, and Restore brings it back (#355)", async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const open = async (target: string) => {
+    await nav.getByRole("button", { name: "More" }).click();
+    await view.locator(`button[data-nav="${target}"]`).click();
+  };
+  // Once Items are on, the Laptop's Warranty and its linked Camera entry are one Item.
+  const camera = () => page.locator(".record-card").filter({ hasText: "Camera" });
+
+  // Before Items are on, a Warranty has no Archive.
+  await nav.getByRole("button", { name: "Warranties", exact: true }).click();
+  await page.getByRole("button", { name: /Laptop/ }).click();
+  await expect(page.getByRole("button", { name: "Archive", exact: true })).toHaveCount(0);
+
+  // Scanned details still waiting for a check, to show an Archived Item stops asking for it.
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    Object.assign(rows.products.find((row) => row.id === "product-1") ?? {}, { extraction_pending: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await expect(view).toContainText("1 item");
+  const figures = view.locator("[data-dashboard-figures]");
+  const worthBefore = await figures.innerText();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).toContainText("Reminders held");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Archived");
+  await expect(page.getByText(/Archived on/)).toBeVisible();
+  const stored = () => page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.find((row) => row.id === "product-1")?.archived_at ?? null);
+  expect(await stored()).not.toBeNull();
+
+  // Gone from the dashboard's count and its net worth, and from Upcoming.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("0 items");
+  expect(await figures.innerText()).not.toBe(worthBefore);
+  await open("calendar");
+  await expect(camera()).toHaveCount(0);
+
+  // Still listed, under the Archived filter only.
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toHaveCount(0);
+  await page.locator('.chip[data-record-filter="archived"]').click();
+  await expect(page.getByRole("button", { name: /Camera/ })).toContainText("Archived");
+  await expect(page.getByRole("button", { name: /Camera/ })).not.toContainText("Needs review");
+  // Search still finds it.
+  await open("search");
+  await page.locator("#global-search").fill("camera");
+  await expect(view.locator("#search-results")).toContainText("Camera");
+  await nav.getByRole("button", { name: "Items", exact: true }).click();
+  await page.locator('.chip[data-record-filter="archived"]').click();
+  await page.getByRole("button", { name: /Camera/ }).click();
+  await expect(view).not.toContainText("Reminders held");
+  await expect(view).not.toContainText("Reminds you");
+
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  expect(await stored()).toBeNull();
+  await open("calendar");
+  await expect(camera()).toHaveCount(1);
+});
+
+test("standalone moves a Warranty-category contract to an Item with its documents, or keeps it (#458)", async ({ page }) => {
+  type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "fridge-cover")) return;
+    const base = { category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", reminder_days_before: "30,7", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
+    rows.contracts.push(
+      { ...base, id: "fridge-cover", title: "Fridge warranty", provider: "Cool Co", contract_number: "FW-9", start_date: "2098-01-01", end_date: "2099-08-01", cost: 120, billing_frequency: "ONE_OFF", notes: "Covers the compressor", contact_phone: "0400 000 000", is_tax_deductible: 1, snoozed_until: "2099-07-01", snoozed_for: "contract:2099-08-01:" },
+      { ...base, id: "care-plan", title: "Care plan", provider: "Plan Co", end_date: "2099-09-01", cost: 15, billing_frequency: "MONTHLY" },
+      { ...base, id: "old-cover", title: "Old cover", provider: "Gone Co", end_date: "2099-09-01", status: "CANCELLED" },
+      { ...base, id: "scanned-cover", title: "Scanned cover", provider: "Scan Co", end_date: "2099-09-01", extraction_pending: 1 },
+    );
+    const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
+    rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
+    const log = (id: string, field: string) => ({ id, owner_type: "CONTRACT", owner_id: "fridge-cover", field, channel: "local", threshold_days: 30, status: "SCHEDULED", sent_at: "2099-07-02T00:00:00.000Z" });
+    rows.reminder_delivery_logs.push(log("fridge-log-end", ""), log("fridge-log-review", "costReview"));
+    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", billing_frequency: "MONTHLY", created_at: "2097-12-31T00:00:00.000Z" });
+  });
+  const nav = page.locator(".bottom-nav");
+  const view = page.locator("#mobile-view");
+  const notice = view.locator("[data-warranty-contract-notice]");
+  const stored = (table: string, id: string) => page.evaluate(([table, id]) => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable[table].find((row) => row.id === id) ?? null, [table, id]);
+
+  // Before Items are on there is nowhere to move it to: no row, no notice.
+  await reloadStandalone(page);
+  await expect(view).not.toContainText("in the old warranty category");
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  await expect(notice).toHaveCount(0);
+
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await view.getByRole("button", { name: /4 contracts in the old warranty category/ }).click();
+  await expect(page.getByRole("button", { name: /Broadband Plan/ })).toHaveCount(0);
+
+  // Cover that is billed regularly can only be kept.
+  await page.getByRole("button", { name: /Care plan/ }).click();
+  await expect(notice).toContainText("billed regularly stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await notice.getByRole("button", { name: "Keep as a contract" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Kept as a contract");
+  await expect(notice).toHaveCount(0);
+  expect((await stored("contracts", "care-plan"))?.category).toBe("OTHER");
+
+  // A cancelled one can only be kept too, and scanned details are checked before a move.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Old cover/ }).click();
+  await expect(notice).toContainText("A cancelled contract stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Scanned cover/ }).click();
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Check this contract's scanned details first");
+  expect((await stored("contracts", "scanned-cover"))?.category).toBe("WARRANTY");
+
+  // Saying no to the question leaves everything as it was.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Fridge warranty/ }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(notice).toBeVisible();
+  expect((await stored("contracts", "fridge-cover"))?.deleted_at ?? null).toBeNull();
+
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    return dialog.accept();
+  });
+  // A second tap before the first has finished does nothing: one Item, not two.
+  await notice.getByRole("button", { name: "Move to items" }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items");
+  expect(question).toContain("can't bring it back");
+  expect(await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Fridge warranty").length)).toBe(1);
+  // It lands on the new Item, which has the Warranty, the notes and the Document.
+  await expect(view.locator(".hero-card")).toContainText("Fridge warranty");
+  await expect(view).toContainText("fridge-policy.pdf");
+  const item = await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.find((row) => row.description === "Fridge warranty") ?? null);
+  expect(item).toMatchObject({ vendor: "Cool Co", has_warranty: 1, warranty_end_date: "2099-08-01", price: 120, purchase_date: "2098-01-01", reminder_days_before: "30,7" });
+  // Its running Snooze carries on, against the Warranty's end date.
+  expect(item).toMatchObject({ snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-08-01" });
+  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00 a month");
+  // Both Documents, the one in Trash included, now belong to the Item.
+  for (const id of ["fridge-policy", "fridge-old"]) expect(await stored("documents", id)).toMatchObject({ owner_type: "product", owner_id: item?.id });
+  // The Contract is deleted, and out of the retired Category.
+  const deleted = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] } }).__hearthStandaloneTest.sqliteRuns.find(
+      (run) => run.statement.startsWith("UPDATE contracts SET deleted_at = ?, category = ?") && run.values.at(-1) === "fridge-cover",
+    ),
+  );
+  expect(deleted?.values[1]).toBe("OTHER");
+  // The Item, its Documents and the Contract's delete went in as one transaction.
+  expect(deleted?.transaction).toBe(true);
+  expect(await stored("contracts", "fridge-cover")).toBeNull();
+  // Reminder attempts logged for its end date (no field, as a Warranty's) follow it to the Item.
+  const relogged = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.find((run) => run.statement.startsWith("UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE")),
+  );
+  expect(relogged?.values).toEqual(["PRODUCT", item?.id, "CONTRACT", "fridge-cover", ""]);
+  expect(await stored("reminder_delivery_logs", "fridge-log-end")).toMatchObject({ owner_type: "PRODUCT", owner_id: item?.id });
+  expect(await stored("reminder_delivery_logs", "fridge-log-review")).toMatchObject({ owner_type: "CONTRACT", owner_id: "fridge-cover" });
+  // Back from the new Item lists the Items, not an empty filtered list.
+  await page.locator("#back-button").click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toHaveCount(0);
+  // Search still finds it, by what only the Contract had a field for.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("FW-9");
+  await expect(view.locator("#search-results")).toContainText("Fridge warranty");
+  // The two that were neither moved nor kept are still flagged.
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(view).toContainText("2 contracts in the old warranty category");
+});
+
+test("standalone says so when a moved contract's reminders can't be rescheduled, and still moves it (#458)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "kettle-cover")) return;
+    rows.contracts.push({ id: "kettle-cover", title: "Kettle warranty", provider: "Boil Co", category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", end_date: "2099-08-01", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Kettle warranty/ }).click();
+  await page.evaluate(`state.localRemindersEnabled = true; window.syncLocalReminders = async () => { throw new Error("no permission"); };`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-warranty-contract-notice]").getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items, but reminders could not be rescheduled.");
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Kettle warranty" })).toBeVisible();
+  const items = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Kettle warranty").length);
+  expect(items).toBe(1);
+});
+
+test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /warrant(y|ies) missing key details/ })).toContainText("No end date, or no serial number or barcode");
+  await page.getByRole("button", { name: /warrant(y|ies) missing key details/ }).click();
+  await expect(page.locator("#view-title")).toHaveText("Warranties");
+  await expect(page.locator(".bottom-nav").getByRole("button", { name: "Warranties" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator('.chip[aria-pressed="true"]')).toHaveAccessibleName("Missing key details");
   await expect(page.locator(".list").getByRole("button", { name: /Laptop/ })).toBeVisible();
+});
+
+// #949
+test("standalone dashboard leads with what is due, with the counts on one line", { tag: "@android" }, async ({ page }) => {
+  const view = page.locator("#mobile-view");
+  // The Due list is the first thing on the screen, inside the first screenful.
+  const first = view.locator(":scope > *").first();
+  await expect(first.getByRole("heading", { name: "What needs attention" })).toBeVisible();
+  const firstDue = first.locator(".list [data-open-record]").first();
+  await expect(firstDue).toBeVisible();
+  const box = (await firstDue.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  // No grid of count tiles: one line of counts, below the Due list.
+  await expect(view.locator(".stat-card, .mini-card")).toHaveCount(0);
+  const counts = view.locator("[data-dashboard-counts]");
+  await expect(counts).toHaveCount(1);
+  await expect(counts).toContainText(/\d+ active contracts? · \d+ warrant(y|ies)/);
+  await expect(counts).toContainText(/\d+ documents?$/);
+  expect((await counts.boundingBox())!.y).toBeGreaterThan(box.y);
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+});
+
+test("standalone lists are rows with dividers, with one row of filter chips (#949)", { tag: "@android" }, async ({ page }) => {
+  const nav = page.locator(".bottom-nav");
+  await nav.getByRole("button", { name: "Contracts" }).click();
+  const view = page.locator("#mobile-view");
+  // One row of chips, the filters: no record-type tabs repeating the tab bar.
+  await expect(view.locator(".tabs, .tab")).toHaveCount(0);
+  await expect(view.locator(".chips")).toHaveCount(1);
+  // A filter chip is a pill with no fill, unlike the bottom bar's entries.
+  const chipLook = await view.locator('.chip[aria-pressed="false"]').first().evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(chipLook).toEqual({ radius: "999px", background: "rgba(0, 0, 0, 0)" });
+  // A row that isn't Due has a divider under it and no card around it.
+  const row = view.locator("#record-results .record-card:not(.warning-card):not(.danger-card)").first();
+  const rowLook = await row.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { top: style.borderTopWidth, bottom: style.borderBottomWidth, left: style.borderLeftWidth, radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(rowLook).toEqual({ top: "0px", bottom: "1px", left: "0px", radius: "0px", background: "rgba(0, 0, 0, 0)" });
+  expect(await tooSmallHitAreas(page)).toEqual([]);
+
+  // A module's list is reached from More, which stays marked as where you are.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-record-type="vehicles"]').click();
+  await expect(page.locator("#view-title")).toHaveText("Vehicles");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  await expect(view.locator(".chips")).toHaveCount(1);
+  // A record sits under its own type's entry, not the list last visited: a
+  // vehicle under More, then a contract opened from the dashboard under Contracts.
+  await view.locator("#record-results [data-open-record]").first().click();
+  await expect(page.locator("#view-title")).toHaveText("Details");
+  await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "true");
+  await nav.getByRole("button", { name: "Dashboard" }).click();
+  await view.locator('[data-open-record="contracts"]').first().click();
+  await expect(nav.getByRole("button", { name: "Contracts" })).toHaveAttribute("aria-current", "true");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+});
+
+test("standalone list keeps the card for a row that is due (#949)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    rows.contracts = [
+      { id: "late", title: "Late Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2099-01-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+      { id: "far", title: "Far Plan", category: "TELECOM", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", notice_period_days: null, end_date: "2100-06-01", reminder_days_before: "7,1", extraction_pending: 0, updated_at: "2099-01-01T00:00:00.000Z", version: 1 },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-02-01T12:00:00"));
+  await reloadStandalone(page);
+  // Every contract has its key details, so the dashboard has no row for them.
+  await expect(page.locator('#mobile-view [data-record-filter="missing-info"][data-record-type="contracts"]')).toHaveCount(0);
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const look = (title: string) =>
+    page.locator("#record-results .record-card").filter({ hasText: title }).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { danger: el.classList.contains("danger-card"), top: style.borderTopWidth, left: style.borderLeftWidth, filled: style.backgroundColor !== "rgba(0, 0, 0, 0)" };
+    });
+  expect(await look("Late Plan")).toEqual({ danger: true, top: "1px", left: "1px", filled: true });
+  expect(await look("Far Plan")).toEqual({ danger: false, top: "0px", left: "0px", filled: false });
 });
 
 type SqliteRun = { statement: string; values: unknown[]; transaction?: boolean };
@@ -3958,13 +5688,29 @@ async function openBroadbandRenewal(page: import("@playwright/test").Page) {
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
 }
 
+// #948 — cards and record screens write dates, money and status as the web does, not as stored.
+test("standalone cards and records show readable dates, money and status (#948)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+  const card = page.getByRole("button", { name: /Broadband Plan/ });
+  await expect(card.locator(".card-meta")).toHaveText("Fibre Co · Ends 30 Jun 2099 · $89.00 a month · Active");
+  await card.click();
+  const detail = (label: string) =>
+    page.locator(".detail-row").filter({ has: page.locator(".detail-label", { hasText: new RegExp(`^${label}$`) }) }).locator(".detail-value");
+  await expect(detail("Status")).toHaveText("Active");
+  await expect(detail("Billing")).toHaveText("Monthly");
+  await expect(detail("End")).toHaveText("30 Jun 2099");
+  await expect(detail("Cost")).toContainText("$89.00 a month · +11% vs prior term");
+  await expect(page.getByText("$80.00 a month", { exact: true })).toBeVisible();
+  await expect(page.locator("#mobile-view")).not.toContainText(/\b(ACTIVE|MONTHLY|AUD \d|\d{4}-\d{2}-\d{2})\b/);
+});
+
 test("standalone Renew keeps the current Term as history and pre-fills the next one (#353)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   await page.getByRole("button", { name: /Broadband Plan/ }).click();
   await expect(page.getByRole("heading", { name: "Previous terms" })).toBeVisible();
-  await expect(page.getByText("2097-07-01 – 2098-06-30")).toBeVisible();
+  await expect(page.getByText("1 Jul 2097 – 30 Jun 2098")).toBeVisible();
   // $89 a month now against $80 the Term before.
-  await expect(page.getByText(/AUD 89 · \+11% vs prior term/)).toBeVisible();
+  await expect(page.getByText(/\$89\.00 a month · \+11% vs prior term/)).toBeVisible();
 
   await page.getByRole("button", { name: "Renew" }).click();
   await expect(page.locator("#view-title")).toHaveText("Renew contract");
@@ -4493,7 +6239,7 @@ test("standalone Recently deleted lists Trash and restores a Document (#488)", a
   const rows = trashRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("30 days left");
-  await expect(rows.first()).toContainText(/Deleted \d{4}-\d{2}-\d{2}/);
+  await expect(rows.first()).toContainText(/Deleted \d{1,2} [A-Z][a-z]{2} \d{4}/);
   expect((await rows.getByRole("heading").allTextContents()).sort()).toEqual(["insurance.pdf", "lease-v3.pdf"]);
   await expect(rows.filter({ hasText: "lease-v3.pdf" })).toContainText("Contract · Broadband Plan");
   await expect(page.getByRole("button", { name: "Delete permanently, lease-v3.pdf" })).toBeVisible();
@@ -4515,7 +6261,7 @@ test("standalone Recently deleted orders newest first and counts days left (#488
   const rows = trashRows(page);
   await expect(rows).toHaveCount(25);
   await expect(rows.first().getByRole("heading")).toHaveText("trash-24.pdf");
-  await expect(rows.first()).toContainText("Deleted 2099-01-25");
+  await expect(rows.first()).toContainText("Deleted 25 Jan 2099");
   await expect(rows.first()).toContainText("26 days left");
   await expect(rows.last().getByRole("heading")).toHaveText("trash-0.pdf");
   await expect(rows.last()).toContainText("2 days left");
@@ -4783,14 +6529,15 @@ test("standalone Recently deleted says Will be deleted soon at zero days left (#
   await expect(row).not.toContainText("Expires today");
 });
 
-test("standalone Recently deleted buttons are 44px targets (#488)", async ({ page }) => {
+test("standalone Recently deleted buttons are 44px targets, 48px on Android (#488, #951)", { tag: "@android" }, async ({ page }) => {
   await withDocumentVersions(page, "middle");
   await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
   const entry = page.getByRole("button", { name: "Recently deleted documents" });
-  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const least = (await page.locator("html").getAttribute("data-platform")) === "android" ? 48 : 44;
+  expect((await entry.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   await entry.click();
   for (const name of ["Restore lease-v2.pdf", "Delete permanently, lease-v2.pdf"]) {
-    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(least);
   }
 });
 
@@ -4827,7 +6574,7 @@ test.describe("standalone first launch on a South African phone (#818)", () => {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.locator("#standalone-screen")).toBeVisible();
     expect(await savedCurrency(page)).toEqual(["ZAR"]);
-    await expect(page.locator("#mobile-view")).toContainText("ZAR 0");
+    await expect(page.locator("#mobile-view")).toContainText("R 0,00");
     await expect(page.locator("#mobile-view")).not.toContainText("AUD");
   });
 
@@ -5001,7 +6748,7 @@ test.describe("standalone Snooze (#914)", () => {
     const snoozedUte = { ...ute, rego_expiry: "2099-01-20", snoozed_until: "2099-01-15", snoozed_for: "vehicle:2099-01-20::" };
     await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01" }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [snoozedUte] });
     await expect(view(page)).toContainText("Nothing due");
-    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
     await expect(view(page)).not.toContainText("coming due will appear here");
     expect(await axeViolations(page)).toEqual([]);
   });
@@ -5010,7 +6757,7 @@ test.describe("standalone Snooze (#914)", () => {
     // Needs review is Housekeeping, not Due.
     await open(page, "2098-12-31T08:00:00+10:00", { contracts: [{ ...plan, end_date: "2099-03-01", extraction_pending: 1 }], products: [{ ...kettle, warranty_end_date: "2099-02-01" }] });
     await expect(view(page)).toContainText("Needs review");
-    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Nothing due. Next is Kettle on 1 Feb 2099.");
     expect(await axeViolations(page)).toEqual([]);
   });
 
@@ -5021,10 +6768,26 @@ test.describe("standalone Snooze (#914)", () => {
     });
     // The Ute is nearer than the Kettle, but Vehicles is off.
     await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-02-01" }], vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
-    await expect(view(page)).toContainText("Next is Kettle on 2099-02-01.");
+    await expect(view(page)).toContainText("Next is Kettle on 1 Feb 2099.");
     await goTo(page, "calendar");
     await expect(view(page)).toContainText("Kettle");
     await expect(view(page)).not.toContainText("Work Ute");
+  });
+
+  test("a Vehicle or a Property that comes next says which date it is (#943)", async ({ page }) => {
+    // Their titles are only a label; the web's say "Work Ute · Registration" and "Home · Lease end".
+    const rows = { products: [{ ...kettle, warranty_end_date: "2099-03-01" }] };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, vehicles: [{ ...ute, rego_expiry: "2099-01-20" }] });
+    await expect(view(page)).toContainText("Next is Work Ute · Registration expires on 20 Jan 2099.");
+
+    // With Housekeeping listed, the line above the rows says it too.
+    await open(page, "2098-12-31T08:00:00+10:00", { products: [{ ...kettle, warranty_end_date: "2099-03-01", extraction_pending: 1 }], vehicles: [{ ...ute, rego_expiry: null, next_service_due: "2099-01-25" }] });
+    await expect(view(page)).toContainText("Nothing due. Next is Work Ute · Service due on 25 Jan 2099.");
+
+    const property = { id: "home", label: "Home", is_rented: 1, updated_at };
+    const lease = { id: "lease", property_id: "home", tenant_name: "Alex Tenant", lease_start: "2098-02-10", lease_end: "2099-02-10", reminder_days_before: "7,1", updated_at };
+    await open(page, "2098-12-31T08:00:00+10:00", { ...rows, properties: [property], rental_agreements: [lease] });
+    await expect(view(page)).toContainText("Next is Home · Lease end on 10 Feb 2099.");
   });
 
   test("an empty Needs attention with no dated records stays as it was (#943)", async ({ page }) => {
@@ -5035,7 +6798,7 @@ test.describe("standalone Snooze (#914)", () => {
     await expect(view(page)).not.toContainText("Next is");
   });
 
-  test("the presets take a record out of Needs attention until their day", async ({ page }) => {
+  test("the presets take a record out of Needs attention until their day", { tag: "@android" }, async ({ page }) => {
     // 08:00 on 10 June in Brisbane is still 9 June in UTC.
     await open(page, "2099-06-10T08:00:00+10:00", { contracts: [plan], products: [kettle], vehicles: [ute] });
     await snoozeButton(page, "Phone Plan").click();
@@ -5045,7 +6808,7 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await axeViolations(page)).toEqual([]);
     expect(await filledPrimaryButtons(page)).toEqual(["Snooze until date"]);
     await page.getByRole("button", { name: "1 week", exact: true }).click();
-    await expect(status(page)).toHaveText("Snoozed until 2099-06-17.");
+    await expect(status(page)).toHaveText("Snoozed until 17 Jun 2099.");
     await expect(view(page)).not.toContainText("Phone Plan");
     // Not an edit: only the Snooze is written.
     expect(await stored(page, "contracts", "plan")).toEqual({ ...plan, snoozed_until: "2099-06-17", snoozed_for: "contract:2099-06-20:" });
@@ -5069,7 +6832,7 @@ test.describe("standalone Snooze (#914)", () => {
       ["", "Choose a date."],
       ["2099-06-10", "Choose a day after today."],
       ["2099-06-09", "Choose a day after today."],
-      ["2100-06-12", "A snooze can run for a year at most (until 2100-06-11)."],
+      ["2100-06-12", "A snooze can run for a year at most (until 11 Jun 2100)."],
     ]) {
       await page.getByLabel("Or until a date").fill(date);
       await submit.click();
@@ -5078,7 +6841,7 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await stored(page, "contracts", "plan")).toEqual(plan);
     await page.getByLabel("Or until a date").fill("2100-06-11");
     await submit.click();
-    await expect(status(page)).toHaveText("Snoozed until 2100-06-11.");
+    await expect(status(page)).toHaveText("Snoozed until 11 Jun 2100.");
   });
 
   test("a write that fails says so and leaves the record where it was", async ({ page }) => {
@@ -5131,10 +6894,10 @@ test.describe("standalone Snooze (#914)", () => {
     expect(await siri("2099-06-16")).toContain("Nothing is due");
     expect(await siri("2099-06-17")).toContain("Phone Plan");
     await goTo(page, "calendar");
-    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 2099-06-17");
+    await expect(view(page).locator(".record-card, .timeline-item").filter({ hasText: "Phone Plan" }).first()).toContainText("Snoozed until 17 Jun 2099");
     await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
     await page.getByRole("button", { name: /Phone Plan/ }).click();
-    await expect(view(page)).toContainText("Snoozed until 2099-06-17. Its reminders resume then.");
+    await expect(view(page)).toContainText("Snoozed until 17 Jun 2099. Its reminders resume then.");
     await expect(snoozeButton(page, "Phone Plan")).toHaveCount(0);
     expect(await axeViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Unsnooze" }).click();
@@ -5153,12 +6916,12 @@ test.describe("standalone Snooze (#914)", () => {
     await snoozeButton(page, "Phone Plan").click();
     await page.getByLabel("Or until a date").fill("2099-06-13");
     await page.getByRole("button", { name: "Snooze until date" }).click();
-    await expect(status(page)).toHaveText("Snoozed until 2099-06-13.");
+    await expect(status(page)).toHaveText("Snoozed until 13 Jun 2099.");
     // The one on the day it ends is kept.
     expect(await reminderDays(page, "plan")).toEqual(["2099-06-13", "2099-06-19"]);
 
     await goTo(page, "reminders");
-    await expect(view(page)).toContainText("Snoozed: reminders resume on 2099-06-13.");
+    await expect(view(page)).toContainText("Snoozed: reminders resume on 13 Jun 2099.");
     await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
     await page.getByRole("button", { name: /Phone Plan/ }).click();
     await page.getByRole("button", { name: "Unsnooze" }).click();
@@ -5231,7 +6994,7 @@ test.describe("standalone Snooze (#914)", () => {
   test("updating an existing install adds the columns, once, and keeps its records", async ({ page }) => {
     const db = createClient({ url: ":memory:" });
     const schema = await page.evaluate("schema") as string;
-    const before = schema.replace(/^ {2}snoozed_(until|for) TEXT,\n/gm, "");
+    const before = schema.replace(/^ {2}(snoozed_(until|for)|last_cost_review_(at|by)) TEXT,\n/gm, "");
     expect(before.length).toBeLessThan(schema.length);
     await db.executeMultiple(before);
     await db.execute("INSERT INTO contracts (id, title, category, provider, end_date, created_at, updated_at) VALUES ('old', 'Old Plan', 'OTHER', 'Telco', '2099-06-20', 'x', 'x')");
@@ -5251,11 +7014,656 @@ test.describe("standalone Snooze (#914)", () => {
       })()`);
       return statements.filter((sql) => sql.startsWith("ALTER TABLE"));
     };
-    expect(await upgrade()).toEqual(
-      ["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
-    );
+    expect(await upgrade()).toEqual([
+      ...["contracts", "products", "vehicles"].flatMap((table) => [`ALTER TABLE ${table} ADD COLUMN snoozed_until TEXT`, `ALTER TABLE ${table} ADD COLUMN snoozed_for TEXT`]),
+      // #243
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_at TEXT",
+      "ALTER TABLE contracts ADD COLUMN last_cost_review_by TEXT",
+    ]);
     expect(await upgrade()).toEqual([]);
-    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null });
+    expect({ ...(await db.execute("SELECT title, end_date, snoozed_until, snoozed_for, last_cost_review_at FROM contracts")).rows[0] }).toEqual({ title: "Old Plan", end_date: "2099-06-20", snoozed_until: null, snoozed_for: null, last_cost_review_at: null });
     db.close();
   });
+
+  // #243 - Cost review (ADR 0005), as on the web. Here because it shares the helpers above.
+  test.describe("Cost review (#243)", () => {
+    const stream = { id: "stream", title: "Streaming", category: "OTHER", provider: "Flix", status: "ACTIVE", renewal_type: "AUTO_RENEW", notice_period_days: null, end_date: null, start_date: "2098-01-01", cost: 20, currency: "AUD", billing_frequency: "MONTHLY", reminder_days_before: "14,7,1", extraction_pending: 0, last_cost_review_at: "2098-11-10", last_cost_review_by: "Alex", created_at: updated_at, updated_at, version: 3 };
+    const stillNeeded = (page: ShellPage, title = "Streaming") => page.getByRole("button", { name: `Still needed: ${title}`, exact: true });
+    const preference = (page: ShellPage, key: string) =>
+      page.evaluate((key) => (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest.preferences.get(key) ?? null, key);
+
+    test("Still needed answers it from the phone's own day, and Undo puts it back", { tag: "@android" }, async ({ page }) => {
+      // 08:00 on 10 June in Brisbane is still 9 June in UTC. Never reviewed and
+      // years old, Cloud Storage counts from today, the day Cost reviews came on.
+      const cloud = { ...stream, id: "cloud", title: "Cloud Storage", start_date: "2090-01-01", last_cost_review_at: null };
+      const local_profile = [{ id: "local", display_name: "Sam", default_currency: "AUD", version: 1 }];
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, cloud], local_profile });
+      await expect(view(page)).toContainText("Cost review overdue by 31 days · $240.00 a year");
+      await expect(view(page)).not.toContainText("Cloud Storage");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-10");
+      expect(await tooSmallHitAreas(page)).toEqual([]);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, last_cost_review_at: "2099-06-10", last_cost_review_by: "Sam", updated_at: "2099-06-09T22:00:00.000Z", version: 4 });
+
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("Cost review is due again.");
+      await expect(stillNeeded(page)).toBeVisible();
+      // Exactly as it was, so a slip and its Undo are not two edits.
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("Undo is refused once the Contract has changed, and a failed write says so", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await page.evaluate(() => {
+        const row = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable.contracts[0];
+        row.version = Number(row.version) + 1;
+      });
+      await status(page).getByRole("button", { name: "Undo" }).click();
+      await expect(status(page)).toHaveText("That review can't be undone any more.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10", last_cost_review_by: null, version: 5 });
+
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.evaluate(() => {
+        (window as unknown as { run: unknown }).run = async () => {
+          throw new Error("disk full");
+        };
+      });
+      await stillNeeded(page).click();
+      await expect(status(page)).toHaveText("disk full");
+      await expect(stillNeeded(page)).toBeVisible();
+      expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("the Contract offers both answers, and Mark as cancelled ends its Cost reviews", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+      await page.getByRole("button", { name: /Streaming/ }).first().click();
+      await expect(view(page)).toContainText("Last reviewed 10 Nov 2098 by Alex");
+      await expect(stillNeeded(page)).toBeVisible();
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "Mark as cancelled" }).click();
+      await expect(status(page)).toHaveText("Marked as cancelled.");
+      await expect(stillNeeded(page)).toHaveCount(0);
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ status: "CANCELLED", last_cost_review_at: "2098-11-10" });
+    });
+
+    test("the setting switches Cost reviews off and on, and a shorter interval starts from today", async ({ page }) => {
+      const fresh = { ...stream, id: "fresh", title: "Music", start_date: "2099-01-01", last_cost_review_at: null };
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream, fresh] });
+      await goTo(page, "reminders");
+      const every = page.getByLabel("Review recurring costs every");
+      await expect(every).toHaveValue("6");
+      await every.selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await expect(view(page)).not.toContainText("Cost review overdue");
+
+      // On again, three days later: never-reviewed Music counts from that day.
+      await page.clock.setFixedTime(new Date("2099-06-13T08:00:00+10:00"));
+      await page.getByLabel("Review recurring costs every").selectOption("3");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews saved.");
+      expect(await preference(page, "hearth.mobile.costReviewSince")).toBe("2099-06-13");
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("3");
+      // Reviewed in November, Streaming is Overdue at three months; Music is asked in September.
+      await expect(view(page)).toContainText("Due 10 Feb 2099. This date has passed.");
+      await expect(view(page)).toContainText("Due 13 Sep 2099");
+    });
+
+    test("it reminds on the phone, and Still needed moves the reminders on", async ({ page }) => {
+      await open(page, "2099-06-06T08:00:00+10:00", { contracts: [{ ...stream, last_cost_review_at: "2098-12-20" }] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-06-06", "2099-06-13", "2099-06-19"]);
+      const bodies = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string }[] } }).__hearthStandaloneTest.scheduledNotifications.map((n) => n.body));
+      expect(bodies).toContain("Up for a cost review on 20 Jun 2099 (14 days to go). It renews automatically, so check that it's still needed.");
+
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed.");
+      await expect.poll(() => reminderDays(page, "stream")).toEqual(["2099-11-22", "2099-11-29", "2099-12-05"]);
+    });
+
+    test("an answer whose reminders can't be rescheduled says so, and is still saved", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByRole("button", { name: "Enable reminders" }).click();
+      await expect.poll(() => reminderDays(page, "stream")).not.toBeNull();
+      await page.evaluate(() => {
+        (window as unknown as { syncLocalReminders: unknown }).syncLocalReminders = async () => {
+          throw new Error("no permission");
+        };
+      });
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await stillNeeded(page).click();
+      await expect(status(page)).toContainText("Marked as still needed, but reminders could not be rescheduled.");
+      expect(await stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2099-06-10" });
+    });
+
+    test("a stored setting that can't be read falls back to six months from today", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      const read = (months: string, since: string) =>
+        page.evaluate(async ([months, since]) => {
+          const { preferences } = (window as unknown as { __hearthStandaloneTest: { preferences: Map<string, string> } }).__hearthStandaloneTest;
+          preferences.set("hearth.mobile.costReviewMonths", months);
+          preferences.set("hearth.mobile.costReviewSince", since);
+          return (window as unknown as { loadCostReviewSetting: () => Promise<{ intervalMonths: number; since: string } | null> }).loadCostReviewSetting();
+        }, [months, since]);
+      for (const months of ["abc", "0", "121", "1.5"]) expect(await read(months, "2099-01-01")).toMatchObject({ intervalMonths: 6, since: "2099-01-01" });
+      expect(await read("12", "2099-02-31")).toMatchObject({ intervalMonths: 12, since: "2099-06-10" });
+      expect(await read("off", "2099-01-01")).toBeNull();
+    });
+
+    test("a backup brings the last Cost review and the setting back", async ({ page }) => {
+      await open(page, "2099-06-10T09:00:00+10:00", { contracts: [stream] });
+      await goTo(page, "reminders");
+      await page.getByLabel("Review recurring costs every").selectOption("off");
+      await page.getByRole("button", { name: "Save cost reviews" }).click();
+      await expect(status(page)).toHaveText("Cost reviews switched off.");
+      await openBackupSettings(page);
+      const { text } = await exportBackup(page);
+      await page.evaluate(() => {
+        const harness = (window as unknown as { __hearthStandaloneTest: SnoozeHarness & { preferences: Map<string, string> } }).__hearthStandaloneTest;
+        harness.rowsByTable.contracts = [];
+        harness.preferences.delete("hearth.mobile.costReviewMonths");
+      });
+      await restoreFile(page, text, { password: "correct horse battery" });
+      await expect.poll(() => stored(page, "contracts", "stream")).toMatchObject({ last_cost_review_at: "2098-11-10" });
+      // Still off, not back on at the default.
+      expect(await preference(page, "hearth.mobile.costReviewMonths")).toBe("off");
+      await page.locator(".bottom-nav").getByRole("button", { name: "Dashboard" }).click();
+      await expect(stillNeeded(page)).toHaveCount(0);
+    });
+  });
+});
+
+test.describe("standalone native controls (#950)", () => {
+  const nativeCalls = (page: ShellPage) =>
+    page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { nativeCalls: { plugin: string; options: unknown }[] } }).__hearthStandaloneTest.nativeCalls);
+  const deleteBroadbandPlan = async (page: ShellPage) => {
+    await openBroadbandPlan(page);
+    await page.locator('button[data-delete-record="contracts"][data-id="contract-1"]').click();
+  };
+  const question = { title: 'Delete "Broadband Plan"?', message: "Its documents are kept for 30 days, then their files are deleted." };
+
+  test("an iPhone confirms a delete on an action sheet with the destructive choice marked", async ({ page }) => {
+    let browserDialogs = 0;
+    page.on("dialog", (dialog) => {
+      browserDialogs += 1;
+      void dialog.dismiss();
+    });
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([
+      {
+        plugin: "ActionSheet",
+        options: {
+          ...question,
+          options: [
+            { title: "Delete", style: "DESTRUCTIVE" },
+            { title: "Cancel", style: "CANCEL" },
+          ],
+        },
+      },
+    ]);
+    // Cancel keeps the record, and nothing is felt.
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    await expect(page.locator("#standalone-status")).toBeHidden();
+
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "accept" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).at(-1)).toEqual({ plugin: "Haptics", options: { type: "SUCCESS" } });
+    expect(browserDialogs).toBe(0);
+  });
+
+  test("an Android phone confirms a delete in a dialog, and a refusal deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "cancel", "hearth-test-platform": "android" });
+    await deleteBroadbandPlan(page);
+    await expect.poll(() => nativeCalls(page)).toEqual([{ plugin: "Dialog", options: { ...question, okButtonTitle: "Delete", cancelButtonTitle: "Cancel" } }]);
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+    expect((await shellTestState(page)).runs.filter((run) => run.statement.includes("deleted_at = ?"))).toEqual([]);
+  });
+
+  test("a save is felt, and a phone that can't play it still saves", async ({ page }) => {
+    const saveProfile = async () => {
+      await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await page.locator("form[data-save-local-profile]").getByRole("button", { name: "Save profile" }).click();
+      await expect(page.locator("#standalone-status")).toContainText("Local profile saved");
+    };
+    await saveProfile();
+    expect(await nativeCalls(page)).toEqual([{ plugin: "Haptics", options: { type: "SUCCESS" } }]);
+
+    await reloadWithTestFlags(page, { "hearth-test-haptics": "error" });
+    await saveProfile();
+    expect(await nativeCalls(page)).toHaveLength(1);
+  });
+
+  test("no button is labelled with a typed glyph, and Back is drawn as the platform draws it", async ({ page }) => {
+    const glyphLabels = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("button")]
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => (button.textContent ?? "").trim())
+          .filter((label) => !/[\p{L}\p{N}]/u.test(label)),
+      );
+    const back = page.locator("#back-button");
+    expect(await glyphLabels()).toEqual([]);
+    await openBroadbandPlan(page);
+    expect(await glyphLabels()).toEqual([]);
+    await expect(back).toHaveText("Back");
+    await expect(back.locator(".back-chevron")).toBeVisible();
+    await expect(back.locator(".back-arrow")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+
+    await reloadWithTestFlags(page, { "hearth-test-platform": "android" });
+    await openBroadbandPlan(page);
+    await expect(back).toHaveAccessibleName("Back");
+    await expect(back.locator(".back-arrow")).toBeVisible();
+    await expect(back.locator(".back-chevron")).toBeHidden();
+    await expect(back.locator("span")).toBeHidden();
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+    await back.click();
+    await expect(page.locator("#view-title")).toHaveText("Contracts");
+  });
+
+  test("a file is chosen with a styled button that names the chosen file", { tag: "@android" }, async ({ page }) => {
+    await openBackupSettings(page);
+    const field = page.locator("form[data-import-standalone-backup-form] .file-field");
+    const input = field.locator('input[type="file"]');
+    await expect(field.locator(".file-picker-button")).toHaveText("Choose file");
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    // The browser's own control is still the field, but isn't what is seen.
+    await expect(input).toHaveCSS("opacity", "0");
+    await expect(input).toHaveAccessibleName("Backup file");
+    // A long name is cut short, not pushed off the side of the screen.
+    const name = `family-backup-${"long-".repeat(12)}name.hearthbackup`;
+    await input.setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+    await expect(field.locator("[data-file-name]")).toHaveText(name);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await input.setInputFiles([]);
+    await expect(field.locator("[data-file-name]")).toHaveText("No file chosen");
+    expect(await tooSmallHitAreas(page)).toEqual([]);
+  });
+
+  test("a second tap while the sheet is open asks nothing more, and deletes once", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "hold" });
+    await openBroadbandPlan(page);
+    const button = page.locator('button[data-delete-record="contracts"][data-id="contract-1"]');
+    await button.click();
+    await button.click();
+    await expect.poll(async () => (await nativeCalls(page)).length).toBe(1);
+    await page.evaluate(() => (window as unknown as { __hearthAnswerConfirm: (index: number) => void }).__hearthAnswerConfirm(0));
+    await expect(page.locator("#standalone-status")).toContainText("Deleted.");
+    expect((await nativeCalls(page)).map((call) => call.plugin)).toEqual(["ActionSheet", "Haptics"]);
+  });
+
+  test("a sheet that can't open says so, and deletes nothing", async ({ page }) => {
+    await reloadWithTestFlags(page, { "hearth-test-native-confirm": "error" });
+    await deleteBroadbandPlan(page);
+    await expect(page.locator("#standalone-status")).toContainText("The sheet could not open");
+    await expect(page.locator('button[data-delete-record="contracts"]')).toBeVisible();
+  });
+
+  test("a phone that can't open its data still offers Switch mode", async ({ page }) => {
+    const url = new URL(page.url());
+    url.searchParams.set("hearth-test-query-error", "SELECT");
+    await page.goto(url.toString());
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Bridge timed out");
+    await page.locator("#mobile-view").getByRole("button", { name: "Switch mode" }).click();
+    await expect(page.locator("#mode-screen")).toBeVisible();
+  });
+
+  test("a scan takes the chosen file's place in the picker", async ({ page }) => {
+    await withHearthScan(page);
+    await page.getByRole("button", { name: "Contract", exact: true }).click();
+    const form = page.locator("form[data-save-type='contracts']");
+    await form.locator('input[type="file"]').setInputFiles({ name: "lease.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+    await expect(form.locator("[data-file-name]")).toHaveText("lease.pdf");
+    await form.getByRole("button", { name: "Scan with camera" }).click();
+    await expect(form.locator("[data-file-name]")).toHaveText(/^Scan \d{4}-\d{2}-\d{2}\.pdf$/);
+  });
+
+  test("a control shows that it is being pressed", async ({ page }) => {
+    const pressed = async (selector: string, property: string) => {
+      const target = page.locator(selector).first();
+      const before = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      const during = await target.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      // Let go somewhere else, so nothing is tapped.
+      await page.mouse.move(1, 1);
+      await page.mouse.up();
+      return { before, during };
+    };
+    expect(await pressed('.nav-item[data-nav="more"]', "opacity")).toEqual({ before: "1", during: "0.6" });
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    const row = await pressed('.record-card[data-id="contract-1"]', "background-color");
+    expect(row.during).not.toBe(row.before);
+    // A card that isn't a control stays as it is.
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    const card = await pressed("article.record-card", "background-color");
+    expect(card.during).toBe(card.before);
+  });
+});
+
+// #621: the shell's text follows the phone's text-size setting. iOS gives the
+// page's root its body size (`font: -apple-system-body`), which no browser
+// here understands, so these tests set the root's size as iOS would: 1.35x is
+// its largest standard size (23px against 17px) and 2x is WCAG 1.4.4's 200%.
+// Android enlarges the text itself, which no test can switch on: the runs
+// tagged @android check Android's styling under the same root sizes.
+test.describe("text follows the phone's text-size setting (#621)", () => {
+  const setTextScale = async (page: ShellPage, scale: number) => {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      // Two frames, for the room under the page to follow the taller tab bar.
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, 16 * scale);
+  };
+  const fontSize = (page: ShellPage, selector: string) =>
+    page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+
+  // What is cut off, pushed off the side of the screen or covered by the tab bar.
+  const layoutProblems = (page: ShellPage) =>
+    page.evaluate(() => {
+      const problems: string[] = [];
+      const name = (el: Element) => `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 30)}"`;
+      const width = document.documentElement.clientWidth;
+      if (document.documentElement.scrollWidth > width) problems.push("the page scrolls sideways");
+      const screen = document.querySelector("#standalone-screen")!;
+      for (const el of screen.querySelectorAll<HTMLElement>("*")) {
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(el).visibility === "hidden") continue;
+        // A row of chips or actions scrolls sideways by design.
+        const scroller = el.closest<HTMLElement>(".chips, .actions:not(.actions-wrap)");
+        if (!(scroller && scroller !== el) && (box.left < -0.5 || box.right > width + 0.5)) problems.push(`off screen: ${name(el)}`);
+        // A file's name is cut short with an ellipsis on purpose, and a field scrolls its own value.
+        if (el.matches(".file-picker-name, .sr-only, input, select, textarea") || el === scroller) continue;
+        const style = getComputedStyle(el);
+        if (style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1) problems.push(`cut off: ${name(el)}`);
+        if (style.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1) problems.push(`cut off: ${name(el)}`);
+      }
+      // The header's Back and title sit side by side.
+      const [back, title] = [document.querySelector("#back-button")!.getBoundingClientRect(), document.querySelector("#view-title")!.getBoundingClientRect()];
+      if (back.width && title.left < back.right - 0.5) problems.push("the title runs under Back");
+      // The end of the page clears the tab bar.
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const rows = document.querySelectorAll("#mobile-view > *");
+      const barTop = document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+      if (rows[rows.length - 1].getBoundingClientRect().bottom > barTop) problems.push("the tab bar covers the end of the page");
+      window.scrollTo(0, 0);
+      return problems;
+    });
+
+  for (const [width, scale] of [[393, 1.35], [393, 2], [360, 2]] as const) {
+    test(`text is ${scale}x bigger at ${width}px, and nothing is cut off or covered`, { tag: "@android" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      const nav = page.locator(".bottom-nav");
+      await setTextScale(page, scale);
+      const check = async (screen: string) => {
+        expect(await layoutProblems(page), screen).toEqual([]);
+        expect(await tooSmallHitAreas(page), screen).toEqual([]);
+      };
+
+      await expect(page.locator("#view-title")).toHaveText("Dashboard");
+      expect(await fontSize(page, "#view-title")).toBeCloseTo(20 * scale, 1);
+      expect(await fontSize(page, ".card-meta")).toBeCloseTo(12 * scale, 1);
+      // A tab's label grows to 14px and no further, so the five names fit.
+      expect(await fontSize(page, ".nav-item")).toBe(14);
+      await check("Dashboard");
+
+      await nav.getByRole("button", { name: "Contracts" }).click();
+      expect(await fontSize(page, ".chip")).toBeCloseTo(13 * scale, 1);
+      await check("Contracts");
+      await page.getByRole("button", { name: /Broadband Plan/ }).click();
+      await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+      expect(await fontSize(page, ".detail-label")).toBeCloseTo(12 * scale, 1);
+      await check("Contract");
+      await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.locator("#mobile-view form")).toBeVisible();
+      expect(await fontSize(page, "#mobile-view input")).toBeCloseTo(16 * scale, 1);
+      expect(await fontSize(page, "#mobile-view label")).toBeCloseTo(13 * scale, 1);
+      await check("Edit contract");
+
+      await nav.getByRole("button", { name: "More" }).click();
+      await expect(page.locator("#view-title")).toHaveText("More");
+      await check("More");
+      await page.locator('#mobile-view button[data-nav="calendar"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Upcoming");
+      await check("Upcoming");
+      await page.locator("#back-button").click();
+      await page.locator('#mobile-view button[data-nav="settings"]').click();
+      await expect(page.locator("#view-title")).toHaveText("Settings");
+      await check("Settings");
+    });
+  }
+
+  test("text stops growing at twice its normal size", async ({ page }) => {
+    await setTextScale(page, 3.12);
+    expect(await fontSize(page, "#view-title")).toBe(40);
+    expect(await fontSize(page, ".card-meta")).toBe(24);
+  });
+
+  test("the first screens grow with the text too", async ({ page }) => {
+    await page.goto(shellUrl);
+    await setTextScale(page, 2);
+    expect(await fontSize(page, "#mode-screen h1")).toBeCloseTo(44, 1);
+    expect(await fontSize(page, "#mode-screen .hint")).toBeCloseTo(28, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await page.getByRole("button", { name: "Connect to my server" }).click();
+    expect(await fontSize(page, "#server-url")).toBeCloseTo(32, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+
+  // Every visible element's text size and box, on the screens a person sees first.
+  const everySize = async (page: ShellPage) => {
+    const sizes: Record<string, string[]> = {};
+    const read = async (screen: string) => {
+      sizes[screen] = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("body *")]
+          .filter((el) => el.getBoundingClientRect().height > 0)
+          .map((el) => {
+            const box = el.getBoundingClientRect();
+            return `${el.tagName} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+          }),
+      );
+    };
+    const nav = page.locator(".bottom-nav");
+    await nav.getByRole("button", { name: "Dashboard" }).click();
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await read("Dashboard");
+    await nav.getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await expect(page.getByRole("button", { name: "Copy Contract number" })).toBeVisible();
+    await read("Contract");
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.locator("#view-title")).toHaveText("More");
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await expect(page.locator("#view-title")).toHaveText("Settings");
+    await read("Settings");
+    return sizes;
+  };
+
+  test("with iOS's default text size, every size is the one in the stylesheet", async ({ page }) => {
+    const plain = await everySize(page);
+    expect(plain.Dashboard.length).toBeGreaterThan(30);
+    expect(await fontSize(page, "#view-title")).toBe(20);
+    expect(await fontSize(page, ".nav-item")).toBe(12);
+    expect(await fontSize(page, ".hero-card p, p.muted")).toBe(16);
+    // The root as iOS sets it at its default: 17px, and a unit of a 17th.
+    await page.addStyleTag({ content: "html { font-size: 17px; --text-unit: min(calc(1rem / 17), 2px); }" });
+    expect(await everySize(page)).toEqual(plain);
+  });
+
+  for (const width of [320, 360]) {
+    test(`Quick add stays three equal buttons to a row at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const boxes = await page.locator(".grid-3 > button").evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect()).map((box) => ({ top: box.top, width: box.width })));
+      expect(boxes.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(boxes.map((box) => box.width.toFixed(1))).size).toBe(1);
+      const rows = [...new Set(boxes.map((box) => box.top))];
+      expect(rows.length).toBe(Math.ceil(boxes.length / 3));
+      expect(boxes.filter((box) => box.top === rows[0])).toHaveLength(3);
+    });
+  }
+
+  test("a field's text stays at 16px with small text, so iOS doesn't zoom in on it", async ({ page }) => {
+    await setTextScale(page, 14 / 17);
+    await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
+    await page.getByRole("button", { name: /Broadband Plan/ }).click();
+    await page.locator("#mobile-view").getByRole("button", { name: "Edit", exact: true }).click();
+    expect(await fontSize(page, "#mobile-view input")).toBe(16);
+    expect(await fontSize(page, "#mobile-view label")).toBeLessThan(13);
+  });
+});
+
+// ---- A file sent to Hearth from another app (#1112) -----------------------
+
+type SharedFileTest = {
+  sharedFileCalls: string[];
+  shareFile: (name: string) => void;
+  sharedFileStillWaiting: () => void;
+  failSharedFileClear: (fail: boolean) => void;
+};
+
+function sharedFileCalls(page: import("@playwright/test").Page) {
+  return page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.sharedFileCalls ?? []);
+}
+
+async function inboxInserts(page: import("@playwright/test").Page) {
+  return (await standaloneRuns(page)).filter((run) => run.statement.includes("INSERT INTO inbox_documents"));
+}
+
+test("a file sent to Hearth before it opens lands in the Inbox", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "pdf" });
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  await expect(page.locator("#view-title")).toHaveText("Documents");
+  await expect(page.locator("[data-file-inbox-id]")).toHaveCount(1);
+  const inserts = await inboxInserts(page);
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0].values).toEqual(expect.arrayContaining(["warranty.pdf", "application/pdf", "NEEDS_REVIEW"]));
+  // Forgotten once it is stored, and not asked for again without a new share.
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth while it is open lands in the Inbox, and leaves a half-filled form alone", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  expect(await inboxInserts(page)).toHaveLength(0);
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  await page.locator("form[data-save-type='contracts'] input[name='title']").fill("Half typed");
+
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  await expect(page.locator("form[data-save-type='contracts'] input[name='title']")).toHaveValue("Half typed");
+});
+
+test("a file sent to Hearth that is too large is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "too-large" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file is too large (15MB max). Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth whose contents aren't a supported type is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "not-a-document" });
+
+  await expect(page.locator("#standalone-status")).toContainText("That file's contents don't match a supported format.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("an empty file sent to Hearth is refused and forgotten", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "empty" });
+
+  await expect(page.locator("#standalone-status")).toContainText("Hearth couldn't read the file that was sent to it. Nothing was added.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear"]);
+});
+
+test("a file sent to Hearth waits on the mode picker", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await expect(page.getByRole("button", { name: "Use on this device" })).toBeVisible();
+  await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest?.shareFile("pdf"));
+
+  expect(await sharedFileCalls(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+});
+
+test("a second file sent to Hearth while the first is being added is added too", async ({ page }) => {
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "two" });
+
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(2);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "clear", "pending", "clear"]);
+});
+
+// Connected mode: the server's pages upload it (src/lib/nativeShare.ts).
+test("connected mode leaves a file sent to Hearth for the server's pages", async ({ page }) => {
+  const url = new URL(page.url());
+  url.searchParams.set("hearth-test-shared-file", "pdf");
+  await page.goto(url.toString());
+  await page.locator("#choose-connected").click();
+  await expect(page.locator("#connected-screen")).toBeVisible();
+  // openConnected() has finished once it has saved the mode.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("hearth.mobile.runtimeMode"))).toBe("connected");
+  expect(await sharedFileCalls(page)).toEqual([]);
+});
+
+// Hermes review of #1113: the native copy is the only one once the sender's
+// is gone, so it is kept until the Inbox has the file.
+test("a file sent to Hearth that couldn't be saved is kept and added on the next try, once", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate(() => localStorage.setItem("hearth-test-inbox-write-error", "1"));
+
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.shareFile("pdf"), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf couldn't be added to the Inbox (Disk full). Hearth will try again when it next opens.");
+  expect(await inboxInserts(page)).toHaveLength(0);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending"]);
+
+  await page.evaluate(() => localStorage.removeItem("hearth-test-inbox-write-error"));
+  await page.evaluate((read) => new Function(`return (${read})()`)()?.sharedFileStillWaiting(), shell.toString());
+  await expect(page.locator("#standalone-status")).toContainText("warranty.pdf added to the Inbox.");
+  expect(await inboxInserts(page)).toHaveLength(1);
+  expect(await sharedFileCalls(page)).toEqual(["pending", "pending", "pending", "clear"]);
+});
+
+test("a file sent to Hearth that was added but couldn't be forgotten isn't added twice", async ({ page }) => {
+  // Launch asks once and finds nothing.
+  await reloadWithTestFlags(page, { "hearth-test-shared-file": "none" });
+  const shell = () => (window as Window & { __hearthStandaloneTest?: SharedFileTest }).__hearthStandaloneTest;
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(true);
+    test.shareFile("pdf");
+  }, shell.toString());
+  await expect.poll(async () => (await inboxInserts(page)).length).toBe(1);
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear"]);
+
+  await page.evaluate((read) => {
+    const test = new Function(`return (${read})()`)();
+    test.failSharedFileClear(false);
+    test.sharedFileStillWaiting();
+  }, shell.toString());
+  await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear", "pending", "clear"]);
+  expect(await inboxInserts(page)).toHaveLength(1);
 });

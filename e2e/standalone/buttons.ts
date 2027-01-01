@@ -50,3 +50,10 @@ export async function colourLook(page: Page, selector: string) {
     };
   });
 }
+
+/** #950: Switch mode is in Settings (and Help), not in every screen's header. */
+export async function switchMode(page: Page) {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="settings"]').click();
+  await page.locator("#mobile-view [data-switch-runtime-mode]").click();
+}

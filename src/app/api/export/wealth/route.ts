@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
     for (const portfolio of portfolios) {
       doc.fontSize(12).fillColor("#000").text(portfolio.name);
       for (const holding of portfolio.holdings) {
-        doc.fontSize(10).fillColor("#333").text(`  ${holding.ticker}${holding.name ? ` — ${holding.name}` : ""}`);
+        doc.fontSize(10).fillColor("#333").text(`  ${holding.ticker}${holding.name ? ` (${holding.name})` : ""}`);
         for (const trade of holding.trades) {
           doc.fontSize(8).fillColor("#555")
             .text(`    ${trade.type}  ${formatDate(trade.date, dateFormat)}  ${trade.units} @ ${trade.pricePerUnit} ${trade.currency}${trade.fees ? `  fees: ${trade.fees}` : ""}`);

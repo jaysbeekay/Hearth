@@ -7,7 +7,7 @@ const NAME_BY_CODE: ReadonlyMap<string, string> = new Map(Object.entries(CURRENC
 /** "AUD — Australian Dollar" for a listed code, else the bare code. */
 export function currencyLabel(code: string): string {
   const name = NAME_BY_CODE.get(code);
-  return name ? `${code} — ${name}` : code;
+  return name ? `${code} · ${name}` : code;
 }
 
 function options(codes: readonly string[]) {
