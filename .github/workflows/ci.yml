@@ -31,6 +31,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - run: npm run lint
+      # What the phone apps' source must hold. The Android and iOS checks run
+      # the rest against a built app.
+      - run: npm run test:mobile-packages -- source
 
   unit:
     runs-on: ubuntu-latest

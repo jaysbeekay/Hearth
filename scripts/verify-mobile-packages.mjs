@@ -7,6 +7,13 @@ import { createHash } from "node:crypto";
 
 const root = process.cwd();
 const failures = [];
+// `android` or `ios` checks that platform's synced and built files as well as
+// the source, for the CI jobs that build one of them. `source` needs no build.
+// Without an argument, both must be built.
+const only = process.argv[2];
+if (only && !["android", "ios", "source"].includes(only)) throw new Error(`Unknown platform: ${only}`);
+const checkAndroid = !only || only === "android";
+const checkIos = !only || only === "ios";
 
 function rel(path) {
   return path.replace(`${root}/`, "");
@@ -50,8 +57,8 @@ function assertSameAsset(file) {
   const source = join(root, "ios-shell/www", file);
   const ios = join(root, "ios/App/App/public", file);
   const android = join(root, "android/app/src/main/assets/public", file);
-  assertEqual(sha(source), sha(ios), `${file}: ios synced asset`);
-  assertEqual(sha(source), sha(android), `${file}: android synced asset`);
+  if (checkIos) assertEqual(sha(source), sha(ios), `${file}: ios synced asset`);
+  if (checkAndroid) assertEqual(sha(source), sha(android), `${file}: android synced asset`);
 }
 
 function commandOutput(command, args, label) {
@@ -164,26 +171,28 @@ assertIncludes(text(join(root, "ios/App/App/BackupExclusionPlugin.swift")), "val
 
 const androidPublic = join(root, "android/app/src/main/assets/public");
 const iosPublic = join(root, "ios/App/App/public");
-requireDir(androidPublic);
-requireDir(iosPublic);
+if (checkAndroid) requireDir(androidPublic);
+if (checkIos) requireDir(iosPublic);
 
-const androidConfig = text(join(root, "android/app/src/main/assets/capacitor.config.json"));
-const androidPlugins = text(join(root, "android/app/src/main/assets/capacitor.plugins.json"));
-for (const plugin of [
-  "CapacitorSQLite",
-  "Filesystem",
-  "LocalNotifications",
-  "Preferences",
-  "Network",
-  "Purchases",
-  "Share",
-  "Dialog",
-  "ActionSheet",
-  "Haptics",
-]) {
-  assertIncludes(androidPlugins, plugin, "Android Capacitor plugins");
+if (checkAndroid) {
+  const androidConfig = text(join(root, "android/app/src/main/assets/capacitor.config.json"));
+  const androidPlugins = text(join(root, "android/app/src/main/assets/capacitor.plugins.json"));
+  for (const plugin of [
+    "CapacitorSQLite",
+    "Filesystem",
+    "LocalNotifications",
+    "Preferences",
+    "Network",
+    "Purchases",
+    "Share",
+    "Dialog",
+    "ActionSheet",
+    "Haptics",
+  ]) {
+    assertIncludes(androidPlugins, plugin, "Android Capacitor plugins");
+  }
+  assertIncludes(androidConfig, '"webDir"', "Android Capacitor config");
 }
-assertIncludes(androidConfig, '"webDir"', "Android Capacitor config");
 
 const androidXmlDir = join(root, "android/app/src/main/res/xml");
 const androidXmlFiles = existsSync(androidXmlDir) ? readdirSync(androidXmlDir) : [];
@@ -257,79 +266,87 @@ for (const [source, marker, label] of [
   assertIncludes(source, marker, label);
 }
 
-const mergedManifestPath = join(
-  root,
-  "android/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml",
-);
-const mergedManifest = text(mergedManifestPath);
-for (const marker of [
-  "android.permission.POST_NOTIFICATIONS",
-  "android.permission.RECEIVE_BOOT_COMPLETED",
-  // #841: app lock can't be turned on without these.
-  "android.permission.USE_BIOMETRIC",
-  "android.permission.USE_FINGERPRINT",
-  "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher",
-  "com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver",
-  "com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver",
-]) {
-  assertIncludes(mergedManifest, marker, "Android merged manifest");
-}
-// #840: every permission the app asks for. A plugin that adds one shows up
-// here: use it, or drop it in AndroidManifest.xml with tools:node="remove".
-assertEqual(
-  [...mergedManifest.matchAll(/<uses-permission(?:-sdk-23)?\s[^>]*?android:name="([^"]+)"/g)].map((match) => match[1]).sort().join("\n"),
-  [
-    "android.permission.ACCESS_NETWORK_STATE",
-    "android.permission.CAMERA",
-    "android.permission.INTERNET",
+if (checkAndroid) {
+  const apkPath = process.env.HEARTH_ANDROID_APK_PATH || join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
+  // The manifest of the same build as the APK.
+  const mergedManifestPath = join(
+    root,
+    "android/app/build/intermediates/merged_manifests",
+    basename(apkPath).includes("release") ? "release/processReleaseManifest" : "debug/processDebugManifest",
+    "AndroidManifest.xml",
+  );
+  const mergedManifest = text(mergedManifestPath);
+  for (const marker of [
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
+    // #841: app lock can't be turned on without these.
     "android.permission.USE_BIOMETRIC",
     "android.permission.USE_FINGERPRINT",
-    // #950: the Haptics plugin's, for the tap after a save or delete. No prompt.
-    "android.permission.VIBRATE",
-    "android.permission.WAKE_LOCK",
-    "com.android.vending.BILLING",
-    "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
-  ].join("\n"),
-  "Android merged manifest permissions",
-);
-// #840: the plugin's receiver stays private to the app, and also runs after an update.
-const restoreReceiver = mergedManifest.match(/<receiver\s[^>]*LocalNotificationRestoreReceiver"[\s\S]*?<\/receiver>/)?.[0] ?? "";
-for (const marker of ['android:exported="false"', "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.BOOT_COMPLETED"]) {
-  assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
-}
+    "com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher",
+    "com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver",
+    "com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver",
+  ]) {
+    assertIncludes(mergedManifest, marker, "Android merged manifest");
+  }
+  // #840: every permission the app asks for. A plugin that adds one shows up
+  // here: use it, or drop it in AndroidManifest.xml with tools:node="remove".
+  assertEqual(
+    [...mergedManifest.matchAll(/<uses-permission(?:-sdk-23)?\s[^>]*?android:name="([^"]+)"/g)].map((match) => match[1]).sort().join("\n"),
+    [
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.CAMERA",
+      "android.permission.INTERNET",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.RECEIVE_BOOT_COMPLETED",
+      "android.permission.USE_BIOMETRIC",
+      "android.permission.USE_FINGERPRINT",
+      // #950: the Haptics plugin's, for the tap after a save or delete. No prompt.
+      "android.permission.VIBRATE",
+      "android.permission.WAKE_LOCK",
+      "com.android.vending.BILLING",
+      "com.cjak.hearth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    ].join("\n"),
+    "Android merged manifest permissions",
+  );
+  // #840: the plugin's receiver stays private to the app, and also runs after an update.
+  const restoreReceiver = mergedManifest.match(/<receiver\s[^>]*LocalNotificationRestoreReceiver"[\s\S]*?<\/receiver>/)?.[0] ?? "";
+  for (const marker of ['android:exported="false"', "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.BOOT_COMPLETED"]) {
+    assertIncludes(restoreReceiver, marker, "Android merged reminder receiver");
+  }
 
-const apkPath = join(root, "android/app/build/outputs/apk/debug/app-debug.apk");
-requireFile(apkPath);
-if (existsSync(apkPath)) {
-  const apkEntries = commandOutput("unzip", ["-Z1", apkPath], "Inspect Android APK");
-  for (const asset of ["assets/public/app.js", "assets/public/backup-format.js", "assets/public/index.html", "assets/public/style.css"]) {
-    assertIncludes(apkEntries, asset, "Android APK");
+  const failuresBefore = failures.length;
+  requireFile(apkPath);
+  if (failures.length === failuresBefore) {
+    const apkEntries = commandOutput("unzip", ["-Z1", apkPath], "Inspect Android APK");
+    for (const asset of ["assets/public/app.js", "assets/public/backup-format.js", "assets/public/index.html", "assets/public/style.css"]) {
+      assertIncludes(apkEntries, asset, "Android APK");
+    }
   }
 }
 
-const iosAppCandidates = [
-  process.env.HEARTH_IOS_APP_PATH,
-  join(root, "ios/App/build/Build/Products/Debug-iphonesimulator/App.app"),
-  "/private/tmp/hearth-ios-derived-data-clean-mobile-branch/Build/Products/Debug-iphonesimulator/App.app",
-  "/private/tmp/hearth-ios-derived-data-runtime-iphone17pro/Build/Products/Debug-iphonesimulator/App.app",
-  "/private/tmp/hearth-ios-derived-data-mobile-standalone-smoke/Build/Products/Debug-iphonesimulator/App.app",
-  "/private/tmp/hearth-ios-derived-data-mobile-more-modules/Build/Products/Debug-iphonesimulator/App.app",
-  "/private/tmp/hearth-ios-derived-data-mobile-nav-baseline/Build/Products/Debug-iphonesimulator/App.app",
-].filter(Boolean);
-const iosAppPath = iosAppCandidates.find((candidate) => existsSync(candidate));
-if (!iosAppPath) {
-  fail("Missing built iOS simulator App.app bundle. Run the iOS debug build before this verifier.");
-} else {
-  for (const file of ["app.js", "backup-format.js", "index.html", "style.css"]) {
-    requireFile(join(iosAppPath, "public", file));
-    assertEqual(sha(join(root, "ios-shell/www", file)), sha(join(iosAppPath, "public", file)), `iOS App.app public/${file}`);
+if (checkIos) {
+  const iosAppCandidates = [
+    process.env.HEARTH_IOS_APP_PATH,
+    join(root, "ios/App/build/Build/Products/Debug-iphonesimulator/App.app"),
+    "/private/tmp/hearth-ios-derived-data-clean-mobile-branch/Build/Products/Debug-iphonesimulator/App.app",
+    "/private/tmp/hearth-ios-derived-data-runtime-iphone17pro/Build/Products/Debug-iphonesimulator/App.app",
+    "/private/tmp/hearth-ios-derived-data-mobile-standalone-smoke/Build/Products/Debug-iphonesimulator/App.app",
+    "/private/tmp/hearth-ios-derived-data-mobile-more-modules/Build/Products/Debug-iphonesimulator/App.app",
+    "/private/tmp/hearth-ios-derived-data-mobile-nav-baseline/Build/Products/Debug-iphonesimulator/App.app",
+  ].filter(Boolean);
+  const iosAppPath = iosAppCandidates.find((candidate) => existsSync(candidate));
+  if (!iosAppPath) {
+    fail("Missing built iOS simulator App.app bundle. Run the iOS debug build before this verifier.");
+  } else {
+    for (const file of ["app.js", "backup-format.js", "index.html", "style.css"]) {
+      requireFile(join(iosAppPath, "public", file));
+      assertEqual(sha(join(root, "ios-shell/www", file)), sha(join(iosAppPath, "public", file)), `iOS App.app public/${file}`);
+    }
+    const iosInfo = text(join(iosAppPath, "Info.plist"));
+    assertIncludes(iosInfo, "com.cjak.hearth", "iOS Info.plist");
+    // #841: without it, iOS ends the app when it asks for Face ID.
+    assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
   }
-  const iosInfo = text(join(iosAppPath, "Info.plist"));
-  assertIncludes(iosInfo, "com.cjak.hearth", "iOS Info.plist");
-  // #841: without it, iOS ends the app when it asks for Face ID.
-  assertIncludes(iosInfo, "NSFaceIDUsageDescription", "iOS Info.plist");
 }
 
 const iosMainViewController = text(join(root, "ios/App/App/MainViewController.swift"));
@@ -378,6 +395,4 @@ if (failures.length > 0) {
 }
 
 console.log("Mobile package verification passed.");
-console.log(`Verified assets: ${["app.js", "backup-format.js", "index.html", "style.css", "icon.svg"].map((file) => basename(file)).join(", ")}`);
-console.log(`Verified Android APK: ${rel(apkPath)}`);
-console.log(`Verified iOS app: ${iosAppPath}`);
+console.log(`Verified: ${only ?? "android, ios"}`);

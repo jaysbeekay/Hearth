@@ -20,6 +20,7 @@ on:
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
+      - "scripts/verify-mobile-packages.mjs"
       - ".github/workflows/android-check.yml"
       - ".github/workflows/android-build.yml"
   schedule:
@@ -78,6 +79,12 @@ jobs:
       - name: Build release APK (unsigned, runs R8)
         run: ./gradlew assembleRelease --no-daemon --stacktrace
         working-directory: android
+
+      # The synced files, permissions and packaged app, against what the shell needs.
+      - name: Check the packaged app
+        run: npm run test:mobile-packages -- android
+        env:
+          HEARTH_ANDROID_APK_PATH: android/app/build/outputs/apk/release/app-release-unsigned.apk
 
       # Always kept (7 days): the merged R8 config lists every consumer rule
       # contributed by dependencies, which is how to check what they keep.
