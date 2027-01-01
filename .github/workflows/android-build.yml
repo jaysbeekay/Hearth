@@ -26,6 +26,9 @@ jobs:
       # Sign ONLY for a release tag, and only when the keystore secret exists.
       # Branch / main / PR-ish runs always build unsigned.
       HAS_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # Upload to Google Play ONLY for a release tag, and only when the owner
+      # has added the service account key. Without it the step is skipped.
+      HAS_PLAY_UPLOAD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       # Branch artifacts are throwaway; tag artifacts keep the default 90 days.
       ARTIFACT_RETENTION: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 7 }}
     steps:
@@ -212,6 +215,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+
+      # Sends the signed bundle to Google Play's internal testing track, and
+      # nowhere else: promoting a build to closed testing or production stays a
+      # step the owner takes in the Play Console. After the GitHub Release has
+      # its files, so a refused upload (a version code Play has seen before,
+      # say) fails this run without holding them back. While the Play app is
+      # still a draft (its setup isn't finished, or nothing is published yet)
+      # the Play API takes draft releases only; set the repository variable
+      # PLAY_RELEASE_STATUS to `draft` until then.
+      - name: Upload AAB to Google Play (internal testing)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.HAS_SIGNING == 'true' && env.HAS_PLAY_UPLOAD == 'true' }}
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.cjak.hearth
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          tracks: internal
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
 
       # The decoded keystore must not outlive the job (self-hosted runners,
       # or anything later in this job).

@@ -9,12 +9,22 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **A release can upload itself to Google Play.** With the
+  `PLAY_SERVICE_ACCOUNT_JSON` secret set, the Android build for a release tag
+  sends the signed bundle to Google Play's internal testing track. Moving it
+  on to testers or production stays a step in the Play Console. Without the
+  secret nothing changes (see "Releasing" in the README).
 - **A demo you can host yourself.** `docker/demo/docker-compose.yml` and
   `docker/demo/refresh.sh` run the sample household on your own server and
   rebuild it from the latest release each night, so its dates stay current
   and visitors' changes are cleared (see `docs/deployment/demo.md`). With
   `DEMO_DOMAIN` set it is served over HTTPS with a Let's Encrypt certificate. The
   sample household now ends with the move to Items, so the demo shows Items.
+- **One command sets up a demo server.** `docker/demo/setup-ubuntu.sh` takes a
+  new Ubuntu server to a running demo with HTTPS, a firewall, automatic
+  security updates and the nightly reset. With `--claude` it also installs
+  Claude Code, so the server can be looked after from the Claude app (see
+  `docs/deployment/demo-server.md`).
 - **Send a file to Hearth from another app (#1112; mobile shell, both
   modes).** Hearth is now offered when a file is shared on Android, or shared
   or opened on iPhone, for example a warranty that arrived as an email
@@ -68,6 +78,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Changed
 
+- **A shorter README.** It now has Hearth's logo, what the app does, how to
+  install it, the phone app and account recovery. The reference sections
+  moved to guides under `docs/`: self-hosting, configuration,
+  document scanning and AI, MCP, phone app and development. The full
+  screenshot set is in `docs/screenshots/README.md`, with the main pages
+  recaptured. Docker Hub's overview now follows the README's links and images.
+
 - **iPhone builds use Xcode 27 and the iOS 27 SDK** (mobile shell). Apple
   accepts only builds made with the iOS 27 SDK from April 2027, and warned
   about it (ITMS-90725) on each upload made with Xcode 26. The TestFlight
@@ -102,6 +119,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   a contract** files it under Other. A cancelled contract, and cover that is
   billed regularly, can only be kept, and scanned details still waiting to
   be checked are checked first. Nothing is moved without a tap.
+- **SFTP backups use `ssh2-sftp-client` 13.** It needs Node 22.12 or later
+  (the Docker image ships Node 26). The release also fixes a path traversal in
+  `downloadDir()`, which Hearth never calls. Three type packages that only
+  duplicated types their libraries now ship were removed, and Dependabot no
+  longer proposes Prisma 8: it drops `prisma generate` and the generated
+  client, and its SQLite support is still Early Access.
+- **Email is sent with `nodemailer` 11.** It reads addresses more strictly: a
+  From or recipient that isn't one plain address (text after the address, two
+  addresses in one entry, a space inside the domain) is now refused with an
+  error instead of being repaired, and nothing is sent. `Name <you@example.com>`
+  and `you@example.com` work as before. The `package.json` override that held
+  every copy at version 10 now follows Hearth's own version, so Dependabot can
+  propose updates again.
 
 ### Fixed
 
