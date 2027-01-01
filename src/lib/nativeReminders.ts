@@ -292,14 +292,20 @@ export function cancelDeviceReminders(onLateCancel?: () => void): Promise<void> 
   const asked = generation;
   const before = committed;
   const done = cancel().then(() => {});
-  done.catch(async (error: unknown) => {
+  const lateCancel = async (error: unknown): Promise<void> => {
     if (!(error instanceof DeviceAppNotAnswering)) return;
     // Answered late with a failure counts too: the app is answering again.
     await error.answered.catch(() => {});
-    // A later cancel makes its own; what a later sync scheduled is wanted.
-    // Checked when its turn comes, so a sync ahead of it in the queue counts.
-    if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
-  }).catch(() => {});
+    try {
+      // A later cancel makes its own; what a later sync scheduled is wanted.
+      // Checked when its turn comes, so a sync ahead of it in the queue counts.
+      if (await cancel(() => generation === asked && committed === before)) onLateCancel?.();
+    } catch (again) {
+      // Too slow again: once more when that answers.
+      return lateCancel(again);
+    }
+  };
+  done.catch(lateCancel).catch(() => {});
   return done;
 }
 

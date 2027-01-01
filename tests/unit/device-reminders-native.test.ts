@@ -478,6 +478,22 @@ describe("when the phone app never answers", () => {
       expect(store.has("hearth.deviceReminders.ids")).toBe(false);
     });
 
+    it("keeps trying when the cancel made after the late answer runs out of time too", async () => {
+      let listed!: () => void;
+      plugin.getPending.mockImplementationOnce(() => new Promise((resolve) => (listed = () => resolve({ notifications: [] }))));
+      const onLateCancel = vi.fn();
+      native.cancelDeviceReminders(onLateCancel).catch(() => {});
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS);
+      await oneSecondTooLate();
+      await vi.advanceTimersByTimeAsync(native.NATIVE_ANSWER_MS + 1000);
+      expect(cancelledIds()).toEqual([]);
+      listed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelledIds()).toEqual([7]);
+      expect(store.has("hearth.deviceReminders.ids")).toBe(false);
+      expect(onLateCancel).toHaveBeenCalledTimes(1);
+    });
+
     it("still turns off another member's on sign-in", async () => {
       store.set("hearth.deviceReminders.user", "alice");
       expect(native.claimDeviceReminders("bob")).toBe(false);
