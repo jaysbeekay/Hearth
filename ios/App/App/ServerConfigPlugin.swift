@@ -10,7 +10,8 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getServerUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServerUrl", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "importClientCertificate", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "importClientCertificate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeChooserRequest", returnType: CAPPluginReturnPromise)
     ]
 
     // Shared with Settings.bundle (root.plist) so the server address can also
@@ -131,6 +132,37 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // #1148: the person said yes to "Change server or mode", and the app's own
+    // page hasn't been told yet. Main thread only.
+    private var chooserAsked = false
+
+    // A server's page only asks: nothing opens without a yes in this alert. It
+    // isn't shown over another one, so a page can't stack them.
+    private func confirmChooser() {
+        guard let viewController = bridge?.viewController, viewController.presentedViewController == nil else { return }
+        let alert = UIAlertController(
+            title: "Change server or mode?",
+            message: "Hearth will leave this server and show its first screen. Your records stay on the server, "
+                + "and its address is kept so you can connect again.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Continue", style: .default) { [weak self] _ in
+            guard let self, let bridge = self.bridge else { return }
+            self.chooserAsked = true
+            bridge.webView?.load(URLRequest(url: bridge.config.localURL))
+        })
+        viewController.present(alert, animated: true)
+    }
+
+    // Whether the person just asked for the chooser. Says so once, and only to
+    // the app's own page.
+    @objc func takeChooserRequest(_ call: CAPPluginCall) {
+        onBundledPage(call) { [weak self] in
+            call.resolve(["asked": self?.chooserAsked ?? false])
+            self?.chooserAsked = false
+        }
+    }
+
     // Only touched on the main queue (onBundledPage and the alert's actions).
     private var importPromptShowing = false
 
@@ -166,6 +198,11 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // another: that ends on the app's own page, as a page that can't load does.
     // Other hosts are left to Capacitor, which opens them in Safari.
     public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        // #1148: the address a server's page uses to ask for the chooser opens nothing itself.
+        if let url = navigationAction.request.url, ServerUrlRules.asksForChooser(url) {
+            confirmChooser()
+            return true
+        }
         guard let url = navigationAction.request.url, let host = url.host,
               let config = bridge?.config, config.shouldAllowNavigation(to: host),
               ServerUrlRules.refusesPage(url, isSavedServer: Self.isSavedOrigin(url.absoluteString)) else { return nil }

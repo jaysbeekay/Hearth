@@ -50,11 +50,56 @@ public class ServerConfigPlugin extends Plugin {
     // Only touched on the UI thread (onBundledPage and the dialog's buttons).
     private boolean importPromptShowing = false;
 
+    // #1148: the person said yes to "Change server or mode", and the app's own
+    // page hasn't been told yet. Only touched on the UI thread.
+    private boolean chooserAsked = false;
+    private boolean chooserPromptShowing = false;
+
     // Plugins load after Capacitor's message handler exists and before the
     // first page does, which is when it can be replaced.
     @Override
     public void load() {
         PageMessageHandler.install(getBridge());
+    }
+
+    // ─── Change server or mode (#1148) ───────────────────────────────────────
+
+    /**
+     * Capacitor asks this, on the UI thread, before it opens a page. The
+     * address a server's page uses to ask for the chooser opens nothing itself.
+     */
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        if (!ServerUrlRules.asksForChooser(url.toString())) return null;
+        confirmChooser();
+        return true;
+    }
+
+    /** One prompt at a time, so a page can't stack them. */
+    private void confirmChooser() {
+        if (chooserPromptShowing) return;
+        chooserPromptShowing = true;
+        new AlertDialog.Builder(getActivity())
+                .setTitle("Change server or mode?")
+                .setMessage(ServerUrlRules.CHOOSER_CONFIRMATION_MESSAGE)
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    chooserAsked = true;
+                    getBridge().getWebView().loadUrl(getBridge().getLocalUrl());
+                })
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener(dialog -> chooserPromptShowing = false)
+                .show();
+    }
+
+    /** Whether the person just asked for the chooser. Says so once, and only to the app's own page. */
+    @PluginMethod
+    public void takeChooserRequest(PluginCall call) {
+        onBundledPage(getBridge(), call, () -> {
+            JSObject result = new JSObject();
+            result.put("asked", chooserAsked);
+            chooserAsked = false;
+            call.resolve(result);
+        });
     }
 
     // ─── Server URL ──────────────────────────────────────────────────────────

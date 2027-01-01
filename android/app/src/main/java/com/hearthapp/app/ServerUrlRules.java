@@ -42,6 +42,19 @@ final class ServerUrlRules {
      */
     private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console", "HearthShare");
 
+    static final String CHOOSER_CONFIRMATION_MESSAGE =
+            "Hearth will leave this server and show its first screen. Your records stay on the server, "
+                    + "and its address is kept so you can connect again.";
+
+    /**
+     * #1148: the link "Change server or mode" on a server's page. It only asks:
+     * ServerConfigPlugin confirms with the person before anything opens. The
+     * same address is in src/components/ChangeServerLink.tsx.
+     */
+    static boolean asksForChooser(String url) {
+        return "hearth-app://choose-server".equals(url);
+    }
+
     private ServerUrlRules() {}
 
     /**
