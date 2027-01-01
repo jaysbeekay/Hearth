@@ -2076,8 +2076,8 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     rows.vehicles = [{ id: "ute", label: "Ute", next_service_due: "2099-06-02", updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }, { id: "shack", label: "Shack", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
     rows.rental_agreements = [{ id: "before", property_id: "beach", tenant_name: "Alex", lease_start: "2097-06-01", lease_end: "2098-05-31", updated_at: "2098-01-01T00:00:00.000Z" }, { id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2099-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "summer", title: "Summer holiday", destination: "Norway", notes: "Call Zelda", start_date: "2100-01-05", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2099-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "fjord", trip_id: "summer", type: "FLIGHT", title: "SK4", location: "Oslo", start_date: "2100-01-05", updated_at: "2099-01-01T00:00:00.000Z" }];
   });
   // A Monday.
   await page.clock.setFixedTime(new Date("2099-06-08T09:00:00"));
@@ -2101,7 +2101,9 @@ test("standalone Assistant answers about owners, the past and other dates, or sa
     ["what is due this week", "2 dates from 8 Jun 2099 to 14 Jun 2099", [/VicRoads/, /QF25/]],
     ["how many contracts are due this month", "2 contract dates from 1 Jun 2099 to 30 Jun 2099", [/VicRoads/, /Lease papers/]],
     ["When is my trip to Japan?", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
-    ["when is my next trip", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
+    ["when is my next trip", "4 dates match", [/Japan|QF25/, /Japan|QF25/, /SK4|Summer/, /SK4|Summer/]],
+    ["When is my flight to Norway?", "SK4: flight 5 Jan 2100, in 211 days", [/SK4/]],
+    ["when is my flight for Zelda", "Nothing matches “flight zelda”", []],
     ["when was my trip to Bali", "Bali: trip starts 12 Jun 2098, 361 days ago", [/Bali/]],
     ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
     ["when does my trip to Japan end", "Japan: trip ends 2 Jul 2099, in 24 days", [/Trip ends[\s\S]*Japan/]],

@@ -5088,10 +5088,11 @@ function propertyIdOf(type, row) {
 
 function recordMatches(type, row, words) {
   const kinds = { vehicles: "car", properties: "home house", rentalAgreements: "lease tenancy rental" };
-  // What it belongs to counts too: a Vehicle's Contract is found by the Vehicle.
+  // What it belongs to counts too: a Vehicle's Contract is found by the Vehicle,
+  // and a flight by its Trip's destination. The owner's notes are about the owner.
   const owners = [["vehicles", row.vehicle_id], ["properties", propertyIdOf(type, row)], ["trips", row.trip_id]].flatMap(([ownerType, id]) => {
     const owner = id && moduleEnabled(ownerType) ? cache[ownerType].find((candidate) => candidate.id === id) : null;
-    return owner ? [recordTitle(ownerType, owner), kinds[ownerType] ?? ""] : [];
+    return owner ? [recordTitle(ownerType, owner), recordSearchText(ownerType, { ...owner, notes: "" }), kinds[ownerType] ?? ""] : [];
   });
   return matchesWords([recordTitle(type, row), recordSearchText(type, row), ...recordKindWords(type, row), kinds[type] ?? "", ...owners].join(" "), words);
 }
