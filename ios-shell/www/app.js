@@ -8520,16 +8520,21 @@ async function moveFlaggedWarrantyContract(id) {
     ...linksToRecord("contracts").map(([linkTable, column]) => ({ statement: `UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, values: [id] })),
   ]);
   await loadData();
+  let rescheduled = true;
   if (state.localRemindersEnabled) {
-    await syncLocalReminders(false).catch((error) => showStandaloneStatus(error.message || "Moved, but reminders could not be rescheduled."));
+    await syncLocalReminders(false).catch((error) => {
+      rescheduled = false;
+      console.warn("Reminders not rescheduled:", error?.message);
+    });
   }
   state.recordType = "products";
   state.recordFilter = "all";
   state.detail = { type: "products", id: itemId };
   state.detailBack = null;
   state.backTo = "records";
-  showStandaloneStatus("Moved to items.", true);
-  hapticSuccess();
+  // The move is done either way; a failed reschedule must not be hidden by it.
+  showStandaloneStatus(rescheduled ? "Moved to items." : "Moved to items, but reminders could not be rescheduled.", rescheduled);
+  if (rescheduled) hapticSuccess();
   await render();
 }
 

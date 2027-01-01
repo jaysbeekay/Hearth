@@ -576,6 +576,13 @@ test.beforeEach(async ({ page }, testInfo) => {
         rowsByTable[contractInsert[1]] = [...(rowsByTable[contractInsert[1]] ?? []), row];
       }
       if (/^(UPDATE|DELETE FROM|INSERT( OR REPLACE)? INTO) documents\b/i.test(sql)) applyDocumentStatement(sql, values);
+      // A moved Contract's Reminder attempts go to its Item (#458).
+      if (sql === "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?") {
+        const [ownerType, ownerId, fromType, fromId, field] = values;
+        for (const log of (rowsByTable.reminder_delivery_logs ?? []) as Record<string, unknown>[]) {
+          if (log.owner_type === fromType && log.owner_id === fromId && log.field === field) Object.assign(log, { owner_type: ownerType, owner_id: ownerId });
+        }
+      }
       if (/INSERT OR REPLACE INTO local_profile/i.test(statement) || (/INSERT OR IGNORE INTO local_profile/i.test(statement) && !rowsByTable.local_profile?.length)) {
         const [previous] = (rowsByTable.local_profile ?? []) as { created_at?: string; version?: number }[];
         // Settings bumps the version and keeps created_at; a first launch or a
@@ -5378,6 +5385,8 @@ test("standalone moves a Warranty-category contract to an Item with its document
     );
     const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
     rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
+    const log = (id: string, field: string) => ({ id, owner_type: "CONTRACT", owner_id: "fridge-cover", field, channel: "local", threshold_days: 30, status: "SCHEDULED", sent_at: "2099-07-02T00:00:00.000Z" });
+    rows.reminder_delivery_logs.push(log("fridge-log-end", ""), log("fridge-log-review", "costReview"));
     rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", billing_frequency: "MONTHLY", created_at: "2097-12-31T00:00:00.000Z" });
   });
   const nav = page.locator(".bottom-nav");
@@ -5462,6 +5471,8 @@ test("standalone moves a Warranty-category contract to an Item with its document
     (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.find((run) => run.statement.startsWith("UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE")),
   );
   expect(relogged?.values).toEqual(["PRODUCT", item?.id, "CONTRACT", "fridge-cover", ""]);
+  expect(await stored("reminder_delivery_logs", "fridge-log-end")).toMatchObject({ owner_type: "PRODUCT", owner_id: item?.id });
+  expect(await stored("reminder_delivery_logs", "fridge-log-review")).toMatchObject({ owner_type: "CONTRACT", owner_id: "fridge-cover" });
   // Back from the new Item lists the Items, not an empty filtered list.
   await page.locator("#back-button").click();
   await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
@@ -5475,6 +5486,24 @@ test("standalone moves a Warranty-category contract to an Item with its document
   // The two that were neither moved nor kept are still flagged.
   await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
   await expect(view).toContainText("2 contracts in the old warranty category");
+});
+
+test("standalone says so when a moved contract's reminders can't be rescheduled, and still moves it (#458)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable;
+    if (rows.contracts.some((row) => row.id === "kettle-cover")) return;
+    rows.contracts.push({ id: "kettle-cover", title: "Kettle warranty", provider: "Boil Co", category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", end_date: "2099-08-01", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 });
+  });
+  await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
+  await page.locator(".bottom-nav").getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Kettle warranty/ }).click();
+  await page.evaluate(`state.localRemindersEnabled = true; window.syncLocalReminders = async () => { throw new Error("no permission"); };`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-warranty-contract-notice]").getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Moved to items, but reminders could not be rescheduled.");
+  await expect(page.locator("#mobile-view").getByRole("heading", { name: "Kettle warranty" })).toBeVisible();
+  const items = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } }).__hearthStandaloneTest.rowsByTable.items.filter((row) => row.description === "Kettle warranty").length);
+  expect(items).toBe(1);
 });
 
 test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {
