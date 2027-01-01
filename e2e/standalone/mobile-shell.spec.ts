@@ -5467,6 +5467,11 @@ test("standalone moves a Warranty-category contract to an Item with its document
   await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
   await nav.getByRole("button", { name: "Contracts", exact: true }).click();
   await expect(page.getByRole("button", { name: /Fridge warranty/ })).toHaveCount(0);
+  // Search still finds it, by what only the Contract had a field for.
+  await nav.getByRole("button", { name: "More" }).click();
+  await view.locator('button[data-nav="search"]').click();
+  await page.locator("#global-search").fill("FW-9");
+  await expect(view.locator("#search-results")).toContainText("Fridge warranty");
   // The two that were neither moved nor kept are still flagged.
   await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
   await expect(view).toContainText("2 contracts in the old warranty category");
