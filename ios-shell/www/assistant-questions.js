@@ -5,8 +5,8 @@
 // record and never answers: app.js looks the answer up with the same rules the
 // other screens use.
 //
-//   { type: "due", from, to, ended, upcoming, records, subject }   dates in a range
-//   { type: "due", state, records, subject }   state "due" (due soon or overdue) or "overdue"
+//   { type: "due", from, to, ended, upcoming, records, field, word, subject }   dates in a range
+//   { type: "due", state, records, field, word, subject }   state "due" (due soon or overdue) or "overdue"
 //   { type: "date", field, word, subject }     when something ends; field null: any date
 //   { type: "spending", group, period }        a monthly or yearly total; group null: all
 //   { type: "cost", subject }                  what one thing costs
@@ -161,7 +161,7 @@
   // week", "the end of the year". `loose` is a word that needs "in" or the like
   // before it to be a time: "may" and a year.
   function periodAt(words, start, now, ended) {
-    const word = (index) => words[index] ?? "";
+    const word = (index) => words.at(index) ?? "";
     const dayNumber = (index) => (/^\d{1,2}(?:st|nd|rd|th)?$/.test(word(index)) ? parseInt(word(index), 10) : 0);
     const yearNumber = (index) => (/^2[01]\d\d$/.test(word(index)) ? Number(word(index)) : 0);
     const give = (end, days, more) => ({ size: end - start, days, ...more });
@@ -221,7 +221,7 @@
       if (!first) continue;
       // No such day, as with 31 February.
       if (!first.days) break;
-      if (/^(?:between|from)$/.test(before) && /^(?:and|to|until)$/.test(words[end] ?? "")) {
+      if (/^(?:between|from)$/.test(before) && /^(?:and|to|until)$/.test(words.at(end) ?? "")) {
         const last = periodAt(words, end + 1, now, ended);
         if (!last?.days) return { range: null, rest: text };
         const { from } = first.days;
@@ -230,12 +230,17 @@
         return found(index - 1, end + 1 + last.size, { from, to });
       }
       const led = /^(?:by|before|until|after|in|on|during|for)$/.test(before);
-      if (first.loose && !led) continue;
+      // "Contracts ending 2027" names a year without an "in".
+      if (first.loose && !led && !(words[index] !== "may" && ENDING_WORD.test(before))) continue;
       const start = led ? index - 1 : index;
       const { from, to } = first.days;
       if (before === "after") return found(start, end, { from: dayOf(Date.parse(to) + DAY_MS), to: dayOf(now.now + MAX_DAYS * DAY_MS) });
-      if (before === "before") return found(start, end, { from: today, to: dayOf(Date.parse(from) - DAY_MS) });
-      if (before === "by" || before === "until" || first.endOf) return found(start, end, { from: today, to });
+      if (before === "before" || before === "by" || before === "until" || first.endOf) {
+        const until = before === "before" ? dayOf(Date.parse(from) - DAY_MS) : to;
+        // "Due before today" has no days ahead to look at.
+        if (!ended && until < today) break;
+        return found(start, end, { from: ended ? null : today, to: until });
+      }
       return found(start, end, { from, to });
     }
     return { range: null, rest: text };
@@ -252,6 +257,8 @@
     if (readRange(text.replace(/\b(?:this|next) (?:week|month|year)\b/, " "), today).range) return null;
     const period = /\b(?:year|yearly|annual|annually)\b/.test(text) ? "year" : "month";
     const group = SPENDING_GROUPS.find(([pattern]) => pattern.test(text));
+    // A total is of one group, so two are a question this can't read.
+    if (group && /\b(?:and|or|plus)\b/.test(text) && SPENDING_GROUPS.some(([pattern]) => pattern.test(text.replace(group[0], " ")))) return null;
     const words = [MONEY, /^(?:week|weekly|month|monthly|year|yearly|annual|annually|per|each|total|altogether|contracts?|bills?|average|money)$/];
     if (subjectWords(group ? text.replace(group[0], " ") : text, ...words).length === 0) return { type: "spending", group: group ? group[1] : null, period };
     return { type: "cost", subject: subjectWords(text, ...words) };
@@ -291,16 +298,21 @@
     // "Contracts and warranties" is two questions; "vehicle contracts" is one kind about another.
     if (kinds.length > 1 && /\b(?:and|or)\b/.test(rest)) return null;
     const kind = RECORD_KINDS.map(([, name]) => name).find((name) => kinds.includes(name));
-    const subject = subjectWords(rest, ENDING_WORD, /^(?:out|dates?|need|needs)$/).filter((word) => !kind || kindOf(word) !== kind);
+    const named = dateField(rest);
+    const field = named && kindOf(named.word) !== kind ? named : null;
+    const subject = subjectWords(rest, ENDING_WORD, /^(?:out|dates?|need|needs|left|covered|must|should)$/, ...(field ? [field.pattern] : [])).filter((word) => !kind || kindOf(word) !== kind);
+    // Numbers left beside a date, or alone, are part of a time this didn't read.
+    const numbers = subject.filter((word) => /^\d+$/.test(word)).length;
+    if (numbers > 0 && (range || numbers === subject.length)) return null;
     if (subject.length > 0 && !range && !ASKING.test(text)) return null;
     const upcoming = kind === "trips" || /\b(?:due|coming|upcoming)\b/.test(text);
-    const about = { ...(upcoming ? { upcoming } : {}), ...(kind ? { records: kind } : {}), subject };
+    const about = { ...(upcoming ? { upcoming } : {}), ...(kind ? { records: kind } : {}), ...(field ? { field: field.name, word: field.word } : {}), subject };
     if (ended) {
       const yesterday = dayOf(Date.parse(today) - DAY_MS);
       const from = range ? range.from : null;
-      if (from > today) return null;
+      if (from && from > today) return null;
       const to = range && range.to < yesterday ? range.to : yesterday;
-      return { type: "due", from, to: from > to ? from : to, ended: true, ...about };
+      return { type: "due", from, to: from && from > to ? from : to, ended: true, ...about };
     }
     if (range) return { type: "due", ...range, ...about };
     if (kind === "trips") return { type: "due", from: today, to: dayOf(Date.parse(today) + MAX_DAYS * DAY_MS), ...about };
@@ -317,19 +329,26 @@
   }
 
   function parseQuestion(question, today) {
-    const text = String(question ?? "")
-      .toLowerCase()
+    const typed = String(question ?? "").toLowerCase();
+    // 3/4 is a different day in different countries.
+    if (/\b\d{1,2}\/\d{1,2}\b/.test(typed) && ENDING.test(typed)) return null;
+    const names = [...MONTHS.keys()].filter((name) => name.length === 3);
+    const text = typed
+      .replace(/\b(2[01]\d\d)-(0[1-9]|1[0-2])-(\d\d)\b/g, (_, year, month, day) => `${day} ${names.at(Number(month) - 1)} ${year}`)
       .replace(/['’]/g, "")
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
     if (!text) return null;
 
-    if (MONEY.test(text) || /\bhow much\b/.test(text)) return NEGATED.test(text) ? null : spendingQuestion(text, today);
+    // "Price list" and "Pay TV" are names.
+    const aboutMoney = MONEY.test(text) && /\b(?:spend|spending|spent|cost of|total|what|whats|which|do|does|did|is|are)\b/.test(text);
+    if (aboutMoney || /\bhow much\b/.test(text)) return NEGATED.test(text) ? null : spendingQuestion(text, today);
 
     const list = listQuestion(text);
     if (list) return list;
     if (NEGATED.test(text)) return null;
 
+    const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday)\b/.test(text);
     if (/\bwhens?\b|\bhow (?:long|many (?:days|weeks|months))\b/.test(text) || /\bstill (?:under|in|covered|have)\b/.test(text)) {
       const asked = text.replace(/\bhow many (?:days|weeks|months)\b/, " ");
       // Hearth has no answer for a start date, but can show the record it is on.
@@ -338,7 +357,10 @@
         const subject = subjectWords(asked, started);
         return subject.length > 0 && !subject.some(isTimeWord) ? { type: "find", subject } : null;
       }
-      const { rest } = readRange(asked, today);
+      const past = ended || /\bdid\b/.test(text);
+      const { range, rest } = readRange(asked, today, past);
+      // "When did my insurance end last year" asks for that year's dates only.
+      if (range) return rest.split(" ").some(isTimeWord) ? null : dueQuestion(text, rest, range, past, today);
       const field = dateField(rest);
       const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
       if (subject.some(isTimeWord)) return null;
@@ -349,7 +371,6 @@
 
     // One word is a search, unless it is the word for this.
     if ((ENDING.test(text) && text.includes(" ")) || text === "due" || text === "overdue") {
-      const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday)\b/.test(text);
       const { range, rest } = readRange(text, today, ended);
       if (rest.split(" ").some(isTimeWord)) return null;
       return dueQuestion(text, rest, range, ended, today);

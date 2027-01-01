@@ -5076,16 +5076,18 @@ function matchesWords(text, words) {
   const has = text.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u);
   return words.every((asked) => {
     const word = stem(asked);
-    return has.some((candidate) => (word.length <= 3 ? stem(candidate) === word : candidate.startsWith(word) || candidate === asked));
+    return has.some((candidate) => stem(candidate) === word || (word.length > 3 && candidate.startsWith(word)));
   });
 }
 
 function recordMatches(type, row, words) {
-  const kind = { vehicles: "car", properties: "home house", rentalAgreements: "lease tenancy rental" }[type] ?? "";
+  const kinds = { vehicles: "car", properties: "home house", rentalAgreements: "lease tenancy rental" };
   // What it belongs to counts too: a Vehicle's Contract is found by the Vehicle.
-  const owners = [["vehicles", row.vehicle_id], ["properties", row.property_id], ["trips", row.trip_id]]
-    .map(([ownerType, id]) => (id && moduleEnabled(ownerType) ? recordTitle(ownerType, cache[ownerType].find((owner) => owner.id === id) ?? { title: "", label: "" }) : ""));
-  return matchesWords([recordTitle(type, row), recordSearchText(type, row), ...recordKindWords(type, row), kind, ...owners].join(" "), words);
+  const owners = [["vehicles", row.vehicle_id], ["properties", row.property_id], ["trips", row.trip_id]].flatMap(([ownerType, id]) => {
+    const owner = id && moduleEnabled(ownerType) ? cache[ownerType].find((candidate) => candidate.id === id) : null;
+    return owner ? [recordTitle(ownerType, owner), kinds[ownerType] ?? ""] : [];
+  });
+  return matchesWords([recordTitle(type, row), recordSearchText(type, row), ...recordKindWords(type, row), kinds[type] ?? "", ...owners].join(" "), words);
 }
 
 // Whether a dated record is of the kind asked for. A Vehicle's or Property's
@@ -5099,14 +5101,17 @@ function isOfKind({ type, row }, records) {
 }
 
 // A Tenancy goes by its Property's name, as in Upcoming.
-function factTitle({ type, row }) {
-  return type === "rentalAgreements" ? recordTitle("properties", cache.properties.find((property) => property.id === row.property_id)) : recordTitle(type, row);
+function factTitle({ type, row, gone }) {
+  const title = type === "rentalAgreements" ? recordTitle("properties", cache.properties.find((property) => property.id === row.property_id)) : recordTitle(type, row);
+  return gone ? `${title} (${gone})` : title;
 }
 
 // Every date on a live record, whether or not it is Due. `coveredBy` is the
 // Contract a Vehicle's or Tenancy's date comes from, which has the date too.
-// `past` adds Tenancies that are over.
-function datedFacts({ past = false } = {}) {
+// `past` adds Tenancies that are over, and `gone` what is cancelled or archived.
+function datedFacts({ past = false, gone = false } = {}) {
+  const archived = (row) => (isArchived(row) ? { gone: "archived" } : {});
+  const shown = (rows) => (gone ? rows : activeRows(rows));
   const facts = [];
   const ctx = dueContext();
   const add = (type, row, field, date, more = {}) => {
@@ -5114,24 +5119,27 @@ function datedFacts({ past = false } = {}) {
     if (day) facts.push({ type, row, field, date: day, label: UPCOMING_LABELS[field], open: { type, id: row.id }, ...more });
   };
   for (const row of cache.contracts) {
-    if (row.status === "CANCELLED") continue;
+    if (row.status === "CANCELLED") {
+      if (gone) add("contracts", row, "endDate", row.end_date, { gone: "cancelled" });
+      continue;
+    }
     add("contracts", row, "noticeDeadline", dueNoticeDeadline(contractDueRecord(row)));
     add("contracts", row, "endDate", row.end_date, row.renewal_type === "AUTO_RENEW" ? { label: "Contract renews" } : {});
     const review = dueEntriesFor("contracts", row, ctx).find((entry) => entry.field === "costReview");
     add("contracts", row, "costReview", review?.date);
   }
-  for (const row of activeRows(cache.products)) add("products", row, "warrantyEndDate", row.warranty_end_date);
+  for (const row of shown(cache.products)) add("products", row, "warrantyEndDate", row.warranty_end_date, archived(row));
   if (moduleEnabled("vehicles")) {
-    for (const row of activeRows(cache.vehicles)) {
+    for (const row of shown(cache.vehicles)) {
       const covers = vehicleCoverRows(row.id);
-      for (const [field, column] of COVERED_VEHICLE_COLUMNS) add("vehicles", row, field, vehicleDerivedDate(row, column), { coveredBy: covers.get(column) ?? null });
-      add("vehicles", row, "nextServiceDue", row.next_service_due);
+      for (const [field, column] of COVERED_VEHICLE_COLUMNS) add("vehicles", row, field, vehicleDerivedDate(row, column), { coveredBy: covers.get(column) ?? null, ...archived(row) });
+      add("vehicles", row, "nextServiceDue", row.next_service_due, archived(row));
     }
   }
   if (moduleEnabled("properties")) {
     const properties = new Set(activeRows(cache.properties).map((property) => property.id));
     for (const row of cache.rentalAgreements.filter((tenancy) => isCurrentTenancy(tenancy) || (past && properties.has(tenancy.property_id)))) {
-      add("rentalAgreements", row, "leaseEnd", row.lease_end, { coveredBy: tenancyCoveringContract(row), open: { type: "properties", id: row.property_id } });
+      add("rentalAgreements", row, "leaseEnd", row.lease_end, { coveredBy: tenancyCoveringContract(row), ...(isCurrentTenancy(row) ? {} : { gone: "past" }), open: { type: "properties", id: row.property_id } });
     }
   }
   if (moduleEnabled("trips")) {
@@ -5193,25 +5201,37 @@ function noMatchAnswer(subject) {
 
 // The dates a question asks for. Only "due" and "coming up" mean every date:
 // a service, a cost review or a flight doesn't end or expire.
-function factsInRange({ from, to, ended, upcoming, records }) {
+function factsInRange({ from, to, ended, upcoming, records, field }) {
   const ending = new Set(ended ? ["endDate", "warrantyEndDate", "regoExpiry", "insuranceExpiry", "leaseEnd"] : ["endDate", "noticeDeadline", "warrantyEndDate", "regoExpiry", "insuranceExpiry", "leaseEnd"]);
   return datedFacts({ past: ended })
     .filter((fact) => (!from || fact.date >= from) && fact.date <= to && !fact.coveredBy)
-    .filter((fact) => upcoming || ending.has(fact.field))
+    .filter((fact) => upcoming || field || ending.has(fact.field))
     // Upcoming lists a Trip by its segments; only a question about Trips adds the Trip.
     .filter((fact) => fact.type !== "trips" || records === "trips")
     // A Contract that renews itself hasn't ended.
     .filter((fact) => !ended || upcoming || fact.type !== "contracts" || fact.row.renewal_type !== "AUTO_RENEW");
 }
 
+// Facts about what was asked. A Vehicle's or Tenancy's date can be on a
+// Contract, whose own words say what it is for. "Streaming service" and "car
+// lease" can be names, so with none of that field its word is one more to match.
+function factsAbout(facts, { field, word, subject }) {
+  const matching = (words) => (fact) => recordMatches(fact.type, fact.row, words);
+  if (!field) return facts.filter(matching(subject));
+  const kind = DATE_FIELD_WORDS[field];
+  const found = facts.filter((fact) => (fact.field === field ? matching(subject)(fact) : kind != null && fact.type === "contracts" && fact.field === "endDate" && matching([...subject, kind])(fact)));
+  return found.length > 0 || subject.length === 0 ? found : facts.filter(matching([...subject, word]));
+}
+
 function dueAnswer(query) {
-  const { from, to, state: wanted, ended, records, subject } = query;
+  const { from, to, state: wanted, ended, records, word, subject } = query;
   if (["vehicles", "properties", "trips"].includes(records) && !moduleEnabled(records)) return hiddenAnswer(records);
-  const facts = (wanted ? dueFacts().filter((fact) => wanted === "due" || fact.state === "overdue") : factsInRange(query))
-    .filter((fact) => isOfKind(fact, records) && recordMatches(fact.type, fact.row, subject));
+  const dated = wanted ? dueFacts().filter((fact) => wanted === "due" || fact.state === "overdue") : factsInRange(query);
+  const facts = factsAbout(dated.filter((fact) => isOfKind(fact, records)), query);
   if (facts.length === 0 && subject.length > 0 && !searchableRecords().some(({ type, row }) => recordMatches(type, row, subject))) return noMatchAnswer(subject);
   const when = !from ? `up to ${readableDate(to)}` : from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
-  const about = subject.length > 0 ? ` for “${subject.join(" ")}”` : "";
+  const words = word ? [...subject, word] : subject;
+  const about = words.length > 0 ? ` for “${words.join(" ")}”` : "";
   const kind = { contracts: "contract ", warranties: "warranty ", items: "item ", vehicles: "vehicle ", properties: "property ", trips: "trip " }[records] ?? "";
   const snoozed = wanted ? facts.filter((fact) => snoozedUntilFor(fact.type, fact.row)).length : 0;
   const notes = [
@@ -5226,15 +5246,15 @@ function dueAnswer(query) {
 // What a Contract's own words say when it is where a date comes from.
 const DATE_FIELD_WORDS = { regoExpiry: "registration", insuranceExpiry: "insurance", leaseEnd: "rental", warrantyEndDate: "warranty" };
 
-function dateAnswer({ field, word, subject }) {
-  const all = datedFacts().filter((fact) => fact.field !== "costReview");
-  let facts = all.filter((fact) => {
-    if (!field || fact.field === field) return recordMatches(fact.type, fact.row, subject);
-    const kind = DATE_FIELD_WORDS[field];
-    return fact.field === "endDate" && kind != null && recordMatches(fact.type, fact.row, [...subject, kind]);
-  });
-  // "Streaming service" and "car lease" can be names rather than kinds of date.
-  if (facts.length === 0 && field && subject.length > 0) facts = all.filter((fact) => recordMatches(fact.type, fact.row, [...subject, word]));
+function dateAnswer(query) {
+  const { subject } = query;
+  const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview"), query);
+  let facts = about(datedFacts());
+  if (facts.length === 0) facts = about(datedFacts({ past: true, gone: true }).filter((fact) => fact.gone));
+  // "When is my trip" is about the one to come, if there is one.
+  const today = localTermToday();
+  const isTravel = (fact) => fact.type === "trips" || fact.type === "tripSegments";
+  if (facts.some((fact) => isTravel(fact) && fact.date >= today)) facts = facts.filter((fact) => !isTravel(fact) || fact.date >= today);
   // A Covered date and its Contract's end date are one date.
   const covering = new Set(facts.map((fact) => fact.coveredBy?.id).filter(Boolean));
   facts = facts.filter((fact) => fact.type !== "contracts" || fact.field !== "endDate" || !covering.has(fact.row.id));
@@ -5284,7 +5304,10 @@ function costAnswer({ subject }) {
   const live = priceable.filter((match) => !cancelled(match));
   const withCost = live.length > 0 ? live : priceable;
   const about = `“${subject.join(" ")}”`;
-  if (matches.length === 0) return noMatchAnswer(subject);
+  if (matches.length === 0) {
+    const others = searchableRecords().filter(({ type, row }) => recordMatches(type, row, subject));
+    return others.length === 0 ? noMatchAnswer(subject) : { lead: `No cost saved for ${about}`, cards: others.map(({ type, row }) => renderRecordCard(type, row)) };
+  }
   const cards = (withCost.length > 0 ? withCost : matches).map(({ type, row }) => renderRecordCard(type, row));
   if (withCost.length === 0) return { lead: `No cost saved for ${about}`, cards };
   if (withCost.length > 1) return { lead: `${withCost.length} costs match ${about}`, cards };

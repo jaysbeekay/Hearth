@@ -88,6 +88,22 @@
     {"question": "How much is due this month", "expected": null},
     {"question": "running shoes", "expected": null},
     {"question": "Renewable Energy", "expected": null},
-    {"question": "Gym renewal", "expected": null}
+    {"question": "Gym renewal", "expected": null},
+    {"question": "which warranties expired before March", "expected": {"type": "due", "from": null, "to": "2026-02-28", "ended": true, "records": "warranties", "subject": []}},
+    {"question": "what ended before 2026", "expected": {"type": "due", "from": null, "to": "2025-12-31", "ended": true, "subject": []}},
+    {"question": "what is due before today", "expected": null},
+    {"question": "what is due on 2027-03-01", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-01", "upcoming": true, "subject": []}},
+    {"question": "what is due on 3/4/2027", "expected": null},
+    {"question": "What is due from 10 to 20 June", "expected": null},
+    {"question": "Which contracts end 2027", "expected": {"type": "due", "from": "2027-01-01", "to": "2027-12-31", "records": "contracts", "subject": []}},
+    {"question": "When does the iPhone 16 warranty end?", "expected": {"type": "date", "field": "warrantyEndDate", "word": "warranty", "subject": ["iphone", "16"]}},
+    {"question": "which vehicles are due for service", "expected": {"type": "due", "state": "due", "records": "vehicles", "field": "nextServiceDue", "word": "service", "subject": []}},
+    {"question": "what registration is due", "expected": {"type": "due", "state": "due", "field": "regoExpiry", "word": "registration", "subject": []}},
+    {"question": "how much do I spend on subscriptions and insurance", "expected": null},
+    {"question": "When did my insurance expire last year?", "expected": {"type": "due", "from": "2025-01-01", "to": "2025-12-31", "ended": true, "field": "insuranceExpiry", "word": "insurance", "subject": []}},
+    {"question": "when is my next trip", "expected": {"type": "date", "field": null, "subject": ["trip"]}},
+    {"question": "price list", "expected": null},
+    {"question": "Pay TV", "expected": null},
+    {"question": "which solar batteries are due", "expected": {"type": "due", "state": "due", "subject": ["solar", "batteries"]}}
   ]
 }
