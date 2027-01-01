@@ -65,6 +65,8 @@ test("a file added while editing a contract that hasn't synced is staged with it
   });
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page).toHaveURL(/\/contracts$/);
+  // The banner counts the new file without a reload.
+  await expect(page.getByText(/\(1 file, /)).toBeVisible();
 
   const synced = page.waitForResponse((response) => response.url().endsWith("/api/sync"));
   await page.evaluate(() => {

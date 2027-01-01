@@ -198,6 +198,7 @@ export async function updateQueuedForm(id: string, formData: FormData): Promise<
   }
   for (const { fieldName, file } of files) await fileStore.add(pendingFile(id, fieldName, file));
   await tx.done;
+  window.dispatchEvent(new Event("offline-edited"));
 }
 
 // Discards a still-queued operation (and any staged files) entirely — no

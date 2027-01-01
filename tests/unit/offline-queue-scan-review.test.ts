@@ -12,7 +12,7 @@ vi.mock("@/lib/offlineOwner", async (importOriginal) => ({
 const { enqueueOperation, getOperationById, updateQueuedForm } = await import("@/lib/offlineQueue");
 
 beforeEach(() => {
-  vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("window", new EventTarget());
 });
 
 const LATER = { extractionUsed: "1", confirmExtraction: "0", extractionReviewFields: '[{"fieldName":"title"}]' };

@@ -12,7 +12,7 @@ vi.mock("@/lib/offlineOwner", async (importOriginal) => ({
 const { enqueueOperation, getFilesForOp, getOperationById, updateQueuedForm } = await import("@/lib/offlineQueue");
 
 beforeEach(() => {
-  vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("window", new EventTarget());
   session.owner = { userId: "alice", canWrite: true };
 });
 
@@ -59,4 +59,14 @@ it("stages nothing on another member's change", async () => {
   session.owner = { userId: "alice", canWrite: true };
   expect((await getOperationById(id))?.formValues).toEqual({ description: "Kettle" });
   expect(await staged(id)).toEqual({});
+});
+
+// The banner counts the waiting files when it hears of a change.
+it("says a waiting change was edited, once it is saved", async () => {
+  const id = await queue();
+  const edited = new Promise((resolve) => {
+    window.addEventListener("offline-edited", () => resolve(staged(id)), { once: true });
+  });
+  await updateQueuedForm(id, form("Kettle", { invoiceFile: "invoice.pdf" }));
+  expect(await edited).toEqual({ invoiceFile: "invoice.pdf" });
 });
