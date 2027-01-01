@@ -4791,14 +4791,16 @@ test("standalone with Items switched on restores an older backup as Items, and b
   await expect(page.locator("#standalone-status")).toContainText("kept");
 
   // Merging the older backup: the Warranty's own version decides, and an
-  // Inventory item already inside an Item here isn't added a second time.
+  // Inventory item already inside an Item here isn't added a second time. It
+  // stays inside that Item, as the switch would have made it (the Inventory
+  // item's name leads), though the backup has the two apart.
   await page.evaluate(() => {
     const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
     rows.items = [{ id: "fridge", description: "Fridge, edited here", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 2, updated_at: "2098-01-01T00:00:00.000Z", deleted_at: null }];
   });
   await openBackupSettings(page);
   await restoreFile(page, older, { password: "correct horse battery", mode: "merge", confirm: false });
-  await expect.poll(itemIds).toEqual(["fridge:Fridge:1"]);
+  await expect.poll(itemIds).toEqual(["fridge:Bike:1"]);
 
   // Review findings on #1072. An Inventory item that is an Item of its own
   // here is merged like any record (the newer copy wins), and an Item edited
@@ -4827,6 +4829,65 @@ test("standalone with Items switched on restores an older backup as Items, and b
       .then(() => "read", (error: Error) => error.message),
   );
   expect(withHeader).toBe("read");
+
+  // The reverse of the case above: the older backup links two records this
+  // phone holds as two Items. Each stays one Item, brought up to date; the
+  // Inventory item isn't also folded into the Warranty's Item as a duplicate.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [
+      { id: "tv", description: "TV", has_warranty: 1, legacy_inventory_ids: "[]", version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+      { id: "speaker", description: "Speaker", has_warranty: 0, legacy_inventory_ids: '["speaker"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null },
+    ];
+  });
+  const linkedInBackup = await page.evaluate(() =>
+    (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+      .buildRestoreStatements(
+        {
+          products: [{ id: "tv", description: "TV", currency: "AUD", serial_number: null, version: 9 }],
+          inventoryItems: [{ id: "speaker", label: "Speaker, newer", serial_number: "SPK-1", warranty_product_id: "tv", version: 9 }],
+        },
+        "merge",
+      )
+      .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+  );
+  expect(linkedInBackup.map((values) => values[0]).sort()).toEqual(["speaker", "tv"]);
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain("SPK-1");
+  expect(linkedInBackup.find((values) => values[0] === "tv")).not.toContain('["speaker"]');
+  expect(linkedInBackup.find((values) => values[0] === "speaker")).toContain("Speaker, newer");
+
+  // Which Inventory item is inside which Item is this phone's to say. The
+  // bike is inside the fridge here: a backup that has it on its own, or
+  // linked to another Warranty, still brings its details into the fridge, and
+  // into nothing else.
+  const itemWrites = (tables: object) =>
+    page.evaluate(
+      (tables) =>
+        (window as unknown as { buildRestoreStatements: (tables: object, mode: string) => Promise<{ set: { statement: string; values: unknown[] }[] }> })
+          .buildRestoreStatements(tables, "merge")
+          .then(({ set }) => set.filter((run) => /\bitems\b/.test(run.statement)).map((run) => run.values)),
+      tables,
+    );
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items = [{ id: "fridge", description: "Fridge", has_warranty: 1, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null }];
+  });
+  const fridge = { id: "fridge", description: "Fridge", currency: "AUD", serial_number: null, version: 9 };
+  const shed = { id: "shed", description: "Shed", currency: "AUD", serial_number: null, version: 9 };
+  for (const link of [null, "shed"]) {
+    const writes = await itemWrites({ products: [fridge, shed], inventoryItems: [{ id: "bike", label: "Bike", serial_number: "BK-7", warranty_product_id: link, version: 9 }] });
+    expect(writes.map((values) => values[0]).sort()).toEqual(["fridge", "shed"]);
+    expect(writes.find((values) => values[0] === "fridge")).toEqual(expect.arrayContaining(["BK-7", '["bike"]']));
+    expect(writes.find((values) => values[0] === "shed")).not.toContain("BK-7");
+  }
+  // A phone that already holds it both ways keeps its own Item up to date.
+  await page.evaluate(() => {
+    const rows = (window as unknown as Rows).__hearthStandaloneTest.rowsByTable;
+    rows.items.push({ id: "bike", description: "Bike", has_warranty: 0, legacy_inventory_ids: '["bike"]', version: 1, updated_at: "2090-01-01T00:00:00.000Z", deleted_at: null });
+  });
+  const both = await itemWrites({ products: [], inventoryItems: [{ id: "bike", label: "Bike, newer", warranty_product_id: "fridge", version: 9 }] });
+  expect(both.map((values) => values[0])).toEqual(["bike"]);
+  expect(both[0]).toContain("Bike, newer");
 
   // A damaged list of Warranties is refused, not read as none.
   const damaged = await page.evaluate(() =>
