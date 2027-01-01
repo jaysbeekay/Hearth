@@ -19,6 +19,7 @@ on:
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
+      - "scripts/verify-mobile-packages.mjs"
       - ".github/workflows/ios-check.yml"
   workflow_dispatch: {}
 

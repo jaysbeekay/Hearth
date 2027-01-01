@@ -2,18 +2,18 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 
 const root = process.cwd();
 const failures = [];
-// `android` or `ios` checks only that platform's synced and built files, for
-// the CI jobs that build one of them. Without it, both must be built. The
-// checks of source files always run.
+// `android` or `ios` checks that platform's synced and built files as well as
+// the source, for the CI jobs that build one of them. `source` needs no build.
+// Without an argument, both must be built.
 const only = process.argv[2];
-if (only && !["android", "ios"].includes(only)) throw new Error(`Unknown platform: ${only}`);
-const checkAndroid = only !== "ios";
-const checkIos = only !== "android";
+if (only && !["android", "ios", "source"].includes(only)) throw new Error(`Unknown platform: ${only}`);
+const checkAndroid = !only || only === "android";
+const checkIos = !only || only === "ios";
 
 function rel(path) {
   return path.replace(`${root}/`, "");
@@ -392,5 +392,4 @@ if (failures.length > 0) {
 }
 
 console.log("Mobile package verification passed.");
-console.log(`Verified assets: ${["app.js", "backup-format.js", "index.html", "style.css", "icon.svg"].map((file) => basename(file)).join(", ")}`);
-console.log(`Verified platforms: ${only ?? "android, ios"}`);
+console.log(`Verified: ${only ?? "android, ios"}`);
