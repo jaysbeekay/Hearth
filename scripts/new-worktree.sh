@@ -17,8 +17,9 @@ cd "$dir"
 
 # On a Mac, a clone of another checkout's packages takes no time or disk
 # space. It is only right when that checkout has the same lockfile and its
-# install is up to date with it.
-if [[ $(uname) == Darwin && -f "$root/node_modules/.package-lock.json" &&
+# install is up to date with it, with the development packages.
+if [[ $(uname) == Darwin && -x "$root/node_modules/.bin/vitest" &&
+  -f "$root/node_modules/.package-lock.json" &&
   ! "$root/package-lock.json" -nt "$root/node_modules/.package-lock.json" ]] &&
   cmp -s package-lock.json "$root/package-lock.json"; then
   cp -cR "$root/node_modules" node_modules
