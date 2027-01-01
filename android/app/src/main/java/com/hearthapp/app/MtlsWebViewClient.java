@@ -54,6 +54,8 @@ public class MtlsWebViewClient extends BridgeWebViewClient {
         // On a WebView too old for document-start scripts, Capacitor would fetch
         // the page itself and follow redirects to any address, unseen by
         // shouldOverrideUrlLoading. Let the WebView load http pages instead.
+        // Those pages get no native features there, but Hearth's own pages need
+        // Chrome 111 or later, which has document-start scripts.
         if ("http".equalsIgnoreCase(request.getUrl().getScheme())) return null;
         return super.shouldInterceptRequest(view, request);
     }
