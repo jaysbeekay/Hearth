@@ -138,6 +138,27 @@
     {"question": "show insurance expiry for the ute", "expected": {"type": "due", "state": "due", "field": "insuranceExpiry", "word": "insurance", "subject": ["ute"]}},
     {"question": "show renewals for the ute", "expected": {"type": "due", "state": "due", "subject": ["ute"]}},
     {"question": "find contracts ending in March", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-31", "records": "contracts", "subject": []}},
-    {"question": "open renewals", "expected": {"type": "due", "state": "due", "subject": []}}
+    {"question": "open renewals", "expected": {"type": "due", "state": "due", "subject": []}},
+    {"question": "What is due from 1 November to 30 November 2026?", "expected": {"type": "due", "from": "2026-11-01", "to": "2026-11-30", "upcoming": true, "subject": []}},
+    {"question": "what is due from 1 November to 30 November", "expected": {"type": "due", "from": "2026-11-01", "to": "2026-11-30", "upcoming": true, "subject": []}},
+    {"question": "what is due from 1 November 2025 to 30 November", "expected": {"type": "due", "from": "2025-11-01", "to": "2025-11-30", "upcoming": true, "subject": []}},
+    {"question": "what is due from 1 March to 30 June 2028", "expected": {"type": "due", "from": "2028-03-01", "to": "2028-06-30", "upcoming": true, "subject": []}},
+    {"question": "what ends between November and February 2028", "expected": {"type": "due", "from": "2027-11-01", "to": "2028-02-29", "subject": []}},
+    {"question": "what is due from Monday to Friday", "expected": {"type": "due", "from": "2026-11-16", "to": "2026-11-20", "upcoming": true, "subject": []}},
+    {"question": "what is due from Friday to Monday", "expected": {"type": "due", "from": "2026-11-20", "to": "2026-11-23", "upcoming": true, "subject": []}},
+    {"question": "what is due from Monday to 10 December", "expected": {"type": "due", "from": "2026-11-23", "to": "2026-12-10", "upcoming": true, "subject": []}},
+    {"question": "what is due from today to 30 June", "expected": {"type": "due", "from": "2026-11-18", "to": "2027-06-30", "upcoming": true, "subject": []}},
+    {"question": "what is due from June 2028 to May 2027", "expected": null},
+    {"question": "what expired from 1 November to 30 November", "expected": {"type": "due", "from": "2026-11-01", "to": "2026-11-17", "ended": true, "subject": []}},
+    {"question": "what expired between December and February", "expected": {"type": "due", "from": "2025-12-01", "to": "2026-02-28", "ended": true, "subject": []}},
+    {"question": "what is due from Friday to 1 December 2026", "expected": {"type": "due", "from": "2026-11-20", "to": "2026-12-01", "upcoming": true, "subject": []}},
+    {"question": "what is due from Friday to 1 January 2027", "expected": {"type": "due", "from": "2026-11-20", "to": "2027-01-01", "upcoming": true, "subject": []}},
+    {"question": "what is my next trip", "expected": {"type": "date", "field": null, "subject": ["trip"]}},
+    {"question": "when do I fly to Tokyo", "expected": {"type": "date", "field": null, "subject": ["flight", "tokyo"]}},
+    {"question": "where am I going in June", "expected": null},
+    {"question": "find the June invoice", "expected": {"type": "find", "subject": ["june", "invoice"]}},
+    {"question": "which contract costs the most", "expected": null},
+    {"question": "which contracts renew automatically", "expected": null},
+    {"question": "which notice deadlines are coming up", "expected": {"type": "due", "state": "due", "field": "noticeDeadline", "word": "notice", "subject": []}}
   ]
 }

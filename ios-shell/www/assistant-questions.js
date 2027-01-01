@@ -162,7 +162,8 @@
 
   // The days named from words[start], as { size, days }: "10 June", "next
   // week", "the end of the year". `loose` is a word that needs "in" or the like
-  // before it to be a time: "may" and a year.
+  // before it to be a time: "may" and a year. `dated` has its year given, and
+  // `turn` finds the same days some years, or weeks for a weekday, away.
   function periodAt(words, start, now, ended) {
     const word = (index) => words.at(index) ?? "";
     const dayNumber = (index) => (/^\d{1,2}(?:st|nd|rd|th)?$/.test(word(index)) ? parseInt(word(index), 10) : 0);
@@ -170,7 +171,10 @@
     const give = (end, days, more) => ({ size: end - start, days, ...more });
     const month = (at, end, day, step) => {
       const year = yearNumber(end);
-      return give(end + (year ? 1 : 0), monthDays(MONTHS.get(word(at)), day, year, now, step === -1 || (ended && step !== 1), step === 1 || step === -1), { loose: word(at) === "may" && !year && !day && at === start });
+      const named = MONTHS.get(word(at));
+      const days = monthDays(named, day, year, now, step === -1 || (ended && step !== 1), step === 1 || step === -1);
+      const turn = year || step !== undefined || !days ? null : (years) => monthDays(named, day, Number(days.from.slice(0, 4)) + years, now);
+      return give(end + (year ? 1 : 0), days, { loose: word(at) === "may" && !year && !day && at === start, dated: year > 0, turn });
     };
 
     let at = word(start) === "the" ? start + 1 : start;
@@ -187,7 +191,10 @@
     if (step !== undefined) at += 1;
     // What has ended can't have done so next Friday.
     if (WEEKDAYS.has(word(at)) && ended && step === 1) return give(at + 1, null);
-    if (WEEKDAYS.has(word(at))) return step === -1 ? give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), 0, now, true)) : give(at + 1, weekdayDays(WEEKDAYS.get(word(at)), step, now, ended));
+    if (WEEKDAYS.has(word(at))) {
+      const days = step === -1 ? weekdayDays(WEEKDAYS.get(word(at)), 0, now, true) : weekdayDays(WEEKDAYS.get(word(at)), step, now, ended);
+      return give(at + 1, days, { weekly: true, turn: step === undefined ? (weeks) => onlyDay(Date.parse(days.from) + weeks * 7 * DAY_MS) : null });
+    }
     if (word(at) === "weekend") return give(at + 1, unitDays("weekend", step ?? 0, now));
     if (step !== undefined && UNITS.has(word(at))) return give(at + 1, unitDays(word(at), step, now));
     if (MONTHS.has(word(at))) return dayNumber(at + 1) ? month(at, at + 2, dayNumber(at + 1)) : month(at, at + 1, 0, step);
@@ -211,6 +218,26 @@
     return { range: back > 0 ? { from: today, to: end } : { from: end, to: today }, rest: text.replace(match[0], " ") };
   }
 
+  // The days between two periods, each read on its own as the next to come. A
+  // year given for one is for both, and "from 1 November to 30 November" can
+  // have begun. Null when they are the wrong way round.
+  function daysBetween(first, last, ended) {
+    let from = first.days;
+    let to = last.days;
+    const yearOf = (days) => Number(days.from.slice(0, 4));
+    if (last.dated && first.turn && !first.weekly) {
+      const sameYear = first.turn(yearOf(to) - yearOf(from));
+      from = sameYear && sameYear.from <= to.to ? sameYear : first.turn(yearOf(to) - yearOf(from) - 1);
+    } else if (first.dated && last.turn && !last.weekly) {
+      const sameYear = last.turn(yearOf(from) - yearOf(to));
+      to = sameYear && sameYear.to >= from.from ? sameYear : last.turn(yearOf(from) - yearOf(to) + 1);
+    } else if (to.to < from.from) {
+      if (first.turn && !(ended && last.turn)) from = first.turn(-1);
+      else if (last.turn) to = last.turn(1);
+    }
+    return from && to && from.from <= to.to ? { from: from.from, to: to.to } : null;
+  }
+
   // The days a question is about, and the question without those words.
   function readRange(text, today, ended) {
     const counted = countedRange(text, today);
@@ -228,11 +255,8 @@
       if (!first.days) break;
       if (/^(?:between|from)$/.test(before) && /^(?:and|to|until)$/.test(words.at(end) ?? "")) {
         const last = periodAt(words, end + 1, now, ended);
-        if (!last?.days) return { range: null, rest: text };
-        const { from } = first.days;
-        // "Between November and February" ends in the year after.
-        const to = last.days.to < from ? `${Number(last.days.to.slice(0, 4)) + 1}${last.days.to.slice(4)}` : last.days.to;
-        return found(index - 1, end + 1 + last.size, { from, to });
+        const between = last?.days ? daysBetween(first, last, ended) : null;
+        return between ? found(index - 1, end + 1 + last.size, between) : { range: null, rest: text };
       }
       const led = /^(?:by|before|until|after|in|on|during|for)$/.test(before);
       // "Contracts ending 2027" names a year without an "in".
@@ -271,6 +295,8 @@
     if (group && /\b(?:and|or|plus)\b/.test(text) && SPENDING_GROUPS.some(([pattern]) => pattern.test(text.replace(group[0], " ")))) return null;
     const words = [MONEY, /^(?:week|weekly|month|monthly|year|yearly|annual|annually|per|each|total|altogether|contracts?|bills?|average|money)$/];
     if (subjectWords(group ? text.replace(group[0], " ") : text, ...words).length === 0) return { type: "spending", group: group ? group[1] : null, period };
+    // Nor does it compare them: "which costs the most".
+    if (/\b(?:most|least|more|less|highest|lowest)\b/.test(text)) return null;
     return { type: "cost", subject: subjectWords(text, ...words) };
   }
 
@@ -310,7 +336,7 @@
     const kind = RECORD_KINDS.map(([, name]) => name).find((name) => kinds.includes(name));
     const named = dateField(rest);
     const field = named && kindOf(named.word) !== kind ? named : null;
-    const subject = subjectWords(rest, ENDING_WORD, /^(?:out|dates?|need|needs|left|covered|must|should)$/, ...(field ? [field.pattern] : [])).filter((word) => !kind || kindOf(word) !== kind);
+    const subject = subjectWords(rest, ENDING_WORD, /^(?:out|dates?|deadlines?|need|needs|left|covered|must|should)$/, ...(field ? [field.pattern] : [])).filter((word) => !kind || kindOf(word) !== kind);
     // Numbers left beside a date, or alone, are part of a time this didn't read.
     const numbers = subject.filter((word) => /^\d+$/.test(word)).length;
     if (numbers > 0 && (range || numbers === subject.length)) return null;
@@ -351,6 +377,8 @@
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
     if (!text) return null;
+    // "What is my next trip" is answered with its date.
+    if (/^(?:whats|what is|which is) (?:my |our |the )?next (?:trip|flight|holiday|service)\b/.test(text)) return parseQuestion(text.replace(/^(?:whats|what is|which is)/, "when is"), today);
 
     // "Price list" and "Pay TV" are names.
     const aboutMoney = MONEY.test(text) && /\b(?:spend|spending|spent|cost of|total|what|whats|which|do|does|did|is|are)\b/.test(text);
@@ -362,7 +390,7 @@
 
     const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday|was|were|did)\b/.test(text);
     if (/\bwhens?\b|\bhow (?:long|many (?:days|weeks|months))\b/.test(text) || /\bstill (?:under|in|covered|have)\b/.test(text)) {
-      const asked = text.replace(/\bhow many (?:days|weeks|months)\b/, " ");
+      const asked = text.replace(/\bhow many (?:days|weeks|months)\b/, " ").replace(/\bfly(?:ing)?\b/, "flight");
       // Hearth has no answer for a start date, but can show the record it is on.
       const started = /^(?:buy|bought|purchased?|get|got|start|starts|started|begin|begins|began|sign|signed)$/;
       if (/\bwhen\b/.test(text) && asked.split(" ").some((word) => started.test(word))) {
@@ -371,7 +399,7 @@
       }
       const { range, rest } = readRange(asked, today, ended);
       const field = dateField(rest);
-      const subject = subjectWords(rest, ENDING_WORD, /^(?:date|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
+      const subject = subjectWords(rest, ENDING_WORD, /^(?:date|deadlines?|left|covered|need|needs|must|should)$/, ...(field ? [field.pattern] : []));
       if (subject.some(isTimeWord) || (range && subject.some((word) => /^\d+$/.test(word)))) return null;
       // "When does anything end in March" names nothing, so it is a list of dates.
       if (range && !field && subject.length === 0) return dueQuestion(text, rest, range, ended, today);
@@ -382,6 +410,7 @@
 
     const find = text.match(/^(?:where(?:s| is| are)?|find|show|open|look for|search for|do (?:i|we) have)\b/);
     // One word is a search, unless it is the word for this.
+    if (/\b(?:renew|renews|renewing)\b.*\b(?:automatically|manually)\b/.test(text)) return null;
     if ((ENDING.test(text) && text.includes(" ")) || text === "due" || text === "overdue") {
       const { range, rest } = readRange(text, today, ended);
       if (rest.split(" ").some(isTimeWord)) return null;
@@ -394,7 +423,8 @@
 
     if (find) {
       const subject = subjectWords(text.slice(find[0].length), /^(?:document|documents|file|record)$/);
-      if (subject.length > 0) return { type: "find", subject };
+      // "Where am I going in June" isn't a name, as "find the June invoice" is.
+      if (subject.length > 0 && !(find[0].startsWith("where") && subject.some(isTimeWord))) return { type: "find", subject };
     }
     return null;
   }
