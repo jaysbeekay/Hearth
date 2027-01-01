@@ -111,6 +111,8 @@ test("an Item with a Warranty is added, listed, opened and deleted", async ({ pa
   await expect(page.locator('main a[href="/items"]').filter({ hasText: /^\d+ items?$/ })).toBeVisible();
   await expect(page.locator('main a[href="/items?missing=details"]').first()).toBeVisible();
   // Add offers one entry for an Item, in place of a Warranty and an Inventory item.
+  // The Add sheet opens from the page's scripts: a click before they load does nothing.
+  await page.waitForLoadState("networkidle");
   await page.getByRole("main").getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("link", { name: /An item/ })).toHaveAttribute("href", "/items/new");
   await expect(page.getByRole("link", { name: /A warranty/ })).toHaveCount(0);
