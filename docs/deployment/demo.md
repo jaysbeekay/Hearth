@@ -1,14 +1,8 @@
 # Public demo instance
 
 A public demo of Hearth (#553), seeded with a fictional household and reset
-every night. It runs on two hosts at once from the same image:
-
-| Host | Where | Cost | Idle behaviour |
-|---|---|---|---|
-| Fly.io | Johannesburg (`jnb`) | about US$6.70/month for a 1 GB machine left running at Fly's lowest regional price (`jnb` costs more), less when it stops on idle | Stops after a few idle minutes and starts again on the next request, in a few seconds |
-| Render | Frankfurt | free (512 MB, so OCR of a large scanned upload may restart it, which also resets it) | Spins down after 15 minutes idle and takes about a minute to wake |
-
-Prices come from each host's pricing page. Check them before relying on them.
+every night. It runs at <https://hearth.cjak.com.au> on the maintainer's own
+server.
 
 ## How it works
 
@@ -22,15 +16,15 @@ Prices come from each host's pricing page. Check them before relying on them.
 - **Image.** `docker/demo/Dockerfile` runs the seed at build time and copies
   the database and uploads into `/app/data` of a released Hearth image.
   Nothing demo-specific is added to the public image.
-- **Reset.** Neither host has a volume. Every start, idle wake-up and deploy
-  begins from the seed baked into the image, so visitors' changes never last.
+- **Reset.** The container has no volume. Each nightly replacement begins from
+  the seed baked into the image, so visitors' changes never last.
   Sign-ins end at each new image too: the users are re-created with new IDs,
   and a session whose user no longer exists is rejected.
-- **Nightly redeploy.** `.github/workflows/demo-deploy.yml` runs at 00:30 UTC,
+- **Nightly build.** `.github/workflows/demo-deploy.yml` runs at 00:30 UTC,
   and again whenever a release's Docker image is published (once turned on,
-  see step 6 below). It builds the demo
-  image from the latest release, boots it once as a smoke test, pushes it to
-  `ghcr.io/jaysbeekay/hearth-demo`, then deploys it to Fly.io and Render. The
+  see step 4 below). It builds the demo
+  image from the latest release, boots it once as a smoke test, and pushes it to
+  `ghcr.io/jaysbeekay/hearth-demo`, where the server downloads it. The
   rebuild moves the seed's dates on to the new day. Until a release includes
   the demo files, it builds from `main` instead and says so in the run's
   warnings.
@@ -52,32 +46,9 @@ a passkey or TOTP to it, which locks other visitors out until the next reset.
 
 After the first workflow run, open the `hearth-demo` package on GitHub (your
 profile > Packages > hearth-demo > Package settings) and set its visibility to
-**Public**, so Fly.io and Render can pull it without credentials.
+**Public**, so the server can pull it without credentials.
 
-### 2. Fly.io
-
-1. Create a Fly.io account and add a payment method.
-2. Create an access token in the Fly.io dashboard that can create and deploy
-   apps in your organisation. An app-scoped deploy token isn't enough for the
-   first run, because the app doesn't exist yet.
-3. Add it to the repo as the Actions secret `FLY_API_TOKEN`.
-4. Optional: set the repo variable `FLY_DEMO_APP` if `hearth-demo` is taken
-   (Fly app names are global), and `FLY_ORG` if the app should live outside
-   your personal organisation.
-
-The workflow creates the app on its first run, sets a fresh `AUTH_SECRET` on
-every deploy, and serves it at `https://<app>.fly.dev`.
-
-### 3. Render
-
-1. In Render's dashboard choose **New > Blueprint**, connect this repository,
-   and set the **Blueprint Path** to `docker/demo/render.yaml`. That creates
-   the free `hearth-demo` web service in Frankfurt with a generated
-   `AUTH_SECRET`.
-2. In the service's **Settings > Deploy Hook**, copy the URL.
-3. Add it to the repo as the Actions secret `RENDER_DEPLOY_HOOK_URL`.
-
-### 4. Maintainer login (optional)
+### 2. Maintainer login (optional)
 
 Add the Actions secret `DEMO_ADMIN_PASSWORD`. It is passed to the image
 build as a BuildKit secret, so the password itself is never stored in the
@@ -85,36 +56,33 @@ image. Its bcrypt hash is, though, and the image is public, so use a long
 random password (for example `openssl rand -base64 24`) that you use nowhere
 else.
 
-### 5. First deploy
+### 3. First build
 
-Run **Actions > Demo deploy > Run workflow**. A host whose secret isn't set
-is skipped, and the run's summary says which ones it deployed. On each host,
-check that:
+Run **Actions > Demo deploy > Run workflow**. When it has finished, set up the
+server as described under "Host it yourself" below, and check that:
 
 - the landing page goes to the login page, not first-run setup;
 - `demo@example.com` / `hearth-demo` signs in and the Due list has overdue
   and due-soon entries;
-- after a restart (Fly.io: `flyctl machine restart`; Render: restart the
-  service from its dashboard), a record you added is gone.
+- after running `./refresh.sh` again, a record you added is gone.
 
-To roll back, run the workflow again with an older tag as `ref`, or redeploy
-an earlier `ghcr.io/jaysbeekay/hearth-demo:<date>-<sha>` image from the
-host's dashboard.
+To roll back, set `DEMO_IMAGE` in the server's `.env` to an earlier
+`ghcr.io/jaysbeekay/hearth-demo:<date>-<sha>` image and run `./refresh.sh`.
 
-### 6. Turn on the nightly reset
+### 4. Turn on the nightly build
 
-Once the first deploy checks out, add the repo variable `DEMO_DEPLOY_AUTO`
+Once the first build checks out, add the repo variable `DEMO_DEPLOY_AUTO`
 with the value `true`. Until then the nightly and release-triggered runs
-are skipped, and only manual runs deploy.
+are skipped, and only manual runs build.
 
 ## Host it yourself
 
-To run the demo on your own server instead of (or as well as) Fly.io and
-Render, use `docker/demo/docker-compose.yml` and `docker/demo/refresh.sh`.
+To run the demo on a server, use `docker/demo/docker-compose.yml` and
+`docker/demo/refresh.sh`.
 The server needs an x86 (amd64) processor, 1 GB of memory, Docker with Compose,
-and `openssl`. It downloads the image GitHub builds every night, so do steps 1,
-5 and 6 above first. It needs none of the host accounts: a host whose secret
-isn't set is skipped.
+and `openssl`. It downloads the image GitHub builds, so run the workflow (step 3
+above) and make the image public (step 1) first. Turn on the nightly build
+(step 4) once the demo checks out.
 
 Starting with a new Ubuntu server? [demo-server.md](demo-server.md) does all of
 this, and the server's own setup, with one command.
@@ -146,7 +114,7 @@ run, failed or not, ends by removing old demo images.
 
 GitHub often starts scheduled runs hours late, so the image can be from the day
 before. The maintainer login is unusable unless the image was built with
-`DEMO_ADMIN_PASSWORD` (step 4);
+`DEMO_ADMIN_PASSWORD` (step 2);
 `docker exec hearth-demo node scripts/reset-password.mjs admin@example.com`
 prints a link that sets a password until the next reset.
 

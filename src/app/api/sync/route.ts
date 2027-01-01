@@ -215,7 +215,7 @@ async function processOperation(
     throw new Error(`${MODULE_REGISTRY[config.requiresModule].label} module is disabled`);
   }
 
-  const ctx = { userId, parentId: op.parentId, baseUpdatedAt: op.baseUpdatedAt, kind: op.kind };
+  const ctx = { userId, parentId: op.parentId, baseUpdatedAt: op.baseUpdatedAt, kind: op.kind, formValues: op.formValues };
 
   if (op.operation === "delete") {
     if (!op.entityId) throw new Error("Missing record to delete");

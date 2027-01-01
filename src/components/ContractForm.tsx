@@ -148,7 +148,9 @@ export function ContractForm({
   async function handlePendingSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!pendingOp) return;
-    const { values } = serializeFormData(new FormData(e.currentTarget));
+    // The button pressed is part of the form: "Save for later review" says so itself (#1114).
+    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+    const { values } = serializeFormData(new FormData(e.currentTarget, submitter));
     await updateOperationFormValues(pendingOp.id, values);
     router.push("/contracts");
   }

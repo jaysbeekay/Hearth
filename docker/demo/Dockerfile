@@ -1,8 +1,8 @@
 # Public demo image (#553): a released Hearth image with a sample household
 # baked into /app/data.
 #
-# The demo hosts (Fly.io, Render free) run it with no volume, so every
-# machine start, idle wake-up and redeploy begins from this seed again.
+# The demo server runs it with no volume, so every new container begins from
+# this seed again.
 # The nightly "Demo deploy" workflow rebuilds it, which also moves the
 # seed's dates along so the Due list always has overdue and due-soon entries.
 # Nothing here changes the public image: the demo-only parts live in this

@@ -95,6 +95,9 @@ import {
   findDocument,
   findDocumentAnyKind,
 } from "@/lib/commands/documents";
+import { extractionFieldsFromForm } from "@/lib/documents/extractionConfirmation";
+import { logExtractionConfirmedFromForm } from "@/lib/documents/extractionAudit";
+import { saveExtractionReviewFieldsFromForm, type ExtractionReviewOwnerType } from "@/lib/documents/extractionReview";
 import { isOwnedDocumentKind, LEGACY_DOCUMENT_SYNC_ENTITIES } from "@/lib/documents/kinds";
 import { itemsAreCanonical } from "@/lib/items/canonical";
 import {
@@ -113,6 +116,9 @@ export interface SyncContext {
   baseUpdatedAt?: string;
   // The `document` entity only: which Document kind entityId is (#396).
   kind?: string;
+  // A create's or update's own form values, for the scan-review fields
+  // (#1114), which aren't part of the record's schema.
+  formValues?: Record<string, string>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -161,6 +167,19 @@ function requireParentId(ctx: SyncContext): string {
   return ctx.parentId;
 }
 
+// #1114 — what a scan filled in, and whether the save reviewed it. These are
+// the online actions' own steps (src/lib/actions/contracts.ts and the like):
+// the first goes with the record's write, the second follows it.
+function scanFields({ formValues = {} }: SyncContext) {
+  return extractionFieldsFromForm(toFormData(formValues));
+}
+
+async function saveScanReview(ownerType: ExtractionReviewOwnerType, ownerId: string, { userId, formValues = {} }: SyncContext) {
+  const formData = toFormData(formValues);
+  await saveExtractionReviewFieldsFromForm(ownerType, ownerId, userId, formData);
+  await logExtractionConfirmedFromForm(ownerType, ownerId, userId, formData);
+}
+
 function validateFile(file: File) {
   if (file.size > MAX_UPLOAD_BYTES) throw new Error("File is too large (15MB max).");
 }
@@ -192,12 +211,14 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
   contract: defineEntity({
     schema: contractSchema,
     input: formToContractInput,
-    create: async (data, { userId }) => {
-      const contract = await createContractCommand(data, userId);
+    create: async (data, ctx) => {
+      const contract = await createContractCommand(data, ctx.userId, scanFields(ctx));
+      await saveScanReview("CONTRACT", contract.id, ctx);
       return { id: contract.id };
     },
     update: async (id, data, ctx) => {
-      await updateContractCommand(id, data, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      await updateContractCommand(id, { ...data, ...scanFields(ctx) }, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      await saveScanReview("CONTRACT", id, ctx);
     },
     // #287 — soft-delete, matching deleteContract in actions/contracts.ts:
     // moves to Trash instead of removing the row and files outright.
@@ -216,15 +237,26 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     input: formToProductInput,
     // Once Items are switched on (#380) a queued Warranty change is applied
     // to its Item (src/lib/items/legacySync.ts), here and in the next entity.
-    create: async (data, { userId }) => {
-      if (await itemsAreCanonical()) return createItemFromWarranty(data, userId);
-      const product = await createProductCommand(data, userId);
+    create: async (data, ctx) => {
+      if (await itemsAreCanonical()) {
+        const item = await createItemFromWarranty(data, ctx.userId, scanFields(ctx));
+        await saveScanReview("ITEM", item.id, ctx);
+        return { id: item.id };
+      }
+      const product = await createProductCommand(data, ctx.userId, scanFields(ctx));
+      await saveScanReview("PRODUCT", product.id, ctx);
       return { id: product.id };
     },
     update: async (id, data, ctx) => {
       const options = { baseUpdatedAt: ctx.baseUpdatedAt };
-      if (await itemsAreCanonical()) return updateItemFromWarranty(id, data, ctx.userId, options);
-      await updateProductCommand(id, data, ctx.userId, options);
+      const patch = { ...data, ...scanFields(ctx) };
+      if (await itemsAreCanonical()) {
+        const item = await updateItemFromWarranty(id, patch, ctx.userId, options);
+        await saveScanReview("ITEM", item.id, ctx);
+        return;
+      }
+      await updateProductCommand(id, patch, ctx.userId, options);
+      await saveScanReview("PRODUCT", id, ctx);
     },
     // #287 — soft-delete, matching deleteProduct in actions/products.ts.
     remove: async (id) => {
@@ -257,12 +289,14 @@ export const ENTITY_SYNC_CONFIGS: Record<string, EntitySyncConfig> = {
     // As the online action: an edit that sends no currency isn't capped to the
     // default one's decimals, and the command rounds to the Item's own.
     editSchema: (formValues) => (formValues.currency ? undefined : itemUncappedSchema),
-    create: async (data, { userId }) => {
-      const item = await createItemCommand(data, userId);
+    create: async (data, ctx) => {
+      const item = await createItemCommand(data, ctx.userId, scanFields(ctx));
+      await saveScanReview("ITEM", item.id, ctx);
       return { id: item.id };
     },
     update: async (id, patch, ctx) => {
-      await updateItemCommand(id, patch, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      await updateItemCommand(id, { ...patch, ...scanFields(ctx) }, ctx.userId, { baseUpdatedAt: ctx.baseUpdatedAt });
+      await saveScanReview("ITEM", id, ctx);
     },
     remove: async (id) => {
       await deleteItemCommand(id);
