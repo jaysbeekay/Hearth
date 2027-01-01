@@ -7,7 +7,7 @@ enum ServerUrlRules {
     // fc00::/7), in their usual spelling only. The same pattern is in the other
     // two copies; tests/fixtures/server-address-cases.json covers all three.
     private static let homeNetworkAddress = #"(?:10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|"#
-        + #"(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:.]*\])"#
+        + #"(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:]*\])"#
 
     // #712: follows normalizeUrl/allowsCleartext in ios-shell/www/app.js and
     // ServerUrlRules.java: https, or http to a local host, with a host.
@@ -58,12 +58,16 @@ enum ServerUrlRules {
                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    // The same for an address the web view reports, which may leave an IPv6
-    // address without its brackets.
-    static func isHomeNetworkHttp(_ url: URL) -> Bool {
+    // Whether the app must not open a page the web view asks for: http to an
+    // address that isn't local, or to a home network IP address that isn't the
+    // saved server. As refusesLoad in ServerUrlRules.java. The web view may
+    // leave an IPv6 address without its brackets.
+    static func refusesPage(_ url: URL, isSavedServer: Bool) -> Bool {
         guard url.scheme?.lowercased() == "http", let raw = url.host else { return false }
+        if allowsCleartext(raw) { return false }
         let host = raw.contains(":") && !raw.hasPrefix("[") ? "[\(raw)]" : raw
-        return host.range(of: "^\(homeNetworkAddress)$", options: [.regularExpression, .caseInsensitive]) != nil
+        let isHomeNetwork = host.range(of: "^\(homeNetworkAddress)$", options: [.regularExpression, .caseInsensitive]) != nil
+        return !(isHomeNetwork && isSavedServer)
     }
 
     // #787: the scheme, host and port of the saved server when it is plain

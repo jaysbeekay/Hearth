@@ -26,7 +26,7 @@ final class ServerUrlRules {
      */
     private static final Pattern HOME_NETWORK_ADDRESS = Pattern.compile(
             "(?:10(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|"
-                    + "(?:172\\.(?:1[6-9]|2[0-9]|3[01])|192\\.168)(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\\[f[cd][0-9a-f]{2}:[0-9a-f:.]*\\])");
+                    + "(?:172\\.(?:1[6-9]|2[0-9]|3[01])|192\\.168)(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\\[f[cd][0-9a-f]{2}:[0-9a-f:]*\\])");
     private static final Pattern LABEL = Pattern.compile("[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?");
     private static final Pattern IPV6_LITERAL = Pattern.compile("[0-9a-f:.]+");
 

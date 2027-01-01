@@ -83,7 +83,7 @@ const CLEARTEXT_SUFFIXES = [".local", ".home.arpa"];
 // in their usual spelling only. The same pattern is in ServerUrlRules.swift and
 // ServerUrlRules.java; tests/fixtures/server-address-cases.json covers all three.
 const HOME_NETWORK_ADDRESS =
-  /^(?:10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:.]*\])$/;
+  /^(?:10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|(?:172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}|\[f[cd][0-9a-f]{2}:[0-9a-f:]*\])$/;
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_EXTRACTED_TEXT_LENGTH = 200000;
 const RECOGNIZABLE_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"]);
@@ -9670,6 +9670,8 @@ function isNativeCancel(error) {
 	    // too: the new one would take that attempt for a failed load.
 	    await ServerConfig.setServerUrl({ url });
 	  } catch (error) {
+	    // #799: nothing was saved, so the next try asks again.
+	    await prefRemove(HTTP_PASS_KEY).catch(() => undefined);
 	    // #712 review: turning down the native "Switch Hearth server?" prompt
 	    // isn't an error.
 	    // #733: both platforms reject a cancel with exactly "Cancelled"; any

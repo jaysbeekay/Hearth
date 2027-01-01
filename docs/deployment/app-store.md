@@ -330,13 +330,13 @@ Compliance** until you answer. To stop the questions once you have decided:
 ### 8.3 Local network permission text (#843), recommended
 
 Connected mode can reach a server on the home network by a `.local` or
-`.home.arpa` name, or by its IP address. iOS then shows its local network
-prompt, and `Info.plist` has no `NSLocalNetworkUsageDescription`, so the prompt
-has no explanation from Hearth. Reviewers see this prompt. A one-line PR adds the text, for example
+`.home.arpa` name. iOS then shows its local network prompt, and `Info.plist`
+has no `NSLocalNetworkUsageDescription`, so the prompt has no explanation from
+Hearth. Reviewers see this prompt. A one-line PR adds the text, for example
 "Hearth connects to your own Hearth server on your home network."
 
-Whether plain `http://` to those addresses loads at all in a release build is
-one of the device checks in #843. Run that check before submitting. If it fails,
+Whether plain `http://` to those names loads at all in a release build is one
+of the device checks in #843. Run that check before submitting. If it fails,
 it needs a fix, or the connect screen must stop offering `http://`.
 
 ### 8.4 Icon (#629), optional

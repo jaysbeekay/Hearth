@@ -209,7 +209,10 @@ public class ServerUrlRulesTest {
         List<String> urls = addressCases("refused");
         urls.add("http://example.com\\.local");
         urls.add("http://192.168.1.20\\@example.com");
-        for (String url : urls) assertNull(url, ServerUrlRules.validServerUrl(url));
+        for (String url : urls) {
+            assertNull(url, ServerUrlRules.validServerUrl(url));
+            assertTrue(url, ServerUrlRules.refusesLoad(url, "https://hearth.example.com"));
+        }
     }
 
     // Android's settings allow http everywhere, so this is what refuses it.

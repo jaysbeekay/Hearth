@@ -52,7 +52,7 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
         // #712: the JS shell checks the address too, but the bridge is also
         // reachable from the server's own pages, so check it here as well.
         guard let url = ServerUrlRules.validServerUrl(raw) else {
-            call.reject("Address must be https://, or http:// to a home network address")
+            call.reject("Address must be https://, or http:// to a local hostname or home network address")
             return
         }
         onBundledPage(call) { [weak self] in
@@ -166,9 +166,9 @@ public class ServerConfigPlugin: CAPPlugin, CAPBridgedPlugin {
     // another: that ends on the app's own page, as a page that can't load does.
     // Other hosts are left to Capacitor, which opens them in Safari.
     public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
-        guard let url = navigationAction.request.url, ServerUrlRules.isHomeNetworkHttp(url),
-              let host = url.host, let config = bridge?.config, config.shouldAllowNavigation(to: host),
-              !Self.isSavedOrigin(url.absoluteString) else { return nil }
+        guard let url = navigationAction.request.url, let host = url.host,
+              let config = bridge?.config, config.shouldAllowNavigation(to: host),
+              ServerUrlRules.refusesPage(url, isSavedServer: Self.isSavedOrigin(url.absoluteString)) else { return nil }
         if navigationAction.targetFrame?.isMainFrame != false, let errorURL = config.errorPathURL {
             bridge?.webView?.load(URLRequest(url: errorURL))
         }

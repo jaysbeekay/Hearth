@@ -72,12 +72,16 @@ describe("the phones' own settings for http (#799)", () => {
     const ats = /<key>NSAppTransportSecurity<\/key>([\s\S]*?)<key>NSCameraUsageDescription/.exec(plist)?.[1] ?? "";
     const keys = [...ats.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]);
     expect(keys.filter((key) => !key.startsWith("NS"))).toEqual(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "home.arpa"]);
+    // Each of the five is switched on.
+    expect(ats.match(/<key>NSExceptionAllowsInsecureHTTPLoads<\/key>\s*<true\/>/g)).toHaveLength(5);
+    expect(ats).not.toContain("<false/>");
     expect(plist).not.toContain("NSAllowsArbitraryLoads");
   });
 
   it("has Android's own code refuse what its settings can't", () => {
     const client = read("android/app/src/main/java/com/hearthapp/app/MtlsWebViewClient.java");
-    expect(client).toMatch(/shouldInterceptRequest\([^)]*\) \{\s+if \(ServerUrlRules\.refusesLoad\(/);
-    expect(client).toMatch(/shouldOverrideUrlLoading\([^)]*\) \{[\s\S]*?ServerUrlRules\.refusesLoad\(/);
+    // A refused resource gets an empty 403, and a refused page isn't loaded.
+    expect(client).toMatch(/shouldInterceptRequest\([^)]*\) \{\s+if \(ServerUrlRules\.refusesLoad\([^{]*\) \{\s+return new WebResourceResponse\("text\/plain", "utf-8", 403,/);
+    expect(client).toMatch(/if \(!ServerUrlRules\.refusesLoad\([^;]*\) return false;\s+if \(request\.isForMainFrame\(\)\) view\.loadUrl\(bridge\.getErrorUrl\(\)\);\s+return true;/);
   });
 });

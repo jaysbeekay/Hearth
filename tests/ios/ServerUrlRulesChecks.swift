@@ -35,12 +35,15 @@ struct ServerUrlRulesChecks {
         expect(ServerUrlRules.cleartextOrigin("http://[fd00::1]:3000/hearth"), "http://[fd00::1]:3000", "origin of an IPv6 address")
         expect(ServerUrlRules.cleartextOrigin("https://192.168.1.20:3000"), nil, "origin of an https address")
 
-        // Pages the app opens only when they are the saved server's.
-        for url in ["http://192.168.1.20:3000/login", "http://me@10.0.0.5/", "HTTP://172.16.0.1/", "http://[fd00::1]:3000/"] {
-            expect(String(ServerUrlRules.isHomeNetworkHttp(URL(string: url)!)), "true", "home network page \(url)")
-        }
-        for url in ["https://192.168.1.20/", "http://hearth.local/", "http://172.32.0.1/", "http://192.168.1.20.example.com/", "http://[fe80::1]/"] {
-            expect(String(ServerUrlRules.isHomeNetworkHttp(URL(string: url)!)), "false", "not a home network page \(url)")
+        // Pages: http at a home network address only as the saved server, and never at a public one.
+        let home = ["http://192.168.1.20:3000/login", "http://me@10.0.0.5/", "HTTP://172.16.0.1/", "http://[fd00::1]:3000/"]
+        let other = ["http://172.32.0.1/", "http://8.8.8.8/", "http://hearth.example.com/", "http://192.168.1.20.example.com/", "http://[fe80::1]/"]
+        let fine = ["https://192.168.1.20/", "https://8.8.8.8/", "http://hearth.local/", "http://localhost:3000/", "http://[::1]:3000/", "capacitor://localhost/index.html"]
+        for (urls, asSaved, asOther) in [(home, false, true), (other, true, true), (fine, false, false)] {
+            for url in urls {
+                expect(String(ServerUrlRules.refusesPage(URL(string: url)!, isSavedServer: true)), String(asSaved), "the saved server's page \(url)")
+                expect(String(ServerUrlRules.refusesPage(URL(string: url)!, isSavedServer: false)), String(asOther), "another server's page \(url)")
+            }
         }
 
         print("\(cases.allowed.count) allowed and \(cases.refused.count) refused addresses checked, \(failures) failures")

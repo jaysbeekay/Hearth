@@ -290,6 +290,19 @@ test("a saved home network address isn't opened at launch until its warning is a
   expect(await connectedNavigations(nextStart)).toEqual([]);
 });
 
+test("Connect anyway asks again when the address couldn't be saved (#799)", async ({ page }) => {
+  await bootConnectedShell(page);
+  await page.evaluate(() => {
+    const { ServerConfig } = (window as unknown as { Capacitor: { Plugins: { ServerConfig: { setServerUrl: unknown } } } }).Capacitor.Plugins;
+    ServerConfig.setServerUrl = async () => Promise.reject(new Error("Cancelled"));
+  });
+  await connectTo(page, "http://192.168.1.20:3000");
+  await page.getByRole("button", { name: "Connect anyway" }).click();
+  await expect(page.locator("#connected-status")).toHaveText("Server not changed.");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.locator("#http-warning-screen")).toBeVisible();
+});
+
 test("a Siri shortcut waits behind the http warning, and opens once it is accepted (#799)", async ({ page }) => {
   await bootConnectedShell(page, { mode: "connected", serverUrl: "http://10.0.0.5:3000", siriPath: "/contracts/new" });
   await expect(page.locator("#http-warning-screen")).toBeVisible();
