@@ -5371,11 +5371,14 @@ test("standalone moves a Warranty-category contract to an Item with its document
     if (rows.contracts.some((row) => row.id === "fridge-cover")) return;
     const base = { category: "WARRANTY", status: "ACTIVE", currency: "AUD", renewal_type: "MANUAL_RENEWAL", reminder_days_before: "30,7", extraction_pending: 0, is_tax_deductible: 0, created_at: "2098-01-01T00:00:00.000Z", updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null, version: 1 };
     rows.contracts.push(
-      { ...base, id: "fridge-cover", title: "Fridge warranty", provider: "Cool Co", contract_number: "FW-9", start_date: "2098-01-01", end_date: "2099-08-01", cost: 120, billing_frequency: "ONE_OFF", notes: "Covers the compressor", contact_phone: "0400 000 000", is_tax_deductible: 1 },
+      { ...base, id: "fridge-cover", title: "Fridge warranty", provider: "Cool Co", contract_number: "FW-9", start_date: "2098-01-01", end_date: "2099-08-01", cost: 120, billing_frequency: "ONE_OFF", notes: "Covers the compressor", contact_phone: "0400 000 000", is_tax_deductible: 1, snoozed_until: "2099-07-01", snoozed_for: "contract:2099-08-01:" },
       { ...base, id: "care-plan", title: "Care plan", provider: "Plan Co", end_date: "2099-09-01", cost: 15, billing_frequency: "MONTHLY" },
+      { ...base, id: "old-cover", title: "Old cover", provider: "Gone Co", end_date: "2099-09-01", status: "CANCELLED" },
+      { ...base, id: "scanned-cover", title: "Scanned cover", provider: "Scan Co", end_date: "2099-09-01", extraction_pending: 1 },
     );
     const doc = (id: string, deletedAt: string | null) => ({ id, owner_type: "contract", owner_id: "fridge-cover", filename: `${id}.pdf`, storage_key: `${id}.pdf`, mime_type: "application/pdf", size: 10, kind: "POLICY", important: 0, is_head: 1, uploaded_at: "2098-06-01T00:00:00.000Z", deleted_at: deletedAt });
     rows.documents.push(doc("fridge-policy", null), doc("fridge-old", "2099-01-05T00:00:00.000Z"));
+    rows.contract_terms.push({ id: "fridge-term", contract_id: "fridge-cover", start_date: "2097-01-01", end_date: "2097-12-31", cost: 100, currency: "AUD", created_at: "2097-12-31T00:00:00.000Z" });
   });
   const nav = page.locator(".bottom-nav");
   const view = page.locator("#mobile-view");
@@ -5390,7 +5393,7 @@ test("standalone moves a Warranty-category contract to an Item with its document
   await expect(notice).toHaveCount(0);
 
   await reloadStandalone(page, { "hearth-test-items-canonical": "1" });
-  await view.getByRole("button", { name: /2 contracts in the old warranty category/ }).click();
+  await view.getByRole("button", { name: /4 contracts in the old warranty category/ }).click();
   await expect(page.getByRole("button", { name: /Broadband Plan/ })).toHaveCount(0);
 
   // Cover that is billed regularly can only be kept.
@@ -5401,6 +5404,17 @@ test("standalone moves a Warranty-category contract to an Item with its document
   await expect(page.locator("#standalone-status")).toContainText("Kept as a contract");
   await expect(notice).toHaveCount(0);
   expect((await stored("contracts", "care-plan"))?.category).toBe("OTHER");
+
+  // A cancelled one can only be kept too, and scanned details are checked before a move.
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Old cover/ }).click();
+  await expect(notice).toContainText("A cancelled contract stays a contract");
+  await expect(notice.getByRole("button", { name: "Move to items" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("button", { name: /Scanned cover/ }).click();
+  await notice.getByRole("button", { name: "Move to items" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Check this contract's scanned details first");
+  expect((await stored("contracts", "scanned-cover"))?.category).toBe("WARRANTY");
 
   // Saying no to the question leaves everything as it was.
   await nav.getByRole("button", { name: "Contracts", exact: true }).click();
@@ -5423,7 +5437,9 @@ test("standalone moves a Warranty-category contract to an Item with its document
   await expect(view).toContainText("fridge-policy.pdf");
   const item = await page.evaluate(() => (window as unknown as Rows).__hearthStandaloneTest.rowsByTable.items.find((row) => row.description === "Fridge warranty") ?? null);
   expect(item).toMatchObject({ vendor: "Cool Co", has_warranty: 1, warranty_end_date: "2099-08-01", price: 120, purchase_date: "2098-01-01", reminder_days_before: "30,7" });
-  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible");
+  // Its running Snooze carries on, against the Warranty's end date.
+  expect(item).toMatchObject({ snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-08-01" });
+  expect(item?.notes).toBe("Covers the compressor\nContract number: FW-9\nContact: 0400 000 000\nTax deductible\nPrevious term: 2097-01-01 to 2097-12-31, $100.00");
   // Both Documents, the one in Trash included, now belong to the Item.
   for (const id of ["fridge-policy", "fridge-old"]) expect(await stored("documents", id)).toMatchObject({ owner_type: "product", owner_id: item?.id });
   // The Contract is deleted, and out of the retired Category.
@@ -5436,10 +5452,19 @@ test("standalone moves a Warranty-category contract to an Item with its document
   // The Item, its Documents and the Contract's delete went in as one transaction.
   expect(deleted?.transaction).toBe(true);
   expect(await stored("contracts", "fridge-cover")).toBeNull();
+  // Reminder attempts logged for its end date (no field, as a Warranty's) follow it to the Item.
+  const relogged = await page.evaluate(() =>
+    (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.find((run) => run.statement.startsWith("UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE")),
+  );
+  expect(relogged?.values).toEqual(["PRODUCT", item?.id, "CONTRACT", "fridge-cover", ""]);
+  // Back from the new Item lists the Items, not an empty filtered list.
+  await page.locator("#back-button").click();
+  await expect(page.getByRole("button", { name: /Fridge warranty/ })).toBeVisible();
   await nav.getByRole("button", { name: "Contracts", exact: true }).click();
   await expect(page.getByRole("button", { name: /Fridge warranty/ })).toHaveCount(0);
+  // The two that were neither moved nor kept are still flagged.
   await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
-  await expect(view).not.toContainText("in the old warranty category");
+  await expect(view).toContainText("2 contracts in the old warranty category");
 });
 
 test("standalone dashboard's missing-details row deep-links into a pre-filtered warranty list", async ({ page }) => {

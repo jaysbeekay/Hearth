@@ -6301,7 +6301,7 @@ function filteredRecords() {
     if (queryText && !recordSearchText(state.recordType, row).includes(queryText)) return false;
     // Archived Vehicles, Properties and Items are listed under their own filter (#355).
     if (canArchive(state.recordType) && isArchived(row) !== (state.recordFilter === "archived")) return false;
-    if (state.recordFilter === "warranty-category" && row.category !== "WARRANTY") return false;
+    if (state.recordFilter === "warranty-category" && state.recordType === "contracts" && row.category !== "WARRANTY") return false;
     if (state.recordFilter === "attention" && !attentionForRecord(state.recordType, row)) return false;
     if (state.recordFilter === "missing-docs" && hasDocument(state.recordType, row.id)) return false;
     if (state.recordFilter === "missing-info" && !missingInfo(state.recordType, row)) return false;
@@ -8459,6 +8459,8 @@ function movedContractNotes(row) {
     row.notice_period_days != null && row.notice_period_days !== "" && `Notice period: ${row.notice_period_days} days`,
     Number(row.is_tax_deductible ?? 0) === 1 && "Tax deductible",
     vehicle && `Vehicle: ${recordTitle("vehicles", vehicle)}`,
+    // Earlier Terms stay with the Contract, which this phone can't bring back.
+    ...contractTerms(row.id).map((term) => `Previous term: ${[term.start_date, term.end_date].filter(Boolean).join(" to ") || "no dates"}${term.cost == null || term.cost === "" ? "" : `, ${money(term.cost, term.currency || row.currency)}`}`),
   ].filter(Boolean).join("\n");
   if (notes.length > ITEM_NOTES_MAX) {
     throw new Error(`This contract's notes are too long to move. Shorten them by ${notes.length - ITEM_NOTES_MAX} characters, or keep it as a contract.`);
@@ -8495,11 +8497,12 @@ async function moveWarrantyContractToItem(id) {
     ["extraction_confirmed_at", row.extraction_confirmed_at ?? null], ["created_at", now], ["updated_at", now],
   ];
   // One transaction: the Item, its Documents (Trash and versions included),
-  // the Reminders already scheduled for the end date, and the Contract's delete.
+  // the Reminders already scheduled for the end date (logged with no field,
+  // as a Warranty's are; a Cost review's stay behind), and the Contract's delete.
   await runSet([
     { statement: `INSERT INTO items (${item.map(([column]) => column).join(", ")}, version) VALUES (${item.map(() => "?").join(", ")}, 1)`, values: item.map(([, value]) => value) },
     { statement: "UPDATE documents SET owner_type = ?, owner_id = ?, version = version + 1 WHERE owner_type = ? AND owner_id = ?", values: ["product", itemId, "contract", id] },
-    { statement: "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ?, field = ? WHERE owner_type = ? AND owner_id = ? AND field = ?", values: ["PRODUCT", itemId, "warrantyEndDate", "CONTRACT", id, "endDate"] },
+    { statement: "UPDATE reminder_delivery_logs SET owner_type = ?, owner_id = ? WHERE owner_type = ? AND owner_id = ? AND field = ?", values: ["PRODUCT", itemId, "CONTRACT", id, ""] },
     // Out of the retired Category too, so a restored backup doesn't flag it again.
     { statement: "UPDATE contracts SET deleted_at = ?, category = ?, updated_at = ?, version = version + 1 WHERE id = ?", values: [now, "OTHER", now, id] },
     ...linksToRecord("contracts").map(([linkTable, column]) => ({ statement: `UPDATE ${linkTable} SET ${column} = NULL, version = version + 1 WHERE ${column} = ?`, values: [id] })),
@@ -8509,6 +8512,7 @@ async function moveWarrantyContractToItem(id) {
     await syncLocalReminders(false).catch((error) => showStandaloneStatus(error.message || "Moved, but reminders could not be rescheduled."));
   }
   state.recordType = "products";
+  state.recordFilter = "all";
   state.detail = { type: "products", id: itemId };
   state.detailBack = null;
   state.backTo = "records";
@@ -8524,6 +8528,8 @@ async function keepWarrantyContract(id) {
   const now = nowIso();
   await run("UPDATE contracts SET category = ?, updated_at = ?, version = version + 1 WHERE id = ?", ["OTHER", now, id]);
   await loadData();
+  // The list it was opened from is empty once the last one is answered.
+  if (state.recordFilter === "warranty-category" && !cache.contracts.some((contract) => contract.category === "WARRANTY")) state.recordFilter = "all";
   showStandaloneStatus("Kept as a contract, under Other.", true);
   await render();
 }
