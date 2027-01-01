@@ -256,17 +256,19 @@ async function writeRecord(op: SyncOperation, config: EntitySyncConfig, userId: 
 
   if (!config.schema) throw new Error(`${op.entity} doesn't support this offline`);
 
-  if (op.operation === "create") {
-    if (!config.create) throw new Error(`${op.entity} can't be created offline`);
-    return (await config.create(parseSyncFormValues(config, "create", op.formValues), ctx)).id;
+  // The operation is whatever the request said, so the default is reachable.
+  switch (op.operation) {
+    case "create":
+      if (!config.create) throw new Error(`${op.entity} can't be created offline`);
+      return (await config.create(parseSyncFormValues(config, "create", op.formValues), ctx)).id;
+    case "update":
+      if (!op.entityId) throw new Error("Missing record to update");
+      if (!config.update) throw new Error(`${op.entity} can't be edited offline`);
+      await config.update(op.entityId, parseSyncFormValues(config, "update", op.formValues), ctx);
+      return op.entityId;
+    default:
+      throw new Error(`Unsupported operation: ${op.operation as string}`);
   }
-  if (op.operation === "update") {
-    if (!op.entityId) throw new Error("Missing record to update");
-    if (!config.update) throw new Error(`${op.entity} can't be edited offline`);
-    await config.update(op.entityId, parseSyncFormValues(config, "update", op.formValues), ctx);
-    return op.entityId;
-  }
-  throw new Error(`Unsupported operation: ${op.operation as string}`);
 }
 
 async function attachFiles(
