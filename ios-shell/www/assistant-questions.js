@@ -86,7 +86,7 @@
   const ASKING = /\b(?:what|whats|which|whichs|is|are|any|anything|does|do|did|have|list|how|due|overdue|expires|expired|expiring|renews|renewals|ends|ending|upcoming)\b/;
   const ENDS = /\b(?:end|ends|ended|ending|finish|finishes|finished|finishing)\b/;
   const ENDED = /\b(?:expired|ended|lapsed|finished)\b/;
-  const NEGATED = /\b(?:not|dont|doesnt|didnt|wont|isnt|arent|wasnt|havent|hasnt|cant|cannot|never|except|excluding|unless)\b/;
+  const NEGATED = /\b(?:no|without|missing|lack|lacks|lacking|not|dont|doesnt|didnt|wont|isnt|arent|wasnt|havent|hasnt|cant|cannot|never|except|excluding|unless)\b/;
   const MONEY = /\b(?:spend|spending|spent|cost|costs|pay|paying|paid|price)\b/;
 
   // Left over once the range is read, these mean it wasn't all understood.
@@ -286,6 +286,8 @@
   }
 
   function spendingQuestion(text, today) {
+    // "Which contracts are paid yearly" asks for a list, and "have I paid this year" for payments.
+    if (/\bwhich\b|\bhave (?:i|we) (?:paid|spent)\b.*\bthis\b/.test(text)) return null;
     // Hearth keeps what things cost, not what was paid on a day or what is owed.
     if (/\b(?:due|overdue|last|past|previous|ago|since|yesterday|so far|worth|value|owe|earn|save|saved|daily|days?|fortnights?|fortnightly)\b/.test(text)) return null;
     if (readRange(text.replace(/\b(?:this|next) (?:week|month|year)\b/, " "), today).range) return null;
@@ -296,7 +298,7 @@
     const words = [MONEY, /^(?:week|weekly|month|monthly|year|yearly|annual|annually|per|each|total|altogether|contracts?|bills?|average|money)$/];
     if (subjectWords(group ? text.replace(group[0], " ") : text, ...words).length === 0) return { type: "spending", group: group ? group[1] : null, period };
     // Nor does it compare them: "which costs the most".
-    if (/\b(?:most|least|more|less|highest|lowest)\b/.test(text)) return null;
+    if (/\b(?:most|least|more|less|highest|lowest|cheapest|over|under|above|below)\b/.test(text)) return null;
     const named = period !== "month" || /\b(?:month|monthly)\b/.test(text);
     return { type: "cost", ...(named ? { period } : {}), subject: subjectWords(text, ...words) };
   }
@@ -341,6 +343,8 @@
     // Numbers left beside a date, or alone, are part of a time this didn't read.
     const numbers = subject.filter((word) => /^\d+$/.test(word)).length;
     if (numbers > 0 && (range || numbers === subject.length)) return null;
+    // "What ends first" asks for one of them, and isn't about a thing called "first".
+    if (subject.length > 0 && subject.every((word) => /^(?:first|last|earliest|latest|soonest)$/.test(word))) return null;
     if (subject.length > 0 && !range && !ASKING.test(text) && !(field && text.startsWith("show "))) return null;
     const upcoming = kind === "trips" || /\b(?:due|coming|upcoming)\b/.test(text);
     const about = { ...(upcoming ? { upcoming } : {}), ...(kind === "trips" && ENDS.test(text) ? { ends: true } : {}), ...(kind ? { records: kind } : {}), ...(field ? { field: field.name, word: field.word } : {}), subject };
@@ -389,6 +393,9 @@
     if (list) return list;
     if (NEGATED.test(text)) return null;
 
+    // How long something has gone on for, or a trip takes, isn't a date.
+    if (/\bhow long (?:have|has|did|was|were)\b|\bhow long (?:is|are) .*\b(?:trips?|flights?|holidays?)\b/.test(text)) return null;
+
     const ended = (ENDED.test(text) && !/\bwill\b/.test(text)) || /\b(?:last|past|yesterday|was|were|did)\b/.test(text);
     if (/\bwhens?\b|\bhow (?:long|many (?:days|weeks|months))\b/.test(text) || /\bstill (?:under|in|covered|have)\b/.test(text)) {
       const asked = text.replace(/\bhow many (?:days|weeks|months)\b/, " ").replace(/\bfly(?:ing)?\b/, "flight");
@@ -425,7 +432,7 @@
     if (find) {
       const subject = subjectWords(text.slice(find[0].length), /^(?:document|documents|file|record)$/);
       // "Where am I going in June" isn't a name, as "find the June invoice" is.
-      if (subject.length > 0 && !(find[0].startsWith("where") && subject.some(isTimeWord))) return { type: "find", subject };
+      if (subject.length > 0 && !(/^(?:where|do)/.test(find[0]) && subject.some(isTimeWord))) return { type: "find", subject };
     }
     return null;
   }

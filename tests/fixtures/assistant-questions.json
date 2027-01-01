@@ -161,6 +161,17 @@
     {"question": "which contracts renew automatically", "expected": null},
     {"question": "which notice deadlines are coming up", "expected": {"type": "due", "state": "due", "field": "noticeDeadline", "word": "notice", "subject": []}},
     {"question": "How much does Netflix cost per year?", "expected": {"type": "cost", "period": "year", "subject": ["netflix"]}},
-    {"question": "what does Netflix cost a month", "expected": {"type": "cost", "period": "month", "subject": ["netflix"]}}
+    {"question": "what does Netflix cost a month", "expected": {"type": "cost", "period": "month", "subject": ["netflix"]}},
+    {"question": "Which contracts have no cost?", "expected": null},
+    {"question": "contracts without a renewal", "expected": null},
+    {"question": "what contracts are missing a price", "expected": null},
+    {"question": "which contracts cost over 50", "expected": null},
+    {"question": "which contracts are missing documents", "expected": {"type": "list", "records": "contracts", "missing": "documents"}},
+    {"question": "which contracts are paid yearly", "expected": null},
+    {"question": "how much have I paid Netflix this year", "expected": null},
+    {"question": "what ends first", "expected": null},
+    {"question": "how long have I had Netflix", "expected": null},
+    {"question": "how long is my trip to Japan", "expected": null},
+    {"question": "do I have any trips in July", "expected": null}
   ]
 }
