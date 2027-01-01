@@ -5497,20 +5497,29 @@ async function buildRestoreStatements(tables, mode) {
     };
     // Each Item carries its record's own version (stagedItemRows), so a Merge still knows which copy is newer.
     let inventoryItems = legacyRows("inventoryItems");
-    const inside = new Set();
+    // Merge: which Inventory item belongs to which Item is this phone's to say.
+    // Folded the backup's way, one could end up on the phone twice, or be
+    // dropped with the Item it was inside.
+    const own = new Set();
+    const inside = new Map();
     if (mode === "merge") {
-      const own = new Set();
       for (const row of await query("SELECT id, legacy_inventory_ids FROM items")) {
-        for (const id of JSON.parse(row.legacy_inventory_ids ?? "[]")) (id === row.id ? own : inside).add(id);
+        for (const id of JSON.parse(row.legacy_inventory_ids ?? "[]")) {
+          if (id === row.id) own.add(id);
+          else inside.set(id, row.id);
+        }
       }
-      // An Inventory item that is an Item of its own here stays one, whatever
-      // Warranty the backup links it to: folded into that Warranty's Item it
-      // would be on this phone twice.
-      inventoryItems = inventoryItems.map((row) => (own.has(row.id) ? { ...row, warranty_product_id: null } : row));
+      inventoryItems = inventoryItems.map((row) => {
+        // An Item of its own here stays one, whatever Warranty the backup links it to.
+        if (own.has(row.id)) return { ...row, warranty_product_id: null };
+        // One inside an Item here stays inside that Item.
+        if (inside.has(row.id)) return { ...row, warranty_product_id: inside.get(row.id) };
+        return row;
+      });
     }
-    // An Inventory item already inside another Item on this phone isn't added
-    // again as an Item of its own. One that is its own Item here is merged as usual.
-    const items = switchedItemRows(legacyRows("products"), inventoryItems).filter((row) => !inside.has(row.id));
+    // An Inventory item inside another Item on this phone isn't added again
+    // as an Item of its own. One that is its own Item here is merged as usual.
+    const items = switchedItemRows(legacyRows("products"), inventoryItems).filter((row) => own.has(row.id) || !inside.has(row.id));
     tables = { ...tables, items };
   }
   // A backup that holds Items can't be read while this phone is on the old records.
