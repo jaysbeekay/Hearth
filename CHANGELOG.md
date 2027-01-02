@@ -143,9 +143,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
-- **Android devices without a camera can install Hearth from Google Play**
-  (#1179). The app asked for the camera without saying that it is optional,
-  so Google Play would have hidden it from them.
+- **Android app: a camera is optional** (#1179). The app asked for the camera
+  without saying so. Once Hearth is on Google Play, the store would have
+  hidden it from devices that have none.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned
