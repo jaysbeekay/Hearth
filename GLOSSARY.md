@@ -190,3 +190,17 @@ _Avoid_: Calendar
 **Spending**:
 What the household's Contracts cost, totalled and broken down by Category.
 _Avoid_: Spend
+
+### The phone app
+
+**Connected mode**:
+The phone app showing the household's own Hearth server. The records are on the server, and everyone in the household sees them.
+_Avoid_: Online mode, server mode, remote mode
+
+**Standalone mode**:
+The phone app used without a server. The records are on that phone only, so no other member sees them. Switching between the two modes moves no records.
+_Avoid_: Offline mode (connected mode also works offline, from saved pages), local mode
+
+**App lock**:
+A setting on one phone that asks for its fingerprint, face or passcode before the phone app shows anything. It locks the app on that phone only and is not a way to sign in to a server.
+_Avoid_: Screen lock (the phone's own), sign-in, PIN
