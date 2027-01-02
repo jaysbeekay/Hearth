@@ -234,8 +234,8 @@ the native projects via `npm run cap:sync`. Two runtime modes, chosen at first l
   Optional modules (vehicles/properties/inventory/trips/wealth) are toggled per-install via
   `Preferences`, mirroring the server's `ModuleEnablement` concept but stored locally.
 
-The shell runs the server's own Due policy, Cost review, Reminder plan, Snooze, currencies and
-amounts (`src/lib/money.ts` and `currencies.ts`):
+The shell runs the server's own Due policy, Cost review, Reminder plan, Snooze, Terms and
+renewal dates, warranty lengths, currencies and amounts (`src/lib/money.ts` and `currencies.ts`):
 `ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates
 `ios-shell/www/rules.js` (ADR 0010). Run it after changing one of those rules and commit the
 result; never edit `rules.js` by hand. CI fails if it is out of date or pulls in server-only
@@ -244,7 +244,7 @@ code.
 Everything else is duplicated by hand, so a change to a shared concept (a new field, a new
 module, a new record type) needs a matching update in `ios-shell/www/app.js` to keep the
 standalone shell in sync. The parity check for rules is the shared case files,
-`tests/fixtures/*-cases.json` (Due policy, Covers, Missing key details, Reminder plan, Due versus Housekeeping, Cost review, Item merge): each runs against `src`
+`tests/fixtures/*-cases.json` (Due policy, Covers, Missing key details, Reminder plan, Due versus Housekeeping, Cost review, Item merge, Terms): each runs against `src`
 in Vitest and against the shell in `npm run test:standalone`. Change a rule's case file with the rule, and add a
 file (plus its line in `tests/unit/sharedRuleCases.test.ts`) when sharing another. `npm run
 test:mobile-packages` checks native dependency/config sync but not feature parity, so

@@ -4470,11 +4470,11 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 // are loaded and given the right input; for a hand-ported one, that a rule
 // changed on one side only fails one of the two suites. Every
 // tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its
-// `shell` names the function, called with (input, { today, defaultReminderDays, costReview }).
+// `shell`, on the file or the case, names the function, called with (input, { today, defaultReminderDays, costReview }).
 type RuleCases = {
-  shell: string;
+  shell?: string;
   defaults: { now: string; timezone: string; defaultReminderDays: string; costReview?: unknown };
-  cases: { name: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
+  cases: { name: string; shell?: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
 // Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
@@ -4496,8 +4496,9 @@ for (const file of readdirSync(fixturesDir).filter(
     const results = await page.evaluate((input) => {
       type Rules = Record<string, (...args: unknown[]) => unknown>;
       const page = window as unknown as Rules & { HearthRules: Rules };
-      const rule = page[input.shell] ?? page.HearthRules[input.shell];
       return input.cases.map((c) => {
+        const shell = c.shell ?? input.shell ?? "";
+        const rule = page[shell] ?? page.HearthRules[shell];
         const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
         const today = page.HearthRules.householdDay(new Date(now), timezone);
         return { name: c.name, result: rule(c.input ?? c.record, { today, defaultReminderDays, costReview }) };

@@ -28,6 +28,12 @@ export {
 } from "@/lib/currencies";
 export { BILLING_LABELS, formatCostPerPeriod, formatCurrency, moneyInputValue } from "@/lib/money";
 
+// Terms and renewal dates
+export { formatTermCostChange, nextTermDates, pickTermDocument, renewalRefusal, termCostChange } from "@/lib/contractTerms";
+
+// Warranty lengths
+export { MAX_WARRANTY_MONTHS, warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
+
 // The Reminder plan
 export {
   reminderEntries,
