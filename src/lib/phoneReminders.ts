@@ -138,7 +138,8 @@ export function phoneNotifications(reminders: PhoneReminder[], source: string, l
       // Android asks for by opening its settings, on every sync until allowed.
       isExactNotification: false,
       channelId: CHANNEL.id,
-      extra: { ...extra, source },
+      // Android lists a schedule's date as text that can't always be read back.
+      extra: { ...extra, source, at: at.getTime() },
     }));
 }
 
@@ -200,13 +201,16 @@ export function createPhoneReminders({
   }
 
   /**
-   * The ids on the phone with this mode's tag, or null if the phone can't list
-   * them. Android also lists Reminders that have already shown.
+   * The Reminders on the phone with this mode's tag, or null if the phone can't
+   * list them. `at` is when each shows: Android also lists the ones that have.
    */
-  async function pending(): Promise<number[] | null> {
+  async function pending(): Promise<{ id: number; at?: number }[] | null> {
     try {
       const { notifications } = await inTime(plugin().getPending());
-      return notifications.filter((n) => (n.extra as { source?: unknown } | undefined)?.source === source).map((n) => n.id);
+      return notifications
+        .map(({ id, extra }) => ({ id, extra: extra as { source?: unknown; at?: number } | undefined }))
+        .filter(({ extra }) => extra?.source === source)
+        .map(({ id, extra }) => ({ id, at: extra?.at }));
     } catch (error) {
       if (error instanceof DeviceAppNotAnswering) throw error;
       return null;
@@ -217,7 +221,7 @@ export function createPhoneReminders({
   async function knownIds(): Promise<number[]> {
     const tagged = await pending();
     if (!tagged && !list) throw new Error("This phone couldn't list its reminders, so they may still be set.");
-    return [...new Set([...((await list?.read()) ?? []), ...(tagged ?? [])])];
+    return [...new Set([...((await list?.read()) ?? []), ...(tagged ?? []).map(({ id }) => id)])];
   }
 
   /**

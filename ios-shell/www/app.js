@@ -3942,18 +3942,24 @@ let topUpFailed = false;
 // restored from a backup). If the phone can't say what it holds, the list is
 // taken at its word. Also when more were asked for than the phone holds, as
 // builds without the limit did, on the first start with the shared scheduler,
-// and after a server was opened (#1187).
+// and after a server was opened (#1187). And when one still to come is on the
+// phone that no record has now: a delete that didn't reach it.
 async function remindersNeedTopUp() {
   if (topUpFailed || restoreRunning) return false;
   if (!(await prefGet(SHARED_SCHEDULER_KEY)) || (await prefGet(REMINDERS_STOPPED_KEY))) return true;
   await loadData();
   const ids = await readScheduledReminderIds();
   const held = await phoneReminders.pending();
-  const onPhone = new Set(held ? ids.filter((id) => held.includes(id)) : ids);
-  const wanted = soonestReminderNotifications();
+  const heldIds = new Set(held?.map(({ id }) => id));
+  const onPhone = new Set(held ? ids.filter((id) => heldIds.has(id)) : ids);
+  // Every one the records have, past the phone's limit too.
+  const all = phoneNotifications(reminderNotifications(), REMINDER_SOURCE, Infinity, new Date());
+  const wanted = all.slice(0, standaloneReminderLimit());
   const missing = wanted.filter((notification) => !onPhone.has(notification.id)).length;
   state.pendingNotificationCount = wanted.length - missing;
-  return missing > 0 || ids.length > standaloneReminderLimit();
+  const allIds = new Set(all.map(({ id }) => id));
+  const unwanted = (held ?? []).some(({ id, at }) => at > Date.now() && !allIds.has(id));
+  return missing > 0 || unwanted || ids.length > standaloneReminderLimit();
 }
 
 // The Reminders to schedule for a target. Once a Contract's notice deadline has
