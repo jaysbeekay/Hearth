@@ -50,6 +50,38 @@ To set up a new phone in standalone mode:
 The backup file restores on either iPhone or Android. Store-listing copy is drafted in
 [`docs/mobile/store-listing.md`](mobile/store-listing.md).
 
+## Mobile app: rules shared with the server
+
+Standalone mode works out dates with the server's own code. The Due policy,
+Cost review, the Reminder plan and Snooze are written once, in `src/lib`, and
+bundled into `ios-shell/www/rules.js`, which the app loads before `app.js`
+([ADR 0010](adr/0010-phone-app-rules-are-generated.md)).
+
+After changing one of those rules:
+
+```bash
+npm run build:shell-rules   # write ios-shell/www/rules.js again
+npm run check:shell-rules   # what CI runs: fails if the file is out of date
+```
+
+Commit `rules.js` with the change. Never edit it by hand.
+
+To share another rule:
+
+1. Export it in `ios-shell/rules.ts` and run `npm run build:shell-rules`. It
+   fails if the rule, or anything it imports, is outside `src/lib` or uses the
+   database, files, network, environment or page. Move the rule into a module
+   of its own first if so.
+2. Use it in `ios-shell/www/app.js` from `HearthRules`, and delete the copy
+   there. Pass it camelCase records, "today" and the default Reminder
+   thresholds (`dueContext()`).
+3. Check its case file in `tests/fixtures/` still runs against the app
+   (`npm run test:standalone`).
+
+The script is written for Android WebView 93 and iOS 17 (`TARGET` in
+`scripts/build-shell-rules.mjs`). Only syntax is converted, so a shared rule
+can't use a built-in method newer than those.
+
 ## Mobile app: app lock
 
 Standalone mode has an optional app lock (Settings → App lock, off by

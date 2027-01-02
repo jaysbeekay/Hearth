@@ -12,8 +12,7 @@ import {
   buildWarrantyAttentionItems,
   type AttentionItem,
 } from "@/lib/needsAttention";
-import { upcomingReminderDays } from "@/lib/notifications/deviceReminders";
-import { reminderPlan, type PlannedRecord } from "@/lib/notifications/reminderSchedule";
+import { reminderPlan, upcomingReminderDays, type PlannedRecord } from "@/lib/notifications/reminderSchedule";
 import {
   contractMissingParts,
   inventoryMissingParts,

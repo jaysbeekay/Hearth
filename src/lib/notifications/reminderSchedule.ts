@@ -202,6 +202,29 @@ export function reminderPlan(record: PlannedRecord, ctx: DueContext, sentLog: Se
   };
 }
 
+export interface DeviceReminderDay {
+  entry: DueEntry;
+  thresholdDays: number;
+  day: CalendarDay;
+}
+
+/**
+ * The days from `today` to `today + horizonDays` on which a record's
+ * Reminders fall, one per threshold. Unlike the server's channels there's no
+ * catch-up: a threshold already passed when the member turned this on gives
+ * nothing, and the next one is what reminds. Empty while the record is held
+ * for review or Snoozed (the plan has no entries then); the next sync after
+ * that ends picks it up.
+ */
+export function upcomingReminderDays(plan: ReminderPlan, today: CalendarDay, horizonDays: number): DeviceReminderDay[] {
+  const until = addDays(today, horizonDays);
+  return plan.entries.flatMap(({ entry }) =>
+    plan.thresholds
+      .map((thresholdDays) => ({ entry, thresholdDays, day: addDays(entry.date, -thresholdDays) }))
+      .filter(({ day }) => day >= today && day <= until),
+  );
+}
+
 export type NextReminderPreview =
   | {
       /** The entry the next Reminder is about, with `daysLeft` as the Reminder will say it. */
