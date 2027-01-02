@@ -20,6 +20,12 @@ describe("the phone app's generated rules", () => {
     expect(rules.addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 
+  it("keep their name when a module has a private function of the same name", async () => {
+    const entry = 'export { addDays } from "@/lib/duePolicy";\nconst dayOf = () => "own";\nexport { dayOf, dayOf as alias };';
+    const rules = new Function(`${await buildShellRules(entry)}; return HearthRules;`)();
+    expect([rules.dayOf(), rules.alias(), rules.addDays("2026-12-31", 1)]).toEqual(["own", "own", "2027-01-01"]);
+  });
+
   it("are loaded by the page before the app's own script", () => {
     const html = readFileSync(path.join(__dirname, "../../ios-shell/www/index.html"), "utf8");
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);

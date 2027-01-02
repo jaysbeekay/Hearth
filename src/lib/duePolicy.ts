@@ -203,7 +203,7 @@ export function householdDay(now: Date, timeZone: string): CalendarDay {
 // ─── Calendar-day arithmetic ──────────────────────────────────────────────────
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(|:\d{2}|:\d{2}\.\d+)(Z|[+-]\d{2}:\d{2})$/;
 
 // Milliseconds at UTC midnight of a calendar date. setUTCFullYear, unlike
 // Date.UTC, doesn't read years 0–99 as 1900–1999.
@@ -512,17 +512,27 @@ function warrantyEntries(record: Extract<DueRecord, { kind: "warranty" }>, ctx: 
   return [upcoming("warrantyEndDate", end, daysLeft, window, "ends", today)];
 }
 
-const VEHICLE_FIELDS: {
+type VehicleRecord = Extract<DueRecord, { kind: "vehicle" }>;
+
+interface VehicleDate {
   field: VehicleDueField;
+  /** The Vehicle's own date. */
+  value: DateInput;
+  /** The end of a fixed-term Contract that Covers it. */
+  coverEnd: DateInput;
   due: DatedLabelKey;
   passed: Extract<DueLabel, { days: number }>["key"];
-}[] = [
-  { field: "regoExpiry", due: "regoDue", passed: "regoExpiredAgo" },
-  { field: "insuranceExpiry", due: "insuranceDue", passed: "insuranceExpiredAgo" },
-  { field: "nextServiceDue", due: "serviceDue", passed: "serviceOverdue" },
-];
+}
 
-function vehicleEntries(record: Extract<DueRecord, { kind: "vehicle" }>, ctx: DueContext): DueEntry[] {
+function vehicleDates({ regoExpiry, insuranceExpiry, nextServiceDue, fixedTermCoverEnds: ends }: VehicleRecord): VehicleDate[] {
+  return [
+    { field: "regoExpiry", value: regoExpiry, coverEnd: ends?.regoExpiry, due: "regoDue", passed: "regoExpiredAgo" },
+    { field: "insuranceExpiry", value: insuranceExpiry, coverEnd: ends?.insuranceExpiry, due: "insuranceDue", passed: "insuranceExpiredAgo" },
+    { field: "nextServiceDue", value: nextServiceDue, coverEnd: ends?.nextServiceDue, due: "serviceDue", passed: "serviceOverdue" },
+  ];
+}
+
+function vehicleEntries(record: VehicleRecord, ctx: DueContext): DueEntry[] {
   // #355 — an Archived Vehicle has no entries. Whatever builds a vehicle
   // DueRecord from a row (vehicleDue in dueRecords.ts, and the Covers
   // builder #456/#487 adds, `vehicleDueRecord(row)`) must pass `archivedAt`
@@ -530,14 +540,14 @@ function vehicleEntries(record: Extract<DueRecord, { kind: "vehicle" }>, ctx: Du
   if (record.archivedAt != null) return [];
   const window = dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays);
   const entries: DueEntry[] = [];
-  for (const { field, due, passed } of VEHICLE_FIELDS) {
+  for (const { field, value, coverEnd, due, passed } of vehicleDates(record)) {
     if (record.coveredFields?.includes(field)) {
-      const ended = toDay(record.fixedTermCoverEnds?.[field]);
+      const ended = toDay(coverEnd);
       const daysLeft = ended ? daysBetween(ctx.today, ended) : 0;
       if (ended && daysLeft < 0) entries.push(makeEntry(field, ended, daysLeft, "overdue", { key: passed, days: -daysLeft }));
       continue;
     }
-    const date = toDay(record[field]);
+    const date = toDay(value);
     if (!date) continue;
     const daysLeft = daysBetween(ctx.today, date);
     entries.push(
