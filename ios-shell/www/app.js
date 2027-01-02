@@ -23,18 +23,25 @@ const BackupFormat = window.HearthBackupFormat;
 // The rules shared with the server, generated from src/lib (rules.js, ADR 0010).
 const {
   addDays,
+  amountStep,
+  BILLING_LABELS,
   calendarDayOf,
+  CURRENCY_NAMES: CURRENCIES,
+  currencyDecimals,
   daysBetween,
   dueEntries,
   formatDueDate,
   isDue,
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
+  OTHER_CURRENCIES,
+  POPULAR_CURRENCIES,
   reminderEntries,
   reminderThresholds,
   shortMonthName,
   SNOOZE_PRESETS,
   snoozeKey,
+  suggestedCurrency: currencyForLocale,
   upcomingReminderDays,
 } = window.HearthRules;
 // On-device document scanning and text recognition: a local native plugin
@@ -1409,129 +1416,22 @@ function daysUntil(value) {
   return Math.round((target - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
 }
 
-// Every currency in use, copied from src/lib/currencies.ts, which says where
-// the list comes from. tests/unit/currencies.test.ts checks that they match.
-const CURRENCIES = {
-  AED: "United Arab Emirates Dirham", AFN: "Afghan Afghani", ALL: "Albanian Lek", AMD: "Armenian Dram",
-  AOA: "Angolan Kwanza", ARS: "Argentine Peso", AUD: "Australian Dollar", AWG: "Aruban Florin",
-  AZN: "Azerbaijani Manat", BAM: "Bosnia-Herzegovina Convertible Mark", BBD: "Barbadian Dollar",
-  BDT: "Bangladeshi Taka", BHD: "Bahraini Dinar", BIF: "Burundian Franc", BMD: "Bermudan Dollar",
-  BND: "Brunei Dollar", BOB: "Bolivian Boliviano", BRL: "Brazilian Real", BSD: "Bahamian Dollar",
-  BTN: "Bhutanese Ngultrum", BWP: "Botswanan Pula", BYN: "Belarusian Ruble", BZD: "Belize Dollar",
-  CAD: "Canadian Dollar", CDF: "Congolese Franc", CHF: "Swiss Franc", CLP: "Chilean Peso", CNY: "Chinese Yuan",
-  COP: "Colombian Peso", CRC: "Costa Rican Colón", CUP: "Cuban Peso", CVE: "Cape Verdean Escudo", CZK: "Czech Koruna",
-  DJF: "Djiboutian Franc", DKK: "Danish Krone", DOP: "Dominican Peso", DZD: "Algerian Dinar", EGP: "Egyptian Pound",
-  ERN: "Eritrean Nakfa", ETB: "Ethiopian Birr", EUR: "Euro", FJD: "Fijian Dollar", FKP: "Falkland Islands Pound",
-  GBP: "British Pound", GEL: "Georgian Lari", GHS: "Ghanaian Cedi", GIP: "Gibraltar Pound", GMD: "Gambian Dalasi",
-  GNF: "Guinean Franc", GTQ: "Guatemalan Quetzal", GYD: "Guyanaese Dollar", HKD: "Hong Kong Dollar",
-  HNL: "Honduran Lempira", HTG: "Haitian Gourde", HUF: "Hungarian Forint", IDR: "Indonesian Rupiah",
-  ILS: "Israeli New Shekel", INR: "Indian Rupee", IQD: "Iraqi Dinar", IRR: "Iranian Rial", ISK: "Icelandic Króna",
-  JMD: "Jamaican Dollar", JOD: "Jordanian Dinar", JPY: "Japanese Yen", KES: "Kenyan Shilling", KGS: "Kyrgyz Som",
-  KHR: "Cambodian Riel", KMF: "Comorian Franc", KPW: "North Korean Won", KRW: "South Korean Won",
-  KWD: "Kuwaiti Dinar", KYD: "Cayman Islands Dollar", KZT: "Kazakhstani Tenge", LAK: "Laotian Kip",
-  LBP: "Lebanese Pound", LKR: "Sri Lankan Rupee", LRD: "Liberian Dollar", LSL: "Lesotho Loti", LYD: "Libyan Dinar",
-  MAD: "Moroccan Dirham", MDL: "Moldovan Leu", MGA: "Malagasy Ariary", MKD: "Macedonian Denar", MMK: "Myanmar Kyat",
-  MNT: "Mongolian Tugrik", MOP: "Macanese Pataca", MRU: "Mauritanian Ouguiya", MUR: "Mauritian Rupee",
-  MVR: "Maldivian Rufiyaa", MWK: "Malawian Kwacha", MXN: "Mexican Peso", MYR: "Malaysian Ringgit",
-  MZN: "Mozambican Metical", NAD: "Namibian Dollar", NGN: "Nigerian Naira", NIO: "Nicaraguan Córdoba",
-  NOK: "Norwegian Krone", NPR: "Nepalese Rupee", NZD: "New Zealand Dollar", OMR: "Omani Rial",
-  PAB: "Panamanian Balboa", PEN: "Peruvian Sol", PGK: "Papua New Guinean Kina", PHP: "Philippine Peso",
-  PKR: "Pakistani Rupee", PLN: "Polish Zloty", PYG: "Paraguayan Guarani", QAR: "Qatari Riyal", RON: "Romanian Leu",
-  RSD: "Serbian Dinar", RUB: "Russian Ruble", RWF: "Rwandan Franc", SAR: "Saudi Riyal", SBD: "Solomon Islands Dollar",
-  SCR: "Seychellois Rupee", SDG: "Sudanese Pound", SEK: "Swedish Krona", SGD: "Singapore Dollar",
-  SHP: "St. Helena Pound", SLE: "Sierra Leonean Leone", SOS: "Somali Shilling", SRD: "Surinamese Dollar",
-  SSP: "South Sudanese Pound", STN: "São Tomé & Príncipe Dobra", SVC: "Salvadoran Colón", SYP: "Syrian Pound",
-  SZL: "Swazi Lilangeni", THB: "Thai Baht", TJS: "Tajikistani Somoni", TMT: "Turkmenistani Manat",
-  TND: "Tunisian Dinar", TOP: "Tongan Paʻanga", TRY: "Turkish Lira", TTD: "Trinidad & Tobago Dollar",
-  TWD: "New Taiwan Dollar", TZS: "Tanzanian Shilling", UAH: "Ukrainian Hryvnia", UGX: "Ugandan Shilling",
-  USD: "US Dollar", UYU: "Uruguayan Peso", UZS: "Uzbekistani Som", VES: "Venezuelan Bolívar", VND: "Vietnamese Dong",
-  VUV: "Vanuatu Vatu", WST: "Samoan Tala", XAF: "Central African CFA Franc", XCD: "East Caribbean Dollar",
-  XCG: "Caribbean Guilder", XOF: "West African CFA Franc", XPF: "CFP Franc", YER: "Yemeni Rial",
-  ZAR: "South African Rand", ZMW: "Zambian Kwacha", ZWG: "Zimbabwean Gold",
-};
-const POPULAR_CURRENCIES = "AUD USD EUR GBP CAD NZD JPY CHF CNY HKD SGD INR MXN BRL ZAR SEK NOK DKK KRW THB".split(" ");
-const NO_DECIMALS = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" ");
-const THREE_DECIMALS = "BHD IQD JOD KWD LYD OMR TND".split(" ");
-
-function currencyDecimals(currency) {
-  const code = String(currency ?? "").toUpperCase();
-  if (NO_DECIMALS.includes(code)) return 0;
-  return THREE_DECIMALS.includes(code) ? 3 : 2;
-}
-
-// An amount as it's saved, rounded to its currency's decimals, and the step of
-// its field. These mirror src/lib/currencies.ts, which says why.
-function shiftPoint(n, places) {
-  const [digits, exponent = "0"] = String(n).split("e");
-  return Number(`${digits}e${Number(exponent) + places}`);
-}
-
+// An amount as it's saved, rounded to its currency's decimals. None stays none.
 function capAmount(amount, currency) {
-  if (amount == null || !Object.hasOwn(CURRENCIES, currency.toUpperCase())) return amount;
-  const decimals = currencyDecimals(currency);
-  return Math.sign(amount) * shiftPoint(Math.round(shiftPoint(Math.abs(amount), decimals)), -decimals) || 0;
+  return amount == null ? amount : window.HearthRules.capAmount(amount, currency);
 }
 
-function amountStep(currency, saved) {
-  if (!Object.hasOwn(CURRENCIES, currency.toUpperCase())) return "any";
-  const amount = Number(saved ?? 0);
-  if (Number.isFinite(amount) && capAmount(amount, currency) !== amount) return "any";
-  return (10 ** -currencyDecimals(currency)).toFixed(currencyDecimals(currency));
-}
-
-// The regions whose own currency each one is.
-const CURRENCY_REGIONS = {
-  AUD: "AU",
-  USD: "US",
-  EUR: "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK",
-  GBP: "GB",
-  CAD: "CA",
-  NZD: "NZ",
-  JPY: "JP",
-  CHF: "CH LI",
-  CNY: "CN",
-  HKD: "HK",
-  SGD: "SG",
-  INR: "IN",
-  MXN: "MX",
-  BRL: "BR",
-  ZAR: "ZA",
-  SEK: "SE",
-  NOK: "NO",
-  DKK: "DK",
-  KRW: "KR",
-  THB: "TH",
-};
-
-// The currency of the phone's region ("en-ZA" gives ZAR), or "" when there is
-// no clear match.
-function currencyForLocale(locale) {
-  let region;
-  try {
-    region = new Intl.Locale(locale).region;
-  } catch {
-    return "";
-  }
-  return Object.keys(CURRENCY_REGIONS).find((code) => CURRENCY_REGIONS[code].split(" ").includes(region)) ?? "";
-}
-
-// #948: an amount with its currency's symbol and decimals, as formatCurrency
-// in src/lib/utils.ts writes it ("$89.00" for AUD on an Australian phone), in
-// the phone's region, as the household region is used on the web ("en-ZA"
+// The region amounts and dates are written for. The web uses the household's
+// region setting; standalone mode has none, so it uses the phone's own ("en-ZA"
 // writes R 1 234,56).
 function displayLocale() {
   return (typeof navigator !== "undefined" && navigator.language) || "en-AU";
 }
 
+// An amount with its currency's symbol and decimals, or null when there is none.
 function money(amount, currency = "AUD", locale = displayLocale()) {
   if (amount == null || amount === "") return null;
-  const decimals = currencyDecimals(currency);
-  const value = Number(amount);
-  try {
-    return new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value);
-  } catch {
-    return `${currency} ${value.toFixed(decimals)}`;
-  }
+  return window.HearthRules.formatCurrency(Number(amount), currency, undefined, locale);
 }
 
 function defaultCurrency() {
@@ -1547,25 +1447,13 @@ function currencyOrDefault(value) {
   return text || defaultCurrency();
 }
 
-// #948: how often a cost is paid, after the amount ("$89.00 a month"), and
-// labels for stored values, as on the web (src/lib/contractTerms.ts and
-// src/lib/utils.ts).
-const COST_PERIODS = {
-  WEEKLY: "a week",
-  FORTNIGHTLY: "a fortnight",
-  MONTHLY: "a month",
-  QUARTERLY: "a quarter",
-  ANNUALLY: "a year",
-  ONE_OFF: "one-off",
-};
-const BILLING_LABELS = { WEEKLY: "Weekly", FORTNIGHTLY: "Fortnightly", MONTHLY: "Monthly", QUARTERLY: "Quarterly", ANNUALLY: "Annually", ONE_OFF: "One-off" };
+// #948: labels for stored values, as on the web (src/lib/utils.ts).
 const CONTRACT_STATUS_LABELS = { ACTIVE: "Active", CANCELLED: "Cancelled" };
 const OCCUPANCY_LABELS = { OWNER_OCCUPIED: "Owner-occupied", RENTED: "Rented", VACANT: "Vacant", OTHER: "Other" };
 
+// "$89.00 a month", or nothing when there is no amount.
 function costPerPeriod(amount, billingFrequency) {
-  if (!amount) return amount;
-  const period = COST_PERIODS[billingFrequency];
-  return period ? `${amount} ${period}` : amount;
+  return amount ? window.HearthRules.formatCostPerPeriod(amount, billingFrequency) : amount;
 }
 
 // A stored value's label, or the value itself when it has none.
@@ -1636,17 +1524,12 @@ function escapeHtml(value) {
   })[char]);
 }
 
-// A saved money amount as a form field's starting value, padded to the
-// currency's decimals (0 for JPY, 3 for KWD, else 2): 510.10 is stored as
-// 510.1 and would otherwise show without its trailing zero. Only pads, never
-// rounds: the padded text must read back as exactly the stored number
-// (mirrors moneyInputValue in src/lib/utils.ts).
+// A saved amount as a form field's starting value. Text that isn't a number
+// is shown as it is.
 function moneyInputValue(value, currency) {
   if (value == null || value === "") return "";
   const amount = Number(value);
-  if (!Number.isFinite(amount)) return String(value);
-  const padded = amount.toFixed(currencyDecimals(currency));
-  return Number(padded) === amount ? padded : String(amount);
+  return Number.isFinite(amount) ? window.HearthRules.moneyInputValue(amount, currency) : String(value);
 }
 
 function escapeAttr(value) {
@@ -7286,11 +7169,10 @@ function options(values, selected) {
 // CurrencyOptions in src/components/CurrencySelect.tsx).
 function currencyOptions(selected) {
   const option = (code) => `<option value="${escapeAttr(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(CURRENCIES[code] ? `${code} — ${CURRENCIES[code]}` : code)}</option>`;
-  const others = Object.keys(CURRENCIES).filter((code) => !POPULAR_CURRENCIES.includes(code));
   return `
     ${selected && !CURRENCIES[selected] ? option(selected) : ""}
     <optgroup label="Common">${POPULAR_CURRENCIES.map(option).join("")}</optgroup>
-    <optgroup label="All currencies">${others.map(option).join("")}</optgroup>
+    <optgroup label="All currencies">${OTHER_CURRENCIES.map(option).join("")}</optgroup>
   `;
 }
 

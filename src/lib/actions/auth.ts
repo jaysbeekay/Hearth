@@ -26,7 +26,7 @@ import type { ModuleKey } from "@/lib/modules/registry";
 import { DATE_FORMAT_OPTIONS, REGION_OPTIONS } from "@/lib/utils";
 import { isUserTimeZoneOption } from "@/lib/timezones";
 import { OWN_EMAIL_PASSWORD_MESSAGE, isOwnEmail } from "@/lib/commonPasswords";
-import { isOfferedCurrency } from "@/lib/currencyCodes";
+import { isOfferedCurrency } from "@/lib/currencies";
 import { env, isAppUrlConfigured, isSetupTokenRequired } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { buildConfiguredAppUrl, isUsableOneTimeToken } from "@/lib/authTokens";

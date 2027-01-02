@@ -10,7 +10,8 @@ import { isAiExtractionSource, type ExtractionSource } from "@/lib/autoFillHighl
 import { useCanWrite } from "@/components/CanWriteProvider";
 import { bannerClass } from "@/lib/ui";
 import { amountStep } from "@/lib/currencies";
-import { BILLING_LABELS, cn } from "@/lib/utils";
+import { billingLabel, cn } from "@/lib/utils";
+import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 
 export interface ReviewFieldSpec {
   fieldName: string;
@@ -55,11 +56,9 @@ function inputTypeFor(fieldName: string): string {
   return "text";
 }
 
-const BILLING_LABEL_MAP = new Map<string, string>(Object.entries(BILLING_LABELS));
-
 /** What a read-only member sees: a billing frequency by its name, not its code. */
 function displayValue({ fieldName, currentValue }: ReviewFieldSpec): string {
-  if (fieldName === "billingFrequency") return BILLING_LABEL_MAP.get(currentValue) ?? currentValue;
+  if (fieldName === "billingFrequency") return billingLabel(currentValue);
   return currentValue;
 }
 
@@ -83,9 +82,9 @@ export function ReviewFieldInput({
       <SelectWrapper>
         <select id={id} name={id} defaultValue={field.currentValue} disabled={disabled} className={selectClass}>
           <option value="">Not set</option>
-          {Object.entries(BILLING_LABELS).map(([value, label]) => (
+          {BILLING_FREQUENCIES.map((value) => (
             <option key={value} value={value}>
-              {label}
+              {billingLabel(value)}
             </option>
           ))}
         </select>

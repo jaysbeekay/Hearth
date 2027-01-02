@@ -2,9 +2,8 @@
 // comes from. The browser's step is only a first check, so the schemas and
 // commands do it too. They round, as the screens already did, rather than
 // refuse a finer amount that is already saved.
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
 import { createTestUser, setupTestDb } from "../helpers/testDb";
 import { amountStep, capAmount } from "@/lib/currencies";
 import { contractPatchSchema, contractSchema } from "@/lib/validation/contract";
@@ -126,20 +125,29 @@ describe("the update commands", () => {
   });
 });
 
-describe("the phone app's copy", () => {
-  const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const block = /const CURRENCIES = \{[\s\S]*?\nfunction money\(/.exec(source)?.[0].replace(/\nfunction money\($/, "");
-  if (!block) throw new Error("currency block not found in ios-shell/www/app.js");
-  const phone = new Function(`${block}; return { capAmount, amountStep };`)();
+describe("the phone app", () => {
+  const phone = runPhoneCode<{
+    capAmount: (amount: number | null, currency: string) => number | null;
+    amountStep: typeof amountStep;
+    moneyInputValue: (value: unknown, currency?: string | null) => string;
+  }>(
+    phoneBlock(/^function capAmount\([\s\S]*?^\}$/m) + phoneBlock(/^function moneyInputValue\([\s\S]*?^\}$/m),
+    "capAmount, amountStep, moneyInputValue",
+  );
 
-  it("rounds and steps the same way", () => {
-    for (const code of ["AUD", "JPY", "KWD", "kwd", "CLF"]) {
-      for (const amount of [12.345, 1234.5, 0.1 + 0.2, 12.3456, -0.001]) {
-        expect(phone.capAmount(amount, code)).toBe(capAmount(amount, code));
-        expect(phone.amountStep(code, String(amount))).toBe(amountStep(code, String(amount)));
-      }
-      expect(phone.amountStep(code)).toBe(amountStep(code));
-    }
+  it("rounds to the currency, and leaves no amount as none", () => {
+    expect(phone.capAmount(12.345, "AUD")).toBe(12.35);
+    expect(phone.capAmount(12.345, "kwd")).toBe(12.345);
+    expect(phone.capAmount(38.1234, "CLF")).toBe(38.1234);
     expect(phone.capAmount(null, "AUD")).toBeNull();
+    expect(phone.amountStep("KWD", "12.345")).toBe("0.001");
+  });
+
+  it("fills an amount field from a stored number, text or nothing", () => {
+    expect(phone.moneyInputValue(510.1, "AUD")).toBe("510.10");
+    expect(phone.moneyInputValue("510.1", "KWD")).toBe("510.100");
+    expect(phone.moneyInputValue(12.345, "AUD")).toBe("12.345");
+    expect(phone.moneyInputValue("about 50", "AUD")).toBe("about 50");
+    expect([null, undefined, ""].map((value) => phone.moneyInputValue(value, "AUD"))).toEqual(["", "", ""]);
   });
 });

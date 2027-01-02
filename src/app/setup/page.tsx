@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { SetupForm } from "@/components/SetupForm";
-import { suggestedCurrency } from "@/lib/currencyCodes";
+import { suggestedCurrency } from "@/lib/currencies";
 import { isSetupTokenRequired } from "@/lib/env";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";

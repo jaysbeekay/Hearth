@@ -19,8 +19,9 @@ import { FormMessage } from "@/components/FormMessage";
 import { Field } from "@/components/FormField";
 import { FormSection, hasAnyValue } from "@/components/FormSection";
 import { guessContractCategory } from "@/lib/contractCategoryGuess";
+import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 import {
-  BILLING_LABELS,
+  billingLabel,
   contractCategoryChoices,
   contractNumberLabel,
   RENEWAL_LABELS,
@@ -409,9 +410,9 @@ export function ContractForm({
                 className={selectClass}
               >
                 <option value="">Not set</option>
-                {Object.entries(BILLING_LABELS).map(([value, label]) => (
+                {BILLING_FREQUENCIES.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {billingLabel(value)}
                   </option>
                 ))}
               </select>

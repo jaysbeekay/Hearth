@@ -1,7 +1,9 @@
 import { clsx, type ClassValue } from "clsx";
-import { currencyDecimals } from "@/lib/currencies";
 import { isValidTimeZone, isoDay, shortMonthName, zonedDayParts, type DayParts } from "@/lib/dateParts";
+import { BILLING_LABELS, DEFAULT_REGION, type CurrencyFormatOptions } from "@/lib/money";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
+
+export { BILLING_LABELS, DEFAULT_REGION, formatCurrency, moneyInputValue, monthlyEquivalent, type CurrencyFormatOptions } from "@/lib/money";
 
 export function cn(...inputs: ClassValue[]) {
   return clsx(...inputs);
@@ -38,7 +40,6 @@ export const REGION_OPTIONS = [
   "zh-CN",
 ] as const;
 export type Region = (typeof REGION_OPTIONS)[number];
-export const DEFAULT_REGION: Region = "en-AU";
 
 export const REGION_LABELS: Record<Region, string> = {
   "en-AU": "Australia (1,234.56)",
@@ -138,36 +139,6 @@ export function displayTimeZone(userTimeZone: string | null | undefined, househo
   return isValidTimeZone(userTimeZone) && !followsHouseholdTimeZone(userTimeZone) ? userTimeZone : householdTimeZone;
 }
 
-export interface CurrencyFormatOptions {
-  /**
-   * Render the ISO code ("AUD 1,234.50") instead of the locale's symbol.
-   *
-   * Intl already spells out non-local currencies — in en-AU, USD renders as
-   * "USD 1,234.50" — but the household's *own* currency collapses to a bare
-   * "$", which says nothing about which dollar it is (#174). Set this on any
-   * view that can show more than one currency at once, so amounts there are
-   * never ambiguous.
-   */
-  showCode?: boolean;
-}
-
-/**
- * A saved money amount as a form field's starting value, padded to the
- * currency's decimals (two when no currency is given): amounts are stored as
- * floats, so 510.10 comes back as 510.1 and would otherwise show in the field
- * without its trailing zero.
- *
- * Display only, and it never rounds: the padded text is used only when it
- * reads back as exactly the stored number, so saving the form untouched
- * writes the same value. Anything else (12.345 in AUD, float noise such as
- * 0.1 + 0.2) is shown as stored.
- */
-export function moneyInputValue(amount: number | null | undefined, currency?: string | null): string {
-  if (amount == null) return "";
-  const padded = amount.toFixed(currencyDecimals(currency));
-  return Number(padded) === amount ? padded : String(amount);
-}
-
 /**
  * #953 — format options for a view that can mix currencies (Wealth,
  * Spending). The household's own currency reads as it does on every other
@@ -177,28 +148,6 @@ export function moneyInputValue(amount: number | null | undefined, currency?: st
  */
 export function mixedCurrencyOptions(currency: string, householdCurrency: string): CurrencyFormatOptions {
   return { showCode: currency !== householdCurrency };
-}
-
-export function formatCurrency(
-  amount: number | null | undefined,
-  currency: string,
-  fractionDigits: number = currencyDecimals(currency),
-  region: string = DEFAULT_REGION,
-  { showCode = false }: CurrencyFormatOptions = {},
-) {
-  if (amount == null) return "—";
-  try {
-    const opts: Intl.NumberFormatOptions = {
-      style: "currency",
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    };
-    if (showCode) opts.currencyDisplay = "code";
-    return new Intl.NumberFormat(region, opts).format(amount);
-  } catch {
-    return `${currency} ${amount.toFixed(fractionDigits)}`;
-  }
 }
 
 export function formatNumber(value: number, region: string = DEFAULT_REGION, maximumFractionDigits = 6) {
@@ -247,13 +196,12 @@ export function contractNumberLabel(category: string | null | undefined): string
   return category && POLICY_CATEGORIES.has(category) ? "Policy number" : "Contract number";
 }
 
-export const BILLING_LABELS: Record<string, string> = {
-  WEEKLY: "Weekly",
-  MONTHLY: "Monthly",
-  QUARTERLY: "Quarterly",
-  ANNUALLY: "Annually",
-  ONE_OFF: "One-off",
-};
+const BILLING_LABEL_MAP = new Map(Object.entries(BILLING_LABELS));
+
+/** A billing frequency by its name, or the code itself when it isn't a known one. */
+export function billingLabel(frequency: string): string {
+  return BILLING_LABEL_MAP.get(frequency) ?? frequency;
+}
 
 export function humanFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -265,22 +213,6 @@ export function humanFileSize(bytes: number) {
     unitIndex += 1;
   }
   return `${value.toFixed(1)} ${units[unitIndex]}`;
-}
-
-export function monthlyEquivalent(cost: number | null, frequency: string | null): number {
-  if (cost == null || frequency == null) return 0;
-  switch (frequency) {
-    case "WEEKLY":
-      return (cost * 52) / 12;
-    case "MONTHLY":
-      return cost;
-    case "QUARTERLY":
-      return cost / 3;
-    case "ANNUALLY":
-      return cost / 12;
-    default:
-      return 0;
-  }
 }
 
 export const RENEWAL_LABELS: Record<string, string> = {

@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import cases from "../fixtures/amount-scan-cases.json";
 import { CURRENCY_NAMES } from "@/lib/currencies";
 import { findCost, findLabeledAmount, parseAmount } from "@/lib/documents/textHeuristics";
+import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
 
 // The mobile shell's amount parsing (ios-shell/www/app.js) is a hand port of
 // parseAmount and findCost; the shell has no build step, so its block is
@@ -11,12 +10,7 @@ import { findCost, findLabeledAmount, parseAmount } from "@/lib/documents/textHe
 type Reader = (text: string) => string | undefined;
 
 function loadShellAmountParsing(): { scanReadAmount: (text: string) => { value: string } | undefined; scanCost: Reader } {
-  const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const match = source.match(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m);
-  if (!match) throw new Error("amount parsing block not found in ios-shell/www/app.js");
-  const currencies = source.match(/^const CURRENCIES = \{[\s\S]*?^function currencyDecimals[\s\S]*?^\}$/m);
-  if (!currencies) throw new Error("currency list not found in ios-shell/www/app.js");
-  return new Function(`${currencies[0]}\n${match[0]}\nreturn { scanReadAmount, scanCost };`)() as ReturnType<typeof loadShellAmountParsing>;
+  return runPhoneCode(phoneBlock(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m), "scanReadAmount, scanCost");
 }
 
 const shell = loadShellAmountParsing();
