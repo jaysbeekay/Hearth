@@ -1,5 +1,5 @@
-// How amounts are written and how often they're paid, apart from utils.ts so
-// the phone app can share it (ADR 0010).
+// How amounts are written, converted and how often they're paid, apart from
+// utils.ts and fx.ts so the phone app can share it (ADR 0010).
 import { currencyDecimals } from "@/lib/currencies";
 import type { Region } from "@/lib/utils";
 
@@ -102,4 +102,42 @@ export function monthlyEquivalent(cost: number | null, frequency: string | null)
     default:
       return 0;
   }
+}
+
+/**
+ * #243 — what a Contract costs a year, worked out from its billing frequency:
+ * "$240.00 a year". With no billing frequency, or a one-off, the cost as
+ * entered. Empty with no cost.
+ */
+export function yearlyCostText(
+  contract: { cost: number | null; billingFrequency: string | null; currency: string },
+  region?: string,
+): string {
+  if (contract.cost == null) return "";
+  const monthly = monthlyEquivalent(contract.cost, contract.billingFrequency);
+  return monthly > 0
+    ? `${formatCurrency(monthly * 12, contract.currency, undefined, region)} a year`
+    : formatCurrency(contract.cost, contract.currency, undefined, region);
+}
+
+/** How a rate map names the rate from one currency to another. */
+export function fxPairKey(from: string, to: string): string {
+  return `${from}_${to}`;
+}
+
+/**
+ * Convert an amount from one currency to another using a rate map from
+ * getFxRateMap() (fx.ts). Returns null (rather than the raw, unconverted amount) when
+ * no rate is available, so callers can exclude it from a sum instead of
+ * silently mixing currencies.
+ */
+export function convertAmount(
+  amount: number,
+  from: string,
+  to: string,
+  rateMap: Map<string, number>,
+): number | null {
+  if (from === to) return amount;
+  const rate = rateMap.get(fxPairKey(from, to));
+  return rate != null ? amount * rate : null;
 }

@@ -4511,6 +4511,23 @@ for (const file of readdirSync(fixturesDir).filter(
   });
 }
 
+test("standalone Spending names each Category and leaves out those with no cost (#1204)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const contract = { provider: "Acme", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
+    rows.contracts = [
+      { ...contract, id: "car", title: "Car", category: "CAR_INSURANCE", cost: 1200, billing_frequency: "ANNUALLY" },
+      { ...contract, id: "loan", title: "Loan", category: "LOAN", cost: null, billing_frequency: null },
+    ];
+  });
+  await reloadStandalone(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="spend"]').click();
+  const view = page.locator("#mobile-view");
+  await expect(view.getByRole("heading", { name: "$100.00 / month" })).toBeVisible();
+  await expect(view.locator(".detail-row")).toHaveText([/Car insurance\s*\$100\.00/]);
+});
+
 // #676 — where the shared cases showed the shell's screens differed from the web.
 test("standalone Needs attention and Missing key details follow the shared rules (#676)", async ({ page }) => {
   await page.addInitScript(() => {
@@ -7086,6 +7103,19 @@ test.describe("standalone Snooze (#914)", () => {
       await expect(status(page)).toHaveText("disk full");
       await expect(stillNeeded(page)).toBeVisible();
       expect(await stored(page, "contracts", "stream")).toEqual(stream);
+    });
+
+    test("Still needed is refused once the Contract has no Cost review (#1204)", async ({ page }) => {
+      await open(page, "2099-06-10T08:00:00+10:00", { contracts: [stream] });
+      await expect(stillNeeded(page)).toBeVisible();
+      // Changed since the screen was drawn.
+      await page.evaluate(() => {
+        const row = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable.contracts[0];
+        row.status = "CANCELLED";
+      });
+      await stillNeeded(page).click();
+      await expect(status(page)).toHaveText("This contract has no cost review.");
+      expect(await stored(page, "contracts", "stream")).toEqual({ ...stream, status: "CANCELLED" });
     });
 
     test("the Contract offers both answers, and Mark as cancelled ends its Cost reviews", async ({ page }) => {

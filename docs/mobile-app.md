@@ -54,8 +54,9 @@ The backup file restores on either iPhone or Android. Store-listing copy is draf
 
 Standalone mode works out dates and writes amounts with the server's own code.
 The Due policy, Cost review, the Reminder plan, Snooze, Terms and renewal
-dates, warranty lengths, the list of currencies and how amounts are rounded and
-written are kept once, in `src/lib`, and bundled into `ios-shell/www/rules.js`, which the app loads before `app.js`
+dates, warranty lengths, Spending, the list of currencies and how amounts are
+rounded and written are kept once, in `src/lib`, and bundled into
+`ios-shell/www/rules.js`, which the app loads before `app.js`
 ([ADR 0010](adr/0010-phone-app-rules-are-generated.md)).
 
 After changing one of those rules:
