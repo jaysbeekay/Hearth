@@ -28,13 +28,14 @@ const {
   buildCategoryBreakdown,
   calendarDayOf,
   CATEGORY_LABELS,
+  contractFieldsFromText,
   costReviewApplies,
   CURRENCY_NAMES: CURRENCIES,
-  currencyDecimals,
   daysBetween,
   dueEntries,
   formatDueDate,
   formatTermCostChange,
+  guessContractCategory,
   isDue,
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
@@ -42,6 +43,7 @@ const {
   monthlySpend,
   OTHER_CURRENCIES,
   POPULAR_CURRENCIES,
+  productFieldsFromText,
   reminderEntries,
   reminderThresholds,
   shortMonthName,
@@ -2405,6 +2407,18 @@ function updateBillingNote(form) {
   if (note) note.hidden = !lacksBillingFrequency(fieldValue(form, "cost"), fieldValue(form, "billingFrequency"));
 }
 
+// The Category the provider and title suggest, as on the web (#361), unless the
+// form was opened for one or the person has picked one. Returns whether it changed.
+function prefillCategory(form) {
+  const category = form.elements.namedItem("category");
+  if (state.form?.defaultCategory || category.dataset.picked !== undefined) return false;
+  const guess = guessContractCategory(fieldValue(form, "provider"), fieldValue(form, "title"));
+  if (!guess || guess === category.value) return false;
+  category.value = guess;
+  updateContractNumberLabel(category);
+  return true;
+}
+
 // Only fills empty fields on a new Contract or Warranty, and ticks Needs
 // review so reminders wait until a person has checked the guesses.
 function prefillFromScan(form, text) {
@@ -2427,6 +2441,10 @@ function prefillFromScan(form, text) {
       summary.textContent += ` The document's ${name} is in ${values.currency}, but Hearth will save it in ${defaultCurrency()}. Change the amount if you need to.`;
     }
   }
+  if (type === "contracts" && prefillCategory(form)) filled += 1;
+  // #1204: a printed length only fills the calculator, so it isn't counted or saved.
+  const length = form.querySelector("[data-warranty-months]");
+  if (length && !length.value && values.warrantyMonths) length.value = values.warrantyMonths;
   updateReminderNotes(form);
   updateBillingNote(form);
   updateWarrantyLength(form);
@@ -2449,391 +2467,6 @@ async function readStoredDocumentText(id) {
   await render();
 }
 
-// Hand port of the server's regex field rules (src/lib/documents/
-// textHeuristics.ts, fieldExtraction.ts, invoiceFieldExtraction.ts) — the
-// shell has no build step to share them. Keep the patterns in step.
-const SCAN_MONTHS = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
-
-function scanIsoDate(day, month, year) {
-  const y = year.length === 2 ? `20${year}` : year;
-  const d = Number(day);
-  const m = Number(month);
-  if (m < 1 || m > 12 || d < 1 || d > 31) return undefined;
-  const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  return Number.isNaN(new Date(iso).getTime()) ? undefined : iso;
-}
-
-// Numeric dates are read day/month/year when ambiguous, as on the server.
-function scanMatchDate(text) {
-  const numeric = text.match(/\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b/);
-  if (numeric) {
-    const iso = scanIsoDate(numeric[1], numeric[2], numeric[3]);
-    if (iso) return iso;
-  }
-  const iso8601 = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
-  if (iso8601) {
-    const iso = scanIsoDate(iso8601[3], iso8601[2], iso8601[1]);
-    if (iso) return iso;
-  }
-  const monthName = text.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{4})\b/i);
-  if (monthName) {
-    const iso = scanIsoDate(monthName[1], SCAN_MONTHS[monthName[2].toLowerCase()], monthName[3]);
-    if (iso) return iso;
-  }
-  return undefined;
-}
-
-function scanLabeledDate(text, labels) {
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (!labels.test(lines[i])) continue;
-    const iso = scanMatchDate(lines.slice(i, i + 2).join(" "));
-    if (iso) return iso;
-  }
-  return undefined;
-}
-
-function scanLabeledValue(text, labels, valuePattern) {
-  for (const line of text.split(/\r?\n/)) {
-    if (!labels.test(line)) continue;
-    const match = line.match(valuePattern);
-    if (match) return match[1].trim();
-  }
-  return undefined;
-}
-
-// --- Amount parsing: a port of parseAmount in src/lib/documents/textHeuristics.ts.
-// tests/unit/text-heuristics-cost.test.ts runs this block and the server's
-// functions on tests/fixtures/amount-scan-cases.json, so change both together.
-// An amount after a currency sign or code: "$1,234.56", "€1.234,56",
-// "R 1 234,56", "¥12,000", "CHF 1'234.50", "kr 450". The sign and number are
-// on one line, and the number takes one of three forms:
-// - grouped in threes by one consistent comma, dot, apostrophe, non-breaking
-//   space or thin space, with an optional decimal part;
-// - grouped in threes by plain spaces, but only with a decimal part or at the
-//   end of the line / before punctuation, so "$50 100 items" reads as 50;
-// - a plain digit run with an optional decimal part.
-// "R" only counts when a digit follows it (after an optional space), and the
-// amount mustn't run on into more digits. Any three capitals match here;
-// scanIsCurrencyMark says which are codes.
-const SCAN_AMOUNT_PATTERN =
-  /(\b(?:[A-Z]{3}|[Kk]r\.?)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\3\d{3})*(?:(?!\3)[.,]\d+)?|\d{1,3} \d{3}(?: \d{3})*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+)?)(?!\d)/g;
-
-// An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
-// straight after the code, which the code may belong to instead ("2 USD 45.00").
-// It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
-// A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
-const SCAN_AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
-
-const SCAN_AMOUNT_SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
-
-// An amount cut short by a malformed grouping ("$1.234.56", "$12,34,567", "CHF 1'23'456").
-const SCAN_MALFORMED_TAIL = /[.,'\u2019]\d/y;
-// "EUR 8.1% VAT": a rate, not an amount (#1090).
-const SCAN_PERCENT_TAIL = /[^\S\r\n]?%/y;
-// "R2D2", "R2 D2": a reference, not an amount in rand.
-const SCAN_REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
-// "CAD 2D", "SEK 14/11/2026": a name or a date, not a whole amount.
-const SCAN_NAME_OR_DATE_TAIL = /[A-Za-z]|[/:-]\d/y;
-
-// These count whatever the number after them looks like.
-const SCAN_PLAIN_MARKS = new Set(["$", "£", "€", "¥", "AUD", "USD", "NZD", "GBP", "EUR", "JPY", "ZAR"]);
-// Codes that are also words, names or abbreviations ("ALL 12", "TOP 10"). They
-// only count beside a number written as money ("ALL 1,200.00").
-const SCAN_WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG SOS TOP TRY".split(" "));
-
-// "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
-// with another number ("$45.00 USD 30.00").
-const SCAN_CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*(?:[$£€¥]|\d(?![\d.,]*[^\S\r\n]?%)))/y;
-const SCAN_CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
-
-// How sure it is that a number is an amount. The surest one in a line wins,
-// and the first of those.
-const SCAN_CLEAR = 0;
-const SCAN_RAND = 1;
-const SCAN_POSSIBLE = 2;
-const SCAN_UNLIKELY = 3;
-
-function scanFollowedBy(pattern, text, at) {
-  pattern.lastIndex = at;
-  return pattern.test(text);
-}
-
-function scanIsCurrencyMark(mark) {
-  return SCAN_PLAIN_MARKS.has(mark) || /^(?:R|kr\.?)$/i.test(mark) || Object.hasOwn(CURRENCIES, mark);
-}
-
-// With one kind of separator, three digits after a lone one are a thousands
-// group ("1.234"), except after a lone 0 ("0.500"), or after a dot in a
-// currency with three decimals ("KWD 1.234"). Tunisia writes that dot as a comma.
-function scanIsGrouped(parts, separator, mark) {
-  if (parts.length > 2) return true;
-  if (parts[0] === "0" || parts[0].length > 3 || parts[1].length !== 3) return false;
-  return currencyDecimals(mark) !== 3 || (separator === "," && mark !== "TND");
-}
-
-// Turns a matched number into a plain decimal string ("1.234,56" → "1234.56").
-// With both "." and "," the last one is the decimal separator. With one kind
-// only, it's a thousands separator when it splits the number into groups of
-// three ("1.234", "12,000,000"), otherwise a decimal separator ("12,50", "12.5").
-function scanNormaliseNumber(raw, mark) {
-  const digits = raw.replace(SCAN_AMOUNT_SPACES, "");
-  const lastDot = digits.lastIndexOf(".");
-  const lastComma = digits.lastIndexOf(",");
-  let whole;
-  let fraction;
-  if (lastDot >= 0 && lastComma >= 0) {
-    const decimalAt = Math.max(lastDot, lastComma);
-    whole = digits.slice(0, decimalAt).replace(/[.,]/g, "");
-    fraction = digits.slice(decimalAt + 1);
-  } else if (lastDot >= 0 || lastComma >= 0) {
-    const parts = digits.split(/[.,]/);
-    if (scanIsGrouped(parts, lastDot >= 0 ? "." : ",", mark)) {
-      whole = parts.join("");
-    } else {
-      whole = parts[0];
-      fraction = parts[1];
-    }
-  } else {
-    whole = digits;
-  }
-  // Yen and the like have no minor unit, so a decimal part is dropped rather than kept.
-  if (fraction === undefined || currencyDecimals(mark === "¥" ? "JPY" : mark) === 0) return whole;
-  return `${whole}.${fraction}`;
-}
-
-// Undefined when the number isn't an amount: a bare one beside a word code
-// ("ALL 12"), or one that starts with a 0.
-function scanRankBesideCode(mark, number) {
-  const isWord = SCAN_WORD_CODES.has(mark);
-  if (/\D/.test(number)) return isWord ? SCAN_POSSIBLE : SCAN_CLEAR;
-  return isWord || /^0\d/.test(number) ? undefined : SCAN_POSSIBLE;
-}
-
-// A single digit straight after the R ("Unit R2") is more likely a name than an amount.
-function scanRankRand(number, text, end) {
-  if (/^0\d/.test(number) || scanFollowedBy(SCAN_REFERENCE_TAIL, text, end)) return undefined;
-  return /^\d$/.test(number) && text[end - 2] === "R" ? SCAN_UNLIKELY : SCAN_RAND;
-}
-
-function scanRankAfterMark(mark, number, text, end) {
-  if (mark === "R") return scanRankRand(number, text, end);
-  if (SCAN_PLAIN_MARKS.has(mark)) return SCAN_CLEAR;
-  if (/^\d+$/.test(number) && scanFollowedBy(SCAN_NAME_OR_DATE_TAIL, text, end)) return undefined;
-  return scanRankBesideCode(mark, number);
-}
-
-// The currency of an amount after `mark`: the mark's own, or a code beside it
-// when the mark is shared by several currencies ("$", "¥", "kr", "R").
-function scanCurrencyOfMark(mark, text, at, end) {
-  if (mark === "£") return "GBP";
-  if (mark === "€") return "EUR";
-  if (Object.hasOwn(CURRENCIES, mark)) return mark;
-  SCAN_CODE_AFTER_AMOUNT.lastIndex = end;
-  const before = SCAN_CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
-  const codes = [SCAN_CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? undefined : before?.[2]];
-  return codes.find((code) => code !== undefined && Object.hasOwn(CURRENCIES, code) && !SCAN_WORD_CODES.has(code));
-}
-
-function scanAmountsAfterMarks(text) {
-  const amounts = [];
-  for (const match of text.matchAll(SCAN_AMOUNT_PATTERN)) {
-    const [whole, mark] = match;
-    const at = match.index;
-    let number = match[2];
-    let end = at + whole.length;
-    if (scanFollowedBy(SCAN_PERCENT_TAIL, text, end)) {
-      // "$45 100% refundable": the amount ends before the rate.
-      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
-      if (!lead) continue;
-      end -= number.length - lead.length;
-      number = lead;
-    }
-    if (!scanIsCurrencyMark(mark) || scanFollowedBy(SCAN_MALFORMED_TAIL, text, end)) continue;
-    const rank = scanRankAfterMark(mark, number, text, end);
-    if (rank === undefined) continue;
-    amounts.push({ at, value: scanNormaliseNumber(number, mark), rank, currency: scanCurrencyOfMark(mark, text, at, end) });
-  }
-  return amounts;
-}
-
-// "Invoice 2024 PLN" or "Tel 021 555 1234 CHF": a year, or the end of a phone
-// number or another run of numbers, not an amount. One written with decimals or
-// a thousands separator is an amount, and a date before it doesn't count as a run.
-function scanIsYearOrRun(number, text, start) {
-  if (/[.,'\u2019]/.test(number)) return false;
-  if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
-  const before = text.slice(Math.max(0, start - 12), start);
-  // The spaces a number can be grouped with all count (#1090).
-  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+)[ \u00A0\u2009\u202F]$/.test(before)) return false;
-  return /(?:\d\)?[ \u00A0\u2009\u202F]|\+)$/.test(before);
-}
-
-function scanAmountsBeforeCodes(text) {
-  const amounts = [];
-  for (const match of text.matchAll(SCAN_AMOUNT_BEFORE_CODE_PATTERN)) {
-    const [, number, , mark, next] = match;
-    if (!scanIsCurrencyMark(mark)) continue;
-    // "2 USD 45.00": the code belongs to the second number, unless only the
-    // first is written as money ("45.00 PLN 12 months").
-    if (next && (/^\d+$/.test(number) || /[.,]\d/.test(next))) continue;
-    // The match can start with the character before the number.
-    if (scanIsYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
-    const rank = scanRankBesideCode(mark, number);
-    if (rank === undefined) continue;
-    const currency = Object.hasOwn(CURRENCIES, mark) ? mark : undefined;
-    amounts.push({ at: match.index, value: scanNormaliseNumber(number, mark), rank, currency });
-  }
-  return amounts;
-}
-
-// The surest currency-marked amount in the text, or undefined if there isn't
-// one. parseAmount on the server has the full rules.
-function scanReadAmount(text) {
-  return [...scanAmountsAfterMarks(text), ...scanAmountsBeforeCodes(text)].sort((a, b) => a.rank - b.rank || a.at - b.at)[0];
-}
-
-// The amount on a "total" line, or else the first one. On each kind of line, a
-// clear amount comes before a possible one.
-function scanCost(text) {
-  return scanReadCost(text)?.value;
-}
-
-// The currency of the amount scanCost picks, or undefined when its mark doesn't say (#920).
-function scanCostCurrency(text) {
-  return scanReadCost(text)?.currency;
-}
-
-function scanReadCost(text) {
-  const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
-  const found = [];
-  for (const line of text.split(/\r?\n/)) {
-    const amount = scanReadAmount(line);
-    if (!amount) continue;
-    const order = (priority.test(line) ? 0 : 2) + (amount.rank === SCAN_POSSIBLE ? 1 : 0);
-    if (order === 0) return amount;
-    found[order] ??= amount;
-  }
-  return found.find((amount) => amount !== undefined);
-}
-// --- End of amount parsing.
-
-function scanEmail(text) {
-  return text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
-}
-
-function scanCompanyLine(text) {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 1 && line.length < 80);
-  const companyLine = lines.find(
-    (line) => !/\$|gst|total|balance due|amount due/i.test(line) && /(pty ltd|ltd\.?|inc\.?|llc|limited|insurance|telecom|energy|utilities)/i.test(line),
-  );
-  return (companyLine ?? lines[0])?.slice(0, 200);
-}
-
-const SCAN_FREQUENCY_WORDS = [
-  ["WEEKLY", /\bweekly\b/],
-  ["MONTHLY", /\bmonthly\b/],
-  ["QUARTERLY", /\bquarterly\b/],
-  ["ANNUALLY", /\b(annual(ly)?|yearly|per annum|p\.a\.)\b/],
-  ["ONE_OFF", /\bone[\s-]?(off|time)\b/],
-];
-const SCAN_AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
-// The line up to its first rate: "Annual payment discount: 10% until 2026"
-// states a rate, not the amount (#1090). Walked by hand, so a long run of
-// digits is read once.
-function scanBeforeRate(line) {
-  let at = line.indexOf("%");
-  if (at < 0) return line;
-  if (/\s/.test(line[at - 1] ?? "")) at--;
-  while (/[\d.,]/.test(line[at - 1] ?? "")) at--;
-  return line.slice(0, at);
-}
-
-// An amount with its currency: "EUR 600", "R 14,946.00", "$50".
-const SCAN_MARKED_AMOUNT = /(?:[$£€¥]|\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR|R))[^\S\r\n]?\d/;
-
-// Whether the line states the amount. A rate doesn't, but an amount after it
-// does: "Annual premium incl. 20% tax: EUR 600".
-function scanStatesAmount(line) {
-  if (SCAN_AMOUNT_LINE.test(scanBeforeRate(line))) return true;
-  const rate = line.indexOf("%");
-  return rate >= 0 && SCAN_AMOUNT_LINE.test(line) && SCAN_MARKED_AMOUNT.test(line.slice(rate + 1));
-}
-
-function scanFrequenciesIn(text) {
-  const lower = text.toLowerCase();
-  return SCAN_FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
-}
-
-// The one frequency the document states, or the one on the amount's own line
-// when it names several, else none (#937). Port of findBillingFrequency;
-// tests/fixtures/billing-frequency-scan-cases.json runs against both.
-function scanBillingFrequency(text) {
-  const all = scanFrequenciesIn(text);
-  if (all.length <= 1) return all[0];
-  const onAmountLines = scanFrequenciesIn(text.split(/\r?\n/).filter(scanStatesAmount).join("\n"));
-  return onAmountLines.length === 1 ? onAmountLines[0] : undefined;
-}
-
-// Keys are the contract form's input names.
-function contractFieldsFromText(text) {
-  return {
-    provider: scanCompanyLine(text),
-    contractNumber: scanLabeledValue(text, /(account|policy|contract|reference|customer|member)\s*(no\.?|number|id)/i, /[:#]?\s*([A-Za-z0-9-/]{4,30})\s*$/),
-    startDate: scanLabeledDate(text, /(start date|commencement|effective date|policy start|contract start|term start|cover start)/i),
-    endDate: scanLabeledDate(text, /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i),
-    cost: scanCost(text),
-    currency: scanCostCurrency(text),
-    billingFrequency: scanBillingFrequency(text),
-    contactEmail: scanEmail(text),
-  };
-}
-
-// "Manufacturer warranty: 24 months" and "Brand new" aren't brands (#788).
-// tests/fixtures/invoice-scan-cases.json runs against this and the server.
-const SCAN_MANUFACTURER =
-  /\b(?:(?:manufacturer|brand)(?:\s*name)?\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
-const SCAN_WARRANTY_END =
-  /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage))?\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b)?/i;
-
-// A date with nothing but punctuation, a format hint or a weekday before it, so
-// "24 months from 14/11/2026" isn't an end date.
-const SCAN_LEADING_DATE =
-  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})\b/i;
-
-// The date after the label, or alone at the start of the next line.
-function scanWarrantyEndDate(text) {
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const label = SCAN_WARRANTY_END.exec(lines[i]);
-    if (!label) continue;
-    const rest = lines[i].slice(label.index + label[0].length);
-    const next = lines[i + 1] ?? "";
-    const date = SCAN_LEADING_DATE.exec(/^[\s:]*$/.test(rest) ? next : rest);
-    const iso = date ? scanMatchDate(date[1]) : undefined;
-    if (iso) return iso;
-  }
-  return undefined;
-}
-
-// Keys are the warranty form's input names.
-function productFieldsFromText(text) {
-  return {
-    vendor: scanCompanyLine(text),
-    manufacturer: scanLabeledValue(text, /(manufacturer|brand|made by)/i, SCAN_MANUFACTURER),
-    model: scanLabeledValue(text, /model\s*(no\.?|number)?\s*[:#]/i, /[:#]\s*([A-Za-z0-9-/]{2,40})\s*$/),
-    description: scanLabeledValue(text, /(product|item)\s*(name|description)?\s*[:#]/i, /[:#]\s*(.{3,100})\s*$/),
-    serialNumber: scanLabeledValue(text, /(serial\s*(no\.?|number)?|s\/n|imei)/i, /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/),
-    purchaseDate: scanLabeledDate(text, /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i),
-    price: scanCost(text),
-    currency: scanCostCurrency(text),
-    warrantyEndDate: scanWarrantyEndDate(text),
-  };
-}
 // ---------------------------------------------------------------------------
 
 function inboxStatusForHash(sha256) {
@@ -9421,10 +9054,16 @@ function markFormDirty(event) {
 }
 mobileView.addEventListener("change", (event) => {
   markFormDirty(event);
-  // #820 — a Contract's number is its Policy number for insurance.
-  const numberLabel = event.target.name === "category" && event.target.closest("form")?.querySelector("[data-contract-number-label]");
-  if (numberLabel) numberLabel.textContent = contractNumberLabel(event.target.value);
+  if (event.target.name !== "category") return;
+  event.target.dataset.picked = "";
+  updateContractNumberLabel(event.target);
 });
+
+// #820 — a Contract's number is its Policy number for insurance.
+function updateContractNumberLabel(category) {
+  const label = category.closest("form")?.querySelector("[data-contract-number-label]");
+  if (label) label.textContent = contractNumberLabel(category.value);
+}
 
 // Amount fields take as many decimals as the currency picked beside them.
 mobileView.addEventListener("change", (event) => {

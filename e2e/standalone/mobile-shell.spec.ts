@@ -1016,8 +1016,9 @@ test.beforeEach(async ({ page }, testInfo) => {
         // "no-scanner" mimics a device without a document camera (or, on
         // Android, without Play services): text recognition only.
         // "slow-ocr" holds recognizeText until the test calls
-        // window.__hearthReleaseOcr(). "euros" scans an amount in EUR.
-        ...(!["1", "no-scanner", "slow-ocr", "euros"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
+        // window.__hearthReleaseOcr(). "euros" scans an amount in EUR, "lease" a
+        // tenancy agreement and "receipt" a receipt.
+        ...(!["1", "no-scanner", "slow-ocr", "euros", "lease", "receipt"].includes(testFlag("hearth-test-hearth-scan") ?? "") ? {} : {
           HearthScan: {
             isAvailable: async () => ({
               scanner: testFlag("hearth-test-hearth-scan") !== "no-scanner",
@@ -1027,7 +1028,17 @@ test.beforeEach(async ({ page }, testInfo) => {
               cancelled: false,
               pdf: btoa("%PDF-1.7\n% scanned on device\n"),
               pageCount: 2,
-              text: [
+              text: testFlag("hearth-test-hearth-scan") === "lease" ? [
+                "Residential Tenancy Agreement",
+                "starting on 14 11 2098",
+                "ending on 13 11 2099",
+                "The rent is $650.00",
+              ].join("\n") : testFlag("hearth-test-hearth-scan") === "receipt" ? [
+                "Harbour Appliances",
+                "Invoice date: 14/11/2098",
+                "Total: $1,149.00",
+                "Manufacturer warranty: 24 months",
+              ].join("\n") : [
                 "Acme Insurance Ltd",
                 "Policy number: POL-12345",
                 "Start date: 01/07/2099",
@@ -6285,7 +6296,7 @@ test("standalone purge keeps the row when the file can't be deleted, and retries
   await expect.poll(async () => deletedDocuments((await shellTestState(page)).runs)).toEqual(["version-3", "version-2"]);
 });
 
-async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" | "euros" = "1") {
+async function withHearthScan(page: import("@playwright/test").Page, mode: "1" | "no-scanner" | "slow-ocr" | "euros" | "lease" | "receipt" = "1") {
   await reloadWithTestFlags(page, { "hearth-test-hearth-scan": mode });
 }
 
@@ -6373,6 +6384,59 @@ test("standalone scan never overwrites what the person already typed", async ({ 
 
   await expect(page.locator("#standalone-status")).toContainText("Filled 6 fields from the scan");
   await expect(form.locator("input[name='provider']")).toHaveValue("My Insurer");
+});
+
+// #1204 — the same reading as on a server.
+test("standalone scan of a lease fills its dates, weekly rent and category", async ({ page }) => {
+  await withHearthScan(page, "lease");
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  const form = page.locator("form[data-save-type='contracts']");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(page.locator("#standalone-status")).toContainText("Filled 6 fields from the scan");
+  await expect(form.locator("input[name='provider']")).toHaveValue("Residential Tenancy Agreement");
+  await expect(form.locator("input[name='startDate']")).toHaveValue("2098-11-14");
+  await expect(form.locator("input[name='endDate']")).toHaveValue("2099-11-13");
+  await expect(form.locator("input[name='cost']")).toHaveValue("650.00");
+  await expect(form.locator("select[name='billingFrequency']")).toHaveValue("WEEKLY");
+  await expect(form.locator("select[name='category']")).toHaveValue("RENTAL");
+});
+
+test("standalone scan keeps the category the person chose", async ({ page }) => {
+  await withHearthScan(page, "lease");
+  await page.getByRole("button", { name: "Contract", exact: true }).click();
+  const form = page.locator("form[data-save-type='contracts']");
+  await form.locator("select[name='category']").selectOption("LOAN");
+  await form.locator("select[name='category']").selectOption("OTHER");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(form.locator("input[name='startDate']")).toHaveValue("2098-11-14");
+  await expect(form.locator("select[name='category']")).toHaveValue("OTHER");
+});
+
+test("standalone scan of a receipt offers the end date its warranty length gives", async ({ page }) => {
+  await withHearthScan(page, "receipt");
+  await page.getByRole("button", { name: "Warranty", exact: true }).click();
+  const form = page.locator("form[data-save-type='products']");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  // The length fills no field of the record, so it isn't counted or saved.
+  await expect(page.locator("#standalone-status")).toContainText("Filled 3 fields from the scan");
+  await expect(form.getByLabel("Warranty length (months)")).toHaveValue("24");
+  await expect(form.locator("input[name='warrantyEndDate']")).toHaveValue("");
+  await form.getByRole("button", { name: /24 months from purchase/ }).click();
+  await expect(form.locator("input[name='warrantyEndDate']")).toHaveValue("2100-11-14");
+});
+
+test("standalone scan never replaces a warranty length the person typed", async ({ page }) => {
+  await withHearthScan(page, "receipt");
+  await page.getByRole("button", { name: "Warranty", exact: true }).click();
+  const form = page.locator("form[data-save-type='products']");
+  await form.getByLabel("Warranty length (months)").fill("36");
+  await form.getByRole("button", { name: "Scan with camera" }).click();
+
+  await expect(form.locator("input[name='vendor']")).toHaveValue("Harbour Appliances");
+  await expect(form.getByLabel("Warranty length (months)")).toHaveValue("36");
 });
 
 test("standalone inbox import reads a document's text on the device", async ({ page }) => {

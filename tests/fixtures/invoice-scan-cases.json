@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared receipt/invoice scan cases (#788). Run by tests/unit/invoice-scan-cases.test.ts against src/lib/documents/invoiceFieldExtraction.ts and against the standalone shell's port in ios-shell/www/app.js. `expected` lists the fields each case is about; null means the scan must leave that field empty. warrantyMonths is checked on the server only: the shell doesn't offer a calculated end date.",
+  "$comment": "Shared receipt/invoice scan cases (#788). Run by tests/unit/invoice-scan-cases.test.ts against src/lib/documents/invoiceFieldExtraction.ts and against the phone app's rules (ios-shell/www/rules.js). `expected` lists the fields each case is about; null means the scan must leave that field empty.",
   "cases": [
     {
       "name": "a full receipt with a warranty length and end date",
@@ -30,6 +30,8 @@
     { "name": "a length counted from a date on the next line", "text": "Warranty expires:\n24 months from 14/11/2026", "expected": { "warrantyEndDate": null } },
     { "name": "an end date with its weekday", "text": "Warranty expires: Tue, 14 Nov 2028", "expected": { "warrantyEndDate": "2028-11-14" } },
     { "name": "an end date after a format hint", "text": "Warranty expiry date (DD/MM/YYYY): 14/11/2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "an end date in boxed digits", "text": "Warranty expires: 14 11 2028", "expected": { "warrantyEndDate": "2028-11-14" } },
+    { "name": "a number on a line too long to be a label and its value", "text": "Serial number: FD0123456789                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ", "expected": { "serialNumber": null } },
     { "name": "a year and a half", "text": "Warranty: 1.5 years", "expected": { "warrantyMonths": "18" } },
     { "name": "a fraction that isn't read offers none", "text": "Warranty: 1 1/2 years", "expected": { "warrantyMonths": null } },
     { "name": "an unclear length beside a clear one offers none", "text": "1-2 year warranty\nMotor warranty: 10 years", "expected": { "warrantyMonths": null } }

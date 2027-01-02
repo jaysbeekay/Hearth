@@ -22,7 +22,6 @@ export {
   amountStep,
   capAmount,
   CURRENCY_NAMES,
-  currencyDecimals,
   OTHER_CURRENCIES,
   POPULAR_CURRENCIES,
   suggestedCurrency,
@@ -51,6 +50,11 @@ export {
 
 // One Item from a Warranty and its Inventory items
 export { mergeItemSources } from "@/lib/items/mergeSources";
+
+// Reading details from a scanned document, by the names of the form fields they fill
+export { guessContractCategory } from "@/lib/contractCategoryGuess";
+export { heuristicExtract as contractFieldsFromText } from "@/lib/documents/contractHeuristics";
+export { heuristicExtract as productFieldsFromText } from "@/lib/documents/invoiceHeuristics";
 
 // The Reminder plan
 export {

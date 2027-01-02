@@ -12,6 +12,7 @@ import {
   termCostChange,
   type TermCost,
 } from "@/lib/contractTerms";
+import { heuristicExtract as contractFieldsFromText } from "@/lib/documents/contractHeuristics";
 import { calendarDayOf, householdDay, type DueContext, type DueRecord } from "@/lib/duePolicy";
 import { yearlyCostText } from "@/lib/money";
 import {
@@ -190,6 +191,7 @@ const SPENDING_RULES = new Map<string | undefined, (input: never) => unknown>([
 
 // Each case file's rule in src, called as the shell's is: (input, ctx), and with the case's `shell`.
 const RULES: Record<string, (input: never, ctx: DueContext, shell?: string) => unknown> = {
+  "contract-scan-cases.json": contractFieldsFromText,
   "covers-cases.json": covers,
   "missing-details-cases.json": missingParts,
   "reminder-plan-cases.json": phoneReminders,

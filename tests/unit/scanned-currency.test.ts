@@ -12,7 +12,7 @@ import { extractLeaseFields } from "@/lib/documents/leaseAgreementExtraction";
 import { extractRentalStatementFields } from "@/lib/documents/rentalStatementExtraction";
 import { findCost, findCostCurrency } from "@/lib/documents/textHeuristics";
 import { extractTripSegmentFields } from "@/lib/documents/tripFieldExtraction";
-import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
+import { phoneRules } from "../helpers/phoneApp";
 import { extractVehicleItemFields } from "@/lib/documents/vehicleItemFieldExtraction";
 
 const ai = vi.hoisted(() => ({ byok: true, answer: "", prompt: "" }));
@@ -41,14 +41,9 @@ vi.mock("@/lib/actions/review", () => ({ confirmAllExtractions: async () => null
 // currency, so it was saved in the household's own.
 type Reader = (text: string) => string | undefined;
 
-function loadShell(): { scanCost: Reader; scanCostCurrency: Reader } {
-  return runPhoneCode(phoneBlock(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m), "scanCost, scanCostCurrency");
-}
-
-const shell = loadShell();
 const implementations: Array<[string, Reader, Reader]> = [
   ["server", findCost, findCostCurrency],
-  ["mobile shell", shell.scanCost, shell.scanCostCurrency],
+  ["mobile shell", (text) => phoneRules.productFieldsFromText(text).price, (text) => phoneRules.productFieldsFromText(text).currency],
 ];
 
 describe.each(implementations)("the currency of a scanned amount: %s", (_name, cost, currency) => {
