@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { openFormSections } from "../formSections";
 import { openTestDb } from "../db";
 import { ADMIN_AUTH_FILE, MEMBER_EMAIL, MEMBER_PASSWORD } from "../env";
-import { setPermission, stubPhoneApp } from "../phoneApp";
+import { heldReminders, setPermission, stopServerReminders, stubPhoneApp } from "../phoneApp";
 
 // #796 — Phone reminders are scheduled on the phone and the server isn't
 // told, so only the phone app can say they're on, and only to the member who
@@ -88,6 +88,21 @@ test("the phone app says On for this phone, only to the member who turned Phone 
   await expect(undelivered).toBeVisible();
   await expect(onHere).toHaveCount(0);
   await context.close();
+});
+
+test("coming back from standalone mode sets the server's reminders again by itself (#1187)", async ({ page }) => {
+  await stubPhoneApp(page);
+  await addContract(page);
+  await page.goto("/reminders");
+  await page.getByRole("button", { name: "Notify this phone" }).click();
+  await expect(page.getByTestId("device-reminders")).toContainText("Reminders are on for this phone");
+  const before = await heldReminders(page);
+  expect(before.length).toBeGreaterThan(0);
+
+  await stopServerReminders(page);
+  expect(await heldReminders(page)).toEqual([]);
+  await page.goto("/dashboard");
+  await expect.poll(() => heldReminders(page)).toEqual(before);
 });
 
 test("turning Phone reminders off brings the message back, and a browser never says On for this phone", async ({ page }) => {

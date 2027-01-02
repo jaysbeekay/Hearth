@@ -179,6 +179,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   its review once it synced: it never appeared on Quick check, and its scanned
   values stood unchecked. It now waits for review as it does online, and a scan
   you confirm offline is written to the Security log.
+- **Phone app: reminders stop for the mode you aren't using** (#1187). After
+  you moved between standalone mode and a server, reminders from both kept
+  arriving, and tapping one from the other mode didn't open its record. Opening
+  a server now stops the phone's own reminders, and using Hearth on this device
+  stops the server's. They're set again when you switch back, without turning
+  them on again. Connecting to a different server stops the last one's too. The
+  first screen says so.
 - **Phone app: you can leave a server you connected to** (#1148). Once the app
   had opened a server, nothing led back to the server address or to standalone
   mode, short of clearing the app's data. The sign-in page, More, and the

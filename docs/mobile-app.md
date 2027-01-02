@@ -18,6 +18,13 @@ open them:
   with no server. It is a one-time purchase, which isn't available on Android
   yet.
 
+Reminders come from one mode at a time. Opening a server stops the ones for
+records on the phone, and starting standalone mode stops the server's. So does
+connecting to a different server. Looking at the first screen changes nothing.
+Switching back sets them again, if they were on. If the phone can't cancel
+them, the switch still goes ahead, and the app tries again the next time it
+starts.
+
 The apps aren't in the App Store or Google Play yet. The Android APK is
 attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest).
 

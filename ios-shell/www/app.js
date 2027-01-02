@@ -95,6 +95,13 @@ const NOTIFICATIONS_OFF_KEY = "hearth.mobile.notificationsOff";
 // old one's entry in Android's settings is gone. Not part of a backup.
 const SHARED_SCHEDULER_KEY = "hearth.mobile.sharedReminderScheduler";
 const OLD_REMINDER_CHANNEL_ID = "hearth-standalone-reminders";
+// #1187: set when a server starts, as its Reminders take the place of this
+// phone's. The next sync in standalone mode sets them again and removes it.
+const REMINDERS_STOPPED_KEY = "hearth.mobile.remindersStopped";
+// #1187: the server last opened, whose Reminders may be on the phone.
+const OPENED_SERVER_KEY = "hearth.mobile.openedServer";
+// The longest a switch waits for the phone to cancel Reminders.
+const STOP_REMINDERS_MS = 2000;
 const STANDALONE_MODULES_KEY = "hearth.mobile.enabledStandaloneModules";
 // #536 — the household default Reminder thresholds, the standalone
 // counterpart of the web's reminder.defaultDays setting.
@@ -153,6 +160,8 @@ const NEW_PHONE_NOT_EMPTY_MESSAGE = "This phone already has records. To restore 
 // boot) and in Help. docs/mobile/store-listing.md quotes it too.
 const DEVICE_ONLY_NOTICE = "Standalone mode keeps everything on this phone only. Nothing is sent to Hearth or any cloud. Back up regularly to a file protected by your own password, and keep it somewhere safe. If you lose your phone and have no backup, your data cannot be recovered.";
 const REMINDER_SOURCE = "hearth-standalone";
+// The tag a server's page gives its own (src/lib/nativeReminders.ts).
+const SERVER_REMINDER_SOURCE = "hearth-server";
 // iOS keeps only the soonest 64 pending notifications per app and drops the
 // rest without saying; leave room, as src/lib/nativeReminders.ts does.
 // Android allows an app 500 alarms.
@@ -2631,6 +2640,8 @@ async function enterStandaloneApp() {
   if (await appLockEnabled()) await lockApp();
   show("standalone");
   await prefSet(MODE_KEY, "standalone");
+  // Not waited for. Every start does this, so one that fails is tried again.
+  stopServerReminders().catch((error) => console.error("[reminders] could not stop the server's:", error));
   await initDb();
   await excludeStandaloneFoldersFromBackup();
   await excludeLegacyBackupFolderFromBackup();
@@ -2737,6 +2748,42 @@ function cancelHttpWarning() {
   showStatus(connectedStatus, "Not connected.", true);
 }
 
+// #1187: one mode's Reminders at a time. A server's page can't be asked to
+// stop its own, so the app's page finds them by their tag. "On" is kept in both
+// modes, and each sets its Reminders again when it's next opened.
+async function stopServerReminders() {
+  if (!LocalNotifications) return;
+  await createPhoneReminders({ plugin: () => LocalNotifications, platform: () => Capacitor.getPlatform(), source: SERVER_REMINDER_SOURCE }).cancel();
+}
+
+async function stopStandaloneReminders() {
+  if (!LocalNotifications) return;
+  // First, so they're set again even if the app is closed part-way through.
+  await prefSet(REMINDERS_STOPPED_KEY, "true");
+  await phoneReminders.cancel();
+  await leaveOldReminderChannel();
+}
+
+async function stopLastServerReminders(origin) {
+  const last = await prefGet(OPENED_SERVER_KEY);
+  if (last === origin) return;
+  if (last) await stopServerReminders();
+  await prefSet(OPENED_SERVER_KEY, origin);
+}
+
+// Before a server opens: stops this phone's Reminders, and another server's.
+// Never fails, and never takes long: every start tries again.
+async function stopRemindersForServer(url) {
+  const failed = (error) => console.error("[reminders] could not stop the ones already set:", error);
+  await Promise.race([
+    Promise.all([stopStandaloneReminders().catch(failed), stopLastServerReminders(new URL(url).origin).catch(failed)]),
+    new Promise((resolve) => setTimeout(resolve, STOP_REMINDERS_MS)),
+  ]);
+}
+
+// Whether the saved server is about to open. Back, or another Connect, stops it.
+let connecting = false;
+
 async function autoConnectIfSaved() {
   if (!ServerConfig) return;
   const { url } = await ServerConfig.getServerUrl();
@@ -2755,10 +2802,15 @@ async function autoConnectIfSaved() {
     }
     showStatus(connectedStatus, `Could not reach ${normalizedUrl}. Check the address and try again.${help}`);
     $("try-http-btn").hidden = !http;
+    // Tried before this failed, so this is only for what couldn't be stopped then.
+    await stopRemindersForServer(normalizedUrl);
     return;
   }
   if (await stopForHttpWarning(normalizedUrl, true)) return;
   showStatus(connectedStatus, `Connecting to ${normalizedUrl}...`, true);
+  connecting = true;
+  await stopRemindersForServer(normalizedUrl);
+  if (!connecting) return;
   recordAttempt(normalizedUrl);
   const intent = await takePendingIntentRoute();
   navigateToConnectedServer(normalizedUrl, intent?.path ?? httpWarningPath);
@@ -3889,11 +3941,11 @@ let topUpFailed = false;
 // the limit when they were last scheduled, or one the phone has lost (an iPhone
 // restored from a backup). If the phone can't say what it holds, the list is
 // taken at its word. Also when more were asked for than the phone holds, as
-// builds without the limit did, and on the first start with the shared
-// scheduler.
+// builds without the limit did, on the first start with the shared scheduler,
+// and after a server was opened (#1187).
 async function remindersNeedTopUp() {
   if (topUpFailed || restoreRunning) return false;
-  if (!(await prefGet(SHARED_SCHEDULER_KEY))) return true;
+  if (!(await prefGet(SHARED_SCHEDULER_KEY)) || (await prefGet(REMINDERS_STOPPED_KEY))) return true;
   await loadData();
   const ids = await readScheduledReminderIds();
   const held = await phoneReminders.pending();
@@ -4026,6 +4078,7 @@ async function syncLocalReminders(showToast = true, topUp = false) {
   }
   await recordReminderScheduleAttempt(logged, "SCHEDULED", null);
   topUpFailed = false;
+  await prefRemove(REMINDERS_STOPPED_KEY);
   await prefSet(NOTIFICATIONS_OFF_KEY, "false");
   state.notificationsOff = false;
   state.pendingNotificationCount = count;
@@ -8618,6 +8671,7 @@ backButton.addEventListener("click", goBack);
 document.addEventListener("touchstart", () => undefined, { passive: true });
 
 async function backToModeScreen() {
+  connecting = false;
   await prefRemove(MODE_KEY);
   show("mode");
   await clearDueSummary();
@@ -8651,6 +8705,7 @@ function isNativeCancel(error) {
 
 	$("connect-form").addEventListener("submit", async (event) => {
 	  event.preventDefault();
+	  connecting = false;
 	  $("try-http-btn").hidden = true;
 	  try {
 	    const url = normalizeUrl($("server-url").value);
