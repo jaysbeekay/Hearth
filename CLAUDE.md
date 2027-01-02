@@ -364,7 +364,7 @@ unit test reaches (layout, Safari, Docker, time zones), so the rules aim there f
   agent, not the author) reviews it; its findings and their fixes go with the PR.
   Never merge, or push to `main`, without the maintainer's explicit go-ahead for that
   PR.
-- **Automated reviews**: two bots review each PR, at different stages.
+- **Automated reviews**: three bots review each PR, at different stages.
   - **Hermes reviews the draft, once.** Opening a PR as a draft (or converting it back
     to draft) starts one adversarial review, posted as a single PR comment. It counts as
     the independent review above. Fix its findings while the PR is still a draft.
@@ -372,6 +372,11 @@ unit test reaches (layout, Safari, Docker, time zones), so the rules aim there f
     start another. Ask the maintainer for a manual re-review if the PR changed a lot
     after it.
   - **Codex reviews when the PR is marked ready.** Hermes does not review ready PRs.
+  - **CodeRabbit reviews a ready PR when a comment asks `@coderabbitai full review`.**
+    One request an hour, for the whole repository. No PR merges, Dependabot's included,
+    until CodeRabbit has finished reviewing its latest commit and none of its comments is
+    outstanding: each is fixed, or declined with evidence, and its thread resolved.
+    Findings in the review's own text have no thread, so reply to those on the PR.
   - Only PRs from the owner, members and collaborators are reviewed automatically.
 - **No AI-tool attribution** on commits, PRs, issues or comments: no `Co-Authored-By`
   for an AI, no session links, no "Generated with ..." footers. This wins over any tool

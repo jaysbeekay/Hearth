@@ -1,0 +1,63 @@
+# Sets the `coderabbit-review` check, for the `main` ruleset: CodeRabbit has finished
+# reviewing this exact commit. A new push has no check until CodeRabbit reviews it again.
+# Whether its findings are answered is the ruleset's job ("Require conversation
+# resolution before merging").
+#
+# CodeRabbit's own check can't be required instead: it reports "skipped" when it hasn't
+# reviewed, and GitHub counts that as a pass.
+#
+# Stuck? Comment "@coderabbitai full review" on the PR (one request an hour, for the whole
+# repository). If CodeRabbit has finished and the check is still missing, run this workflow
+# by hand with the PR number.
+
+name: CodeRabbit review
+
+on:
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'PR number'
+        required: true
+
+permissions:
+  checks: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  record:
+    # 347564 is the CodeRabbit app.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.check_run.app.id == 347564 && github.event.check_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record the reviewed commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.event.check_run.head_sha }}
+          NUMBER: ${{ inputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$COMMIT" ]; then
+            [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::Not a PR number."; exit 1; }
+            COMMIT=$(gh api "repos/$REPO/pulls/$NUMBER" --jq .head.sha)
+          fi
+          # filter=all, because a later "skipped" run doesn't undo a finished review.
+          reviews=$(gh api "repos/$REPO/commits/$COMMIT/check-runs?app_id=347564&filter=all&per_page=100" \
+            --jq '[.check_runs[] | select(.conclusion == "success" and ((.output.summary // "") | startswith("Result: Success - Review completed")))] | length')
+          if [ "$reviews" -eq 0 ]; then
+            # A success that isn't a finished review means CodeRabbit changed its wording.
+            [ -n "$NUMBER" ] || { echo "::error::CodeRabbit passed $COMMIT without a finished review. Has its check format changed?"; exit 1; }
+            echo "CodeRabbit has not finished a review of $COMMIT."
+            exit 0
+          fi
+          gh api "repos/$REPO/statuses/$COMMIT" \
+            -f state=success -f context=coderabbit-review \
+            -f description="CodeRabbit has reviewed this commit" -f target_url="$RUN_URL" --silent
+          echo "Recorded for $COMMIT."
