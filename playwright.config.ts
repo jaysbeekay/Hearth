@@ -13,7 +13,8 @@ export default defineConfig({
   // The Capacitor shell specs have their own config and CI job
   // (playwright.standalone.config.ts). Without this they also ran here, so
   // every CI run executed them twice and doubled their chance to flake.
-  testIgnore: "standalone/**",
+  // The Android app's (playwright.android.config.ts) need an emulator.
+  testIgnore: ["standalone/**", "android/**"],
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

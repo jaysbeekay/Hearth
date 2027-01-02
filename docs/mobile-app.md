@@ -141,3 +141,23 @@ input is open), it just opens the app. They need no SiriKit entitlement, so
 they also work in builds signed with a free Apple Personal Team. The code is
 in `ios/App/App/HearthIntents.swift`, `IntentsPlugin.swift` and
 `DueSummary.swift`.
+
+## Testing the Android app
+
+`npm run test:android` drives the real app on an emulator, connected to a real
+server with the e2e seed (#1213). Start an emulator with Android 16, set
+`ANDROID_HOME`, and use Java 21 and Node 24, as the build does:
+
+```bash
+npx cap sync android && (cd android && ./gradlew assembleDebug)
+npm run test:android
+```
+
+It removes the `com.cjak.hearth` app from the emulator, with its data, and
+never uses a real phone. Port 3000 must be free. The `emulator` job in
+`android-check.yml` runs it; a failed run keeps a screenshot, the phone's log
+and the server's log as `emulator-report`.
+
+To add a step, add a test to `e2e/android/app.spec.ts`. `phone.connect()` gives
+the server's page as an ordinary Playwright page, signed in, and `phone.adb()`
+runs any `adb` command.
