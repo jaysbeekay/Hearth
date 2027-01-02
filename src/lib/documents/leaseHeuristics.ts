@@ -33,10 +33,10 @@ function matchLeaseDate(text: string): string | undefined {
 
 function findLabeledLeaseDate(text: string, labels: RegExp): string | undefined {
   const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (!labels.test(lines[i])) continue;
+  for (const [i, line] of lines.entries()) {
+    if (!labels.test(line)) continue;
     const window = lines.slice(i, i + 2).join(" ");
-    const iso = matchLeaseDate(lines[i]) ?? matchLeaseDate(window);
+    const iso = matchLeaseDate(line) ?? matchLeaseDate(window);
     if (iso) return iso;
   }
   return undefined;
@@ -44,8 +44,8 @@ function findLabeledLeaseDate(text: string, labels: RegExp): string | undefined 
 
 function extractTenantName(text: string): string | undefined {
   const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (!/\bTenant\b/i.test(lines[i])) continue;
+  for (const [i, line] of lines.entries()) {
+    if (!/\bTenant\b/i.test(line)) continue;
     // Scan up to 10 lines ahead for Given/Family name
     const block = lines.slice(i, i + 10).join(" ");
     const given = block.match(/Given\s+name[:\s]+([A-Za-z'-]+)/i)?.[1]?.trim();
