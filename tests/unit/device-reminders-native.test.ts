@@ -14,8 +14,9 @@ const plugin = {
   getPending: vi.fn<() => Promise<{ notifications: { id: number; extra?: unknown }[] }>>(async () => ({ notifications: [] })),
 };
 
+let platform = "android";
 vi.mock("@capacitor/core", () => ({
-  Capacitor: { isNativePlatform: () => true, isPluginAvailable: () => true },
+  Capacitor: { isNativePlatform: () => true, isPluginAvailable: () => true, getPlatform: () => platform },
   registerPlugin: () => plugin,
 }));
 
@@ -88,6 +89,29 @@ describe("scheduleDeviceReminders", () => {
 
     await native.cancelDeviceReminders();
     expect(cancelledIds().sort()).toEqual([id("a"), id("b"), id("c")].sort());
+  });
+
+  // #1194: without the channel Android shows nothing, so nothing counts as scheduled.
+  it("fails, and keeps what was there, when Android can't make the channel", async () => {
+    await native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync());
+    vi.clearAllMocks();
+    plugin.createChannel.mockRejectedValueOnce(new Error("no channel"));
+    await expect(native.scheduleDeviceReminders("u1", [reminder("b", 3)], native.startDeviceReminderSync())).rejects.toThrow("no channel");
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(plugin.cancel).not.toHaveBeenCalled();
+    expect(JSON.parse(store.get("hearth.deviceReminders.ids")!)).toEqual([id("a")]);
+  });
+
+  it("doesn't ask an iPhone for a channel, which it would refuse", async () => {
+    platform = "ios";
+    try {
+      plugin.createChannel.mockRejectedValueOnce(new Error("not implemented"));
+      expect(await native.scheduleDeviceReminders("u1", [reminder("a", 2)], native.startDeviceReminderSync())).toBe(1);
+      expect(plugin.createChannel).not.toHaveBeenCalled();
+    } finally {
+      platform = "android";
+      plugin.createChannel.mockReset().mockImplementation(async () => {});
+    }
   });
 
   it("doesn't schedule a sync that a sign-out overtook", async () => {
