@@ -73,6 +73,11 @@ jobs:
         run: ./gradlew testDebugUnitTest --no-daemon
         working-directory: android
 
+      # Errors fail this; warnings are only listed in the log (#1212).
+      - name: Run Android lint
+        run: ./gradlew :app:lintDebug --no-daemon
+        working-directory: android
+
       # Unsigned release build: runs minification + R8 exactly as a release
       # does, which is the step that broke. No secrets needed.
       - name: Build release APK (unsigned, runs R8)
