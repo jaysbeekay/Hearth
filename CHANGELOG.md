@@ -229,6 +229,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Security
 
+- **Documents are encrypted on the phone (#1220; phone app, on-this-device
+  mode).** Until now only the records were; document and photo files relied on
+  the phone's own encryption. Each file is now encrypted with a random key kept
+  in the encrypted database. Files already on the phone are converted after the
+  app opens, and a conversion that is interrupted carries on next time. A file
+  that was damaged or changed outside Hearth is refused with a clear message.
+  Backups still open with only their password, and older backups still restore.
 - **Docker image: musl from Alpine edge (#1104).** CVE-2026-107891 (HIGH) is
   fixed in musl 1.2.6-r6, which Alpine v3.24 still doesn't have, so the image
   now takes `musl` and `musl-utils` from edge (1.2.6-r9 today). The build

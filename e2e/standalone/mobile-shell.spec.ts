@@ -524,7 +524,7 @@ test.beforeEach(async ({ page }, testInfo) => {
         rowsByTable.items = ((rowsByTable.items ?? []) as { id?: unknown }[]).filter((row) => row.id !== values[0]);
         return;
       }
-      const restoreRow = /^INSERT OR REPLACE INTO ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
+      const restoreRow = /^INSERT (?:OR REPLACE INTO|INTO(?= schema_metadata)) ([a-z_]+) \(([^)]+)\) VALUES/i.exec(sql);
       // The Items' switch-over marker (#380).
       if (restoreRow?.[1] === "schema_metadata" && /'items_switched_on'/.test(sql)) {
         rowsByTable.schema_metadata = [...(rowsByTable.schema_metadata ?? []), { key: "items_switched_on", value: "1" }];
@@ -662,6 +662,34 @@ test.beforeEach(async ({ page }, testInfo) => {
       throw new Error(`Mock: unhandled documents statement: ${sql}`);
     }
 
+    // #1220: a phone whose document files are all encrypted, with a known key.
+    // "hearth-test-unconverted" is one updated from before that.
+    const fileKeyBase64 = btoa("document-file-key-for-the-tests!");
+    rowsByTable.schema_metadata = testFlag("hearth-test-unconverted") === "1" ? [] : [{ key: "document_file_key", value: fileKeyBase64 }, { key: "document_files_encrypted", value: "1" }];
+    const ENCRYPTED = btoa("HEARTHDC1");
+    const fromBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+    const toBase64 = (value: ArrayBuffer | Uint8Array<ArrayBuffer>) => btoa(Array.from(new Uint8Array(value), (byte) => String.fromCharCode(byte)).join(""));
+    // The key and the AES-GCM parameters for a file, by its path in the mock.
+    const fileCipher = async (path: string, iv: Uint8Array<ArrayBuffer>) => {
+      const saved = (rowsByTable.schema_metadata as { key?: string; value?: string }[]).find((row) => row.key === "document_file_key")?.value ?? "";
+      const key = await crypto.subtle.importKey("raw", fromBase64(saved), "AES-GCM", false, ["encrypt", "decrypt"]);
+      const storageKey = path.replace(/^(DATA:)?standalone-[a-z]+-?[^/]*\//, "");
+      return { key, params: { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(storageKey) } };
+    };
+    const sealFile = async (path: string, base64: string) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const { key, params } = await fileCipher(path, iv);
+      return ENCRYPTED + toBase64(iv) + toBase64(await crypto.subtle.encrypt(params, key, fromBase64(base64)));
+    };
+    // What a stored file holds, decrypted; undefined when it isn't there.
+    const openFile = async (path: string) => {
+      const data = files.get(path);
+      if (!data?.startsWith(ENCRYPTED)) return data;
+      const bytes = fromBase64(data.slice(ENCRYPTED.length));
+      const { key, params } = await fileCipher(path, bytes.slice(0, 12));
+      return toBase64(await crypto.subtle.decrypt(params, key, bytes.slice(12)));
+    };
+
     // "hearth-test-new-install": nothing has ever been saved on this phone.
     if (testFlag("hearth-test-new-install") === "1") for (const table of Object.keys(rowsByTable)) rowsByTable[table] = [];
     // The seed's preferences, files and rows (an interrupted restore).
@@ -690,6 +718,8 @@ test.beforeEach(async ({ page }, testInfo) => {
       fileWrites,
       fileDeletes,
       files,
+      sealFile,
+      openFile,
       fileTimes,
       shares,
       backupExclusions,
@@ -777,6 +807,9 @@ test.beforeEach(async ({ page }, testInfo) => {
                 (window as unknown as { __hearthResumeStaging?: () => void }).__hearthResumeStaging = () => resolve(undefined);
               });
             }
+            // "hearth-test-convert-error": this file's encrypted copy can't be saved (#1220).
+            const unconvertible = testFlag("hearth-test-convert-error");
+            if (unconvertible && String(args.path).endsWith(`/${unconvertible}.encrypting`)) throw new Error("Disk full");
             fileWrites.push(args);
             if (String(args.path).startsWith("standalone-restore-staging/")) folderEvents.push({ op: "write", path: String(args.path) });
             if (String(args.path).startsWith("standalone-restore-staging/")) strictFiles = true;
@@ -797,7 +830,7 @@ test.beforeEach(async ({ page }, testInfo) => {
             // reads fail, to test a backup that can't read every document.
             const unreadable = testFlag("hearth-test-unreadable-file");
             if (unreadable && String(args.path).includes(unreadable)) throw new Error("File does not exist");
-            return { data: files.get(fileKey(args)) ?? "JVBERi0=" };
+            return { data: files.get(fileKey(args)) ?? (strictFiles || args.directory !== "DATA" ? "JVBERi0=" : await sealFile(String(args.path), "JVBERi0=")) };
           },
           // "hearth-test-missing-files": comma-separated storage keys whose
           // file is gone (e.g. the app died mid-purge).
@@ -2421,6 +2454,8 @@ type BackupHarness = {
   preferences: Map<string, string>;
   sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[];
   rowsByTable: Record<string, { id?: string; title?: string }[]>;
+  sealFile: (path: string, base64: string) => Promise<string>;
+  openFile: (path: string) => Promise<string | undefined>;
 };
 
 async function openBackupSettings(page: ShellPage) {
@@ -3519,12 +3554,17 @@ async function relaunchStandalone(page: ShellPage) {
   await expect(screen).toBeVisible();
 }
 
+// What a stored file holds, decrypted (#1220).
+function openStoredFile(page: ShellPage, path: string) {
+  return page.evaluate((path) => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.openFile(path), path);
+}
+
 async function crashRestoreAt(page: ShellPage, crash: { rename?: number; commit?: boolean }) {
   await relaunchStandalone(page);
   await openBackupSettings(page);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
-    for (const key of ["insurance.pdf", "receipt.pdf"]) harness.files.set(`DATA:standalone-documents/${key}`, `BACKUP-${key}`);
+    for (const key of ["insurance.pdf", "receipt.pdf"]) harness.files.set(`DATA:standalone-documents/${key}`, await harness.sealFile(key, btoa(`BACKUP-${key}`)));
   });
   const { text } = await exportBackup(page);
   const target = await page.evaluate((crash) => {
@@ -3571,8 +3611,10 @@ async function crashRestoreAt(page: ShellPage, crash: { rename?: number; commit?
   const after = await page.evaluate(() => {
     return Object.fromEntries((window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.files);
   });
-  const want = committed ? "BACKUP" : "LOCAL";
-  for (const key of ["insurance.pdf", "receipt.pdf"]) expect(after[`DATA:standalone-documents/${key}`], `${key} after a crash ${JSON.stringify(crash)}`).toBe(`${want}-${key}`);
+  for (const key of ["insurance.pdf", "receipt.pdf"]) {
+    const held = await openStoredFile(page, `DATA:standalone-documents/${key}`);
+    expect(held, `${key} after a crash ${JSON.stringify(crash)}`).toBe(committed ? btoa(`BACKUP-${key}`) : `LOCAL-${key}`);
+  }
   expect(Object.keys(after).filter((key) => key.startsWith("DATA:standalone-restore-"))).toEqual([]);
   return { reached: true, committed };
 }
@@ -3631,9 +3673,9 @@ test("standalone edit made during a restore waits and lands after it", async ({ 
 
 test("standalone document purge and inbox delete made during a restore wait for it", async ({ page }) => {
   await openBackupSettings(page);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
-    for (const key of ["insurance.pdf", "receipt.pdf"]) harness.files.set(`DATA:standalone-documents/${key}`, `BACKUP-${key}`);
+    for (const key of ["insurance.pdf", "receipt.pdf"]) harness.files.set(`DATA:standalone-documents/${key}`, await harness.sealFile(key, btoa(`BACKUP-${key}`)));
   });
   const { text } = await exportBackup(page);
   await page.evaluate(() => {
@@ -3657,18 +3699,18 @@ test("standalone document purge and inbox delete made during a restore wait for 
     });
   });
   await page.waitForTimeout(200);
-  const during = await page.evaluate(() => {
+  const during = await page.evaluate(async () => {
     const app = window as unknown as { __purgeDone?: boolean; __inboxDone?: boolean };
     const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
     return {
       purgeDone: app.__purgeDone ?? false,
       inboxDone: app.__inboxDone ?? false,
-      insurance: harness.files.get("DATA:standalone-documents/insurance.pdf"),
-      receipt: harness.files.get("DATA:standalone-documents/receipt.pdf"),
+      insurance: await harness.openFile("DATA:standalone-documents/insurance.pdf"),
+      receipt: await harness.openFile("DATA:standalone-documents/receipt.pdf"),
     };
   });
-  expect(during).toEqual({ purgeDone: false, inboxDone: false, insurance: "BACKUP-insurance.pdf", receipt: "BACKUP-receipt.pdf" });
-  await page.evaluate(() => {
+  expect(during).toEqual({ purgeDone: false, inboxDone: false, insurance: btoa("BACKUP-insurance.pdf"), receipt: btoa("BACKUP-receipt.pdf") });
+  await page.evaluate(async () => {
     localStorage.removeItem("hearth-test-pause-at-rename");
     (window as unknown as { __hearthResumeRename: () => void }).__hearthResumeRename();
   });
@@ -3680,10 +3722,11 @@ test("standalone document purge and inbox delete made during a restore wait for 
   const after = await page.evaluate(() => {
     const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
     const document = (harness.rowsByTable.documents as unknown as Record<string, unknown>[]).find((row) => row.id === "document-1");
-    return { document: document ? { deleted_at: document.deleted_at ?? null } : null, insurance: harness.files.get("DATA:standalone-documents/insurance.pdf") };
+    return { document: document ? { deleted_at: document.deleted_at ?? null } : null };
   });
   // The restore brought document-1 back live; the purge then found nothing in Trash.
-  expect(after).toEqual({ document: { deleted_at: null }, insurance: "BACKUP-insurance.pdf" });
+  expect(after).toEqual({ document: { deleted_at: null } });
+  expect(await openStoredFile(page, "DATA:standalone-documents/insurance.pdf")).toBe(btoa("BACKUP-insurance.pdf"));
 });
 
 test("standalone keeps retrying an old document file a restore could not delete", async ({ page }) => {
@@ -4627,7 +4670,7 @@ test("standalone with Items switched on shows one Items list in place of Warrant
   type Rows = { __hearthStandaloneTest: { rowsByTable: Record<string, Record<string, unknown>[]> } };
   await page.addInitScript(() => {
     const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
-    if ((rows.schema_metadata ?? []).length > 0 || (rows.items ?? []).length > 0) return;
+    if ((rows.schema_metadata ?? []).some((row) => (row as { key?: string }).key === "items_switched_on") || (rows.items ?? []).length > 0) return;
     const at = (day: string) => `${day}T00:00:00.000Z`;
     rows.products = [{ id: "fridge", description: "Fridge", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null }];
     rows.inventory_items = [
@@ -7666,4 +7709,148 @@ test("a file sent to Hearth that was added but couldn't be forgotten isn't added
   }, shell.toString());
   await expect.poll(() => sharedFileCalls(page)).toEqual(["pending", "pending", "clear", "pending", "clear"]);
   expect(await inboxInserts(page)).toHaveLength(1);
+});
+
+// ---- Document file encryption (#1220) --------------------------------------
+
+const DOCUMENTS = "DATA:standalone-documents";
+const PDF = Buffer.from("%PDF-1.7\n% canary-document\n").toString("base64");
+const SEALED = Buffer.from("HEARTHDC1").toString("base64");
+
+// Every file in the app's storage, without the backups in the cache.
+async function storedFiles(page: ShellPage) {
+  const files = await page.evaluate(() => Object.fromEntries((window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.files));
+  return Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith("DATA:")));
+}
+
+function metadata(page: ShellPage, key: string) {
+  return page.evaluate((key) => {
+    const rows = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.rowsByTable.schema_metadata as { key?: string; value?: string }[];
+    return rows.find((row) => row.key === key)?.value;
+  }, key);
+}
+
+// Starts the app again on a phone that holds these files.
+async function relaunchWithFiles(page: ShellPage, files: Record<string, string>, { local = {}, rows = {}, preferences = {} }: { local?: Record<string, string>; rows?: Record<string, unknown[]>; preferences?: Record<string, string> } = {}) {
+  await page.evaluate((seed) => {
+    window.name = `hearth-test-seed:${JSON.stringify(seed)}`;
+  }, { files, rows, preferences, local: { "hearth-test-unconverted": "1", ...local } });
+  await relaunchStandalone(page);
+}
+
+test("standalone document files are encrypted when added, and after a restore (#1220)", async ({ page }) => {
+  await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
+  const form = page.locator("form[data-import-inbox-form]");
+  await form.locator('input[type="file"]').setInputFiles({ name: "canary.pdf", mimeType: "application/pdf", buffer: Buffer.from(PDF, "base64") });
+  await form.getByRole("button", { name: "Upload document" }).click();
+  await expect(page.locator("#standalone-status")).toContainText("Document imported");
+  const [[path, data]] = Object.entries(await storedFiles(page));
+  expect(path).toMatch(/^DATA:standalone-documents\/inbox\//);
+  expect(data.startsWith(SEALED)).toBe(true);
+  expect(Buffer.from(data, "base64").includes("canary-document")).toBe(false);
+  expect(await openStoredFile(page, path)).toBe(PDF);
+
+  // The mock doesn't keep the new Inbox row, so an existing document stands in for it.
+  const big = Buffer.alloc(2 * 1024 * 1024, "hearth ").toString("base64");
+  await page.evaluate(async (big) => {
+    const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+    harness.files.set("DATA:standalone-documents/insurance.pdf", await harness.sealFile("DATA:standalone-documents/insurance.pdf", big));
+  }, big);
+  const key = await metadata(page, "document_file_key");
+  await openBackupSettings(page);
+  const { text } = await exportBackup(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect(page.locator("#standalone-status")).toContainText("Restored");
+  const restored = await storedFiles(page);
+  expect(Object.values(restored).every((value) => value.startsWith(SEALED))).toBe(true);
+  // Several backup parts make one file again.
+  expect((await openStoredFile(page, `${DOCUMENTS}/insurance.pdf`)) === big).toBe(true);
+  expect(await metadata(page, "document_file_key")).toBe(key);
+  // Nothing was written unencrypted on the way, in the staging folder either.
+  const writes = await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.fileWrites);
+  expect(writes.filter((write) => write.directory === "DATA" && !write.data?.startsWith(SEALED))).toEqual([]);
+});
+
+test("standalone encrypts the document files an older version left, once (#1220)", async ({ page }) => {
+  const kept = "DATA:standalone-restore-previous-kept-1700000000000/vehicle/old.pdf";
+  await relaunchWithFiles(page, { [`${DOCUMENTS}/insurance.pdf`]: PDF, [`${DOCUMENTS}/inbox/receipt.pdf`]: PDF, [kept]: PDF, "DATA:standalone-restore-staging/left.pdf": PDF });
+  await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
+  const files = await storedFiles(page);
+  expect(Object.keys(files).sort()).toEqual([`${DOCUMENTS}/inbox/receipt.pdf`, `${DOCUMENTS}/insurance.pdf`, kept].sort());
+  for (const [path, data] of Object.entries(files)) {
+    expect(data.startsWith(SEALED), path).toBe(true);
+    expect(await openStoredFile(page, path)).toBe(PDF);
+  }
+});
+
+test("standalone file conversion that was cut short carries on without losing a file (#1220)", async ({ page }) => {
+  const key = Buffer.from("document-file-key-for-the-tests!").toString("base64");
+  const sealed = await page.evaluate((pdf) => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.sealFile("DATA:standalone-documents/moved.pdf", pdf), PDF);
+  await relaunchWithFiles(
+    page,
+    {
+      // Stopped while writing the copy, and after deleting the original.
+      [`${DOCUMENTS}/insurance.pdf`]: PDF,
+      [`${DOCUMENTS}/insurance.pdf.encrypting`]: SEALED,
+      [`${DOCUMENTS}/moved.pdf.encrypting`]: sealed,
+    },
+    { rows: { schema_metadata: [{ key: "document_file_key", value: key }] } },
+  );
+  await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
+  expect(Object.keys(await storedFiles(page)).sort()).toEqual([`${DOCUMENTS}/insurance.pdf`, `${DOCUMENTS}/moved.pdf`]);
+  for (const name of ["insurance.pdf", "moved.pdf"]) expect(await openStoredFile(page, `${DOCUMENTS}/${name}`)).toBe(PDF);
+});
+
+test("standalone leaves the files an unfinished restore set aside until it is settled (#1220)", async ({ page }) => {
+  const aside = "DATA:standalone-restore-previous/insurance.pdf";
+  await relaunchWithFiles(page, { [aside]: PDF, [`${DOCUMENTS}/receipt.pdf`]: PDF }, { preferences: { "hearth.mobile.restoreJournal": "{not json" } });
+  await expect.poll(async () => (await storedFiles(page))[`${DOCUMENTS}/receipt.pdf`]?.startsWith(SEALED)).toBe(true);
+  expect((await storedFiles(page))[aside]).toBe(PDF);
+  expect(await metadata(page, "document_files_encrypted")).toBeUndefined();
+});
+
+test("standalone keeps a file it can't encrypt yet, says so, and tries again (#1220)", async ({ page }) => {
+  const files = { [`${DOCUMENTS}/insurance.pdf`]: PDF, [`${DOCUMENTS}/receipt.pdf`]: PDF };
+  await relaunchWithFiles(page, files, { local: { "hearth-test-convert-error": "insurance.pdf" } });
+  await expect(page.locator("#standalone-status")).toHaveText("1 document file couldn't be encrypted yet. Hearth will try again when it next starts.");
+  const left = await storedFiles(page);
+  expect(left[`${DOCUMENTS}/insurance.pdf`]).toBe(PDF);
+  expect(left[`${DOCUMENTS}/receipt.pdf`].startsWith(SEALED)).toBe(true);
+  expect(await metadata(page, "document_files_encrypted")).toBeUndefined();
+
+  const key = await metadata(page, "document_file_key");
+  await relaunchWithFiles(page, left, { local: { "hearth-test-convert-error": "" }, rows: { schema_metadata: [{ key: "document_file_key", value: key }] } });
+  await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
+  for (const path of Object.keys(files)) expect(await openStoredFile(page, path)).toBe(PDF);
+});
+
+test("standalone refuses a document file that was changed, cut short or swapped (#1220)", async ({ page }) => {
+  const set = (how: string) =>
+    page.evaluate(
+      async ([how, pdf]) => {
+        const harness = (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest;
+        const path = "DATA:standalone-documents/insurance.pdf";
+        const sealed = await harness.sealFile(how === "swapped" ? "DATA:standalone-documents/receipt.pdf" : path, pdf);
+        const changed = `${sealed.slice(0, 40)}${sealed[40] === "A" ? "B" : "A"}${sealed.slice(41)}`;
+        harness.files.set(path, { whole: sealed, swapped: sealed, changed, short: sealed.slice(0, 48), empty: "", unencrypted: pdf }[how] ?? "");
+      },
+      [how, PDF] as const,
+    );
+  const read = () =>
+    page.evaluate(() => (window as unknown as { readDocumentFile(key: string): Promise<string> }).readDocumentFile("insurance.pdf").catch((error: Error) => error.message));
+  await set("whole");
+  expect(await read()).toBe(PDF);
+  const refusal = "This file is damaged or was changed outside Hearth, so it can't be opened. If you have a backup, the file may still be in it.";
+  for (const how of ["changed", "short", "swapped", "empty", "unencrypted"]) {
+    await set(how);
+    expect(await read(), how).toBe(refusal);
+  }
+
+  // The person sees it when they open the document, and a backup isn't complete without it.
+  await page.locator(".bottom-nav").getByRole("button", { name: "Documents" }).click();
+  await page.locator('[data-open-document="document-1"]').first().click();
+  await expect(page.locator("#standalone-status")).toHaveText(refusal);
+  await openBackupSettings(page);
+  await exportBackup(page);
+  await expect(page.locator("#standalone-status")).toContainText("could not be read on this phone");
 });

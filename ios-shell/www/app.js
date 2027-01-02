@@ -99,6 +99,14 @@ const RESTORE_STAGING_ROOT = "standalone-restore-staging";
 const RESTORE_ASIDE_ROOT = "standalone-restore-previous";
 const RESTORE_JOURNAL_KEY = "hearth.mobile.restoreJournal";
 const FILE_ROOT = "standalone-documents";
+// #1220: the schema_metadata rows with this phone's document file key, and the
+// mark that no unencrypted document file is left.
+const FILE_KEY_METADATA_KEY = "document_file_key";
+const FILES_ENCRYPTED_METADATA_KEY = "document_files_encrypted";
+// An encrypted file is these 9 bytes ("HEARTHDC1", 12 characters in base64),
+// a 12-byte IV, then AES-256-GCM ciphertext and tag.
+const ENCRYPTED_FILE_PREFIX = "SEVBUlRIREMx";
+const ENCRYPTING_SUFFIX = ".encrypting";
 const BACKUP_ROOT = "hearth-backups";
 // Where versions before #226 wrote unencrypted JSON backups (on Android, the
 // public Documents folder). Hearth only lists and offers to delete them.
@@ -1051,6 +1059,7 @@ async function initDb() {
   });
   await SQLite.execute({ database: DB, statements: schema, transaction: true });
   await ensureStandaloneSchema();
+  await loadDocumentFileKey();
 }
 
 async function ensureStandaloneSchema() {
@@ -2651,12 +2660,7 @@ async function storeFile(ownerType, ownerId, file) {
   // The file and its row are written as one step at the gate, like every
   // document change, so a restore never runs in between (#226 review).
   await withExclusiveDb(async () => {
-    await Filesystem.writeFile({
-      directory: FILE_DIRECTORY,
-      path: `${FILE_ROOT}/${storageKey}`,
-      data,
-      recursive: true,
-    });
+    await writeDocumentFile(FILE_ROOT, storageKey, data);
     try {
       await runLocked(
         "INSERT INTO documents (id, owner_type, owner_id, filename, storage_key, mime_type, size, sha256, extracted_text, uploaded_at, version, important, is_head) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1)",
@@ -2681,12 +2685,7 @@ async function storeInboxFile(file) {
   // OCR runs before the gate, as in storeFile.
   const extractedText = await extractedTextFor(file, data, mimeType);
   await withExclusiveDb(async () => {
-    await Filesystem.writeFile({
-      directory: FILE_DIRECTORY,
-      path: `${FILE_ROOT}/${storageKey}`,
-      data,
-      recursive: true,
-    });
+    await writeDocumentFile(FILE_ROOT, storageKey, data);
     try {
       await runLocked(
         "INSERT INTO inbox_documents (id, filename, storage_key, mime_type, size, status, sha256, extracted_text, uploaded_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
@@ -2698,6 +2697,137 @@ async function storeInboxFile(file) {
     }
   });
   return storageKey;
+}
+
+// --- Document file encryption (#1220) ---------------------------------------
+// Every document file is encrypted with one random key per phone, kept in the
+// encrypted database. schema_metadata is not in BACKUP_TABLES, so the key is
+// never in a backup, and a restore never changes it. All document bytes go
+// through writeDocumentFile and readDocumentFile; tests/unit/
+// standalone-document-files.test.ts fails on a read or write anywhere else.
+let documentFileKey = null;
+let documentFilesEncrypted = false;
+
+async function loadDocumentFileKey() {
+  await withExclusiveDb(async () => {
+    const metadata = async (key) => (await query(`SELECT key, value FROM schema_metadata WHERE key = '${key}'`))[0]?.value;
+    let saved = await metadata(FILE_KEY_METADATA_KEY);
+    if (!saved) {
+      saved = BackupFormat.bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+      // Not INSERT OR REPLACE: a key already there must never be replaced.
+      await runLocked(`INSERT INTO schema_metadata (key, value) VALUES ('${FILE_KEY_METADATA_KEY}', ?)`, [saved]);
+    }
+    documentFileKey = await crypto.subtle.importKey("raw", BackupFormat.base64ToBytes(saved), "AES-GCM", false, ["encrypt", "decrypt"]);
+    documentFilesEncrypted = (await metadata(FILES_ENCRYPTED_METADATA_KEY)) === "1";
+  });
+}
+
+// The storage key is authenticated with the file, so one document's file
+// can't stand in for another's.
+function documentCipher(storageKey, iv) {
+  return { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(storageKey) };
+}
+
+async function encryptDocument(storageKey, base64) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt(documentCipher(storageKey, iv), documentFileKey, BackupFormat.base64ToBytes(base64)));
+  // 12 bytes are 16 characters, so the parts join without padding between them.
+  return ENCRYPTED_FILE_PREFIX + BackupFormat.bytesToBase64(iv) + BackupFormat.bytesToBase64(sealed);
+}
+
+async function decryptDocument(storageKey, data) {
+  // A file from before encryption that hasn't been converted yet.
+  if (!data.startsWith(ENCRYPTED_FILE_PREFIX) && !documentFilesEncrypted) return data;
+  try {
+    if (!data.startsWith(ENCRYPTED_FILE_PREFIX)) throw new Error("not encrypted");
+    const bytes = BackupFormat.base64ToBytes(data.slice(ENCRYPTED_FILE_PREFIX.length));
+    return BackupFormat.bytesToBase64(new Uint8Array(await crypto.subtle.decrypt(documentCipher(storageKey, bytes.slice(0, 12)), documentFileKey, bytes.slice(12))));
+  } catch {
+    throw new Error("This file is damaged or was changed outside Hearth, so it can't be opened. If you have a backup, the file may still be in it.");
+  }
+}
+
+async function writeDocumentFile(root, storageKey, base64, suffix = "") {
+  const data = await encryptDocument(storageKey, base64);
+  await Filesystem.writeFile({ directory: FILE_DIRECTORY, path: `${root}/${storageKey}${suffix}`, data, recursive: true });
+}
+
+// Takes a turn at the gate, so it never meets a file part-way through a
+// restore or a conversion. Not for use inside withExclusiveDb.
+async function readDocumentFile(storageKey) {
+  const { data } = await withExclusiveDb(() => Filesystem.readFile({ directory: FILE_DIRECTORY, path: documentPath(storageKey) }));
+  return decryptDocument(storageKey, String(data ?? ""));
+}
+
+// Converts the files from before encryption, in the background after launch,
+// one at a time at the gate. An interrupted or failed run continues at the
+// next launch. Once a run finds nothing left, it is never needed again, and
+// an unencrypted file is refused instead of opened.
+let documentConversion = null;
+function encryptOldDocumentFiles() {
+  if (documentFilesEncrypted || !Filesystem) return;
+  documentConversion ??= convertDocumentFiles()
+    .catch((error) => {
+      console.error("[document files] conversion stopped:", error instanceof Error ? error.message : "unknown error");
+    })
+    .finally(() => {
+      documentConversion = null;
+    });
+}
+
+async function convertDocumentFiles() {
+  // Files an unfinished restore staged, which nothing needs after a restart.
+  if (!restoreRunning) await clearRestoreStaging();
+  // A restore still to be finished needs its set-aside files as they are.
+  const restorePending = Boolean(await prefGet(RESTORE_JOURNAL_KEY));
+  const roots = [FILE_ROOT, ...(restorePending ? [] : [RESTORE_ASIDE_ROOT]), ...(await keptRestoreFolders())];
+  let failed = 0;
+  for (const root of roots) {
+    const files = new Set(await listFilesUnder(root));
+    for (const file of files) {
+      const interrupted = file.endsWith(ENCRYPTING_SUFFIX);
+      const storageKey = interrupted ? file.slice(0, -ENCRYPTING_SUFFIX.length) : file;
+      await withExclusiveDb(() => (interrupted ? settleInterruptedFile(root, storageKey, files.has(storageKey)) : convertDocumentFile(root, storageKey))).catch((error) => {
+        failed += 1;
+        console.error("[document files] a file could not be encrypted:", error instanceof Error ? error.message : "unknown error");
+      });
+    }
+  }
+  if (failed > 0) {
+    showStandaloneStatus(`${failed} document file${failed === 1 ? "" : "s"} couldn't be encrypted yet. Hearth will try again when it next starts.`);
+    return;
+  }
+  if (restorePending) return;
+  await run(`INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('${FILES_ENCRYPTED_METADATA_KEY}', ?)`, ["1"]);
+  documentFilesEncrypted = true;
+}
+
+// The encrypted copy is written beside the original and read back before the
+// original is deleted, so a complete copy is on the phone at every moment.
+async function convertDocumentFile(root, storageKey) {
+  const path = `${root}/${storageKey}`;
+  let data;
+  try {
+    data = String((await Filesystem.readFile({ directory: FILE_DIRECTORY, path })).data ?? "");
+  } catch (error) {
+    // Deleted since the folder was listed.
+    if (/not.?found|does not exist|no such file|enoent/i.test(String(error?.message ?? error))) return;
+    throw error;
+  }
+  if (data.startsWith(ENCRYPTED_FILE_PREFIX)) return;
+  await writeDocumentFile(root, storageKey, data, ENCRYPTING_SUFFIX);
+  const copy = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
+  if ((await decryptDocument(storageKey, String(copy.data ?? ""))) !== data) throw new Error("the encrypted copy did not match");
+  await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path });
+  await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
+}
+
+// A copy left by a conversion that was cut short: not needed while the
+// original is there, and otherwise the only one.
+async function settleInterruptedFile(root, storageKey, hasOriginal) {
+  const path = `${root}/${storageKey}`;
+  if (hasOriginal) await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
+  else await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
 }
 
 // --- On-device scanning and text recognition (HearthScan) ------------------
@@ -2910,8 +3040,7 @@ function prefillFromScan(form, text) {
 async function readStoredDocumentText(id) {
   const doc = cache.documents.find((item) => item.id === id);
   if (!doc || !Filesystem) return;
-  const file = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: `${FILE_ROOT}/${doc.storage_key}` });
-  const text = await recognizeDocumentText(String(file.data ?? ""), doc.mime_type);
+  const text = await recognizeDocumentText(await readDocumentFile(doc.storage_key), doc.mime_type);
   if (!text) {
     showStandaloneStatus("No text found in this document.");
     return;
@@ -3512,12 +3641,16 @@ async function excludeFromBackup(options) {
   });
 }
 
+// Document files a cleared, unreadable restore kept (clearUnreadableRestoreJournal).
+async function keptRestoreFolders() {
+  const { files = [] } = await Filesystem.readdir({ directory: FILE_DIRECTORY, path: "" });
+  return files.map((entry) => (typeof entry === "string" ? entry : entry?.name)).filter((name) => name?.startsWith(`${RESTORE_ASIDE_ROOT}-kept-`));
+}
+
 async function excludeStandaloneFoldersFromBackup() {
   if (!backupExclusionApplies()) return;
   await excludeFromBackup({ paths: BACKUP_EXCLUDED_FOLDERS });
-  // Document files a cleared, unreadable restore kept (clearUnreadableRestoreJournal).
-  const { files = [] } = await Promise.resolve().then(() => Filesystem.readdir({ directory: FILE_DIRECTORY, path: "" })).catch(() => ({}));
-  const kept = files.map((entry) => (typeof entry === "string" ? entry : entry?.name)).filter((name) => name?.startsWith(`${RESTORE_ASIDE_ROOT}-kept-`));
+  const kept = await keptRestoreFolders().catch(() => []);
   if (kept.length > 0) await excludeFromBackup({ paths: kept, ifExists: true });
 }
 
@@ -3573,6 +3706,7 @@ async function openStandaloneRecords() {
   await openTappedReminder();
   standaloneRecordsOpen = true;
   takeSharedFileNow();
+  encryptOldDocumentFiles();
 }
 
 async function openConnected() {
@@ -5071,7 +5205,7 @@ function renderHelp() {
   const helpItems = [
     ["Standalone vs connected", "Standalone mode (private records on this device only) is a one-time purchase. Connecting to your own self-hosted Hearth server is always free. That gives you the full household app, with users, integrations and server automation."],
     ["Adding records", "Use Dashboard quick add for common entries, Records for module lists, or the Documents page to import a file first and file it later."],
-    ["Documents", "Standalone stores PDF, Word and image files in app-protected storage and keeps document metadata in encrypted SQLite."],
+    ["Documents", "Standalone keeps PDF, Word and image files encrypted on this phone, with a key kept in its encrypted database. A backup holds them too, encrypted with your backup password."],
     ["Reminders", "Standalone can schedule phone reminders for contracts, warranties, vehicles and leases. Reminders by email or ntfy, a free notification app, need a server."],
     ["Backups", "Settings exports an encrypted backup, protected by a password you choose, that you can save to Files, iCloud Drive or Google Drive. Hearth never sees your backups, and a lost password cannot be reset."],
     ["Old unencrypted backups", "Versions before encrypted backups saved unencrypted files named hearth-standalone-….json. Settings offers to delete the ones Hearth can still see. On Android, a copy made before Hearth was reinstalled, or one you moved, can't be seen: delete it from the Documents folder in the Files app."],
@@ -5131,7 +5265,7 @@ function renderSettings() {
   return `
     <section class="hero-card">
       <h2>Private on this device</h2>
-      <p>Standalone mode uses encrypted native SQLite and app-protected file storage. Nothing is shared unless you switch to a self-hosted server.</p>
+      <p>Standalone mode encrypts your records and documents on this phone. Nothing is shared unless you switch to a self-hosted server.</p>
     </section>
     <section class="card form-card">
       <h2>Mode</h2>
@@ -5259,7 +5393,7 @@ async function writeEncryptedBackup(password, directory, path) {
   await append({ type: "manifest", tables, preferences: await collectBackupPreferences() });
   let missingFiles = 0;
   for (const key of documentStorageKeys(tables)) {
-    const data = await readStoredFileBase64(key).catch(() => null);
+    const data = await readDocumentFile(key).catch(() => null);
     if (data == null) {
       missingFiles += 1;
       continue;
@@ -5516,21 +5650,32 @@ async function readAndApplyBackup(source, { mode, password, requireEmpty = false
   try {
     // readRecords checks the record order (manifest first, nothing after
     // the end record, nothing missing); the file parts are checked here.
+    // One document is encrypted as a whole, so its parts are held until the
+    // last one, which a backup writes one after the other.
     let manifest = null;
-    const nextSeq = new Map();
+    const stagedKeys = [];
+    let parts = [];
+    const stageLastFile = async () => {
+      if (parts.length > 0) await stageRestoreFile(stagedKeys.at(-1), parts.join(""));
+    };
     for await (const record of BackupFormat.readRecords(lines, reader)) {
       if (!manifest) {
         manifest = record;
         continue;
       }
-      const expected = nextSeq.get(record.key) ?? 0;
-      if (!BackupFormat.isSafeStorageKey(record.key) || record.seq !== expected || typeof record.data !== "string") {
+      const expected = record.key === stagedKeys.at(-1) ? parts.length : 0;
+      if (!BackupFormat.isSafeStorageKey(record.key) || record.seq !== expected || typeof record.data !== "string" || (expected === 0 && stagedKeys.includes(record.key))) {
         throw new Error("The backup file is damaged.");
       }
-      await stageRestoreFile(record.key, record.data, expected > 0);
-      nextSeq.set(record.key, expected + 1);
+      if (expected === 0) {
+        await stageLastFile();
+        stagedKeys.push(record.key);
+        parts = [];
+      }
+      parts.push(record.data);
     }
-    return await applyRestore({ tables: manifest.tables, preferences: manifest.preferences ?? {}, stagedKeys: [...nextSeq.keys()], mode, requireEmpty });
+    await stageLastFile();
+    return await applyRestore({ tables: manifest.tables, preferences: manifest.preferences ?? {}, stagedKeys, mode, requireEmpty });
   } finally {
     await clearRestoreStaging();
   }
@@ -5555,7 +5700,7 @@ async function restoreLegacyBackup(text, mode, requireEmpty = false) {
     for (const rows of [backup.tables.documents, backup.tables.inboxDocuments]) {
       for (const row of Array.isArray(rows) ? rows : []) {
         if (!row?.file_data || !BackupFormat.isSafeStorageKey(row.storage_key) || stagedKeys.includes(row.storage_key)) continue;
-        await stageRestoreFile(row.storage_key, String(row.file_data), false);
+        await stageRestoreFile(row.storage_key, String(row.file_data));
         stagedKeys.push(row.storage_key);
       }
     }
@@ -5565,17 +5710,15 @@ async function restoreLegacyBackup(text, mode, requireEmpty = false) {
   }
 }
 
-async function stageRestoreFile(key, base64, append) {
+async function stageRestoreFile(key, base64) {
   if (!Filesystem) throw new Error("Native file storage bridge unavailable.");
-  const path = `${RESTORE_STAGING_ROOT}/${key}`;
-  if (append) await Filesystem.appendFile({ directory: FILE_DIRECTORY, path, data: base64 });
-  else await Filesystem.writeFile({ directory: FILE_DIRECTORY, path, data: base64, recursive: true });
+  await writeDocumentFile(RESTORE_STAGING_ROOT, key, base64);
 }
 
 async function clearRestoreStaging() {
   await Filesystem?.rmdir({ directory: FILE_DIRECTORY, path: RESTORE_STAGING_ROOT, recursive: true }).catch(() => undefined);
-  // Recreated empty and excluded again, so decrypted files staged next are
-  // never in a device backup.
+  // Recreated empty and excluded again, so files staged next are never in a
+  // device backup.
   await excludeStandaloneFoldersFromBackup();
 }
 
@@ -5885,23 +6028,28 @@ function parseRestoreJournal(raw) {
   return journal;
 }
 
-// Counts the files under a folder of FILE_DIRECTORY; a folder that isn't
-// there holds none. Throws when the folder can't be read.
-async function countFilesUnder(path) {
+// The paths, from `path`, of the files under a folder of FILE_DIRECTORY; a
+// folder that isn't there holds none. Throws when the folder can't be read.
+async function listFilesUnder(path) {
   let entries;
   try {
     ({ files: entries = [] } = await Filesystem.readdir({ directory: FILE_DIRECTORY, path }));
   } catch (error) {
-    if (!(await Filesystem.stat({ directory: FILE_DIRECTORY, path }).then(() => true, () => false))) return 0;
+    if (!(await Filesystem.stat({ directory: FILE_DIRECTORY, path }).then(() => true, () => false))) return [];
     throw error;
   }
-  let count = 0;
+  const found = [];
   for (const entry of entries) {
     const name = typeof entry === "string" ? entry : entry?.name;
     if (!name) continue;
-    count += entry?.type === "directory" ? await countFilesUnder(`${path}/${name}`) : 1;
+    if (entry?.type === "directory") found.push(...(await listFilesUnder(`${path}/${name}`)).map((file) => `${name}/${file}`));
+    else found.push(name);
   }
-  return count;
+  return found;
+}
+
+async function countFilesUnder(path) {
+  return (await listFilesUnder(path)).length;
 }
 
 // `clearStaging` is false when a restore runs this before applying itself:
@@ -6314,12 +6462,6 @@ function renderRestoreModeFields() {
     </label>
     <label class="checkbox-row"><input name="confirmReplace" type="checkbox" /> I understand Replace deletes records on this phone that are not in the backup</label>
   `;
-}
-
-async function readStoredFileBase64(storageKey) {
-  if (!Filesystem || !storageKey) return null;
-  const result = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: `${FILE_ROOT}/${storageKey}` });
-  return String(result.data ?? "");
 }
 
 function monthlyEquivalent(cost, frequency) {
@@ -9533,8 +9675,7 @@ async function openInboxDocument(id) {
 async function openStoredDocument(doc) {
   if (!doc) return;
   if (!Filesystem) throw new Error("Native file storage bridge unavailable.");
-  const result = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: `${FILE_ROOT}/${doc.storage_key}` });
-  const blob = base64ToBlob(String(result.data ?? ""), safeDocumentMimeType(doc.mime_type));
+  const blob = base64ToBlob(await readDocumentFile(doc.storage_key), safeDocumentMimeType(doc.mime_type));
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank");
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
