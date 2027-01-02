@@ -1739,29 +1739,35 @@ function snoozedUntilFor(type, row, ctx = dueContext()) {
 
 // ─── One Item from a Warranty and its Inventory items (#380) ─────────────────
 
-// The web's mergeItemSources (src/lib/items/mergeSources.ts):
-// tests/fixtures/item-merge-cases.json pins both copies. Values from the
-// Inventory item added first win, the Warranty fills the gaps, every field
-// whose values differ is flagged, and the Item is in Trash from the earliest
-// day any of its sources was. Dates are compared as the strings they're
-// stored as.
-const ITEM_MERGE_FIELDS = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"];
-
+// The web's rule, given this device's stored text. It answers with that same
+// text and not a rewritten date or price: stageItems writes an Item again
+// when any of it differs.
 function mergeItemSources({ product, inventoryItems }) {
-  const present = (value) => value !== null && value !== undefined && value !== "";
-  const sorted = [...inventoryItems].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
-  const fields = {};
-  const conflicts = [];
-  for (const name of ITEM_MERGE_FIELDS) {
-    const values = [...sorted.map((item) => item[name]), product[name]].filter(present);
-    // A day stored with a time is still that day, and a price stored as text that number.
-    const comparable = (value) => (name === "purchaseDate" ? String(value).slice(0, 10) : name === "price" ? Number(value) : value);
-    if (values.some((value) => comparable(value) !== comparable(values[0]))) conflicts.push(name);
-    if (values.length > 0) fields[name] = values[0];
-  }
-  const trashed = [product.deletedAt, ...sorted.map((item) => item.deletedAt)].filter(present);
-  trashed.sort((a, b) => Date.parse(a) - Date.parse(b));
-  return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt: trashed[0] ?? null, conflicts };
+  const blank = (value) => value === null || value === undefined || value === "";
+  const trashedAt = new Map();
+  const source = (row) => {
+    const deletedAt = blank(row.deletedAt) ? null : new Date(row.deletedAt);
+    trashedAt.set(deletedAt, row.deletedAt);
+    return {
+      ...row,
+      createdAt: new Date(row.createdAt),
+      deletedAt,
+      // Only compared: a day stored with a time is still that day, and a price stored as text that number.
+      purchaseDate: blank(row.purchaseDate) ? null : String(row.purchaseDate).slice(0, 10),
+      price: blank(row.price) ? null : Number(row.price),
+    };
+  };
+  const merged = window.HearthRules.mergeItemSources(source(product), inventoryItems.map(source));
+  const rows = [...merged.inventoryItemIds.map((id) => inventoryItems.find((item) => item.id === id)), product];
+  return {
+    ...merged,
+    fields: {
+      ...merged.fields,
+      purchaseDate: rows.map((row) => row.purchaseDate).find((value) => !blank(value)),
+      price: rows.map((row) => row.price).find((value) => !blank(value)),
+    },
+    deletedAt: merged.deletedAt && trashedAt.get(merged.deletedAt),
+  };
 }
 
 const ITEM_COLUMNS = [
@@ -5903,27 +5909,17 @@ function filteredRecords() {
   });
 }
 
-// Mirrors the main app's Missing key details rules (src/lib/recordFilters.ts,
-// #395): a Contract with no end date (unless it auto-renews) or a cost with
-// no billing frequency; a Warranty with no end date or neither serial nor
-// barcode; a Vehicle with neither VIN nor plate; an Inventory item with no
-// serial. Cancelled Contracts and Archived records (#355) are never missing
-// anything. Contract number is not a key detail.
-// tests/fixtures/missing-details-cases.json pins both copies.
+// The web's Missing key details rules, by kind of record.
+const MISSING_PARTS_RULES = new Map([
+  ["contract", window.HearthRules.contractMissingParts],
+  ["warranty", window.HearthRules.productMissingParts],
+  ["item", window.HearthRules.itemMissingParts],
+  ["vehicle", window.HearthRules.vehicleMissingParts],
+  ["inventory", window.HearthRules.inventoryMissingParts],
+]);
+
 function missingParts(record) {
-  if (record.deletedAt != null || record.archivedAt != null) return [];
-  const parts = [];
-  if (record.kind === "contract" && record.status !== "CANCELLED") {
-    if (record.endDate == null && record.renewalType !== "AUTO_RENEW") parts.push("No end date");
-    if (record.cost != null && record.billingFrequency == null) parts.push("No billing frequency");
-  }
-  if (record.kind === "warranty") {
-    if (record.warrantyEndDate == null) parts.push("No warranty end date");
-    if (record.serialNumber == null && record.barcode == null) parts.push("No serial number or barcode");
-  }
-  if (record.kind === "vehicle" && record.vin == null && record.licensePlate == null) parts.push("No VIN or plate");
-  if (record.kind === "inventory" && record.serialNumber == null) parts.push("No serial number");
-  return parts;
+  return MISSING_PARTS_RULES.get(record.kind)(record);
 }
 
 const MISSING_DETAILS_KINDS = new Map([
@@ -5938,26 +5934,22 @@ function missingInfo(type, row) {
 }
 
 function recordMissingParts(type, row) {
-  const kind = MISSING_DETAILS_KINDS.get(type);
+  const kind = itemsOn && type === "products" ? "item" : MISSING_DETAILS_KINDS.get(type);
   if (!kind) return [];
   // Blank text is no value, as the web's forms save it.
   const value = (column) => (row[column] === "" ? null : (row[column] ?? null));
-  // An Item without a Warranty is missing only a way to identify it, as the
-  // web's itemMissingParts has it (#380).
-  if (itemWithoutWarranty(type, row)) {
-    const identified = value("serial_number") !== null || value("barcode") !== null;
-    return identified || value("deleted_at") !== null || isArchived(row) ? [] : ["No serial number or barcode"];
-  }
+  const warrantyEndDate = rowDueDate(row.warranty_end_date);
   return missingParts({
     kind,
     deletedAt: value("deleted_at"),
     archivedAt: value("archived_at"),
     status: row.status,
-    endDate: value("end_date"),
+    endDate: rowDueDate(row.end_date),
     renewalType: row.renewal_type,
     cost: value("cost"),
     billingFrequency: value("billing_frequency"),
-    warrantyEndDate: value("warranty_end_date"),
+    warrantyEndDate,
+    warranty: itemWithoutWarranty(type, row) ? null : { endDate: warrantyEndDate },
     serialNumber: value("serial_number"),
     barcode: value("barcode"),
     vin: value("vin"),

@@ -40,6 +40,18 @@ export { formatTermCostChange, nextTermDates, pickTermDocument, renewalRefusal, 
 // Warranty lengths
 export { MAX_WARRANTY_MONTHS, warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
+// Missing key details
+export {
+  contractMissingParts,
+  inventoryMissingParts,
+  itemMissingParts,
+  productMissingParts,
+  vehicleMissingParts,
+} from "@/lib/recordFilters";
+
+// One Item from a Warranty and its Inventory items
+export { mergeItemSources } from "@/lib/items/mergeSources";
+
 // The Reminder plan
 export {
   reminderEntries,

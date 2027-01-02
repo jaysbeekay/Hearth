@@ -4735,6 +4735,18 @@ test("standalone Needs attention and Missing key details follow the shared rules
   await expect(results).toHaveText([/Old Bike/]);
 });
 
+test("standalone Missing key details reads a stored date that doesn't exist as no date (#1204)", async ({ page }) => {
+  const missing = await page.evaluate(() => {
+    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    return [
+      parts("contracts", { status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-02-30" }),
+      parts("products", { warranty_end_date: "2099-02-30", serial_number: "S1" }),
+      parts("products", { warranty_end_date: "2099-02-28", serial_number: "", barcode: "" }),
+    ];
+  });
+  expect(missing).toEqual([["No end date"], ["No warranty end date"], ["No serial number or barcode"]]);
+});
+
 // #380 — the Items a device's Warranties and Inventory items become are
 // staged beside them at each launch. No screen reads them yet.
 test("standalone stages Items from Warranties and Inventory items, and shows none of it (#380)", async ({ page }) => {
@@ -4742,13 +4754,13 @@ test("standalone stages Items from Warranties and Inventory items, and shows non
     const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
     const at = (day: string) => `${day}T00:00:00.000Z`;
     rows.products = [
-      { id: "fridge", description: "Fridge", manufacturer: "Old brand", vendor: "Shop", barcode: "123", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1, property_id: "property-1", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null },
-      { id: "kettle", description: "Kettle", currency: "NZD", warranty_end_date: null, created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-01-05") },
+      { id: "fridge", description: "Fridge", manufacturer: "Old brand", vendor: "Shop", barcode: "123", purchase_date: "2098-01-01", price: 800, currency: "AUD", warranty_end_date: "2099-12-01", reminder_days_before: "30,7", snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1, property_id: "property-1", created_at: at("2098-01-01"), updated_at: at("2098-06-01"), deleted_at: null },
+      { id: "kettle", description: "Kettle", purchase_date: "2098-02-01", currency: "NZD", warranty_end_date: null, created_at: at("2098-02-01"), updated_at: at("2098-02-01"), deleted_at: at("2099-01-05") },
     ];
     rows.inventory_items = [
       { id: "later", label: "Fridge (garage)", category: "APPLIANCE", location: "Garage", warranty_product_id: "fridge", warranty_extended: 1, currency: "AUD", created_at: at("2098-04-01"), updated_at: at("2098-04-01"), deleted_at: at("2099-02-01") },
-      { id: "first", label: "Kitchen fridge", category: "APPLIANCE", brand: "New brand", serial_number: "S1", purchase_price: 900, location: "Kitchen", warranty_product_id: "fridge", warranty_registered: 1, currency: "AUD", created_at: at("2098-03-01"), updated_at: at("2098-03-01"), deleted_at: null },
-      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_price: 500, currency: "AUD", location: "Shed", notes: "Blue", warranty_product_id: null, warranty_registered: 1, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
+      { id: "first", label: "Kitchen fridge", category: "APPLIANCE", brand: "New brand", serial_number: "S1", purchase_date: "2098-01-01T00:00:00.000Z", purchase_price: 900, location: "Kitchen", warranty_product_id: "fridge", warranty_registered: 1, currency: "AUD", created_at: at("2098-03-01"), updated_at: at("2098-03-01"), deleted_at: null },
+      { id: "bike", label: "Bike", category: "OTHER", brand: "Trek", purchase_date: "2098-05-01", purchase_price: 500, currency: "AUD", location: "Shed", notes: "Blue", warranty_product_id: null, warranty_registered: 1, created_at: at("2098-05-01"), updated_at: at("2098-05-02"), deleted_at: null },
       { id: "orphan", label: "Lamp", category: "OTHER", currency: "AUD", warranty_product_id: "gone", created_at: at("2098-05-03"), updated_at: at("2098-05-03"), deleted_at: null },
     ];
     rows.items = [{ id: "stale", description: "Left from an earlier launch" }];
@@ -4763,7 +4775,7 @@ test("standalone stages Items from Warranties and Inventory items, and shows non
   // A Warranty and its Inventory items are one Item: the Inventory item
   // added first wins, the Warranty fills the gaps, and it keeps the Warranty's id.
   expect(staged.fridge).toMatchObject({
-    description: "Kitchen fridge", manufacturer: "New brand", serial_number: "S1", price: 900, vendor: "Shop", barcode: "123",
+    description: "Kitchen fridge", manufacturer: "New brand", serial_number: "S1", purchase_date: "2098-01-01T00:00:00.000Z", price: 900, vendor: "Shop", barcode: "123",
     category: "APPLIANCE", location: "Kitchen", property_id: "property-1",
     has_warranty: 1, warranty_end_date: "2099-12-01", reminder_days_before: "30,7", warranty_registered: 1, warranty_extended: 1,
     snoozed_until: "2099-07-01", snoozed_for: "warranty:2099-12-01", extraction_pending: 1,
@@ -4772,11 +4784,12 @@ test("standalone stages Items from Warranties and Inventory items, and shows non
     // In Trash since the first of its records was.
     deleted_at: "2099-02-01T00:00:00.000Z",
   });
-  expect(staged.kettle).toMatchObject({ description: "Kettle", currency: "NZD", has_warranty: 1, warranty_end_date: null, legacy_inventory_ids: "[]", merge_conflict_fields: null, deleted_at: "2099-01-05T00:00:00.000Z" });
+  // A purchase date is kept as it was stored, or every launch would write the Item again.
+  expect(staged.kettle).toMatchObject({ description: "Kettle", purchase_date: "2098-02-01", currency: "NZD", has_warranty: 1, warranty_end_date: null, legacy_inventory_ids: "[]", merge_conflict_fields: null, deleted_at: "2099-01-05T00:00:00.000Z" });
   // An Inventory item with no Warranty, or whose Warranty is gone, is an
   // Item without one; its warranty switches have nowhere to go.
   expect(staged.bike).toMatchObject({
-    description: "Bike", manufacturer: "Trek", price: 500, location: "Shed", notes: "Blue", category: "OTHER",
+    description: "Bike", manufacturer: "Trek", purchase_date: "2098-05-01", price: 500, location: "Shed", notes: "Blue", category: "OTHER",
     has_warranty: 0, warranty_registered: 0, warranty_end_date: null, legacy_product_id: null, legacy_inventory_ids: '["bike"]',
     created_at: "2098-05-01T00:00:00.000Z", updated_at: "2098-05-02T00:00:00.000Z", deleted_at: null,
   });

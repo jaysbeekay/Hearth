@@ -26,10 +26,12 @@ import { reminderPlan, upcomingReminderDays, type PlannedRecord } from "@/lib/no
 import {
   contractMissingParts,
   inventoryMissingParts,
+  itemMissingParts,
   productMissingParts,
   vehicleMissingParts,
   type ContractRuleRow,
   type InventoryRuleRow,
+  type ItemRuleRow,
   type ProductRuleRow,
   type VehicleRuleRow,
 } from "@/lib/recordFilters";
@@ -67,7 +69,8 @@ type MissingRecord =
   | ({ kind: "contract" } & ContractRuleRow)
   | ({ kind: "warranty" } & ProductRuleRow)
   | ({ kind: "vehicle" } & VehicleRuleRow)
-  | ({ kind: "inventory" } & InventoryRuleRow);
+  | ({ kind: "inventory" } & InventoryRuleRow)
+  | ({ kind: "item" } & ItemRuleRow);
 
 function missingParts(record: MissingRecord): string[] {
   switch (record.kind) {
@@ -79,6 +82,8 @@ function missingParts(record: MissingRecord): string[] {
       return vehicleMissingParts(record);
     case "inventory":
       return inventoryMissingParts(record);
+    case "item":
+      return itemMissingParts(record);
   }
 }
 

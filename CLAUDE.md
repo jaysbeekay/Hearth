@@ -235,7 +235,7 @@ the native projects via `npm run cap:sync`. Two runtime modes, chosen at first l
   `Preferences`, mirroring the server's `ModuleEnablement` concept but stored locally.
 
 The shell runs the server's own Due policy, Cost review, Reminder plan, Snooze, Terms and
-renewal dates, warranty lengths, Spending, currencies and amounts (`src/lib/money.ts` and `currencies.ts`):
+renewal dates, warranty lengths, Spending, Missing key details, Item merging, currencies and amounts (`src/lib/money.ts` and `currencies.ts`):
 `ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates
 `ios-shell/www/rules.js` (ADR 0010). Run it after changing one of those rules and commit the
 result; never edit `rules.js` by hand. CI fails if it is out of date or pulls in server-only
