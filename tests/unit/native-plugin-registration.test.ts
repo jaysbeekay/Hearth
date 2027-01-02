@@ -33,6 +33,32 @@ function androidPlugins() {
     });
 }
 
+// Plugins ("Name") and methods ("Name.method") that only one platform has, and
+// why. One still to be built for the other platform names its issue
+// (docs/mobile/platform-parity.md).
+const ONE_PLATFORM: Record<string, string> = {
+  BackupExclusion: "Android turns device backups off for the whole app (#492).",
+  Intents: "Siri and Shortcuts are iPhone features (#533, #542).",
+};
+
+/** An issue number, or a reason of more than one word. */
+const saysWhy = (reason: string) => /#\d+|\w+\s+\w+/.test(reason);
+
+/** Every plugin and method, under the names the pages call them by. */
+function callable(sources: string[], name: RegExp, method: RegExp) {
+  return sources.flatMap((commented) => {
+    const source = commented.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const names = [...source.matchAll(name)].map((match) => match[1]);
+    // With two plugins in a file, one's methods would count as the other's.
+    expect(names, "one plugin to a file").toHaveLength(1);
+    const plugin = names[0];
+    const methods = [...source.matchAll(method)].map((match) => `${plugin}.${match[1]}`);
+    // A method written in a way the pattern doesn't know would go unseen.
+    expect(methods, `${plugin}'s methods`).toHaveLength(source.match(/@PluginMethod\b|CAPPluginMethod\(/g)?.length ?? 0);
+    return [plugin, ...methods];
+  });
+}
+
 describe("native plugin registration", () => {
   it("finds the app's own plugins", () => {
     expect(iosPlugins().map((plugin) => plugin.name)).toContain("ServerConfigPlugin");
@@ -159,5 +185,32 @@ describe("native plugin registration", () => {
     for (const { name } of androidPlugins()) {
       expect(activity, `${name} is not registered`).toContain(`registerPlugin(${name}.class)`);
     }
+  });
+
+  // The pages treat a missing plugin as "not available", so a feature built
+  // for one phone only would just not appear on the other.
+  it("has the same plugins and methods on iPhone and Android", () => {
+    const ios = callable(
+      iosPlugins().map(({ file }) => read(path.join(iosDir, file))),
+      /let jsName = "(\w+)"/g,
+      /CAPPluginMethod\(\s*name: "(\w+)"/g,
+    );
+    const android = callable(
+      androidPlugins().map(({ file }) => read(path.join(androidDir, file))),
+      /@CapacitorPlugin\(\s*name = "(\w+)"/g,
+      /@PluginMethod(?:\([^)]*\))?\s+public void (\w+)\(/g,
+    );
+    expect(ios).toContain("ServerConfig.setServerUrl");
+    expect(android).toContain("ServerConfig.setServerUrl");
+    const onOne = [...ios.filter((name) => !android.includes(name)), ...android.filter((name) => !ios.includes(name))]
+      // A plugin that is listed covers its methods.
+      .filter((name) => !name.includes(".") || !(name.split(".")[0] in ONE_PLATFORM));
+    expect(onOne.sort()).toEqual(Object.keys(ONE_PLATFORM).sort());
+  });
+
+  it("says why a plugin or method is on one platform only", () => {
+    for (const empty of ["", "  ", "TODO"]) expect(saysWhy(empty)).toBe(false);
+    expect(saysWhy("#492")).toBe(true);
+    expect(Object.keys(ONE_PLATFORM).filter((name) => !saysWhy(ONE_PLATFORM[name]))).toEqual([]);
   });
 });

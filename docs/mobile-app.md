@@ -17,6 +17,9 @@ open them:
 The apps aren't in the App Store or Google Play yet. The Android APK is
 attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest).
 
+Where the two apps differ on purpose, and how they are kept in step, is in
+[`docs/mobile/platform-parity.md`](mobile/platform-parity.md).
+
 ## Mobile app: standalone unlock
 
 Standalone mode in the iOS/Android shell is a one-time purchase handled by
