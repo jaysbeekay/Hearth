@@ -2162,6 +2162,26 @@ test("standalone Assistant suggests questions it can answer, and opens the recor
   await expect(page.locator("#mobile-view .hero-card h2")).toHaveText("Ute");
 });
 
+test("Back from a result returns to the Assistant or Search, and Return puts the keyboard away", async ({ page }) => {
+  await withAssistantRecords(page);
+  const title = page.locator("#view-title");
+  for (const [nav, name, box, results] of [["assistant", "Assistant", "#assistant-query", "#assistant-results"], ["search", "Search", "#global-search", "#search-results"]]) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await page.locator(box).fill("Ute");
+    await page.locator(box).press("Enter");
+    await expect(page.locator(box)).not.toBeFocused();
+    await page.locator(results).getByRole("button", { name: /Ute/ }).first().click();
+    await expect(page.locator("#mobile-view .hero-card h2")).toHaveText("Ute");
+    await page.locator("#back-button").click();
+    await expect(title).toHaveText(name);
+    await expect(page.locator(box)).toHaveValue("Ute");
+    await expect(page.locator(results).getByRole("button", { name: /Ute/ }).first()).toBeVisible();
+    await page.locator("#back-button").click();
+    await expect(title).toHaveText("More");
+  }
+});
+
 test("standalone Assistant leaves out a hidden module's records, and shows text as text", async ({ page }) => {
   await withAssistantRecords(page);
   const box = page.locator("#assistant-query");
@@ -2181,8 +2201,10 @@ test("standalone Assistant leaves out a hidden module's records, and shows text 
   await expect(page.locator("#assistant-results")).toContainText("No local answer");
   await box.fill("how many vehicles do I have");
   await expect(answer).toHaveText("“Vehicles” is hidden on this phone");
-  await box.fill("when is my rego due");
-  await expect(answer).toHaveText("No date saved for that");
+  for (const question of ["when is my rego due", "what registration is due", "when is my next service"]) {
+    await box.fill(question);
+    await expect(answer, question).toHaveText("“Vehicles” is hidden on this phone");
+  }
 });
 
 test("standalone Search lists records that say the word before ones that are only of that kind (#877)", async ({ page }) => {

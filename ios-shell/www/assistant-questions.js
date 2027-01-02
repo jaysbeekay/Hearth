@@ -244,6 +244,12 @@
     if (counted) return counted;
     const now = clock(today);
     const words = text.split(/\s+/).filter(Boolean);
+    // "From 1 to 28 February" is "from 1 February to 28 February".
+    const from = words.findIndex((word, at) => /^(?:from|between)$/.test(word) && /^(?:to|and|until)$/.test(words[at + 2] ?? ""));
+    const named = words.at(from + 4) === "of" ? words[from + 5] : words[from + 4];
+    if (from >= 0 && MONTHS.has(named) && /^\d/.test(words[from + 1]) && parseInt(words[from + 1], 10) <= parseInt(words[from + 3], 10)) {
+      return readRange([...words.slice(0, from + 2), named, ...words.slice(from + 2)].join(" "), today, ended);
+    }
     const found = (start, end, range) => ({ range, rest: [...words.slice(0, start), ...words.slice(end)].join(" ") });
 
     for (let index = 0; index < words.length; index += 1) {

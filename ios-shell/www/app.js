@@ -5013,7 +5013,7 @@ function renderAssistant() {
       <p>Answers come from the records on this phone, and nothing is sent anywhere. AI chat needs a Hearth server.</p>
     </section>
     <section class="search-row">
-      <input id="assistant-query" aria-label="Ask a question or search" value="${escapeAttr(state.assistantQuery)}" placeholder="Ask a question or search…" />
+      <input id="assistant-query" enterkeyhint="search" aria-label="Ask a question or search" value="${escapeAttr(state.assistantQuery)}" placeholder="Ask a question or search…" />
       <button class="secondary" data-clear-assistant>Clear</button>
     </section>
     <section id="assistant-results" class="list">${renderAssistantResults()}</section>
@@ -5242,14 +5242,21 @@ function rangeText(from, to) {
   return from === to ? `on ${readableDate(from)}` : `from ${readableDate(from)} to ${readableDate(to)}`;
 }
 
+// The module a date belongs to, when that is hidden: its dates aren't lost.
+function hiddenModuleOf(field) {
+  const owner = field === "leaseEnd" ? "properties" : ["regoExpiry", "nextServiceDue"].includes(field) ? "vehicles" : null;
+  return owner && !moduleEnabled(owner) ? owner : null;
+}
+
 function dueAnswer(query) {
-  const { from, to, state: wanted, ended, upcoming, records, word, subject } = query;
+  const { from, to, state: wanted, ended, upcoming, records, field, word, subject } = query;
   if (["vehicles", "properties", "trips"].includes(records) && !moduleEnabled(records)) return hiddenAnswer(records);
   const dated = wanted ? dueFacts().filter((fact) => wanted === "due" || fact.state === "overdue") : factsInRange(query);
   // Insurance that is due can be a notice deadline or a cost review.
   const contractFields = ["endDate", ...(ended ? [] : ["noticeDeadline"]), ...(wanted || upcoming ? ["costReview"] : [])];
   const facts = factsAbout(dated.filter((fact) => isOfKind(fact, records)), query, contractFields);
   if (facts.length === 0 && subject.length > 0 && !searchableRecords().some(({ type, row }) => recordMatches(type, row, subject))) return noMatchAnswer(subject);
+  if (facts.length === 0 && subject.length === 0 && hiddenModuleOf(field)) return hiddenAnswer(hiddenModuleOf(field));
   const words = word ? [...subject, word] : subject;
   const about = words.length > 0 ? ` for “${words.join(" ")}”` : "";
   const kind = { contracts: "contract ", warranties: "warranty ", items: "item ", vehicles: "vehicle ", properties: "property ", trips: "trip " }[records] ?? "";
@@ -5267,7 +5274,7 @@ function dueAnswer(query) {
 const DATE_FIELD_WORDS = { regoExpiry: "registration", insuranceExpiry: "insurance", leaseEnd: "rental", warrantyEndDate: "warranty" };
 
 function dateAnswer(query) {
-  const { from, to, word, subject } = query;
+  const { from, to, field, word, subject } = query;
   const inRange = (fact) => !to || ((!from || fact.date >= from) && fact.date <= to);
   const about = (facts) => factsAbout(facts.filter((fact) => fact.field !== "costReview" && inRange(fact)), query);
   const today = localTermToday();
@@ -5290,6 +5297,7 @@ function dateAnswer(query) {
     return { lead: `${factTitle(fact)}: ${fact.label.toLowerCase()} ${readableDate(fact.date)}, ${factDays(fact.date)}`, cards: facts.map(renderFact) };
   }
   if (facts.length > 1) return { lead: `${facts.length} dates match`, cards: facts.map(renderFact) };
+  if (subject.length === 0 && hiddenModuleOf(field)) return hiddenAnswer(hiddenModuleOf(field));
   const none = to ? `No dates ${rangeText(from, to)} for “${[...subject, ...(word ? [word] : [])].join(" ")}”` : "No date saved for that";
   if (subject.length === 0) return { lead: none };
   const found = findAnswer(subject);
@@ -6725,7 +6733,7 @@ function renderRecords() {
   // of chips here is the filters.
   return `
     <section class="search-row">
-      <input id="record-search" value="${escapeAttr(state.recordQuery)}" placeholder="Search ${escapeAttr(typeLabel(state.recordType).toLowerCase())}…" />
+      <input id="record-search" enterkeyhint="search" value="${escapeAttr(state.recordQuery)}" placeholder="Search ${escapeAttr(typeLabel(state.recordType).toLowerCase())}…" />
       <button data-form-type="${escapeAttr(state.recordType)}">Add</button>
     </section>
     <section class="chips" aria-label="Filters">
@@ -7607,7 +7615,7 @@ function renderSearch() {
   const results = searchResults();
   return `
     <section class="search-row">
-      <input id="global-search" value="${escapeAttr(state.searchQuery)}" placeholder="Search records and documents…" />
+      <input id="global-search" enterkeyhint="search" value="${escapeAttr(state.searchQuery)}" placeholder="Search records and documents…" />
       <button class="secondary" data-clear-search>Clear</button>
     </section>
     <h2 class="sr-only">Results</h2>
@@ -9909,6 +9917,8 @@ function goBack() {
       state.route = state.backTo ?? "records";
       state.detail = null;
       state.detailBack = null;
+      // Back from a result to Search or the Assistant; the next Back leaves it.
+      state.backTo = null;
     }
   } else if (isSecondaryRoute(state.route)) {
     state.route = state.backTo ?? (state.route === "more" ? "dashboard" : "more");
@@ -10196,7 +10206,7 @@ mobileView.addEventListener("click", async (event) => {
     state.route = "detail";
     state.detail = { type: button.dataset.openRecord, id: button.dataset.id };
     state.detailBack = previous === "detail" && previousDetail ? previousDetail : null;
-    state.backTo = previous === "search" ? "search" : previous === "detail" && previousDetail ? "detail" : "records";
+    state.backTo = ["search", "assistant"].includes(previous) ? previous : previous === "detail" && previousDetail ? "detail" : "records";
     await render();
     return;
   }
@@ -10410,6 +10420,8 @@ mobileView.addEventListener("change", (event) => {
 // #941: the warranty length is a calculator, so Enter in it doesn't save the form.
 mobileView.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && event.target.dataset?.warrantyMonths !== undefined) event.preventDefault();
+  // Results show as you type, so Return only puts away the keyboard covering them.
+  if (event.key === "Enter" && ["assistant-query", "global-search", "record-search"].includes(event.target.id)) event.target.blur();
 });
 
 mobileView.addEventListener("input", (event) => {

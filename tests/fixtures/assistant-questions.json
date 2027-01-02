@@ -94,7 +94,7 @@
     {"question": "what is due before today", "expected": null},
     {"question": "what is due on 2027-03-01", "expected": {"type": "due", "from": "2027-03-01", "to": "2027-03-01", "upcoming": true, "subject": []}},
     {"question": "what is due on 3/4/2027", "expected": null},
-    {"question": "What is due from 10 to 20 June", "expected": null},
+    {"question": "What is due from 10 to 20 June", "expected": {"type": "due", "from": "2027-06-10", "to": "2027-06-20", "upcoming": true, "subject": []}},
     {"question": "Which contracts end 2027", "expected": {"type": "due", "from": "2027-01-01", "to": "2027-12-31", "records": "contracts", "subject": []}},
     {"question": "When does the iPhone 16 warranty end?", "expected": {"type": "date", "field": "warrantyEndDate", "word": "warranty", "ends": true, "subject": ["iphone", "16"]}},
     {"question": "which vehicles are due for service", "expected": {"type": "due", "state": "due", "records": "vehicles", "field": "nextServiceDue", "word": "service", "subject": []}},
@@ -172,6 +172,10 @@
     {"question": "what ends first", "expected": null},
     {"question": "how long have I had Netflix", "expected": null},
     {"question": "how long is my trip to Japan", "expected": null},
-    {"question": "do I have any trips in July", "expected": null}
+    {"question": "do I have any trips in July", "expected": null},
+    {"question": "what is due from 1 to 28 February 2027", "expected": {"type": "due", "from": "2027-02-01", "to": "2027-02-28", "upcoming": true, "subject": []}},
+    {"question": "what is due between 1st and 5th of December", "expected": {"type": "due", "from": "2026-12-01", "to": "2026-12-05", "upcoming": true, "subject": []}},
+    {"question": "what is due from 1 to 30 February 2027", "expected": null},
+    {"question": "what is due from 25 to 5 December", "expected": null}
   ]
 }
