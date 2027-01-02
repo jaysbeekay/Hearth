@@ -66,7 +66,7 @@ npm run build:shell-rules   # write ios-shell/www/rules.js again
 npm run check:shell-rules   # what CI runs: fails if the file is out of date
 ```
 
-Commit `rules.js` with the change. Never edit it by hand.
+Commit `rules.js` and `reminders.js` with the change. Never edit them by hand.
 
 To share another rule:
 
@@ -80,7 +80,12 @@ To share another rule:
 3. Check its case file in `tests/fixtures/` still runs against the app
    (`npm run test:standalone`).
 
-The script is written for Android WebView 93 and iOS 17 (`TARGET` in
+The reminder scheduler, `src/lib/phoneReminders.ts`, is shared too. The same
+commands bundle it into `ios-shell/www/reminders.js`, listed in
+`ios-shell/reminders.ts`. It is a script of its own because it uses a timer,
+which a rule can't.
+
+The scripts are written for Android WebView 93 and iOS 17 (`TARGET` in
 `scripts/build-shell-rules.mjs`). Only syntax is converted, so a shared rule
 can't use a built-in method newer than those.
 

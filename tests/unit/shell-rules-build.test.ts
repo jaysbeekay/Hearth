@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildShellRules, checkShellRules } from "../../scripts/build-shell-rules.mjs";
+import { buildShellRules, checkShellRules, SCRIPTS } from "../../scripts/build-shell-rules.mjs";
 
 // ADR 0010: the phone app's rules are generated from src/lib.
-const committed = readFileSync(path.join(__dirname, "../../ios-shell/www/rules.js"), "utf8");
+const read = (script: string) => readFileSync(path.join(__dirname, "../../ios-shell/www", script), "utf8");
+const committed = read("rules.js");
 
 describe("the phone app's generated rules", () => {
   it("are up to date", async () => {
@@ -13,6 +14,14 @@ describe("the phone app's generated rules", () => {
 
   it("fail the check when the committed script differs", async () => {
     await expect(checkShellRules(committed.replace("Cancel by", "Cancel before"))).rejects.toThrow("npm run build:shell-rules");
+  });
+
+  // #1205: the reminder scheduler, generated the same way into a script of its own.
+  it("are joined by an up-to-date reminder scheduler, which may use a timer and nothing else of the page", async () => {
+    await expect(checkShellRules(read("reminders.js"), SCRIPTS.reminders)).resolves.toBeUndefined();
+    await expect(checkShellRules(`${read("reminders.js")} `, SCRIPTS.reminders)).rejects.toThrow("reminders.js is out of date");
+    await expect(buildShellRules("export const wait = () => setTimeout(() => {}, 1);")).rejects.toThrow("setTimeout");
+    await expect(buildShellRules('export const load = () => fetch("/");', SCRIPTS.reminders)).rejects.toThrow("fetch");
   });
 
   it("load as one global object", () => {
@@ -35,8 +44,10 @@ describe("the phone app's generated rules", () => {
   it("are loaded by the page before the app's own script", () => {
     const html = readFileSync(path.join(__dirname, "../../ios-shell/www/index.html"), "utf8");
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
-    expect(scripts).toContain("rules.js");
-    expect(scripts.indexOf("rules.js")).toBeLessThan(scripts.indexOf("app.js"));
+    for (const script of ["rules.js", "reminders.js"]) {
+      expect(scripts).toContain(script);
+      expect(scripts.indexOf(script)).toBeLessThan(scripts.indexOf("app.js"));
+    }
   });
 
   it.each([

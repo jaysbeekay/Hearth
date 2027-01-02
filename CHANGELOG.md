@@ -140,6 +140,19 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   and `you@example.com` work as before. The `package.json` override that held
   every copy at version 10 now follows Hearth's own version, so Dependabot can
   propose updates again.
+- **Phone app: one way of setting reminders in both modes** (#1205). The two
+  modes each had their own, so a fix could reach one and not the other.
+  - **On Android, standalone users need to set their notification choice
+    again.** The phone's settings listed "Hearth reminders" once for each mode.
+    The standalone one goes the first time you open the app after updating, and
+    its reminders move to the other. If you had changed its sound or turned it
+    off, do so again on the one that's left.
+  - In standalone mode, Hearth now says so if the phone doesn't answer, and no
+    longer waits for ever. Reminders already set stay if an update fails. If
+    Turn off can't remove them, they stay on and you can try again.
+  - In both modes, if Android can't make Hearth's entry in its settings, the
+    reminders are reported as failed. They were counted as set before, though
+    nothing would show.
 
 ### Fixed
 
@@ -152,8 +165,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   (#1193). Android could hold a 9:00 reminder back until the phone was next
   used. Reminders are now allowed through, as they already were when connected
   to a server. They can still be some minutes late, and the app still doesn't
-  ask for the exact alarm permission. Reminders already set change the next
-  time you save a record or tap Resync reminders.
+  ask for the exact alarm permission. Reminders already set change the first
+  time you open the app after updating.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned

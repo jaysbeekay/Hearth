@@ -6,6 +6,7 @@ Standalone mode has no server, so the phone app needs Hearth's rules on the phon
 
 - **The script is committed**, and it is readable and the same on every run. Syncing the native projects needs no extra step, and a review shows what changed on the phone. CI generates it again and fails on any difference.
 - **It holds only pure rules.** Generating fails if a rule, or anything it imports, leads outside `src/lib` (npm packages, Node built-ins and the database client included), or if the result uses a global that isn't part of JavaScript, such as `process` or `fetch`. A rule mixed with loading data moves into a module of its own first.
+- **The reminder scheduler is a second script**, `ios-shell/www/reminders.js` (#1205), listed in `ios-shell/reminders.ts` and built by the same command. Both modes use `src/lib/phoneReminders.ts` to set, replace and cancel Reminders. It isn't a pure rule, because it waits for the phone with a timer, so it stays out of `rules.js`. A timer is the one extra thing it may use: the app passes in the notifications plugin and its storage.
 - **The app passes in what differs.** `app.js` turns its stored rows into the records the rules expect, and gives them "today" on the phone and the phone's default Reminder thresholds.
 - **It is a separate file with no `eval`**, so it fits a Content Security Policy that allows only the app's own scripts (#1201).
 - **Its syntax is for Android WebView 93 and iOS 17** (#1199, #1195).
