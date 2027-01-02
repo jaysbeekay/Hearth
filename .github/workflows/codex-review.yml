@@ -1,0 +1,62 @@
+# Sets the `codex-review` check, required by the `main` ruleset: Codex has finished
+# reviewing this exact commit. A new push has no check until Codex reviews it again.
+# Whether its findings are answered is the ruleset's job ("Require conversation
+# resolution before merging").
+#
+# Stuck? Comment "@codex review" on the PR. Dependabot PRs always need that, because
+# Codex doesn't review them by itself. If Codex has finished and the check is still
+# missing, run this workflow by hand with the PR number.
+
+name: Codex review
+
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'PR number'
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  record:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The default branch's script, never the pull request's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      # Reads the comment as it is now, not as it was in the event, so runs that
+      # finish out of order can't record an old state.
+      - name: Record the reviewed commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || inputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::Not a PR number."; exit 1; }
+          commit=$(gh api --paginate "repos/$REPO/issues/$NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "chatgpt-codex-connector[bot]" and .user.type == "Bot") | {body}' \
+            | node scripts/codex-reviewed-commit.mjs)
+          if [ -z "$commit" ]; then
+            echo "Codex has not finished a review of #$NUMBER."
+            exit 0
+          fi
+          gh api "repos/$REPO/statuses/$commit" \
+            -f state=success -f context=codex-review \
+            -f description="Codex has reviewed this commit" -f target_url="$RUN_URL" --silent
+          echo "Recorded for $commit."
