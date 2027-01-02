@@ -5,7 +5,7 @@ import { setupTestDb } from "../helpers/testDb";
 import { prisma } from "@/lib/prisma";
 import { setupAdmin } from "@/lib/actions/auth";
 import { getAppSetting } from "@/lib/appSettings";
-import { suggestedCurrency } from "@/lib/currencyCodes";
+import { suggestedCurrency } from "@/lib/currencies";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));

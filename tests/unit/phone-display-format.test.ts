@@ -1,18 +1,21 @@
 // #948 — how the phone app's standalone screens write dates, money and status.
-// The phone app has no build step, so its formatters are read from its source.
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { shortMonthName } from "@/lib/dateParts";
-import { BILLING_LABELS, OCCUPANCY_STATUS_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { OCCUPANCY_STATUS_LABELS, formatCurrency, formatDate } from "@/lib/utils";
+import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
 
-const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-const block = /const CURRENCIES = \{[\s\S]*?\nfunction readableTimestamp\([\s\S]*?\n\}/.exec(source)?.[0];
-if (!block) throw new Error("display formatters not found in ios-shell/www/app.js");
-const phone = new Function(
-  "shortMonthName",
-  `${block}; return { money, costPerPeriod, valueLabel, readableDate, readableTimestamp, BILLING_LABELS, CONTRACT_STATUS_LABELS, OCCUPANCY_LABELS };`,
-)(shortMonthName);
+const phone = runPhoneCode<{
+  money: (amount: unknown, currency: string, locale: string) => string | null;
+  costPerPeriod: (amount: string | null, billingFrequency: string | null) => string | null;
+  valueLabel: (labels: Record<string, string>, value: string | null) => string | null;
+  readableDate: (value: string | null, locale: string) => string | null;
+  readableTimestamp: (value: string, locale: string, timeZone?: string) => string | null;
+  BILLING_LABELS: Record<string, string>;
+  CONTRACT_STATUS_LABELS: Record<string, string>;
+  OCCUPANCY_LABELS: Record<string, string>;
+}>(
+  phoneBlock(/^function displayLocale\([\s\S]*?^function readableTimestamp\([\s\S]*?^\}$/m),
+  "money, costPerPeriod, valueLabel, readableDate, readableTimestamp, BILLING_LABELS, CONTRACT_STATUS_LABELS, OCCUPANCY_LABELS",
+);
 
 describe("phone app money (#948)", () => {
   it("writes the amount with its symbol and decimals, as the web does", () => {
@@ -52,8 +55,6 @@ describe("phone app status labels (#948)", () => {
 
   it("uses the web's labels for every value the web has", () => {
     expect(phone.OCCUPANCY_LABELS).toEqual(OCCUPANCY_STATUS_LABELS);
-    // The phone's form also offers FORTNIGHTLY, which the web doesn't have.
-    for (const [value, label] of Object.entries(BILLING_LABELS)) expect(phone.BILLING_LABELS[value], value).toBe(label);
   });
 
   it("shows an unknown value as stored, and nothing for none", () => {

@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import cases from "../fixtures/invoice-scan-cases.json";
 import { countFound, extractInvoiceFields, heuristicExtract } from "@/lib/documents/invoiceFieldExtraction";
+import { phoneSource, runPhoneCode } from "../helpers/phoneApp";
 
 const ai = vi.hoisted(() => ({ answer: "" }));
 vi.mock("@/lib/ai/extract", () => ({
@@ -17,15 +16,11 @@ vi.mock("@/lib/appSettings", () => ({ isOllamaConfigured: async () => false, get
 type Scan = (text: string) => Record<string, string | undefined>;
 
 function loadShellScan(): Scan {
-  const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const start = source.indexOf("// Hand port of the server's regex field rules");
-  const from = source.indexOf("function productFieldsFromText(text)", start);
-  const end = source.indexOf("\n}\n", from);
+  const start = phoneSource.indexOf("// Hand port of the server's regex field rules");
+  const from = phoneSource.indexOf("function productFieldsFromText(text)", start);
+  const end = phoneSource.indexOf("\n}\n", from);
   if (start < 0 || from < 0 || end < 0) throw new Error("scan rules not found in ios-shell/www/app.js");
-  // The amount rules read the shell's currency list (#910).
-  const currencies = source.match(/^const CURRENCIES = \{[\s\S]*?^function currencyDecimals[\s\S]*?^\}$/m);
-  if (!currencies) throw new Error("currency list not found in ios-shell/www/app.js");
-  return new Function(`${currencies[0]}\n${source.slice(start, end + 2)}\nreturn productFieldsFromText;`)() as Scan;
+  return runPhoneCode<{ productFieldsFromText: Scan }>(phoneSource.slice(start, end + 2), "productFieldsFromText").productFieldsFromText;
 }
 
 const implementations: Array<[string, Scan, boolean]> = [

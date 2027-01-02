@@ -1,4 +1,4 @@
-import { isOfferedCurrency } from "@/lib/currencyCodes";
+import { isOfferedCurrency } from "@/lib/currencies";
 
 // #920 — a scanned amount's currency goes with it into the form. It's left out
 // whenever it isn't clear, so the household's default stays.

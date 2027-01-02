@@ -1,13 +1,12 @@
 // #905 — the currencies every select offers, and how many decimals each has.
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CurrencySelect } from "@/components/CurrencySelect";
-import { CURRENCY_NAMES, capAmount, currencyDecimals } from "@/lib/currencies";
-import { OTHER_CURRENCIES, POPULAR_CURRENCIES, isCurrencyCode, isOfferedCurrency } from "@/lib/currencyCodes";
+import { CURRENCY_NAMES, OTHER_CURRENCIES, POPULAR_CURRENCIES, capAmount, currencyDecimals, isOfferedCurrency } from "@/lib/currencies";
+import { isCurrencyCode } from "@/lib/currencyCodes";
 import { formatCurrency, mixedCurrencyOptions } from "@/lib/utils";
+import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
 
 const codes = Object.keys(CURRENCY_NAMES);
 
@@ -82,17 +81,23 @@ describe("rounding", () => {
   });
 });
 
-// The phone app has no build step, so it carries its own copy of the list.
-describe("the phone app's copy", () => {
-  const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const block = /const CURRENCIES = \{[\s\S]*?\nfunction money\([\s\S]*?\n\}/.exec(source)?.[0];
-  if (!block) throw new Error("currency block not found in ios-shell/www/app.js");
-  const phone = new Function(`${block}; return { CURRENCIES, POPULAR_CURRENCIES, currencyDecimals, capAmount, money };`)();
+// The phone app uses the same rules (ADR 0010), through functions of its own.
+describe("the phone app", () => {
+  const phone = runPhoneCode<{
+    currencyOptions: (selected: string) => string;
+    capAmount: typeof capAmount;
+    money: (amount: number, currency: string, locale: string) => string;
+  }>(
+    `const escapeAttr = String, escapeHtml = String;
+    ${phoneBlock(/^function capAmount\([\s\S]*?^function money\([\s\S]*?^\}$/m)}
+    ${phoneBlock(/^function currencyOptions\([\s\S]*?^\}$/m)}`,
+    "currencyOptions, capAmount, money",
+  );
 
-  it("offers the same currencies, with the same decimals", () => {
-    expect(phone.CURRENCIES).toEqual(CURRENCY_NAMES);
-    expect(phone.POPULAR_CURRENCIES).toEqual([...POPULAR_CURRENCIES]);
-    expect(codes.map(phone.currencyDecimals)).toEqual(codes.map(currencyDecimals));
+  it("offers the same currencies, and keeps a saved one that isn't in the list", () => {
+    const offered = (selected: string) => [...phone.currencyOptions(selected).matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+    expect(offered("KWD")).toEqual([...POPULAR_CURRENCIES, ...OTHER_CURRENCIES]);
+    expect(offered("HRK")[0]).toBe("HRK");
   });
 
   it("rounds amounts the same way", () => {

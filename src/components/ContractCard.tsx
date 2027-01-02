@@ -9,7 +9,7 @@ import {
   formatDate,
 } from "@/lib/utils";
 import { cardClass } from "@/lib/ui";
-import { formatCostPerPeriod } from "@/lib/contractTerms";
+import { formatCostPerPeriod } from "@/lib/money";
 import { labelNamesDate } from "@/lib/dueLabel";
 
 export function ContractCard({

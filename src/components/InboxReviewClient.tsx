@@ -10,7 +10,8 @@ import {
   keepInboxDocumentSeparate,
   attachInboxDocumentAsVersion,
 } from "@/lib/actions/import";
-import { BILLING_LABELS, contractCategoryChoices, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
+import { billingLabel, contractCategoryChoices, humanFileSize, RENEWAL_LABELS } from "@/lib/utils";
+import { BILLING_FREQUENCIES } from "@/lib/validation/contract";
 import { INVENTORY_ITEM_CATEGORIES } from "@/lib/validation/inventory";
 import { showToast } from "@/components/Toast";
 import { useCanWrite } from "@/components/CanWriteProvider";
@@ -967,9 +968,9 @@ export function InboxReviewClient({
                       className={fieldClass(row.contractAutoFilled.billingFrequency, rowIsAi)}
                     >
                       <option value="">Not set</option>
-                      {Object.entries(BILLING_LABELS).map(([value, label]) => (
+                      {BILLING_FREQUENCIES.map((value) => (
                         <option key={value} value={value}>
-                          {label}
+                          {billingLabel(value)}
                         </option>
                       ))}
                     </select>

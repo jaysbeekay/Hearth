@@ -20,6 +20,12 @@ describe("the phone app's generated rules", () => {
     expect(rules.addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 
+  it("load without Intl.supportedValuesOf, which Android WebView 93 doesn't have", () => {
+    const rules = new Function("Intl", `${committed}; return HearthRules;`)({ Locale: Intl.Locale, NumberFormat: Intl.NumberFormat });
+    expect(rules.suggestedCurrency("en-ZA")).toBe("ZAR");
+    expect(rules.OTHER_CURRENCIES).toContain("PLN");
+  });
+
   it("keep their name when a module has a private function of the same name", async () => {
     const entry = 'export { addDays } from "@/lib/duePolicy";\nconst dayOf = () => "own";\nexport { dayOf, dayOf as alias };';
     const rules = new Function(`${await buildShellRules(entry)}; return HearthRules;`)();

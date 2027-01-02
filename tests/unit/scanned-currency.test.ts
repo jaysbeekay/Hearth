@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +12,7 @@ import { extractLeaseFields } from "@/lib/documents/leaseAgreementExtraction";
 import { extractRentalStatementFields } from "@/lib/documents/rentalStatementExtraction";
 import { findCost, findCostCurrency } from "@/lib/documents/textHeuristics";
 import { extractTripSegmentFields } from "@/lib/documents/tripFieldExtraction";
+import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
 import { extractVehicleItemFields } from "@/lib/documents/vehicleItemFieldExtraction";
 
 const ai = vi.hoisted(() => ({ byok: true, answer: "", prompt: "" }));
@@ -43,11 +42,7 @@ vi.mock("@/lib/actions/review", () => ({ confirmAllExtractions: async () => null
 type Reader = (text: string) => string | undefined;
 
 function loadShell(): { scanCost: Reader; scanCostCurrency: Reader } {
-  const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-  const amounts = source.match(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m);
-  const currencies = source.match(/^const CURRENCIES = \{[\s\S]*?^function currencyDecimals[\s\S]*?^\}$/m);
-  if (!amounts || !currencies) throw new Error("amount parsing block not found in ios-shell/www/app.js");
-  return new Function(`${currencies[0]}\n${amounts[0]}\nreturn { scanCost, scanCostCurrency };`)() as ReturnType<typeof loadShell>;
+  return runPhoneCode(phoneBlock(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m), "scanCost, scanCostCurrency");
 }
 
 const shell = loadShell();
