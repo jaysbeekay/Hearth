@@ -827,12 +827,33 @@ document.addEventListener("change", (event) => {
 // #950: the header no longer has Switch mode, and Settings can't be drawn
 // without the phone's data, so a failed open offers the way out itself.
 function showStandaloneOpenFailure(error) {
+  if (error.databaseKey) {
+    showDatabaseKeyFailure(error);
+    return;
+  }
   showStatus(standaloneStatus, error.message || "Could not open standalone mode.");
   mobileView.innerHTML = `
     <section class="card">
       <h2>Hearth couldn't open its data on this phone</h2>
       <p class="muted">Close Hearth and open it again. To use a Hearth server instead, switch mode.</p>
       <button class="secondary" data-switch-runtime-mode>Switch mode</button>
+    </section>
+  `;
+}
+
+// #1192: reinstalling is the only way out of a lost key, and it deletes what is
+// on the phone, so the steps that lose nothing come first.
+function showDatabaseKeyFailure(error) {
+  showStatus(standaloneStatus, error.message);
+  mobileView.innerHTML = `
+    <section class="card">
+      <h2>Hearth can't unlock its records</h2>
+      <p>Your records are still on this phone and haven't been changed. Restart your phone, then open Hearth again.</p>
+      <p class="muted">If this keeps happening, the key may be lost, and only a backup can bring your records back. Once you have found your backup file and its password, delete Hearth, install it again, tap Restore purchases, then restore the backup. Deleting Hearth deletes what is on this phone.</p>
+      <div class="actions">
+        <button data-retry-standalone>Try again</button>
+        <button class="secondary" data-switch-runtime-mode>Switch mode</button>
+      </div>
     </section>
   `;
 }
@@ -1017,8 +1038,7 @@ function recentFailedAttempt() {
 
 async function initDb() {
   if (!SQLite) throw new Error("Native SQLite bridge unavailable.");
-  await ensureEncryptionSecret();
-  const mode = await sqliteConnectionMode();
+  const { mode, unreadable } = await prepareDatabaseKey();
   await SQLite.createConnection({
     database: DB,
     encrypted: true,
@@ -1026,7 +1046,9 @@ async function initDb() {
     version: 1,
     readonly: false,
   }).catch(() => undefined);
-  await SQLite.open({ database: DB, readonly: false });
+  await SQLite.open({ database: DB, readonly: false }).catch((error) => {
+    throw unreadable ? databaseKeyError(error) : error;
+  });
   await SQLite.execute({ database: DB, statements: schema, transaction: true });
   await ensureStandaloneSchema();
 }
@@ -1069,17 +1091,28 @@ async function ensureColumn(table, column, definition) {
   await run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
-async function ensureEncryptionSecret() {
-  const stored = await SQLite.isSecretStored().catch(() => ({ result: false }));
-  if (stored.result) return;
-  await SQLite.setEncryptionSecret({ passphrase: generatePassphrase() });
+// #1192: the database's key is in the phone's secure storage. Reading it can
+// fail, which isn't the same as there being no key yet: a new key is only made
+// when no database needs the old one. The plugin saves a new key before it
+// looks at the database, so a wrong guess would stay.
+async function prepareDatabaseKey() {
+  const { result: stored } = await SQLite.isSecretStored().catch((error) => {
+    throw databaseKeyError(error);
+  });
+  const { result: exists } = await SQLite.isDatabase({ database: DB });
+  // The plugin rejects when the database opens neither with its key nor without one.
+  const encrypted = exists ? await SQLite.isDatabaseEncrypted({ database: DB }).then(({ result }) => result, () => null) : true;
+  if (!stored) {
+    if (encrypted === null) throw databaseKeyError();
+    await SQLite.setEncryptionSecret({ passphrase: generatePassphrase() });
+  }
+  return { mode: encrypted === false ? ENCRYPT_EXISTING_MODE : ENCRYPTED_MODE, unreadable: encrypted === null };
 }
 
-async function sqliteConnectionMode() {
-  const exists = await SQLite.isDatabase({ database: DB }).catch(() => ({ result: false }));
-  if (!exists.result) return ENCRYPTED_MODE;
-  const encrypted = await SQLite.isDatabaseEncrypted({ database: DB }).catch(() => ({ result: false }));
-  return encrypted.result ? ENCRYPTED_MODE : ENCRYPT_EXISTING_MODE;
+function databaseKeyError(cause) {
+  const error = new Error("Hearth couldn't read the key that protects its records.", { cause });
+  error.databaseKey = true;
+  return error;
 }
 
 function generatePassphrase() {
@@ -3446,6 +3479,10 @@ async function unlockFromPaywall(button, { step, busy, locked, failed, unlock })
     await enterStandaloneApp();
   } catch (error) {
     console.error("[standalone] opening after unlock failed:", error);
+    if (error.databaseKey) {
+      showStandaloneOpenFailure(error);
+      return;
+    }
     show("paywall");
     showPaywallStatus("Hearth is unlocked, but it couldn't open. Close the app and open it again.");
   } finally {
@@ -9964,6 +10001,12 @@ mobileView.addEventListener("click", async (event) => {
   }
   if (button.dataset.cancelForm !== undefined) {
     goBack();
+    return;
+  }
+  if (button.dataset.retryStandalone !== undefined) {
+    button.disabled = true;
+    standaloneStatus.hidden = true;
+    await openStandalone().catch(showStandaloneOpenFailure);
     return;
   }
   if (button.dataset.switchRuntimeMode !== undefined) {
