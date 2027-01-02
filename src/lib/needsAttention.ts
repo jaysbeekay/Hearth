@@ -11,9 +11,9 @@ import {
   type VehicleDueRow,
 } from "@/lib/dueRecords";
 import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
+import { yearlyCostText } from "@/lib/money";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
 import { activeSnoozeUntil } from "@/lib/snooze";
-import { formatCurrency, monthlyEquivalent } from "@/lib/utils";
 
 export type AttentionKind = "contract" | "warranty" | "vehicle" | "property" | "system";
 
@@ -83,22 +83,6 @@ type SnoozeColumns = "snoozedUntil" | "snoozedFor";
 
 type AttentionContract = Pick<Contract, "id" | "title" | "provider" | "billingFrequency" | "currency" | SnoozeColumns> &
   ContractDueRow & { _count: { documents: number } };
-
-/**
- * #243 — what a Contract costs a year, worked out from its billing frequency:
- * "$240.00 a year". With no billing frequency, or a one-off, the cost as
- * entered. Empty with no cost.
- */
-export function yearlyCostText(
-  contract: Pick<Contract, "cost" | "billingFrequency" | "currency">,
-  region?: string,
-): string {
-  if (contract.cost == null) return "";
-  const monthly = monthlyEquivalent(contract.cost, contract.billingFrequency);
-  return monthly > 0
-    ? `${formatCurrency(monthly * 12, contract.currency, undefined, region)} a year`
-    : formatCurrency(contract.cost, contract.currency, undefined, region);
-}
 
 /** `region`: the viewer's, for the yearly cost on a Cost review row. */
 export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext, region?: string): AttentionItem[] {

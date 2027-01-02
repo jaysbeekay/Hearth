@@ -603,6 +603,82 @@ function formatCostPerPeriod(amount, billingFrequency) {
   const period = billingFrequency ? COST_PERIOD.get(billingFrequency) : void 0;
   return period ? `${amount} ${period}` : amount;
 }
+function monthlyEquivalent(cost, frequency) {
+  if (cost == null || frequency == null) return 0;
+  switch (frequency) {
+    case "WEEKLY":
+      return cost * 52 / 12;
+    case "FORTNIGHTLY":
+      return cost * 26 / 12;
+    case "MONTHLY":
+      return cost;
+    case "QUARTERLY":
+      return cost / 3;
+    case "ANNUALLY":
+      return cost / 12;
+    default:
+      return 0;
+  }
+}
+function yearlyCostText(contract, region) {
+  if (contract.cost == null) return "";
+  const monthly = monthlyEquivalent(contract.cost, contract.billingFrequency);
+  return monthly > 0 ? `${formatCurrency(monthly * 12, contract.currency, void 0, region)} a year` : formatCurrency(contract.cost, contract.currency, void 0, region);
+}
+function fxPairKey(from, to) {
+  return `${from}_${to}`;
+}
+function convertAmount(amount, from, to, rateMap) {
+  if (from === to) return amount;
+  const rate = rateMap.get(fxPairKey(from, to));
+  return rate != null ? amount * rate : null;
+}
+
+// src/lib/contractCategories.ts
+var CATEGORY_LABELS = {
+  RENTAL: "Rental",
+  CAR_INSURANCE: "Car insurance",
+  REGISTRATION: "Vehicle registration",
+  HOME_INSURANCE: "Home insurance",
+  STRATA_INSURANCE: "Strata / body corporate insurance",
+  HEALTH_INSURANCE: "Health insurance",
+  LIFE_INSURANCE: "Life insurance",
+  UTILITY: "Utility",
+  TELECOM: "Telecom",
+  SUBSCRIPTION: "Subscription",
+  LOAN: "Loan",
+  WARRANTY: "Warranty",
+  OTHER: "Other"
+};
+
+// src/lib/spend.ts
+var FAR_FUTURE = new Date(Date.UTC(9999, 0, 1));
+function buildCategoryBreakdown(contracts, targetCurrency, rateMap) {
+  const totals = /* @__PURE__ */ new Map();
+  for (const c of contracts) {
+    const converted = c.cost != null ? convertAmount(c.cost, c.currency, targetCurrency, rateMap) : null;
+    if (converted == null) continue;
+    const amount = monthlyEquivalent(converted, c.billingFrequency);
+    if (amount <= 0) continue;
+    totals.set(c.category, (totals.get(c.category) ?? 0) + amount);
+  }
+  return [...totals.entries()].map(([category, monthlyTotal]) => ({ category, monthlyTotal })).sort((a, b) => b.monthlyTotal - a.monthlyTotal);
+}
+function monthlySpend(contracts, targetCurrency, rateMap) {
+  const unconverted = /* @__PURE__ */ new Set();
+  let total = 0;
+  for (const c of contracts) {
+    if (c.cost == null) continue;
+    const converted = convertAmount(c.cost, c.currency, targetCurrency, rateMap);
+    if (converted == null) {
+      unconverted.add(c.currency);
+      continue;
+    }
+    total += monthlyEquivalent(converted, c.billingFrequency);
+  }
+  return { total, unconvertedCurrencies: [...unconverted].sort() };
+}
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
 
 // src/lib/contractTerms.ts
 var DEFAULT_TERM_MONTHS = 12;
@@ -773,6 +849,7 @@ function upcomingReminderDays(plan, today, horizonDays) {
 }
 return {
   BILLING_LABELS,
+  CATEGORY_LABELS,
   CURRENCY_NAMES,
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
@@ -783,8 +860,10 @@ return {
   activeSnoozeUntil,
   addDays,
   amountStep,
+  buildCategoryBreakdown,
   calendarDayOf,
   capAmount,
+  costReviewApplies,
   currencyDecimals,
   daysBetween,
   dueEntries,
@@ -795,6 +874,7 @@ return {
   householdDay,
   isDue,
   moneyInputValue,
+  monthlySpend,
   nextTermDates,
   pickTermDocument,
   reminderEntries,
@@ -807,6 +887,7 @@ return {
   termCostChange,
   upcomingReminderDays,
   warrantyEndFromLength,
-  warrantyMonths
+  warrantyMonths,
+  yearlyCostText
 };
 })();

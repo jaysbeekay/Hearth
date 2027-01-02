@@ -143,6 +143,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app, standalone: Spending lists categories as the web does**
+  (#1204). Each category shows its name, such as "Car insurance", instead of
+  `CAR_INSURANCE`, and one that costs nothing a month is left out.
+- **Phone app, standalone: Still needed is refused for a contract that has no
+  cost review** (#1204), such as one cancelled since the screen was drawn.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned

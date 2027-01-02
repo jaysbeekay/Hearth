@@ -1,0 +1,41 @@
+{
+  "$comment": "Run by both suites, against src (tests/unit/sharedRuleCases.test.ts) and the standalone app (e2e/standalone/mobile-shell.spec.ts). Spending (#1204). Each case's `shell` names the phone app's function. Inputs are active Contracts as the phone stores them. contractSpending: the estimated monthly cost in AUD, and by Category, highest first. yearlyCostText: what one Contract costs a year, as a Cost review row says. `serverExpected` is what the server gives instead, where the two differ on purpose.",
+  "defaults": {"now": "2026-10-24T02:00:00.000Z", "timezone": "UTC", "defaultReminderDays": "30,14,7,1"},
+  "cases": [
+    {"name": "spending: no Contracts", "shell": "contractSpending", "input": [], "expected": {"monthly": 0, "categories": []}},
+    {"name": "spending: every billing frequency as a monthly amount", "shell": "contractSpending", "input": [
+      {"category": "RENTAL", "cost": 120, "currency": "AUD", "billing_frequency": "WEEKLY"},
+      {"category": "LOAN", "cost": 120, "currency": "AUD", "billing_frequency": "FORTNIGHTLY"},
+      {"category": "TELECOM", "cost": 120, "currency": "AUD", "billing_frequency": "MONTHLY"},
+      {"category": "UTILITY", "cost": 120, "currency": "AUD", "billing_frequency": "QUARTERLY"},
+      {"category": "CAR_INSURANCE", "cost": 120, "currency": "AUD", "billing_frequency": "ANNUALLY"}
+    ], "expected": {"monthly": 950, "categories": [
+      {"label": "Rental", "monthly": 520}, {"label": "Loan", "monthly": 260}, {"label": "Telecom", "monthly": 120}, {"label": "Utility", "monthly": 40}, {"label": "Car insurance", "monthly": 10}
+    ]}},
+    {"name": "spending: a Category adds up its Contracts", "shell": "contractSpending", "input": [
+      {"category": "SUBSCRIPTION", "cost": 10, "currency": "AUD", "billing_frequency": "MONTHLY"},
+      {"category": "STRATA_INSURANCE", "cost": 1200, "currency": "AUD", "billing_frequency": "ANNUALLY"},
+      {"category": "SUBSCRIPTION", "cost": 15, "currency": "AUD", "billing_frequency": "MONTHLY"}
+    ], "expected": {"monthly": 125, "categories": [{"label": "Strata / body corporate insurance", "monthly": 100}, {"label": "Subscription", "monthly": 25}]}},
+    {"name": "spending: a Category that comes to nothing isn't listed", "shell": "contractSpending", "input": [
+      {"category": "TELECOM", "cost": 89, "currency": "AUD", "billing_frequency": "MONTHLY"},
+      {"category": "LOAN", "cost": 500, "currency": "AUD", "billing_frequency": "ONE_OFF"},
+      {"category": "UTILITY", "cost": null, "currency": "AUD", "billing_frequency": "MONTHLY"},
+      {"category": "RENTAL", "cost": 400, "currency": "AUD", "billing_frequency": null},
+      {"category": "OTHER", "cost": 0, "currency": "AUD", "billing_frequency": "MONTHLY"}
+    ], "expected": {"monthly": 89, "categories": [{"label": "Telecom", "monthly": 89}]}},
+    {"name": "spending: a Category that isn't on the list keeps its own name", "shell": "contractSpending", "input": [{"category": "Gym", "cost": 30, "currency": "AUD", "billing_frequency": "MONTHLY"}], "expected": {"monthly": 30, "categories": [{"label": "Gym", "monthly": 30}]}},
+    {"name": "spending: a billing frequency that isn't on the list counts as none", "shell": "contractSpending", "input": [{"category": "TELECOM", "cost": 120, "currency": "AUD", "billing_frequency": "YEARLY"}], "expected": {"monthly": 0, "categories": []}},
+    {"name": "spending: other currencies are added as they are on the phone, which has no exchange rates, and left out on a server without a rate", "shell": "contractSpending", "input": [
+      {"category": "TELECOM", "cost": 50, "currency": "AUD", "billing_frequency": "MONTHLY"},
+      {"category": "SUBSCRIPTION", "cost": 20, "currency": "USD", "billing_frequency": "MONTHLY"}
+    ], "expected": {"monthly": 70, "categories": [{"label": "Telecom", "monthly": 50}, {"label": "Subscription", "monthly": 20}]}, "serverExpected": {"monthly": 50, "categories": [{"label": "Telecom", "monthly": 50}]}},
+
+    {"name": "yearly cost: monthly", "shell": "yearlyCostText", "input": {"cost": 20, "currency": "AUD", "billing_frequency": "MONTHLY"}, "expected": "$240.00 a year"},
+    {"name": "yearly cost: fortnightly", "shell": "yearlyCostText", "input": {"cost": 12, "currency": "AUD", "billing_frequency": "FORTNIGHTLY"}, "expected": "$312.00 a year"},
+    {"name": "yearly cost: in yen, which has no cents", "shell": "yearlyCostText", "input": {"cost": 1000, "currency": "JPY", "billing_frequency": "MONTHLY"}, "expected": "JPY\u00a012,000 a year"},
+    {"name": "yearly cost: a one-off is the cost as entered", "shell": "yearlyCostText", "input": {"cost": 300, "currency": "AUD", "billing_frequency": "ONE_OFF"}, "expected": "$300.00"},
+    {"name": "yearly cost: no billing frequency is the cost as entered", "shell": "yearlyCostText", "input": {"cost": 49.95, "currency": "AUD", "billing_frequency": null}, "expected": "$49.95"},
+    {"name": "yearly cost: nothing with no cost", "shell": "yearlyCostText", "input": {"cost": null, "currency": "AUD", "billing_frequency": "MONTHLY"}, "expected": ""}
+  ]
+}

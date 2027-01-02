@@ -25,7 +25,10 @@ const {
   addDays,
   amountStep,
   BILLING_LABELS,
+  buildCategoryBreakdown,
   calendarDayOf,
+  CATEGORY_LABELS,
+  costReviewApplies,
   CURRENCY_NAMES: CURRENCIES,
   currencyDecimals,
   daysBetween,
@@ -36,6 +39,7 @@ const {
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
   MAX_WARRANTY_MONTHS,
+  monthlySpend,
   OTHER_CURRENCIES,
   POPULAR_CURRENCIES,
   reminderEntries,
@@ -3626,7 +3630,7 @@ function renderDashboard() {
   // A Vehicle's or Property's title is its label alone, so say which date it is, as the web's titles do.
   const nextTitle = ["vehicles", "properties"].includes(nextEvent?.type) ? `${nextEvent.title} · ${nextEvent.label}` : nextEvent?.title;
   const nextLine = nextEvent ? `Next is ${nextTitle} on ${readableDate(nextEvent.date)}.` : null;
-  const monthlySpend = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
+  const monthlyCost = contractSpending(activeContracts).monthly;
   // Once Items are on, every Item still owned counts, with or without a Warranty (#380).
   const showItemValue = itemsOn || moduleEnabled("inventoryItems");
   const inventoryValue = itemsOn
@@ -3683,7 +3687,7 @@ function renderDashboard() {
         ${moduleEnabled("vehicles") ? missingDetailsRow(vehiclesMissingInfo, "vehicle", "vehicles", "No VIN or plate") : ""}
       </div>
       <div class="detail-grid" data-dashboard-figures>
-        ${figureRow("Est. monthly cost", amount(monthlySpend))}
+        ${figureRow("Est. monthly cost", amount(monthlyCost))}
         ${figureRow("Documents without extracted text", String(docsNeedingReview.length))}
         ${(moduleEnabled("portfolios") || moduleEnabled("properties") || showItemValue) ? figureRow("Net worth", amount(netWorthTotal)) : ""}
         ${moduleEnabled("portfolios") ? figureRow("Shares, ETFs and crypto", amount(holdingsValue)) : ""}
@@ -3757,13 +3761,12 @@ function renderMoreDestination(destination) {
 function renderSpend() {
   const currency = defaultCurrency();
   const activeContracts = cache.contracts.filter((row) => row.status === "ACTIVE");
-  const monthly = activeContracts.reduce((sum, row) => sum + monthlyEquivalent(Number(row.cost), row.billing_frequency), 0);
+  const { monthly, categories } = contractSpending(activeContracts);
   // An Archived Item still counts: the money was spent.
   const oneOffProducts = cache.products.reduce((sum, row) => sum + (Number(row.price) || 0), 0);
   const homeCosts = cache.homeItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
   const vehicleCosts = cache.vehicleItems.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
   const tripCosts = cache.tripSegments.reduce((sum, row) => sum + (Number(row.cost) || 0), 0);
-  const rows = spendRows(activeContracts);
   return `
     <section class="hero-card">
       <h2>${escapeHtml(money(monthly, currency) ?? `${currency} 0`)} / month</h2>
@@ -3783,21 +3786,26 @@ function renderSpend() {
         <button class="subtle-button" data-record-type="contracts" data-nav="records">Contracts</button>
       </div>
       <div class="detail-grid">
-        ${rows.length === 0 ? empty("No spending yet", "Add contracts with cost and billing frequency to build this view.") : rows.map(([category, amount]) => `
-          <div class="detail-row"><span class="detail-label">${escapeHtml(category)}</span><span class="detail-value">${escapeHtml(money(amount, currency) ?? `${currency} 0`)}</span></div>
+        ${categories.length === 0 ? empty("No spending yet", "Add contracts with cost and billing frequency to build this view.") : categories.map((category) => `
+          <div class="detail-row"><span class="detail-label">${escapeHtml(category.label)}</span><span class="detail-value">${escapeHtml(money(category.monthly, currency))}</span></div>
         `).join("")}
       </div>
     </section>
   `;
 }
 
-function spendRows(contracts) {
-  const categories = new Map();
-  for (const row of contracts) {
-    const category = row.category || "OTHER";
-    categories.set(category, (categories.get(category) ?? 0) + monthlyEquivalent(Number(row.cost), row.billing_frequency));
-  }
-  return [...categories.entries()].sort((a, b) => b[1] - a[1]);
+// What active Contracts cost a month, in all and by Category. The web converts
+// other currencies, or leaves them out when it has no rate. The phone never has
+// rates, so on purpose it adds them as they are, and Spending says so.
+function contractSpending(contracts) {
+  const currency = defaultCurrency();
+  const noRates = new Map();
+  const costs = contracts.map((row) => ({ ...costFields(row), category: row.category || "OTHER", currency }));
+  return {
+    monthly: monthlySpend(costs, currency, noRates).total,
+    categories: buildCategoryBreakdown(costs, currency, noRates)
+      .map((bucket) => ({ label: valueLabel(CATEGORY_LABELS, bucket.category), monthly: bucket.monthlyTotal })),
+  };
 }
 
 const CALENDAR_LIMIT = 80;
@@ -5835,20 +5843,6 @@ async function readStoredFileBase64(storageKey) {
   return String(result.data ?? "");
 }
 
-function monthlyEquivalent(cost, frequency) {
-  if (!Number.isFinite(cost)) return 0;
-  const factor = {
-    WEEKLY: 52 / 12,
-    FORTNIGHTLY: 26 / 12,
-    MONTHLY: 1,
-    QUARTERLY: 1 / 3,
-    ANNUALLY: 1 / 12,
-    YEARLY: 1 / 12,
-    ONE_OFF: 0,
-  }[frequency] ?? 0;
-  return cost * factor;
-}
-
 function countLabel(count, singular, plural = `${singular}s`) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
@@ -5895,12 +5889,10 @@ function stillNeededButton(row) {
   return `<button type="button" class="secondary" data-still-needed="${escapeAttr(row.id)}" aria-label="Still needed: ${escapeAttr(recordTitle("contracts", row))}">Still needed</button>`;
 }
 
-// What a Contract costs a year, as the web's yearlyCostText: "$240.00 a year",
-// or the cost as entered with no billing frequency or a one-off.
+// What a Contract costs a year, as "$240.00 a year", or the cost as entered
+// with no billing frequency or a one-off.
 function yearlyCostText(row) {
-  if (row.cost == null || row.cost === "") return "";
-  const monthly = monthlyEquivalent(Number(row.cost), row.billing_frequency);
-  return monthly > 0 ? `${money(monthly * 12, row.currency)} a year` : money(row.cost, row.currency);
+  return window.HearthRules.yearlyCostText(costFields(row), displayLocale());
 }
 
 function snoozeButton(type, row) {
@@ -8640,8 +8632,9 @@ async function afterCostReviewChange(done, action = null) {
 // today. The toast offers Undo in case of a slip, which puts back the review
 // it had (or none).
 async function markContractStillNeeded(id) {
-  const [row] = await query("SELECT last_cost_review_at, last_cost_review_by, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
+  const [row] = await query("SELECT status, renewal_type, notice_period_days, end_date, cost, last_cost_review_at, last_cost_review_by, updated_at, version FROM contracts WHERE id = ? AND deleted_at IS NULL", [id]);
   if (!row) throw new Error("That contract no longer exists.");
+  if (!costReviewApplies(contractDueRecord(row))) throw new Error("This contract has no cost review.");
   const before = { last_cost_review_at: row.last_cost_review_at ?? null, last_cost_review_by: row.last_cost_review_by ?? null, updated_at: row.updated_at, version: row.version };
   const today = localTermToday();
   // An edit here, unlike on the web: the newer version is what lets a Merge

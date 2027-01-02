@@ -7,8 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReviewFieldInput } from "@/components/ExtractionReviewPanel";
 import { billingFrequencyText } from "@/lib/contractTerms";
-import { formatCostPerPeriod } from "@/lib/money";
-import { yearlyCostText } from "@/lib/needsAttention";
+import { formatCostPerPeriod, yearlyCostText } from "@/lib/money";
 import { BILLING_LABELS, monthlyEquivalent } from "@/lib/utils";
 import { contractSchema } from "@/lib/validation/contract";
 

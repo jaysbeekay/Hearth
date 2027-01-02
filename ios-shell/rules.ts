@@ -7,6 +7,7 @@
 export {
   addDays,
   calendarDayOf,
+  costReviewApplies,
   daysBetween,
   dueEntries,
   formatDueDate,
@@ -27,6 +28,11 @@ export {
   suggestedCurrency,
 } from "@/lib/currencies";
 export { BILLING_LABELS, formatCostPerPeriod, formatCurrency, moneyInputValue } from "@/lib/money";
+
+// Spending and yearly cost
+export { CATEGORY_LABELS } from "@/lib/contractCategories";
+export { yearlyCostText } from "@/lib/money";
+export { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 
 // Terms and renewal dates
 export { formatTermCostChange, nextTermDates, pickTermDocument, renewalRefusal, termCostChange } from "@/lib/contractTerms";

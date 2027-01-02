@@ -1,6 +1,7 @@
-import { monthlyEquivalent } from "@/lib/utils";
-import { convertAmount } from "@/lib/fx";
+// What Contracts cost a month, in all and by Category. The phone app shares the
+// monthly total and the breakdown (ADR 0010).
 import { shortMonthName } from "@/lib/dateParts";
+import { convertAmount, monthlyEquivalent } from "@/lib/money";
 
 // Start and end dates are calendar dates stored at UTC midnight, so the
 // month buckets are UTC month starts too: a local-midnight bucket on a server

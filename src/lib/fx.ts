@@ -1,10 +1,9 @@
+import { fxPairKey as pairKey } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 
-const FX_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — budgeting/net-worth accuracy, not trading
+export { convertAmount } from "@/lib/money";
 
-function pairKey(from: string, to: string): string {
-  return `${from}_${to}`;
-}
+const FX_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — budgeting/net-worth accuracy, not trading
 
 async function fetchFxRate(from: string, to: string): Promise<number | null> {
   try {
@@ -68,21 +67,4 @@ export async function getFxRateMap(pairs: { from: string; to: string }[]): Promi
     where: { pair: { in: distinctPairs.map((p) => pairKey(p.from, p.to)) } },
   });
   return new Map(rows.map((r) => [r.pair, r.rate]));
-}
-
-/**
- * Convert an amount from one currency to another using a rate map from
- * getFxRateMap(). Returns null (rather than the raw, unconverted amount) when
- * no rate is available, so callers can exclude it from a sum instead of
- * silently mixing currencies.
- */
-export function convertAmount(
-  amount: number,
-  from: string,
-  to: string,
-  rateMap: Map<string, number>,
-): number | null {
-  if (from === to) return amount;
-  const rate = rateMap.get(pairKey(from, to));
-  return rate != null ? amount * rate : null;
 }

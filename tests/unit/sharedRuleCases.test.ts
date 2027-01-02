@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Contract, Product } from "@/generated/prisma/client";
 import { vehicleCovers, type CoveringContractRow } from "@/lib/covers";
+import { CATEGORY_LABELS } from "@/lib/contractCategories";
 import {
   formatTermCostChange,
   nextTermDates,
@@ -12,6 +13,7 @@ import {
   type TermCost,
 } from "@/lib/contractTerms";
 import { calendarDayOf, householdDay, type DueContext, type DueRecord } from "@/lib/duePolicy";
+import { yearlyCostText } from "@/lib/money";
 import {
   buildContractAttentionItems,
   buildExtractionReviewItems,
@@ -33,6 +35,7 @@ import {
 } from "@/lib/recordFilters";
 import { mergeItemSources, type InventoryItemSource, type LegacyItemFields, type ProductSource } from "@/lib/items/mergeSources";
 import { activeSnoozeUntil } from "@/lib/snooze";
+import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
 // #676 — the rules the standalone app shares (generated, ADR 0010) or ports by
@@ -136,8 +139,9 @@ function itemMerge({ product, inventoryItems }: { product: Dated<ProductSource>;
   };
 }
 
-// Terms and their Documents as the phone app stores them.
+// Contracts, Terms and their Documents as the phone app stores them.
 interface StoredTerm {
+  category: string;
   start_date?: string | null;
   end_date?: string | null;
   renewal_type: string;
@@ -164,6 +168,21 @@ const TERM_RULES = new Map<string | undefined, (input: never, ctx: DueContext) =
     pickTermDocument(docs.map((doc) => ({ id: doc.id, category: doc.kind, uploadedAt: new Date(doc.uploaded_at) })))],
 ]);
 
+const SPENDING_RULES = new Map<string | undefined, (input: never) => unknown>([
+  ["contractSpending", (rows: StoredTerm[]) => {
+    const contracts = rows.map((row) => ({ category: row.category, ...termCost(row) }));
+    const noRates = new Map<string, number>();
+    return {
+      monthly: monthlySpend(contracts, "AUD", noRates).total,
+      categories: buildCategoryBreakdown(contracts, "AUD", noRates).map((bucket) => ({
+        label: CATEGORY_LABELS[bucket.category] ?? bucket.category,
+        monthly: bucket.monthlyTotal,
+      })),
+    };
+  }],
+  ["yearlyCostText", (row: StoredTerm) => yearlyCostText(termCost(row))],
+]);
+
 // Each case file's rule in src, called as the shell's is: (input, ctx), and with the case's `shell`.
 const RULES: Record<string, (input: never, ctx: DueContext, shell?: string) => unknown> = {
   "covers-cases.json": covers,
@@ -172,6 +191,7 @@ const RULES: Record<string, (input: never, ctx: DueContext, shell?: string) => u
   "snooze-end-cases.json": (record: Parameters<typeof activeSnoozeUntil>[0], ctx) => calendarDayOf(activeSnoozeUntil(record, ctx.today)),
   "attention-group-cases.json": attentionGroups,
   "item-merge-cases.json": itemMerge,
+  "spending-cases.json": (input, _ctx, shell) => SPENDING_RULES.get(shell)?.(input),
   "term-cases.json": (input, ctx, shell) => TERM_RULES.get(shell)?.(input, ctx),
   "warranty-length-cases.json": ({ purchaseDate, months }: { purchaseDate: string; months: string }) => {
     const count = warrantyMonths(months);

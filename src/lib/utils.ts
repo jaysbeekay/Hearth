@@ -1,8 +1,10 @@
 import { clsx, type ClassValue } from "clsx";
+import { CATEGORY_LABELS } from "@/lib/contractCategories";
 import { isValidTimeZone, isoDay, shortMonthName, zonedDayParts, type DayParts } from "@/lib/dateParts";
 import { BILLING_LABELS, DEFAULT_REGION, type CurrencyFormatOptions } from "@/lib/money";
 import { followsHouseholdTimeZone } from "@/lib/timezones";
 
+export { CATEGORY_LABELS };
 export { BILLING_LABELS, DEFAULT_REGION, formatCurrency, moneyInputValue, monthlyEquivalent, type CurrencyFormatOptions } from "@/lib/money";
 
 export function cn(...inputs: ClassValue[]) {
@@ -163,22 +165,6 @@ export function formatDistance(km: number, region: string = DEFAULT_REGION): str
   const miles = km * KM_TO_MILES;
   return `${Math.round(km).toLocaleString(region)} km / ${Math.round(miles).toLocaleString(region)} mi`;
 }
-
-export const CATEGORY_LABELS: Record<string, string> = {
-  RENTAL: "Rental",
-  CAR_INSURANCE: "Car insurance",
-  REGISTRATION: "Vehicle registration",
-  HOME_INSURANCE: "Home insurance",
-  STRATA_INSURANCE: "Strata / body corporate insurance",
-  HEALTH_INSURANCE: "Health insurance",
-  LIFE_INSURANCE: "Life insurance",
-  UTILITY: "Utility",
-  TELECOM: "Telecom",
-  SUBSCRIPTION: "Subscription",
-  LOAN: "Loan",
-  WARRANTY: "Warranty",
-  OTHER: "Other",
-};
 
 /**
  * #458 — the Categories a Contract form offers: every one but Warranty,
