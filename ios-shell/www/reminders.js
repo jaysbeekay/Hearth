@@ -233,6 +233,7 @@ return {
   DeviceNotificationsOff,
   DeviceRemindersSuperseded,
   NOTIFICATIONS_OFF,
+  PHONE_REMINDER_LIMIT,
   createPhoneReminders,
   phoneNotifications
 };

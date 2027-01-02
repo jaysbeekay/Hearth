@@ -32,9 +32,9 @@ jobs:
       - uses: ./.github/actions/setup
       - run: npm run lint
 
-      # Fails if ios-shell/www/rules.js isn't what the rules in src/lib
-      # generate now, or if one of them pulls in server-only code (ADR 0010).
-      - name: Phone app's rules are up to date
+      # Fails if ios-shell/www/rules.js or reminders.js isn't what src/lib
+      # generates now, or if one of them pulls in server-only code (ADR 0010).
+      - name: Phone app's generated scripts are up to date
         run: npm run check:shell-rules
 
   unit:

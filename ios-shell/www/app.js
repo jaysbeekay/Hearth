@@ -54,7 +54,7 @@ const {
   warrantyMonths,
 } = window.HearthRules;
 // The reminder scheduler shared with the server's pages (reminders.js, #1205).
-const { createPhoneReminders, DeviceNotificationsOff, DeviceRemindersSuperseded, NOTIFICATIONS_OFF, phoneNotifications } = window.HearthReminders;
+const { createPhoneReminders, DeviceNotificationsOff, DeviceRemindersSuperseded, NOTIFICATIONS_OFF, PHONE_REMINDER_LIMIT, phoneNotifications } = window.HearthReminders;
 // On-device document scanning and text recognition: a local native plugin
 // (ios/App/App/HearthScanPlugin.swift — VisionKit, Vision, PDFKit;
 // android/.../HearthScanPlugin.java — ML Kit). Nothing leaves the phone.
@@ -163,9 +163,9 @@ const REMINDER_SOURCE = "hearth-standalone";
 // The tag a server's page gives its own (src/lib/nativeReminders.ts).
 const SERVER_REMINDER_SOURCE = "hearth-server";
 // iOS keeps only the soonest 64 pending notifications per app and drops the
-// rest without saying; leave room, as src/lib/nativeReminders.ts does.
-// Android allows an app 500 alarms.
-const standaloneReminderLimit = () => (Capacitor.getPlatform() === "ios" ? 60 : 400);
+// rest without saying, so PHONE_REMINDER_LIMIT (src/lib/phoneReminders.ts)
+// leaves room. Android allows an app 500 alarms.
+const standaloneReminderLimit = () => (Capacitor.getPlatform() === "ios" ? PHONE_REMINDER_LIMIT : 400);
 // Bump with every ensureStandaloneSchema change; backups record it too.
 const STANDALONE_SCHEMA_VERSION = 13;
 const MAX_IMPORTED_TRADES = 5000;

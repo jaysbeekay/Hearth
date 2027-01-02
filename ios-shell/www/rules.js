@@ -1565,7 +1565,6 @@ return {
   guessContractCategory,
   householdDay,
   inventoryMissingParts,
-  isDue,
   itemMissingParts,
   mergeItemSources,
   moneyInputValue,

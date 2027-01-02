@@ -238,10 +238,11 @@ The shell runs the server's own Due policy, Cost review, Covers, Needs attention
 renewal dates, warranty lengths, Spending, Missing key details, Item merging, currencies and amounts (`src/lib/money.ts` and `currencies.ts`), and
 reading details from a scan (`src/lib/documents/*Heuristics.ts`, regex rules only):
 `ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates
-`ios-shell/www/rules.js` (ADR 0010). Run it after changing one of those rules and commit the
-result; never edit `rules.js` by hand. CI fails if it is out of date or pulls in server-only
-code. Both modes set phone reminders through `src/lib/phoneReminders.ts`, which the same
-command bundles into `ios-shell/www/reminders.js` (listed in `ios-shell/reminders.ts`).
+`ios-shell/www/rules.js` (ADR 0010). Both modes set phone reminders through
+`src/lib/phoneReminders.ts`, which the same command bundles into `ios-shell/www/reminders.js`
+(listed in `ios-shell/reminders.ts`). Run it after changing any of these and commit the
+result; never edit `rules.js` or `reminders.js` by hand. CI fails if either is out of date or
+pulls in server-only code.
 
 Everything else is duplicated by hand, so a change to a shared concept (a new field, a new
 module, a new record type) needs a matching update in `ios-shell/www/app.js` to keep the

@@ -4975,7 +4975,7 @@ type RuleCases = {
   cases: { name: string; shell?: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
+// Run in tests/unit instead: invoice-scan-cases.test.ts (#788),
 // text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
 // and server-address-cases.test.ts (#799).
 const RUN_ELSEWHERE = [
