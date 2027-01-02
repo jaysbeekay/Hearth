@@ -99,13 +99,20 @@ export class Phone {
   }
 }
 
+/** What Capacitor adds to a page in the app. */
+type AppWindow = Window &
+  typeof globalThis & {
+    Capacitor: {
+      nativePromise(plugin: string, method: string, options: object): Promise<unknown>;
+      PluginHeaders: { name: string }[];
+    };
+  };
+
 /** What a page gets back from a native plugin: its answer, or the message it was refused with. */
 export function callPlugin(page: Page, plugin: string, method: string, options = {}): Promise<unknown> {
   return page.evaluate(
     async ([plugin, method, options]) => {
-      const { Capacitor } = window as unknown as {
-        Capacitor: { nativePromise(plugin: string, method: string, options: object): Promise<unknown> };
-      };
+      const { Capacitor } = window as AppWindow;
       // A call that is never answered must fail here, by name, not as a test timeout.
       const silence = new Promise((resolve) => setTimeout(() => resolve("No answer"), 5_000));
       const answer = Capacitor.nativePromise(plugin, method, options).catch((error) => `Error: ${error.message}`);
@@ -118,7 +125,7 @@ export function callPlugin(page: Page, plugin: string, method: string, options =
 /** Every plugin in the app, as the bridge tells a page. */
 export function pluginNames(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const { Capacitor } = window as unknown as { Capacitor: { PluginHeaders: { name: string }[] } };
+    const { Capacitor } = window as AppWindow;
     return Capacitor.PluginHeaders.map((plugin) => plugin.name);
   });
 }
