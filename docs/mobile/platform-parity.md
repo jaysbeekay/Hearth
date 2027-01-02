@@ -34,7 +34,7 @@ an issue.
 | --- | --- | --- |
 | Oldest version | iOS 16 | Android 8 |
 | Siri and Shortcuts | Yes, `IntentsPlugin.swift` | No equivalent |
-| Keeping data out of device backups | `BackupExclusionPlugin.swift` marks the document folders, and a setting the database | Turned off for the whole app (`allowBackup="false"` and `data_extraction_rules.xml`, which also covers moving to a new phone) |
+| Keeping data out of device backups | `BackupExclusionPlugin.swift` marks the document folders, and the SQLite plugin's own setting in `capacitor.config.ts` excludes the database | Turned off for the whole app (`allowBackup="false"` and `data_extraction_rules.xml`, which also covers moving to a new phone) |
 | Reminders queued at once, standalone mode | 60, because iOS keeps only the next 64 | 400, because Android allows 500 |
 | Going back | The on-screen Back control | The on-screen control, and the system Back button or gesture |
 | Look of the tab bar and Back, standalone mode | iPhone style, set in `style.css` | Material style, with larger touch targets |
