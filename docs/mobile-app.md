@@ -149,6 +149,7 @@ server with the e2e seed (#1213). Start an emulator with Android 16, set
 `ANDROID_HOME`, and use Java 21 and Node 24, as the build does:
 
 ```bash
+npx playwright install chromium   # once: it prepares the server's data
 npx cap sync android && (cd android && ./gradlew assembleDebug)
 npm run test:android
 ```
