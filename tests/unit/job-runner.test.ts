@@ -30,6 +30,9 @@ import {
 } from "@/lib/jobs/runner";
 import { resetCronOwedScans } from "@/lib/jobs/cronDue";
 
+// Checks a short time limit, so a slow one must fail: not the longer default.
+vi.setConfig({ testTimeout: 5_000 });
+
 const db = setupTestDb();
 
 // Lets a test end a deliberately hung job so nothing is left pending.

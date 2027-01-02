@@ -16,6 +16,9 @@ import {
 import type { SerwistPlugin } from "serwist";
 import { createSessionCachePlugin } from "@/lib/swSessionPlugin";
 
+// Checks a short time limit, so a slow one must fail: not the longer default.
+vi.setConfig({ testTimeout: 5_000 });
+
 // #424 — one user's offline data never reaches another on a shared device.
 
 const alice = { userId: "alice", canWrite: true };

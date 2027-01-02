@@ -9,6 +9,9 @@ import { aiProviderFetch } from "@/lib/ai/egressProxy";
 import { getNtfyConfig, getOllamaConfig, isNtfyConfigured } from "@/lib/appSettings";
 import { callOllamaChat } from "@/lib/ai/chat/providers/ollama";
 
+// Checks a short time limit, so a slow one must fail: not the longer default.
+vi.setConfig({ testTimeout: 5_000 });
+
 // #709 — the outbound guard checks the configured URL, so a redirect from it
 // to an address the guard would refuse mustn't be followed.
 

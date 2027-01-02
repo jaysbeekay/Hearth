@@ -10,7 +10,8 @@ export default defineConfig({
     // see tests/helpers/testDb.ts for tests that need a migrated database.
     setupFiles: ["tests/helpers/testDbEnv.ts"],
     // The tests that hash passwords pass vitest's own 5 seconds when other
-    // checks run beside them. A test that hangs still fails.
+    // checks run beside them. A test that hangs still fails. Files that check a
+    // time limit set 5 seconds themselves.
     testTimeout: 20_000,
     // `npm run test:coverage` only. CI posts the summary on each run and
     // uploads lcov to Codacy; the thresholds are a floor so coverage can't

@@ -19,6 +19,9 @@ import {
 } from "../../relay/relay.mjs";
 import { apnsSender, cached, fcmSender, jwt } from "../../relay/providers.mjs";
 
+// Checks a short time limit, so a slow one must fail: not the longer default.
+vi.setConfig({ testTimeout: 5_000 });
+
 // #1082 — the push relay: what it passes on, and everything it refuses.
 
 const IOS_TOKEN = "a1".repeat(32);
