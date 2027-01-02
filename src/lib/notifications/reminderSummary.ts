@@ -23,8 +23,7 @@ export const TURN_ON_REMINDERS = { href: "/reminders", label: "Turn on reminders
 /** For a member whose only Reminders are this phone's own, which the server can't see (#800). */
 export const ONLY_THIS_PHONE = "You get reminders only on this phone";
 
-/** #898 — what to do when the phone's Settings have notifications off (also in ios-shell/www/app.js). */
-export const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings.";
+export { NOTIFICATIONS_OFF } from "@/lib/phoneReminders";
 
 export type ReminderTone = "neutral" | "warning" | "danger";
 
