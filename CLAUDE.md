@@ -372,11 +372,13 @@ unit test reaches (layout, Safari, Docker, time zones), so the rules aim there f
     start another. Ask the maintainer for a manual re-review if the PR changed a lot
     after it.
   - **Codex reviews when the PR is marked ready.** Hermes does not review ready PRs.
-  - **CodeRabbit reviews a ready PR when a comment asks `@coderabbitai full review`.**
-    One request an hour, for the whole repository. No PR merges, Dependabot's included,
+  - **CodeRabbit reviews ready PRs only, when a comment asks `@coderabbitai full review`.**
+    Never ask on a draft. One request an hour, for the whole repository. No PR merges, Dependabot's included,
     until CodeRabbit has finished reviewing its latest commit and none of its comments is
     outstanding: each is fixed, or declined with evidence, and its thread resolved.
-    Findings in the review's own text have no thread, so reply to those on the PR.
+    Findings in the review's own text have no thread, so GitHub can't block on them and
+    the `coderabbit-review` check passes regardless: read that text, and reply on the PR
+    to each finding in it, before asking to merge.
   - Only PRs from the owner, members and collaborators are reviewed automatically.
 - **No AI-tool attribution** on commits, PRs, issues or comments: no `Co-Authored-By`
   for an AI, no session links, no "Generated with ..." footers. This wins over any tool

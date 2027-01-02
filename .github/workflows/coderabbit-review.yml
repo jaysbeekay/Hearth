@@ -1,12 +1,13 @@
 # Sets the `coderabbit-review` check, for the `main` ruleset: CodeRabbit has finished
 # reviewing this exact commit. A new push has no check until CodeRabbit reviews it again.
-# Whether its findings are answered is the ruleset's job ("Require conversation
-# resolution before merging").
+# Whether its comment threads are answered is the ruleset's job ("Require conversation
+# resolution before merging"). Findings in the review's own text have no thread, so
+# nothing here blocks on them: see "Automated reviews" in CLAUDE.md.
 #
 # CodeRabbit's own check can't be required instead: it reports "skipped" when it hasn't
 # reviewed, and GitHub counts that as a pass.
 #
-# Stuck? Comment "@coderabbitai full review" on the PR (one request an hour, for the whole
+# Stuck? Comment "@coderabbitai full review" on the PR once it is ready, not a draft (one request an hour, for the whole
 # repository). If CodeRabbit has finished and the check is still missing, run this workflow
 # by hand with the PR number.
 
