@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared cases for the currency of the amount a scan picked (#920). Run by tests/unit/scanned-currency.test.ts against findCost and findCostCurrency in src/lib/documents/textHeuristics.ts, and scanCost and scanCostCurrency in ios-shell/www/app.js. null means the currency isn't clear, so the household's default stays.",
+  "$comment": "Shared cases for the currency of the amount a scan picked (#920). Run by tests/unit/scanned-currency.test.ts against findCost and findCostCurrency in src/lib/documents/textHeuristics.ts and the phone app's rules (ios-shell/www/rules.js). null means the currency isn't clear, so the household's default stays.",
   "cases": [
     { "text": "Total EUR 45.00", "cost": "45.00", "currency": "EUR" },
     { "text": "Total 45.00 PLN", "cost": "45.00", "currency": "PLN" },

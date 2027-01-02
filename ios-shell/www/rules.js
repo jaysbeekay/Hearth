@@ -875,6 +875,484 @@ function mergeItemSources(product, inventoryItems) {
   return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt, conflicts };
 }
 
+// src/lib/contractCategoryGuess.ts
+var RULES = [
+  ["CAR_INSURANCE", /\b(car|motor|vehicle|auto)\s+(insurance|cover|policy)\b/i],
+  ["STRATA_INSURANCE", /\b(strata|body corporate|sectional title)\b/i],
+  ["HOME_INSURANCE", /\b(home|house|building|buildings|contents|household)\s+(?:and contents\s+|)(insurance|cover|policy)\b/i],
+  ["HEALTH_INSURANCE", /\b(health|medical|hospital)\s+(insurance|cover|fund|aid|scheme)\b/i],
+  ["LIFE_INSURANCE", /\b(life|funeral|income protection)\s+(insurance|cover|policy)\b/i],
+  ["RENTAL", /\b(lease|tenancy|rental agreement|residential tenancy)\b/i],
+  ["LOAN", /\b(loan|mortgage|home finance|vehicle finance)\b/i],
+  // Before the bare utility and telecom words: "Mobile phone warranty" is a
+  // warranty, not a phone plan (#519 review).
+  ["WARRANTY", /\b(warranty|extended cover)\b/i],
+  ["TELECOM", /\b(mobile|broadband|internet|fibre|fiber|nbn|phone plan|sim only|cellular)\b/i],
+  ["UTILITY", /\b(electricity|energy|gas|water|power|utilities)\b/i],
+  ["SUBSCRIPTION", /\b(subscription|membership|streaming|netflix|spotify|disney\+?|youtube premium)\b/i],
+  // A bare "service plan" is a warranty only when nothing above names the
+  // service: "Internet service plan" stays Telecom (#532 review).
+  ["WARRANTY", /\bservice plan\b/i]
+];
+function guessContractCategory(...texts) {
+  const text = texts.filter(Boolean).join(" ");
+  if (!text.trim()) return void 0;
+  const guess = RULES.find(([, pattern]) => pattern.test(text))?.[0];
+  return guess === "WARRANTY" ? void 0 : guess;
+}
+
+// src/lib/documents/textHeuristics.ts
+var MONTHS2 = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12"
+};
+function toIsoDate(day, month, year) {
+  const y = year.length === 2 ? `20${year}` : year;
+  const d = Number(day);
+  const m = Number(month);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return void 0;
+  const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return Number.isNaN(new Date(iso).getTime()) ? void 0 : iso;
+}
+function matchDate(text) {
+  const numeric = text.match(/\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b/);
+  if (numeric) {
+    const iso = toIsoDate(numeric[1], numeric[2], numeric[3]);
+    if (iso) return iso;
+  }
+  const iso8601 = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (iso8601) {
+    const iso = toIsoDate(iso8601[3], iso8601[2], iso8601[1]);
+    if (iso) return iso;
+  }
+  const monthName = text.match(
+    /\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{4})\b/i
+  );
+  if (monthName) {
+    const month = MONTHS2[monthName[2].toLowerCase()];
+    const iso = toIsoDate(monthName[1], month, monthName[3]);
+    if (iso) return iso;
+  }
+  return void 0;
+}
+var LEADING_DATE = /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*|)(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+|)(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|\d{1,2} +\d{1,2} +20\d{2})\b/i;
+function leadingDate(text) {
+  const date = LEADING_DATE.exec(text)?.[1];
+  return date && matchDate(date.replace(/^(\d+) +(\d+) +(\d+)$/, "$1/$2/$3"));
+}
+function findLabeledDate(text, labels) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!labels.test(line)) continue;
+    const window = lines.slice(i, i + 2).join(" ");
+    const iso = matchDate(window);
+    if (iso) return iso;
+  }
+  return void 0;
+}
+var MAX_LABELED_LINE_LENGTH = 500;
+var MAX_LABELED_LINES_TRIED = 200;
+function findLabeledValue(text, labels, valuePattern) {
+  let tried = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length > MAX_LABELED_LINE_LENGTH) continue;
+    if (!labels.test(line)) continue;
+    if (++tried > MAX_LABELED_LINES_TRIED) return void 0;
+    const match = line.match(valuePattern);
+    if (match) return match[1].trim();
+  }
+  return void 0;
+}
+var AMOUNT_PATTERN = /(\b(?:[A-Z]{3}|[Kk]r\.?)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\3\d\d\d)*(?:(?!\3)[.,]\d+|)|\d{1,3} \d{3}(?: \d\d\d)*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+|))(?!\d)/g;
+var AMOUNT_BEFORE_CODE_PATTERN = /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d\d\d){0,5}(?:(?!\2)[.,]\d+|)|\d+(?:[.,]\d+|))[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%)|)/g;
+var SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
+var MALFORMED_TAIL = /[.,'\u2019]\d/y;
+var PERCENT_TAIL = /[^\S\r\n]?%/y;
+var REFERENCE_TAIL = /[A-Za-z]|[^\S\r\n]?[A-Za-z]\d/y;
+var NAME_OR_DATE_TAIL = /[A-Za-z]|[/:-]\d/y;
+var PLAIN_MARKS = /* @__PURE__ */ new Set(["$", "£", "€", "¥", "AUD", "USD", "NZD", "GBP", "EUR", "JPY", "ZAR"]);
+var WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG SOS TOP TRY".split(" "));
+var CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*(?:[$£€¥]|\d(?![\d.,]*[^\S\r\n]?%)))/y;
+var CODE_BEFORE_MARK = /(\d[^\S\r\n]*|)\b([A-Z]{3})[^\S\r\n]*$/;
+var CLEAR = 0;
+var RAND = 1;
+var POSSIBLE = 2;
+var UNLIKELY = 3;
+function followedBy(pattern, text, at) {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+}
+function isCurrencyMark(mark) {
+  return PLAIN_MARKS.has(mark) || /^(?:R|kr\.?)$/i.test(mark) || Object.hasOwn(CURRENCY_NAMES, mark);
+}
+function isGrouped(parts2, separator, mark) {
+  if (parts2.length > 2) return true;
+  if (parts2[0] === "0" || parts2[0].length > 3 || parts2[1].length !== 3) return false;
+  return currencyDecimals(mark) !== 3 || separator === "," && mark !== "TND";
+}
+function normaliseNumber(raw, mark) {
+  const digits = raw.replace(SPACES, "");
+  const lastDot = digits.lastIndexOf(".");
+  const lastComma = digits.lastIndexOf(",");
+  let whole;
+  let fraction;
+  if (lastDot >= 0 && lastComma >= 0) {
+    const decimalAt = Math.max(lastDot, lastComma);
+    whole = digits.slice(0, decimalAt).replace(/[.,]/g, "");
+    fraction = digits.slice(decimalAt + 1);
+  } else if (lastDot >= 0 || lastComma >= 0) {
+    const parts2 = digits.split(/[.,]/);
+    if (isGrouped(parts2, lastDot >= 0 ? "." : ",", mark)) {
+      whole = parts2.join("");
+    } else {
+      whole = parts2[0];
+      fraction = parts2[1];
+    }
+  } else {
+    whole = digits;
+  }
+  if (fraction === void 0 || currencyDecimals(mark === "¥" ? "JPY" : mark) === 0) return whole;
+  return `${whole}.${fraction}`;
+}
+function rankBesideCode(mark, number) {
+  const isWord = WORD_CODES.has(mark);
+  if (/\D/.test(number)) return isWord ? POSSIBLE : CLEAR;
+  return isWord || /^0\d/.test(number) ? void 0 : POSSIBLE;
+}
+function rankRand(number, text, end) {
+  if (/^0\d/.test(number) || followedBy(REFERENCE_TAIL, text, end)) return void 0;
+  return /^\d$/.test(number) && text[end - 2] === "R" ? UNLIKELY : RAND;
+}
+function rankAfterMark(mark, number, text, end) {
+  if (mark === "R") return rankRand(number, text, end);
+  if (PLAIN_MARKS.has(mark)) return CLEAR;
+  if (/^\d+$/.test(number) && followedBy(NAME_OR_DATE_TAIL, text, end)) return void 0;
+  return rankBesideCode(mark, number);
+}
+function currencyOfMark(mark, text, at, end) {
+  if (mark === "£") return "GBP";
+  if (mark === "€") return "EUR";
+  if (Object.hasOwn(CURRENCY_NAMES, mark)) return mark;
+  CODE_AFTER_AMOUNT.lastIndex = end;
+  const before = CODE_BEFORE_MARK.exec(text.slice(Math.max(0, at - 40), at));
+  const codes = [CODE_AFTER_AMOUNT.exec(text)?.[1], before?.[1] ? void 0 : before?.[2]];
+  return codes.find((code) => code !== void 0 && Object.hasOwn(CURRENCY_NAMES, code) && !WORD_CODES.has(code));
+}
+function amountsAfterMarks(text) {
+  const amounts = [];
+  for (const match of text.matchAll(AMOUNT_PATTERN)) {
+    const [whole, mark] = match;
+    const at = match.index;
+    let number = match[2];
+    let end = at + whole.length;
+    if (followedBy(PERCENT_TAIL, text, end)) {
+      const lead = /^\d{1,3}(?= \d)/.exec(number)?.[0];
+      if (!lead) continue;
+      end -= number.length - lead.length;
+      number = lead;
+    }
+    if (!isCurrencyMark(mark) || followedBy(MALFORMED_TAIL, text, end)) continue;
+    const rank = rankAfterMark(mark, number, text, end);
+    if (rank === void 0) continue;
+    amounts.push({ at, value: normaliseNumber(number, mark), rank, currency: currencyOfMark(mark, text, at, end) });
+  }
+  return amounts;
+}
+function isYearOrRun(number, text, start) {
+  if (/[.,'\u2019]/.test(number)) return false;
+  if (/^(?:(?:19|20)\d\d$|0\d)/.test(number)) return true;
+  const before = text.slice(Math.max(0, start - 12), start);
+  if (/(?:\d{4}-\d\d-\d\d|[/:.,]\d+)[ \u00A0\u2009\u202F]$/.test(before)) return false;
+  return /(?:\d\)?[ \u00A0\u2009\u202F]|\+)$/.test(before);
+}
+function amountsBeforeCodes(text) {
+  const amounts = [];
+  for (const match of text.matchAll(AMOUNT_BEFORE_CODE_PATTERN)) {
+    const [, number, , mark, next] = match;
+    if (!isCurrencyMark(mark)) continue;
+    if (next && (/^\d+$/.test(number) || /[.,]\d/.test(next))) continue;
+    if (isYearOrRun(number, text, match.index + (/^\d/.test(match[0]) ? 0 : 1))) continue;
+    const rank = rankBesideCode(mark, number);
+    if (rank === void 0) continue;
+    const currency = Object.hasOwn(CURRENCY_NAMES, mark) ? mark : void 0;
+    amounts.push({ at: match.index, value: normaliseNumber(number, mark), rank, currency });
+  }
+  return amounts;
+}
+function readAmount(text) {
+  return [...amountsAfterMarks(text), ...amountsBeforeCodes(text)].sort((a, b) => a.rank - b.rank || a.at - b.at)[0];
+}
+function readLabeledAmount(text, labels) {
+  let possible;
+  for (const line of text.split(/\r?\n/)) {
+    if (!labels.test(line)) continue;
+    const amount = readAmount(line);
+    if (!amount) continue;
+    if (amount.rank !== POSSIBLE) return amount;
+    possible ??= amount;
+  }
+  return possible;
+}
+function findCost(text) {
+  return readCost(text)?.value;
+}
+function findCostCurrency(text) {
+  return readCost(text)?.currency;
+}
+function sharedCurrency(amounts) {
+  const currencies = new Set(amounts.filter((amount) => amount !== void 0).map((amount) => amount.currency));
+  return currencies.size === 1 ? [...currencies][0] : void 0;
+}
+function readCost(text) {
+  const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
+  let best;
+  for (const line of text.split(/\r?\n/)) {
+    const amount = readAmount(line);
+    if (!amount) continue;
+    const order = (priority.test(line) ? 0 : 2) + (amount.rank === POSSIBLE ? 1 : 0);
+    if (order === 0) return amount;
+    if (!best || order < best.order) best = { amount, order };
+  }
+  return best?.amount;
+}
+function findEmail(text) {
+  return text.match(/(?:^|[^\w.+-])([\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190})(?![\w.-])/)?.[1];
+}
+function findPhone(text) {
+  const pattern = /(\+?\d[\d\s().-]{6,}\d)/;
+  const hasSeparator = (value) => /[\s().-]/.test(value);
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    if (!/(phone|tel\.?|mobile|fax|contact)/i.test(line)) continue;
+    const match = line.match(pattern);
+    if (match && hasSeparator(match[1])) return match[1].trim();
+  }
+  for (const line of lines) {
+    const match = line.match(pattern);
+    if (match && hasSeparator(match[1])) return match[1].trim();
+  }
+  return void 0;
+}
+function findCompanyLine(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 1 && line.length < 80);
+  const companyLine = lines.find(
+    (line) => !/\$|gst|total|balance due|amount due/i.test(line) && /(pty ltd|ltd\.?|inc\.?|llc|limited|insurance|telecom|energy|utilities)/i.test(line)
+  );
+  return (companyLine ?? lines[0])?.slice(0, 200);
+}
+
+// src/lib/documents/leaseHeuristics.ts
+function matchLeaseDate(text) {
+  const standard = matchDate(text);
+  if (standard) return standard;
+  const spaced = text.match(/\b(\d{1,2})\s+(\d{1,2})\s+(20\d{2})\b/);
+  if (spaced) {
+    const d = Number(spaced[1]);
+    const m = Number(spaced[2]);
+    const y = spaced[3];
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+  }
+  return void 0;
+}
+function findLabeledLeaseDate(text, labels) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!labels.test(line)) continue;
+    const window = lines.slice(i, i + 2).join(" ");
+    const iso = matchLeaseDate(line) ?? matchLeaseDate(window);
+    if (iso) return iso;
+  }
+  return void 0;
+}
+function extractTenantName(text) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (!/\bTenant\b/i.test(line)) continue;
+    const block = lines.slice(i, i + 10).join(" ");
+    const given = block.match(/Given\s+name[:\s]+([A-Za-z'-]+)/i)?.[1]?.trim();
+    const family = block.match(/Family\s+name[:\s]+([A-Za-z'-]+)/i)?.[1]?.trim();
+    const parts2 = [given, family].filter(Boolean);
+    if (parts2.length > 0) return parts2.join(" ");
+  }
+  return void 0;
+}
+function heuristicExtract(text) {
+  const weeklyRent = readLabeledAmount(text, /(rent\s+is|weekly\s+rent|rent\s+per\s+week)/i) ?? readLabeledAmount(text, /\brent\b/i);
+  const bondAmount = readLabeledAmount(text, /(security\s+bond|bond\s+of|bond\s+amount)/i) ?? readLabeledAmount(text, /\bbond\b/i);
+  return {
+    weeklyRent: weeklyRent?.value,
+    bondAmount: bondAmount?.value,
+    currency: sharedCurrency([weeklyRent, bondAmount]),
+    leaseStart: findLabeledLeaseDate(text, /(starting\s+on|commencement|lease\s+start|from\s+date)/i),
+    leaseEnd: findLabeledLeaseDate(text, /(ending\s+on|expiry|lease\s+end|end\s+date)/i),
+    tenantName: extractTenantName(text)
+  };
+}
+function normaliseAmount(val) {
+  if (!val) return void 0;
+  return val.replace(/,/g, "");
+}
+function normaliseFields(fields) {
+  return {
+    ...fields,
+    weeklyRent: normaliseAmount(fields.weeklyRent),
+    bondAmount: normaliseAmount(fields.bondAmount)
+  };
+}
+
+// src/lib/documents/contractHeuristics.ts
+var FREQUENCY_WORDS = [
+  ["WEEKLY", /\bweekly\b/],
+  ["MONTHLY", /\bmonthly\b/],
+  ["QUARTERLY", /\bquarterly\b/],
+  ["ANNUALLY", /\b(annual(ly)?|yearly|per annum|p\.a\.)\b/],
+  ["ONE_OFF", /\bone[\s-]?(off|time)\b/]
+];
+var AMOUNT_LINE = /(total|amount due|balance due|premium|monthly fee|amount payable|payment).*\d/i;
+function beforeRate(line) {
+  let at = line.indexOf("%");
+  if (at < 0) return line;
+  if (/\s/.test(line[at - 1] ?? "")) at--;
+  while (/[\d.,]/.test(line[at - 1] ?? "")) at--;
+  return line.slice(0, at);
+}
+var MARKED_AMOUNT = /(?:[$£€¥]|\b(?:AUD|USD|NZD|GBP|EUR|JPY|ZAR|R))[^\S\r\n]?\d/;
+function statesAmount(line) {
+  if (AMOUNT_LINE.test(beforeRate(line))) return true;
+  const rate = line.indexOf("%");
+  return rate >= 0 && AMOUNT_LINE.test(line) && MARKED_AMOUNT.test(line.slice(rate + 1));
+}
+function frequenciesIn(text) {
+  const lower = text.toLowerCase();
+  return FREQUENCY_WORDS.filter(([, word]) => word.test(lower)).map(([frequency]) => frequency);
+}
+function findBillingFrequency(text) {
+  const all = frequenciesIn(text);
+  if (all.length <= 1) return all[0];
+  const onAmountLines = frequenciesIn(
+    text.split(/\r?\n/).filter(statesAmount).join("\n")
+  );
+  return onAmountLines.length === 1 ? onAmountLines[0] : void 0;
+}
+function fillFromLeaseHeuristics(text, fields) {
+  const lease = normaliseFields(heuristicExtract(text));
+  return {
+    ...fields,
+    startDate: fields.startDate ?? lease.leaseStart,
+    endDate: fields.endDate ?? lease.leaseEnd,
+    cost: fields.cost ?? lease.weeklyRent,
+    billingFrequency: fields.billingFrequency ?? (lease.weeklyRent ? "WEEKLY" : void 0),
+    contactName: fields.contactName ?? lease.tenantName
+  };
+}
+function heuristicExtract2(text) {
+  const fields = {
+    provider: findCompanyLine(text),
+    contractNumber: findLabeledValue(
+      text,
+      /(account|policy|contract|reference|customer|member)\s*(no\.?|number|id)/i,
+      /[:#]?\s*([A-Za-z0-9-/]{4,30})\s*$/
+    ),
+    startDate: findLabeledDate(
+      text,
+      /(start date|commencement|effective date|policy start|contract start|term start|cover start)/i
+    ),
+    endDate: findLabeledDate(
+      text,
+      /(end date|expiry|expiration|renewal date|valid until|valid to|policy end|contract end|term end|cover end)/i
+    ),
+    cost: findCost(text),
+    currency: findCostCurrency(text),
+    billingFrequency: findBillingFrequency(text),
+    contactPhone: findPhone(text),
+    contactEmail: findEmail(text)
+  };
+  return fillFromLeaseHeuristics(text, fields);
+}
+
+// src/lib/documents/invoiceHeuristics.ts
+function findProductDescription(text) {
+  return findLabeledValue(
+    text,
+    /(product|item)\s*(name|description)?\s*[:#]/i,
+    /[:#]\s*(.{3,100})\s*$/
+  );
+}
+var MANUFACTURER_PATTERN = /\b(?:(?:manufacturer|brand)(?:\s*name|)\s*[:#]|made by\b[:#]?)(?!\s*\d+\s*(?:months?|years?)\b)\s*([A-Za-z0-9&'.\- ]{2,60})\s*$/i;
+var SERIAL_LABEL = /(?:serial\s*(?:no\.|no|number|)|s\/n|imei)/i;
+function findManufacturer(text) {
+  return findLabeledValue(text, /(manufacturer|brand|made by)/i, MANUFACTURER_PATTERN);
+}
+var WARRANTY_END_LABEL = /\b(?:warranty|guarantee)(?:\s+(?:period|cover|coverage)|)\s+(?:expires|expiry|expiration|ends?|valid\s+(?:until|to|till)|until)\b(?:\s+(?:date|on)\b|)/i;
+function findWarrantyEndDate(text) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    const label = WARRANTY_END_LABEL.exec(line);
+    if (!label) continue;
+    const rest = line.slice(label.index + label[0].length);
+    const next = lines[i + 1] ?? "";
+    const iso = leadingDate(/^[\s:]*$/.test(rest) ? next : rest);
+    if (iso) return iso;
+  }
+  return void 0;
+}
+function findWarrantyMonths(text) {
+  const lengths = /* @__PURE__ */ new Set();
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length > MAX_LABELED_LINE_LENGTH || !/\b(?:warranty|guarantee)\b/i.test(line)) continue;
+    for (const [, printed, unit] of line.matchAll(/\b(\d[\d.,/½¼¾–-]*)[\s-]{0,3}(month|year)s?\b/gi)) {
+      const count = printed.replace(/-+$/, "").replace(",", ".");
+      const months = /^\d{1,3}(?:\.\d{1,2}|)$/.test(count) ? Number(count) * (unit.toLowerCase() === "year" ? 12 : 1) : NaN;
+      if (!Number.isInteger(months)) return void 0;
+      if (months > 0) lengths.add(months);
+    }
+  }
+  return lengths.size === 1 ? String([...lengths][0]) : void 0;
+}
+function findModel(text) {
+  return findLabeledValue(
+    text,
+    /model\s*(?:no\.|no|number|)\s*[:#]/i,
+    /[:#]\s*([A-Za-z0-9-/]{2,40})\s*$/
+  );
+}
+function findSerialNumber(text) {
+  return findLabeledValue(
+    text,
+    SERIAL_LABEL,
+    /[:#]?\s*([A-Za-z0-9-/]{4,40})\s*$/
+  );
+}
+function heuristicExtract3(text) {
+  return {
+    vendor: findCompanyLine(text),
+    manufacturer: findManufacturer(text),
+    model: findModel(text),
+    description: findProductDescription(text),
+    serialNumber: findSerialNumber(text),
+    purchaseDate: findLabeledDate(
+      text,
+      /(invoice date|purchase date|date of purchase|order date|tax invoice|receipt date)/i
+    ),
+    price: findCost(text),
+    currency: findCostCurrency(text),
+    warrantyEndDate: findWarrantyEndDate(text),
+    warrantyMonths: findWarrantyMonths(text)
+  };
+}
+
 // src/lib/snooze.ts
 var MAX_SNOOZE_DAYS = 366;
 var SNOOZE_PRESETS = [
@@ -980,15 +1458,16 @@ return {
   buildCategoryBreakdown,
   calendarDayOf,
   capAmount,
+  contractFieldsFromText: heuristicExtract2,
   contractMissingParts,
   costReviewApplies,
-  currencyDecimals,
   daysBetween,
   dueEntries,
   formatCostPerPeriod,
   formatCurrency,
   formatDueDate,
   formatTermCostChange,
+  guessContractCategory,
   householdDay,
   inventoryMissingParts,
   isDue,
@@ -998,6 +1477,7 @@ return {
   monthlySpend,
   nextTermDates,
   pickTermDocument,
+  productFieldsFromText: heuristicExtract3,
   productMissingParts,
   reminderEntries,
   reminderPlan,

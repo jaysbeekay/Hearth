@@ -8,6 +8,7 @@ import {
   MAX_LABELED_LINES_TRIED,
 } from "@/lib/documents/textHeuristics";
 import { parseJsonObject } from "@/lib/ai/parseJson";
+import { phoneRules } from "../helpers/phoneApp";
 
 // #711 — the labelled-value patterns cost time quadratic in a line's length,
 // so a document with one very long line after a label could block the server
@@ -64,6 +65,19 @@ describe("whole-document costs (#711 review)", () => {
     const filler = Array.from({ length: MAX_LABELED_LINES_TRIED - 1 }, () => "Policy number: n/a");
     expect(findLabeledValue([...filler, "Policy number: ABC-12345"].join("\n"), /policy\s*number/i, pattern)).toBe("ABC-12345");
     expect(findLabeledValue([...filler, "Policy number: n/a", "Policy number: ABC-12345"].join("\n"), /policy\s*number/i, pattern)).toBeUndefined();
+  });
+
+  // #1204: the phone app's own copy had no limits.
+  it("keeps the same limits in the phone app", () => {
+    const crafted = Array.from({ length: 10_000 }, () => longLine("Policy number", 480)).join("\n");
+    expect(timed(() => phoneRules.contractFieldsFromText(crafted))).toBeLessThan(1000);
+    expect(timed(() => phoneRules.contractFieldsFromText(longLine("Policy number", 100_000)))).toBeLessThan(1000);
+    expect(timed(() => phoneRules.productFieldsFromText(longLine("Serial number", 100_000)))).toBeLessThan(1000);
+
+    const filler = Array.from({ length: MAX_LABELED_LINES_TRIED }, () => "Policy number: n/a");
+    const numberAfter = (lines: string[]) => phoneRules.contractFieldsFromText([...lines, "Policy number: ABC-12345"].join("\n")).contractNumber;
+    expect(numberAfter(filler.slice(1))).toBe("ABC-12345");
+    expect(numberAfter(filler)).toBeUndefined();
   });
 
   it("parses model output full of braces quickly", () => {

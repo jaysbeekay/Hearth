@@ -1,5 +1,5 @@
 // The rules that read a contract from its text. Kept apart from fieldExtraction.ts,
-// which asks the AI, because the phone app will share these: nothing here may
+// which asks the AI, because the phone app shares these (ADR 0010): nothing here may
 // use the database, files, network or environment.
 
 import {
@@ -73,7 +73,7 @@ function frequenciesIn(text: string): string[] {
  * ("Annual premium … payable monthly"), the one on the amount's own line, and
  * none when that doesn't settle it, so a wrong guess can't multiply the cost
  * (#937). tests/fixtures/billing-frequency-scan-cases.json runs against this
- * and scanBillingFrequency in ios-shell/www/app.js.
+ * and the phone app's rules.
  */
 export function findBillingFrequency(text: string): string | undefined {
   const all = frequenciesIn(text);

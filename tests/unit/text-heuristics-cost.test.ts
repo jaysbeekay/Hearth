@@ -1,23 +1,14 @@
 import { describe, expect, it } from "vitest";
 import cases from "../fixtures/amount-scan-cases.json";
 import { CURRENCY_NAMES } from "@/lib/currencies";
-import { findCost, findLabeledAmount, parseAmount } from "@/lib/documents/textHeuristics";
-import { phoneBlock, runPhoneCode } from "../helpers/phoneApp";
+import { findCost, findLabeledAmount } from "@/lib/documents/textHeuristics";
+import { phoneRules } from "../helpers/phoneApp";
 
-// The mobile shell's amount parsing (ios-shell/www/app.js) is a hand port of
-// parseAmount and findCost; the shell has no build step, so its block is
-// lifted out of the source and run against the server's functions.
 type Reader = (text: string) => string | undefined;
-
-function loadShellAmountParsing(): { scanReadAmount: (text: string) => { value: string } | undefined; scanCost: Reader } {
-  return runPhoneCode(phoneBlock(/^\/\/ --- Amount parsing:[\s\S]*?^\/\/ --- End of amount parsing\.$/m), "scanReadAmount, scanCost");
-}
-
-const shell = loadShellAmountParsing();
 
 const implementations: Array<[string, Reader]> = [
   ["findCost (server)", findCost],
-  ["scanCost (mobile shell)", shell.scanCost],
+  ["the price on a receipt (mobile shell)", (text) => phoneRules.productFieldsFromText(text).price],
 ];
 
 describe.each(implementations)("%s", (_name, readCost) => {
@@ -65,8 +56,8 @@ describe.each(implementations)("%s", (_name, readCost) => {
   });
 });
 
-// Every input the server's amount tests use, plus edge cases: the shell must
-// give the same answer as the server for each one.
+// Every input the server's amount tests use, plus edge cases: the phone app's
+// bundled rules must give the same answer as the server for each one.
 const parityInputs = [
   ...cases.cases.map((c) => c.text),
   "Total £1,234.56", "Total €1.234,56", "Total R 1 234,56", "Total ¥12,000", "Total £5101.00",
@@ -83,12 +74,8 @@ const parityInputs = [
 ];
 
 describe("the shell's amount parsing matches the server's", () => {
-  it.each(parityInputs)("parseAmount(%j)", (text) => {
-    expect(shell.scanReadAmount(text)?.value).toBe(parseAmount(text));
-  });
-
   it.each(parityInputs)("findCost(%j)", (text) => {
-    expect(shell.scanCost(text)).toBe(findCost(text));
+    expect(phoneRules.productFieldsFromText(text).price).toBe(findCost(text));
   });
 });
 

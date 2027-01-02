@@ -356,7 +356,7 @@ export function findEmail(text: string): string | undefined {
   // run of word characters is scanned once rather than once per position
   // (#711).
   // An address longer than the bounds isn't returned cut short (#720 review).
-  // No lookbehind: the phone app will share this, and iOS before 16.4 can't read one.
+  // No lookbehind: the phone app shares this, and iOS before 16.4 can't read one.
   return text.match(/(?:^|[^\w.+-])([\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190})(?![\w.-])/)?.[1];
 }
 

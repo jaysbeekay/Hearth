@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared cases for reading an amount from a scan (#910). Run by tests/unit/text-heuristics-cost.test.ts against findCost in src/lib/documents/textHeuristics.ts and scanCost in ios-shell/www/app.js. null means the cost must be left empty.",
+  "$comment": "Shared cases for reading an amount from a scan (#910). Run by tests/unit/text-heuristics-cost.test.ts against findCost in src/lib/documents/textHeuristics.ts and the phone app's rules (ios-shell/www/rules.js). null means the cost must be left empty.",
   "cases": [
     { "text": "Total EUR 45.00", "expected": "45.00" },
     { "text": "Total CHF 45.00", "expected": "45.00" },

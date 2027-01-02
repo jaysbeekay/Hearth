@@ -1,5 +1,5 @@
 // The rules that read a receipt or invoice from its text. Kept apart from invoiceFieldExtraction.ts,
-// which asks the AI, because the phone app will share these: nothing here may
+// which asks the AI, because the phone app shares these (ADR 0010): nothing here may
 // use the database, files, network or environment.
 
 import {

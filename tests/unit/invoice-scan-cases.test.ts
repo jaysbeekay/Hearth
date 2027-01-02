@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import cases from "../fixtures/invoice-scan-cases.json";
 import { countFound, extractInvoiceFields, heuristicExtract } from "@/lib/documents/invoiceFieldExtraction";
-import { phoneSource, runPhoneCode } from "../helpers/phoneApp";
+import { phoneRules } from "../helpers/phoneApp";
 
 const ai = vi.hoisted(() => ({ answer: "" }));
 vi.mock("@/lib/ai/extract", () => ({
@@ -10,29 +10,18 @@ vi.mock("@/lib/ai/extract", () => ({
 }));
 vi.mock("@/lib/appSettings", () => ({ isOllamaConfigured: async () => false, getOllamaConfig: async () => ({}) }));
 
-// #788 — one set of cases for the server's receipt rules and the standalone
-// shell's hand port. The shell has no build step, so its block is lifted out
-// of the source and run here.
+// #788 — one set of cases for the server and the phone app.
 type Scan = (text: string) => Record<string, string | undefined>;
 
-function loadShellScan(): Scan {
-  const start = phoneSource.indexOf("// Hand port of the server's regex field rules");
-  const from = phoneSource.indexOf("function productFieldsFromText(text)", start);
-  const end = phoneSource.indexOf("\n}\n", from);
-  if (start < 0 || from < 0 || end < 0) throw new Error("scan rules not found in ios-shell/www/app.js");
-  return runPhoneCode<{ productFieldsFromText: Scan }>(phoneSource.slice(start, end + 2), "productFieldsFromText").productFieldsFromText;
-}
-
-const implementations: Array<[string, Scan, boolean]> = [
-  ["server", (text) => ({ ...heuristicExtract(text) }), true],
-  ["mobile shell", loadShellScan(), false],
+const implementations: Array<[string, Scan]> = [
+  ["server", (text) => ({ ...heuristicExtract(text) })],
+  ["mobile shell", phoneRules.productFieldsFromText],
 ];
 
-describe.each(implementations)("receipt scan rules: %s", (_name, scan, offersLength) => {
+describe.each(implementations)("receipt scan rules: %s", (_name, scan) => {
   it.each(cases.cases.map((c) => [c.name, c] as const))("%s", (_case, { text, expected }) => {
     const fields = new Map(Object.entries(scan(text)));
     for (const [field, value] of Object.entries(expected)) {
-      if (field === "warrantyMonths" && !offersLength) continue;
       expect(fields.get(field) ?? null, field).toBe(value);
     }
   });

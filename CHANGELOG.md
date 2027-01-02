@@ -156,6 +156,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Phone app, standalone: a scan reads what a server would** (#1204). A lease
+  now fills its start and end dates, and its rent counts as weekly unless the
+  document states another billing frequency. A scanned contract gets a category when its provider or title
+  suggests one, unless you have picked one. A warranty length such as
+  "24 months" fills "Warranty length (months)", which offers the end date, and a
+  warranty end date printed as "14 11 2028" is read. An email address that is
+  too long to be one is left out, and so is a number on a very long line.
 - **Phone app, standalone: Spending lists categories as the web does**
   (#1204). Each category shows its name, such as "Car insurance", instead of
   `CAR_INSURANCE`, and one that costs nothing a month is left out.

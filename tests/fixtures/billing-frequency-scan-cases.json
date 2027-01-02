@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared cases for the billing frequency a contract scan pre-selects (#937). Run by tests/unit/billing-frequency-scan.test.ts against findBillingFrequency in src/lib/documents/fieldExtraction.ts and scanBillingFrequency in ios-shell/www/app.js. null means none is pre-selected.",
+  "$comment": "Shared cases for the billing frequency a contract scan pre-selects (#937). Run by tests/unit/billing-frequency-scan.test.ts against findBillingFrequency in src/lib/documents/fieldExtraction.ts and the phone app's rules (ios-shell/www/rules.js). null means none is pre-selected.",
   "cases": [
     { "text": "Monthly premium: R 1,245.50\nRenewal date: 1 March 2027", "expected": "MONTHLY" },
     { "text": "Annual premium: R 14,946.00", "expected": "ANNUALLY" },
