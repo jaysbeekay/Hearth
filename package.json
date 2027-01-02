@@ -13,6 +13,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "tsx e2e/prepare-db.ts && playwright test",
     "test:standalone": "playwright test -c playwright.standalone.config.ts",
+    "test:android": "tsx e2e/prepare-db.ts && playwright test -c playwright.android.config.ts",
     "test:mobile-packages": "node scripts/verify-mobile-packages.mjs",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
