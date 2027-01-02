@@ -19,8 +19,11 @@ function fakePhone(platform: "android" | "ios") {
   const channels = new Set<string>();
   const fail = new Set<string>();
   const drop = new Set<string>();
-  const answer = async <T>(call: string, result: () => T): Promise<T> => {
+  /** How long a schedule or cancel takes for each Reminder in it. */
+  const slow = { ms: 0 };
+  const answer = async <T>(call: string, result: () => T, count = 0): Promise<T> => {
     if (drop.has(call)) return new Promise<never>(() => {});
+    if (slow.ms * count > 0) await new Promise((resolve) => setTimeout(resolve, slow.ms * count));
     if (fail.has(call)) throw new Error(`no ${call}`);
     if (platform === "ios" && call.endsWith("Channel")) throw new Error("not implemented");
     return result();
@@ -33,11 +36,11 @@ function fakePhone(platform: "android" | "ios") {
       answer("schedule", () => {
         notifications.forEach((n) => held.set(n.id, n));
         return { notifications: [] };
-      }),
-    cancel: ({ notifications }: { notifications: { id: number }[] }) => answer("cancel", () => notifications.forEach((n) => void held.delete(n.id))),
+      }, notifications.length),
+    cancel: ({ notifications }: { notifications: { id: number }[] }) => answer("cancel", () => notifications.forEach((n) => void held.delete(n.id)), notifications.length),
     getPending: () => answer("getPending", () => ({ notifications: [...held.values()] })),
   };
-  return { held, channels, fail, drop, platform, plugin: () => plugin };
+  return { held, channels, fail, drop, slow, platform, plugin: () => plugin };
 }
 
 const reminder = (id: number, day: string): PhoneReminder => ({ id, day, title: `t${id}`, body: "b", extra: { recordId: `r${id}` } });
@@ -153,6 +156,33 @@ describe.each([
       expect(await own.replace([reminder(1, "2027-01-02")], owner)).toBe(1);
     },
   );
+
+  // 400 took an Android 16 emulator 4.1 s to set, and a slower phone takes longer.
+  describe("with as many as the phone holds", () => {
+    const full = Array.from({ length: limit }, (_, i) => reminder(i + 1, new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10)));
+
+    it("gives a slow phone the time to set them and to cancel them", async () => {
+      const own = scheduler();
+      phone.slow.ms = 50;
+      const update = own.replace(full, owner);
+      await vi.advanceTimersByTimeAsync(limit * 50);
+      expect(await update).toBe(limit);
+      const off = own.turnOff();
+      await vi.advanceTimersByTimeAsync(limit * 50);
+      await off;
+      expect([ids(phone), turnedOn]).toEqual([[], null]);
+    });
+
+    it.each(["checkPermissions", "schedule"])("still gives up when the phone never answers %s", async (call) => {
+      const own = scheduler();
+      phone.drop.add(call);
+      const update = expect(own.replace(full, owner)).rejects.toBeInstanceOf(DeviceAppNotAnswering);
+      // A dropped call is found by the permission check first, within the usual limit.
+      await vi.advanceTimersByTimeAsync(call === "schedule" ? limit * 100 : NATIVE_ANSWER_MS);
+      await update;
+      expect(turnedOn).toBeNull();
+    });
+  });
 
   it("doesn't set an update that a cancel overtook while its list was being read", async () => {
     const own = scheduler();

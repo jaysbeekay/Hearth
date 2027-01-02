@@ -4033,7 +4033,7 @@ async function readScheduledReminderIds() {
 // ones a cut-short Turn off left), and with them the old settings entry.
 async function clearLeftoverReminders() {
   if (!LocalNotifications || state.localRemindersEnabled) return;
-  if ((await prefGet(SHARED_SCHEDULER_KEY)) && (await readScheduledReminderIds()).length === 0) return;
+  // Asked every time: an empty list may be one that couldn't be saved.
   await phoneReminders.cancel();
   await leaveOldReminderChannel();
 }
