@@ -4761,7 +4761,7 @@ function reminderNotificationPlans(target) {
             : field === "costReview"
               ? `Up for a cost review on ${readableDate(date)} (${threshold} days to go). It renews automatically, so check that it's still needed.`
               : `${target.kind} is due ${readableDate(date)} (${threshold} days to go).`,
-        schedule: { at },
+        schedule: { at, allowWhileIdle: true },
         // As in src/lib/nativeReminders.ts: no exact alarm, so Android doesn't
         // open its settings to ask for one.
         isExactNotification: false,
