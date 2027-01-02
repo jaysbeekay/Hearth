@@ -2709,6 +2709,8 @@ async function storeInboxFile(file) {
 const isMissingFileError = (error) => /not.?found|does not exist|no such file|enoent/i.test(String(error?.message ?? error));
 let documentFileKey = null;
 let documentFilesEncrypted = false;
+// How many restores have reached the gate since the app opened.
+let restoresApplied = 0;
 
 async function loadDocumentFileKey() {
   await withExclusiveDb(async () => {
@@ -2780,6 +2782,7 @@ function encryptOldDocumentFiles() {
 
 async function convertDocumentFiles() {
   let failed = 0;
+  const restoresBefore = restoresApplied;
   // A restore that is running, or still to be finished, needs its files as they are.
   const restorePending = restoreRunning || Boolean(await prefGet(RESTORE_JOURNAL_KEY));
   if (!restorePending) {
@@ -2787,24 +2790,31 @@ async function convertDocumentFiles() {
     await clearRestoreStaging();
     failed += await countFilesUnder(RESTORE_STAGING_ROOT);
   }
-  const attempt = (work) =>
-    withExclusiveDb(work).catch((error) => {
+  const attempt = (root, work) =>
+    withExclusiveDb(async () => {
+      // A restore that started since may still need what it set aside.
+      if (root === RESTORE_ASIDE_ROOT && (await prefGet(RESTORE_JOURNAL_KEY))) return;
+      await work();
+    }).catch((error) => {
       failed += 1;
       console.error("[document files] a file could not be encrypted:", error instanceof Error ? error.message : "unknown error");
     });
   const roots = [FILE_ROOT, ...(restorePending ? [] : [RESTORE_ASIDE_ROOT]), ...(await keptRestoreFolders())];
   for (const root of roots) {
     const files = await listFilesUnder(root);
-    for (const file of files.filter((name) => name.endsWith(ENCRYPTING_SUFFIX))) await attempt(() => settleInterruptedFile(root, file.slice(0, -ENCRYPTING_SUFFIX.length)));
-    for (const file of files.filter((name) => !name.endsWith(ENCRYPTING_SUFFIX))) await attempt(() => convertDocumentFile(root, file));
+    for (const file of files.filter((name) => name.endsWith(ENCRYPTING_SUFFIX))) await attempt(root, () => settleInterruptedFile(root, file.slice(0, -ENCRYPTING_SUFFIX.length)));
+    for (const file of files.filter((name) => !name.endsWith(ENCRYPTING_SUFFIX))) await attempt(root, () => convertDocumentFile(root, file));
   }
   if (failed > 0) {
     showStandaloneStatus(`${failed} document file${failed === 1 ? "" : "s"} couldn't be encrypted yet. Hearth will try again when it next starts.`);
     return;
   }
-  if (restorePending) return;
-  await run(`INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('${FILES_ENCRYPTED_METADATA_KEY}', ?)`, ["1"]);
-  documentFilesEncrypted = true;
+  await withExclusiveDb(async () => {
+    // A restore that ran meanwhile can have moved files out of this run's sight.
+    if (restorePending || restoresApplied !== restoresBefore) return;
+    await runLocked(`INSERT OR REPLACE INTO schema_metadata (key, value) VALUES ('${FILES_ENCRYPTED_METADATA_KEY}', ?)`, ["1"]);
+    documentFilesEncrypted = true;
+  });
 }
 
 // A stored file as it is on disk, or null when it isn't there.
@@ -6208,6 +6218,7 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
 }
 
 async function applyRestoreLocked({ tables, stagedKeys, mode, requireEmpty = false }) {
+  restoresApplied += 1;
   // The new-phone offer's Replace has no confirm tick, so it may only run on
   // a phone that is still empty now that it holds the gate (#491).
   if (requireEmpty && !(await databaseIsEmptyLocked())) throw newPhoneNotEmptyError();

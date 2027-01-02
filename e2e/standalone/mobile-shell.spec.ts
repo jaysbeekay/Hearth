@@ -7820,6 +7820,24 @@ test("standalone leaves the files an unfinished restore set aside until it is se
   expect(await metadata(page, "document_files_encrypted")).toBeUndefined();
 });
 
+test("standalone doesn't call every file encrypted when a restore during the conversion couldn't put one back (#1220)", async ({ page }) => {
+  await openBackupSettings(page);
+  const { text } = await exportBackup(page);
+  // The conversion waits after its first file, so the restore takes the next turn.
+  await relaunchWithFiles(page, { [`${DOCUMENTS}/insurance.pdf`]: PDF, [`${DOCUMENTS}/receipt.pdf`]: PDF }, { local: { "hearth-test-pause-at-rename": "1", "hearth-test-rename-error": "standalone-documents/receipt.pdf" } });
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __hearthResumeRename?: unknown }).__hearthResumeRename)).toBe("function");
+  await openBackupSettings(page);
+  await restoreFile(page, text, { password: "correct horse battery" });
+  await expect.poll(async () => Object.keys(await storedFiles(page)).filter((path) => path.startsWith("DATA:standalone-restore-staging/")).length).toBe(2);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => (window as unknown as { __hearthResumeRename: () => void }).__hearthResumeRename());
+  await expect(page.locator("#standalone-status")).toContainText("Some files could not be put back yet");
+  // The conversion has ended once nothing is running.
+  await expect.poll(() => page.evaluate("documentConversion === null")).toBe(true);
+  expect((await storedFiles(page))["DATA:standalone-restore-previous/receipt.pdf"]).toBe(PDF);
+  expect(await metadata(page, "document_files_encrypted")).toBeUndefined();
+});
+
 test("standalone keeps a file it can't encrypt yet, says so, and tries again (#1220)", async ({ page }) => {
   const files = { [`${DOCUMENTS}/insurance.pdf`]: PDF, [`${DOCUMENTS}/receipt.pdf`]: PDF };
   await relaunchWithFiles(page, files, { local: { "hearth-test-convert-error": "insurance.pdf" } });
