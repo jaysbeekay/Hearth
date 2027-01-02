@@ -22,6 +22,7 @@ vi.mock("@capacitor/core", () => ({
 const fetchReminders = vi.fn<() => Promise<{ reminders: DeviceReminder[] } | { error: string; signedOut?: true }>>();
 vi.mock("@/lib/actions/deviceReminders", () => ({ getDeviceReminders: () => fetchReminders() }));
 vi.mock("@/components/PushDeviceToggle", () => ({ PushDeviceToggle: () => null }));
+vi.mock("@/components/NativePushToggle", () => ({ NativePushToggle: () => null }));
 
 const native = await import("@/lib/nativeReminders");
 const { syncDeviceReminders } = await import("@/components/DeviceReminderToggle");

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { broadcastSession, clearSignedOutData, markOfflineSession, markSignedOut } from "@/lib/offlineSession";
 import { lookupPushSubscription, readSession, settleSignedOutPush } from "@/lib/pushClient";
+import { nativePushSubscription } from "@/lib/nativePush";
 import { cancelDeviceReminders } from "@/lib/nativeReminders";
 import { retryUntilSettled } from "@/lib/retryUntilSettled";
 import { runSignedOutCleanup } from "@/lib/signedOutCleanup";
@@ -70,7 +71,13 @@ export function SignedOutCacheCleanup() {
       startPush: () => {
         if (unmounted) return;
         const drop = () =>
-          settleSignedOutPush({ readSession: () => readSession(), lookup: lookupPushSubscription, markSignedIn: markOfflineSession, markSignedOut });
+          settleSignedOutPush({
+            readSession: () => readSession(),
+            // #1082 — in the phone app the push registration is the app's own.
+            lookup: async () => (await nativePushSubscription()) ?? lookupPushSubscription(),
+            markSignedIn: markOfflineSession,
+            markSignedOut,
+          });
         stopRetry = retryUntilSettled(drop, { retryMs: SESSION_RETRY_MS, target: window });
       },
     }).catch(() => {});

@@ -80,10 +80,11 @@ class MainViewController: CAPBridgeViewController {
 // message, so a page can't get past the check by navigating while its call is
 // waiting. The Android copy is PageMessageHandler.java.
 final class PageMessageHandler: NSObject, WKScriptMessageHandler {
-    // What the web app uses (src/lib/nativeReminders.ts, nativeShare.ts and
-    // useOnlineStatus.ts), and Capacitor's own console logging. HearthShare
-    // holds only the file the member sent to Hearth, for the server to take (#1112).
-    static let serverPagePlugins: Set<String> = ["LocalNotifications", "Network", "Console", "HearthShare"]
+    // What the web app uses (src/lib/nativeReminders.ts, nativePush.ts,
+    // nativeShare.ts and useOnlineStatus.ts), and Capacitor's own console
+    // logging. HearthShare holds only the file the member sent to Hearth, for
+    // the server to take (#1112).
+    static let serverPagePlugins: Set<String> = ["LocalNotifications", "HearthPush", "Network", "Console", "HearthShare"]
     private static let handlerName = "bridge"
 
     private weak var bridge: CapacitorBridge?

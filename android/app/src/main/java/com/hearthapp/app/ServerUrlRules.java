@@ -36,11 +36,11 @@ final class ServerUrlRules {
 
     /**
      * What the web app uses in the phone app (src/lib/nativeReminders.ts,
-     * nativeShare.ts and useOnlineStatus.ts), and Capacitor's own console
-     * logging. HearthShare holds only the file the member sent to Hearth, for
-     * the server to take (#1112). The iOS copy is in MainViewController.swift.
+     * nativePush.ts, nativeShare.ts and useOnlineStatus.ts), and Capacitor's own
+     * console logging. HearthShare holds only the file the member sent to Hearth,
+     * for the server to take (#1112). The iOS copy is in MainViewController.swift.
      */
-    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "Network", "Console", "HearthShare");
+    private static final List<String> SERVER_PAGE_PLUGINS = Arrays.asList("LocalNotifications", "HearthPush", "Network", "Console", "HearthShare");
 
     private ServerUrlRules() {}
 

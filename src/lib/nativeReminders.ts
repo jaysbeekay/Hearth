@@ -82,9 +82,12 @@ export function notificationId(key: string): number {
   return (hash >>> 1) || 1;
 }
 
-/** Only a path on this server opens from a notification. */
+/**
+ * Only a path on this server opens from a notification. No whitespace: a URL
+ * parser drops tabs and newlines, which would turn "/\t/host" into "//host".
+ */
 export function safeReminderPath(url: unknown): string | null {
-  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\") ? url : null;
+  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\") && !/\s/.test(url) ? url : null;
 }
 
 /** iOS keeps at most 64 pending local notifications per app; leave room. */
