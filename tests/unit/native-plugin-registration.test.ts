@@ -41,6 +41,9 @@ const ONE_PLATFORM: Record<string, string> = {
   Intents: "Siri and Shortcuts are iPhone features (#533, #542).",
 };
 
+/** An issue number, or a reason of more than one word. */
+const saysWhy = (reason: string) => /#\d+|\w+\s+\w+/.test(reason);
+
 /** Every plugin and method, under the names the pages call them by. */
 function callable(sources: string[], name: RegExp, method: RegExp) {
   return sources.flatMap((commented) => {
@@ -200,5 +203,11 @@ describe("native plugin registration", () => {
       // A plugin that is listed covers its methods.
       .filter((name) => !name.includes(".") || !(name.split(".")[0] in ONE_PLATFORM));
     expect(onOne.sort()).toEqual(Object.keys(ONE_PLATFORM).sort());
+  });
+
+  it("says why a plugin or method is on one platform only", () => {
+    for (const empty of ["", "  ", "TODO"]) expect(saysWhy(empty)).toBe(false);
+    expect(saysWhy("#492")).toBe(true);
+    expect(Object.keys(ONE_PLATFORM).filter((name) => !saysWhy(ONE_PLATFORM[name]))).toEqual([]);
   });
 });
