@@ -56,6 +56,13 @@ export const NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on
 /** How long the app has to answer a call that shows nothing to the person. */
 export const NATIVE_ANSWER_MS = 5000;
 
+/**
+ * How long it has to set or cancel `count` Reminders. An Android 16 emulator
+ * took 4.1 s to set 400, so a slow phone needs far more than the usual limit. A
+ * dropped call is still found soon: each turn asks for the permission first.
+ */
+const answerMsFor = (count: number) => Math.max(NATIVE_ANSWER_MS, count * 100);
+
 /** Taken when an update begins; checked once its Reminders are ready. */
 export interface PhoneReminderTicket {
   readonly generation: number;
@@ -101,16 +108,12 @@ export class DeviceAppNotAnswering extends Error {
  * promise. Every call made while holding the queue goes through this, or one
  * dropped call would hold every schedule and cancel behind it (#1096).
  */
-async function inTime<T>(call: Promise<T>): Promise<T> {
+function inTime<T>(call: Promise<T>, ms = NATIVE_ANSWER_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLong = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), ms);
   });
-  try {
-    return await Promise.race([call, tooLong]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([call, tooLong]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -236,7 +239,7 @@ export function createPhoneReminders({
 
   async function cancelIds(ids: number[]): Promise<void> {
     if (ids.length === 0) return;
-    await watchOvertaken(inTime(plugin().cancel({ notifications: ids.map((id) => ({ id })) })));
+    await watchOvertaken(inTime(plugin().cancel({ notifications: ids.map((id) => ({ id })) }), answerMsFor(ids.length)));
   }
 
   /**
@@ -343,7 +346,7 @@ export function createPhoneReminders({
       // Until the schedule is done, both sets count as this mode's.
       await list?.write([...new Set([...previous, ...ids])]);
       if (notifications.length > 0) {
-        await watchOvertaken(inTime(plugin().schedule({ notifications }))).catch((error: unknown) => {
+        await watchOvertaken(inTime(plugin().schedule({ notifications }), answerMsFor(notifications.length))).catch((error: unknown) => {
           if (error instanceof DeviceAppNotAnswering) cancelUntrackedOnceLanded(error.answered, ids);
           throw error;
         });

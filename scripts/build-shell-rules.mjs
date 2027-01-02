@@ -14,11 +14,13 @@ import { Linter } from "eslint";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHELL = path.join(ROOT, "ios-shell");
-/** Each script, and the globals it may use besides JavaScript's own. */
+const RULES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ios-shell/www/rules.js");
+const REMINDERS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ios-shell/www/reminders.js");
+/** Each script, where it is kept, and the globals it may use besides JavaScript's own. */
 export const SCRIPTS = {
-  rules: { entry: "rules.ts", output: "rules.js", globalName: "HearthRules", holds: "The rules it holds are", globals: {} },
+  rules: { entry: "rules.ts", output: "rules.js", read: () => readFileSync(RULES, "utf8"), write: (code) => writeFileSync(RULES, code), globalName: "HearthRules", holds: "The rules it holds are", globals: {} },
   // Kept apart from the rules, which stay pure: this one waits for the phone.
-  reminders: { entry: "reminders.ts", output: "reminders.js", globalName: "HearthReminders", holds: "The scheduler it holds is", globals: { setTimeout: "readonly", clearTimeout: "readonly" } },
+  reminders: { entry: "reminders.ts", output: "reminders.js", read: () => readFileSync(REMINDERS, "utf8"), write: (code) => writeFileSync(REMINDERS, code), globalName: "HearthReminders", holds: "The scheduler it holds is", globals: { setTimeout: "readonly", clearTimeout: "readonly" } },
 };
 const RULES_DIR = path.join(ROOT, "src", "lib") + path.sep;
 
@@ -67,12 +69,10 @@ function asGlobal(bundle, script) {
   return `${banner(script)}\nglobalThis.${script.globalName} = (() => {\n${body}\nreturn {${properties}\n})();\n`;
 }
 
-const read = (...file) => readFileSync(path.join(SHELL, ...file), "utf8");
-
-/** The generated script, for the exports in `source` (the script's entry file). */
+/** The generated script, for the script's entry file or the exports in `source`. */
 export async function buildShellRules(source, script = SCRIPTS.rules) {
   const { outputFiles } = await build({
-    stdin: { contents: source ?? read(script.entry), loader: "ts", resolveDir: SHELL, sourcefile: script.entry },
+    ...(source === undefined ? { entryPoints: [path.join(SHELL, script.entry)] } : { stdin: { contents: source, loader: "ts", resolveDir: SHELL, sourcefile: script.entry } }),
     absWorkingDir: ROOT,
     bundle: true,
     write: false,
@@ -89,16 +89,15 @@ export async function buildShellRules(source, script = SCRIPTS.rules) {
 
 /** Throws unless `committed` is what src/lib generates now. */
 export async function checkShellRules(committed, script = SCRIPTS.rules) {
-  if ((committed ?? read("www", script.output)) !== (await buildShellRules(undefined, script))) {
-    throw new Error(`ios-shell/www/${script.output} is out of date. Run \`npm run build:shell-rules\` and commit the result.`);
-  }
+  if ((committed ?? script.read()) === (await buildShellRules(undefined, script))) return;
+  throw new Error(`ios-shell/www/${script.output} is out of date. Run \`npm run build:shell-rules\` and commit the result.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     for (const script of Object.values(SCRIPTS)) {
       if (process.argv.includes("--check")) await checkShellRules(undefined, script);
-      else writeFileSync(path.join(SHELL, "www", script.output), await buildShellRules(undefined, script));
+      else script.write(await buildShellRules(undefined, script));
     }
   } catch (error) {
     console.error(error.message);

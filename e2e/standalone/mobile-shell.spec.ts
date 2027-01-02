@@ -2388,14 +2388,17 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
       };
     });
   /** Closes the app and opens it again, with the phone as it was, or as `change` leaves it. */
-  async function restart(page: ShellPage, flags: Record<string, string>, change: "as it was" | "before the update" | "before the update, off" = "as it was") {
+  async function restart(page: ShellPage, flags: Record<string, string>, change: "as it was" | "before the update" | "before the update, off" | "off, with one the list lost" = "as it was") {
     await page.evaluate(
       ({ change, OLD_CHANNEL }) => {
         const { preferences, scheduledNotifications, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
         const settings = new Map([...preferences].filter(([key]) => key !== "hearth.mobile.runtimeMode"));
         let held = [...scheduledNotifications];
         let channels = [...reminderChannels];
-        if (change !== "as it was") {
+        if (change === "off, with one the list lost") {
+          settings.set("hearth.mobile.localRemindersEnabled", "false");
+          settings.set("hearth.mobile.scheduledReminderIds", "[]");
+        } else if (change !== "as it was") {
           settings.delete("hearth.mobile.sharedReminderScheduler");
           held = held.map((n) => ({ ...n, channelId: OLD_CHANNEL }));
           // One for a deleted record, which the old list lost; and the connected mode's own.
@@ -2472,6 +2475,13 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
     await restart(page, {}, "before the update, off");
     await expect.poll(async () => (await phone(page)).channels).toEqual([]);
     expect((await phone(page)).ids).toEqual([]);
+  });
+
+  test("clears one its list lost when phone reminders are off", async ({ page }) => {
+    await enable(page);
+    await restart(page, {}, "off, with one the list lost");
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await expect.poll(async () => (await phone(page)).ids).toEqual([]);
   });
 
   test("says so, and counts nothing as scheduled, when Android can't make the settings entry (#1194)", async ({ page }) => {
