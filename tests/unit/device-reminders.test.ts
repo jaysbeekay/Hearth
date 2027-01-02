@@ -97,7 +97,7 @@ describe("phone app notifications", () => {
     );
     expect(out).toHaveLength(1);
     expect(out[0].schedule?.at).toEqual(new Date(2026, 11, 18, 9, 0, 0));
-    expect(out[0].extra).toEqual({ source: "hearth-server", url: "/contracts/c1" });
+    expect(out[0].extra).toEqual({ source: "hearth-server", url: "/contracts/c1", at: new Date(2026, 11, 18, 9, 0, 0).getTime() });
     expect(out[0].id).toBe(notificationId("server:b"));
     // #787 — asking for an exact alarm makes Android open its "Alarms &
     // reminders" settings on every sync until the person allows it.
