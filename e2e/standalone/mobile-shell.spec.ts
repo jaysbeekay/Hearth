@@ -1951,28 +1951,20 @@ test("standalone shell routes core records, documents, search, and wealth trade 
   await expect(page.getByRole("button", { name: /BUY VAS/ })).toBeVisible();
 });
 
-test("standalone Assistant finds records for every word it suggests (#877)", async ({ page }) => {
+test("standalone Assistant and Search find records by what kind they are (#877)", async ({ page }) => {
   await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
   await page.locator('#mobile-view button[data-nav="assistant"]').click();
   const box = page.locator("#assistant-query");
   const results = page.locator("#assistant-results");
-  // Read from the page, so a reworded suggestion is checked too.
-  const placeholder = (await box.getAttribute("placeholder")) ?? "";
-  const hint = (await results.textContent())?.match(/search for (.+) dates/)?.[1] ?? "";
-  const suggested = [...placeholder.matchAll(/“(.+?)”/g)].map((m) => m[1]).concat(hint.split(/, (?:or )?/));
-  expect(suggested.length).toBeGreaterThanOrEqual(7);
-
-  const finds: [RegExp, RegExp][] = [
-    [/^warranty$/, /Laptop/],
-    [/^(rego|registration)$/, /Family Car/],
-    [/^insurance$/, /Family Car/],
-    [/^contract$/, /Broadband Plan/],
-    [/^portfolio$/, /Family Portfolio/],
+  const finds: [string, RegExp][] = [
+    ["warranty", /Laptop/],
+    ["rego", /Family Car/],
+    ["registration", /Family Car/],
+    ["insurance", /Family Car/],
+    ["contract", /Broadband Plan/],
+    ["portfolio", /Family Portfolio/],
   ];
-  // Both words for a registration work, whichever one is suggested.
-  for (const word of new Set([...suggested, "rego", "registration"])) {
-    const record = finds.find(([pattern]) => pattern.test(word))?.[1];
-    expect(record, `no expected record for "${word}"`).toBeDefined();
+  for (const [word, record] of finds) {
     await box.fill(word);
     await expect(results.getByRole("button", { name: record }).first(), word).toBeVisible();
   }
@@ -1983,6 +1975,255 @@ test("standalone Assistant finds records for every word it suggests (#877)", asy
   for (const [word, record] of [["vehicles", /Family Car/], ["Trip", /Japan Holiday/], ["tenancy", /Alex Tenant/], ["trades", /BUY VAS/]] as const) {
     await page.locator("#global-search").fill(word);
     await expect(page.locator("#search-results").getByRole("button", { name: record }).first(), word).toBeVisible();
+  }
+});
+
+async function openAssistant(page: ShellPage) {
+  await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+  await page.locator('#mobile-view button[data-nav="assistant"]').click();
+}
+
+async function withAssistantRecords(page: ShellPage) {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const contract = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
+    rows.contracts = [
+      { ...contract, id: "comp", title: "Comprehensive cover", category: "CAR_INSURANCE", cost: 1200, billing_frequency: "ANNUALLY", renewal_type: "AUTO_RENEW", notice_period_days: 30, end_date: "2099-08-10" },
+      { ...contract, id: "health", title: "Medical plan", category: "HEALTH_INSURANCE", cost: 500, currency: "ZAR", billing_frequency: "MONTHLY", end_date: null },
+      { ...contract, id: "stream", title: "Film channel", category: "SUBSCRIPTION", cost: 20, billing_frequency: "MONTHLY", end_date: "2099-06-05" },
+      { ...contract, id: "gym", title: "Gym", cost: 60, billing_frequency: null, end_date: "2099-05-20" },
+      { ...contract, id: "old", title: "Old insurance", category: "CAR_INSURANCE", status: "CANCELLED", cost: 999, billing_frequency: "MONTHLY", end_date: "2099-08-01" },
+    ];
+    rows.products = [
+      { id: "fridge", description: "Fridge", price: 800, currency: "AUD", warranty_end_date: "2101-03-15", updated_at: "2099-01-01T00:00:00.000Z" },
+      { id: "card", description: "Cardboard printer", warranty_end_date: null, updated_at: "2099-01-01T00:00:00.000Z" },
+    ];
+    rows.vehicles = [{ id: "ute", label: "Ute", rego_expiry: "2099-06-01", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.documents = [{ ...rows.documents[0] as Record<string, unknown>, id: "ute-papers", owner_type: "vehicle", owner_id: "ute", filename: "roadworthy.pdf", sha256: "duplicate-hash" }];
+  });
+  await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
+  await reloadStandalone(page);
+  await openAssistant(page);
+}
+
+test("standalone Assistant answers each kind of question from the records on the phone", async ({ page }) => {
+  await withAssistantRecords(page);
+  const box = page.locator("#assistant-query");
+  const answer = page.locator("[data-assistant-answer]");
+  const cards = page.locator("#assistant-results .record-card");
+
+  const asked: [question: string, lead: string, records: RegExp[]][] = [
+    ["What is due soon?", "3 dates due soon or overdue", [/Gym/, /Ute/, /Film channel/]],
+    ["what is overdue", "1 date overdue", [/Gym[\s\S]*12 days ago/]],
+    ["What is due for the car?", "1 date due soon or overdue for “car”", [/Ute[\s\S]*today/]],
+    // Both a Contract's notice deadline and its renewal date are in their own months.
+    ["What ends in July?", "1 date from 1 Jul 2099 to 31 Jul 2099", [/Notice deadline[\s\S]*Comprehensive cover/]],
+    ["What renews in August?", "1 date from 1 Aug 2099 to 31 Aug 2099", [/Contract renews[\s\S]*Comprehensive cover/]],
+    ["What insurance is due in July?", "1 date from 1 Jul 2099 to 31 Jul 2099 for “insurance”", [/Notice deadline[\s\S]*Comprehensive cover/]],
+    ["what ends in October", "No dates from 1 Oct 2099 to 31 Oct 2099", []],
+    ["When does the fridge warranty end?", "Fridge: warranty ends 15 Mar 2101, in 652 days", [/Fridge/]],
+    ["when is my rego due", "Ute: registration expires 1 Jun 2099, today", [/Ute/]],
+    // The Contract is where the date is, and its Category says what it is for.
+    ["when does the car insurance end", "Comprehensive cover: contract renews 10 Aug 2099, in 70 days", [/Comprehensive cover/]],
+    ["when does the medical plan end", "No date saved for that", [/Medical plan/]],
+    ["How much do I spend each month?", "About $120.00 and ZAR 500.00 a month", [/Comprehensive cover/, /Medical plan/, /Film channel/]],
+    ["what do I pay for car insurance a year", "About $1,200.00 a year on car insurance", [/Comprehensive cover/]],
+    ["what do I pay for loans", "No regular spending on loans on this phone", []],
+    ["How much is my film channel bill?", "Film channel: $20.00 a month", [/Film channel/]],
+    ["How much does Film channel cost per year?", "Film channel: $20.00 a month, about $240.00 a year", [/Film channel/]],
+    ["how much is the film channel per month", "Film channel: $20.00 a month", [/Film channel/]],
+    ["what does the gym cost a year", "Gym: $60.00", [/Gym/]],
+    ["How much did the fridge cost?", "Fridge: $800.00", [/Fridge/]],
+    ["what does the gym cost", "Gym: $60.00", [/Gym/]],
+    ["how much was the cardboard printer", "No cost saved for “cardboard printer”", [/Cardboard printer/]],
+    ["How many contracts do I have?", "4 contracts", [/./, /./, /./, /./]],
+    ["Which contracts have no end date?", "1 contract with no end date", [/Medical plan/]],
+    ["which warranties have no documents", "2 warranties with no documents", [/./, /./]],
+    ["find the gym contract", "1 match for “gym contract”", [/Gym/]],
+    ["where is the piano", "Nothing matches “piano”", []],
+  ];
+  for (const [question, lead, records] of asked) {
+    await box.fill(question);
+    await expect(answer.locator("h2"), question).toHaveText(lead);
+    await expect(cards, question).toHaveText(records);
+  }
+
+  await box.fill("how much do I spend");
+  await expect(answer).toContainText("Each currency has its own total.");
+  await expect(answer).toContainText("1 contract with a cost but no billing frequency isn’t counted.");
+
+  // Anything else is a search, as before.
+  await box.fill("What is the weather like?");
+  await expect(answer).toHaveCount(0);
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
+});
+
+// Each of these once got a confident wrong answer: "nothing" about a record
+// that is there, or the opposite of what was asked.
+test("standalone Assistant answers about owners, the past and other dates, or says nothing matches", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const contract = { category: "OTHER", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
+    rows.contracts = [
+      { ...contract, id: "rego", title: "VicRoads", category: "REGISTRATION", vehicle_id: "ute", end_date: "2099-06-10" },
+      { ...contract, id: "stream", title: "Streaming service", cost: 20, billing_frequency: "MONTHLY", end_date: "2099-09-05" },
+      { ...contract, id: "utilities", title: "Utilities Direct", end_date: null },
+      { ...contract, id: "quit", title: "Netflix", status: "CANCELLED", cost: 15, billing_frequency: "MONTHLY", end_date: "2099-09-06" },
+      { ...contract, id: "papers", title: "Lease papers", end_date: "2099-06-25" },
+      { ...contract, id: "gymrenewal", title: "Gym renewal form", end_date: "2097-01-31" },
+    ];
+    rows.products = [
+      { id: "fridge", description: "Fridge", purchase_date: "2098-01-01", warranty_end_date: "2099-06-20", updated_at: "2099-01-01T00:00:00.000Z" },
+      { id: "kettle", description: "Kettle", warranty_end_date: "2097-02-01", updated_at: "2099-01-01T00:00:00.000Z" },
+    ];
+    rows.vehicles = [{ id: "ute", label: "Ute", next_service_due: "2099-06-02", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.properties = [{ id: "beach", label: "Beach House", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }, { id: "shack", label: "Shack", is_rented: 1, updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.rental_agreements = [{ id: "before", property_id: "beach", tenant_name: "Alex", lease_start: "2097-06-01", lease_end: "2098-05-31", updated_at: "2098-01-01T00:00:00.000Z" }, { id: "let", property_id: "beach", tenant_name: "Sam", lease_start: "2098-06-15", lease_end: "2099-06-15", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "let2", property_id: "shack", contract_id: "papers", tenant_name: "Kim", lease_start: "2098-06-25", lease_end: "2099-06-25", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trips = [{ id: "japan", title: "Japan", start_date: "2099-06-12", end_date: "2099-07-02", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "bali", title: "Bali", start_date: "2098-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "summer", title: "Summer holiday", destination: "Norway", notes: "Call Zelda", start_date: "2100-01-05", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "japan98", title: "Japan skiing", start_date: "2099-01-10", updated_at: "2099-01-01T00:00:00.000Z" }];
+    rows.trip_segments = [{ id: "flight", trip_id: "japan", type: "FLIGHT", title: "QF25", start_date: "2099-06-12", updated_at: "2099-01-01T00:00:00.000Z" }, { id: "fjord", trip_id: "summer", type: "FLIGHT", title: "SK4", location: "Oslo", start_date: "2100-01-05", updated_at: "2099-01-01T00:00:00.000Z" }];
+  });
+  // A Monday.
+  await page.clock.setFixedTime(new Date("2099-06-08T09:00:00"));
+  await reloadStandalone(page);
+  await openAssistant(page);
+  const answer = page.locator("[data-assistant-answer]");
+  const cards = page.locator("#assistant-results .record-card");
+
+  const asked: [question: string, lead: string, records: RegExp[]][] = [
+    ["What is due on 10 June?", "1 date on 10 Jun 2099", [/VicRoads/]],
+    ["What is due for the Ute?", "2 dates due soon or overdue for “ute”", [/Service due[\s\S]*Ute/, /VicRoads/]],
+    ["What is due for the car?", "2 dates due soon or overdue for “car”", [/Ute/, /VicRoads/]],
+    ["which vehicles are due for service", "1 vehicle date due soon or overdue for “service”", [/Service due/]],
+    ["what registration is due", "1 date due soon or overdue for “registration”", [/VicRoads/]],
+    ["when does my registration expire", "Ute: registration expires 10 Jun 2099, in 2 days", [/Ute/]],
+    ["What is due for Beach House?", "1 date due soon or overdue for “beach house”", [/Beach House/]],
+    ["When does the lease at Beach House end?", "Beach House: lease end 15 Jun 2099, in 7 days", [/Beach House/]],
+    ["Which warranties have expired?", "1 warranty date up to 7 Jun 2099", [/Kettle/]],
+    ["which warranties expired before March", "1 warranty date up to 28 Feb 2099", [/Kettle/]],
+    ["which warranties are still active", "1 warranty not past the end date", [/Fridge/]],
+    ["what is due this week", "2 dates from 8 Jun 2099 to 14 Jun 2099", [/VicRoads/, /QF25/]],
+    ["how many contracts are due this month", "2 contract dates from 1 Jun 2099 to 30 Jun 2099", [/VicRoads/, /Lease papers/]],
+    ["When is my trip to Japan?", "2 dates match", [/Japan|QF25/, /Japan|QF25/]],
+    ["when is my next trip", "4 dates match", [/Japan|QF25/, /Japan|QF25/, /SK4|Summer/, /SK4|Summer/]],
+    ["When is my flight to Norway?", "SK4: flight 5 Jan 2100, in 211 days", [/SK4/]],
+    ["when is my flight for Zelda", "Nothing matches “flight zelda”", []],
+    ["when was my trip to Bali", "Bali: trip starts 12 Jun 2098, 361 days ago", [/Bali/]],
+    ["when was my trip to Japan", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
+    ["when does my trip to Japan end", "Japan: trip ends 2 Jul 2099, in 24 days", [/Trip ends[\s\S]*Japan/]],
+    ["which trips end in July", "1 trip date from 1 Jul 2099 to 31 Jul 2099", [/Trip ends[\s\S]*Japan/]],
+    ["When does the tenancy at Shack end this month?", "Shack: lease end 25 Jun 2099, in 17 days", [/Shack/]],
+    ["is the lease at Shack due", "1 date due soon or overdue for “shack lease”", [/Lease papers/]],
+    ["when was my trip to Japan in January", "Japan skiing: trip starts 10 Jan 2099, 149 days ago", [/Japan skiing/]],
+    ["When is my flight to Japan in June?", "QF25: flight 12 Jun 2099, in 4 days", [/QF25/]],
+    ["when does the fridge warranty end in May", "No dates from 1 May 2100 to 31 May 2100 for “fridge warranty”", [/Fridge/]],
+    ["how much do I spend a week", "About $4.62 a week", [/Streaming service/]],
+    // A lease whose Contract is linked only from the Tenancy is still the Property's.
+    ["what is due for Shack this month", "1 date from 1 Jun 2099 to 30 Jun 2099 for “shack”", [/Lease papers/]],
+    ["what properties are due this month", "2 property dates from 1 Jun 2099 to 30 Jun 2099", [/Beach House/, /Lease papers/]],
+    ["When did the tenancy at Beach House end?", "Beach House (past): lease end 31 May 2098, 373 days ago", [/Beach House/]],
+    ["when did the lease at Shack end", "Shack: lease end 25 Jun 2099, in 17 days", [/Shack/]],
+    ["Find the Gym renewal form", "1 match for “gym renewal form”", [/Gym renewal form/]],
+    ["when did Netflix end", "Netflix (cancelled): contract ends 6 Sep 2099, in 90 days", [/Netflix \(cancelled\)/]],
+    ["how much did Beach House cost", "No cost saved for “beach house”", [/./, /./, /./]],
+    ["When does the streaming service end?", "Streaming service: contract ends 5 Sep 2099, in 89 days", [/Streaming service/]],
+    ["when did I buy the fridge", "1 match for “fridge”", [/Fridge/]],
+    ["what do I pay for Netflix", "Netflix: $15.00 a month (cancelled)", [/Netflix/]],
+    ["find Utilities Direct", "1 match for “utilities direct”", [/Utilities Direct/]],
+    ["what is due for the piano", "Nothing matches “piano”", []],
+  ];
+  for (const [question, lead, records] of asked) {
+    await page.locator("#assistant-query").fill(question);
+    await expect(answer.locator("h2"), question).toHaveText(lead);
+    await expect(cards, question).toHaveText(records);
+  }
+
+  // Part of a name isn't a question, and a question it can't read isn't answered.
+  await page.locator("#assistant-query").fill("Gym renewal");
+  await expect(answer).toHaveCount(0);
+  await expect(cards).toHaveText([/Gym renewal form/]);
+  await page.locator("#assistant-query").fill("which contracts do not end this year");
+  await expect(answer).toHaveCount(0);
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
+});
+
+test("standalone Assistant suggests questions it can answer, and opens the record", async ({ page }) => {
+  await withAssistantRecords(page);
+  const suggestions = page.locator("[data-assistant-question]");
+  const count = await suggestions.count();
+  expect(count).toBe(6);
+  for (let i = 0; i < count; i += 1) {
+    await suggestions.nth(i).click();
+    await expect(page.locator("#assistant-results .record-card").first()).toBeVisible();
+    await expect(page.locator("[data-assistant-answer]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Clear" }).click();
+  }
+  await page.locator("#assistant-query").fill("when is my rego due");
+  await page.locator("#assistant-results").getByRole("button", { name: /Ute/ }).click();
+  await expect(page.locator("#mobile-view .hero-card h2")).toHaveText("Ute");
+});
+
+test("Back from a result returns to the Assistant or Search, and Return puts the keyboard away", async ({ page }) => {
+  await withAssistantRecords(page);
+  await page.evaluate(() => {
+    const shell = window as unknown as { eval(code: string): void };
+    shell.eval('cache.contracts.find((row) => row.id === "comp").vehicle_id = "ute"');
+  });
+  const title = page.locator("#view-title");
+  for (const [nav, name, box, results] of [["assistant", "Assistant", "#assistant-query", "#assistant-results"], ["search", "Search", "#global-search", "#search-results"]]) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator(`#mobile-view button[data-nav="${nav}"]`).click();
+    await page.locator(box).fill("Ute");
+    await page.locator(box).press("Enter");
+    await expect(page.locator(box)).not.toBeFocused();
+    await page.locator(results).getByRole("button", { name: /Ute/ }).first().click();
+    const heading = page.locator("#mobile-view .hero-card h2");
+    await expect(heading).toHaveText("Ute");
+    // Editing it, or opening a record linked from it, doesn't lose the results.
+    await page.locator('#mobile-view [data-form-type="vehicles"]').click();
+    await page.locator("[data-cancel-form]").click();
+    await expect(heading).toHaveText("Ute");
+    await page.locator('#mobile-view [data-open-record="contracts"]').first().click();
+    await expect(heading).toHaveText("Comprehensive cover");
+    await page.locator("#back-button").click();
+    await expect(heading).toHaveText("Ute");
+    await page.locator("#back-button").click();
+    await expect(title).toHaveText(name);
+    await expect(page.locator(box)).toHaveValue("Ute");
+    await expect(page.locator(results).getByRole("button", { name: /Ute/ }).first()).toBeVisible();
+    await page.locator("#back-button").click();
+    await expect(title).toHaveText("More");
+  }
+});
+
+test("standalone Assistant leaves out a hidden module's records, and shows text as text", async ({ page }) => {
+  await withAssistantRecords(page);
+  const box = page.locator("#assistant-query");
+  const answer = page.locator("[data-assistant-answer] h2");
+  await box.fill("find <img src=x onerror=alert(1)> gym");
+  await expect(answer).toHaveText("Nothing matches “img src x onerror alert 1 gym”");
+  await box.fill("find roadworthy");
+  await expect(answer).toHaveText("1 match for “roadworthy”");
+  // An inbox file names the record it is a copy of, unless that record is hidden.
+  const copy = page.locator("#assistant-results .record-card", { hasText: "Possible duplicate" });
+  await box.fill("find receipt");
+  await expect(copy).toContainText("Likely duplicate of Vehicle · Ute");
+  await page.evaluate(() => {
+    const shell = window as unknown as { eval(code: string): void };
+    shell.eval('state.enabledStandaloneModules = state.enabledStandaloneModules.filter((key) => key !== "vehicles")');
+  });
+  // Nor its records' Documents, by a question or a plain search.
+  await box.fill("find roadworthy");
+  await expect(answer).toHaveText("Nothing matches “roadworthy”");
+  await box.fill("roadworthy");
+  await expect(page.locator("#assistant-results")).toContainText("No local answer");
+  await box.fill("find receipt");
+  await expect(copy).toHaveCount(1);
+  await expect(copy).not.toContainText("Ute");
+  await box.fill("how many vehicles do I have");
+  await expect(answer).toHaveText("“Vehicles” is hidden on this phone");
+  for (const question of ["when is my rego due", "what registration is due", "when is my next service"]) {
+    await box.fill(question);
+    await expect(answer, question).toHaveText("“Vehicles” is hidden on this phone");
   }
 });
 

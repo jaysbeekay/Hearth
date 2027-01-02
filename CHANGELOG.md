@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Added
 
+- **The phone app's own Assistant answers questions (standalone mode).** Ask
+  what is due soon, what ends in March or the next 90 days, when something
+  ends, what you spend each month or year, what one thing cost, or which
+  contracts have no end date. It shows a short answer with the matching
+  records, worked out on the phone from the same rules as the other screens;
+  nothing is sent anywhere, and it uses no AI. Each currency gets its own
+  total. Other words still search as before. Search and the Assistant also
+  leave out documents that belong to a hidden module's records.
 - **The phone app connects to a home network IP address over http** (#799),
   such as `http://192.168.1.20:3000`. It first warns that the traffic isn't
   encrypted, so others on the same network could read it, and asks again each
@@ -143,6 +151,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Back from a search result returns to your results in the phone app
+  (standalone mode).** From the Assistant it went to a list of records, and
+  from Search a second Back did nothing. Editing the record, or opening one
+  linked from it, no longer ends at "No detail selected". Return also closes
+  the keyboard, so it no longer covers the results.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned
