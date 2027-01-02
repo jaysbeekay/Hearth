@@ -66,6 +66,7 @@ for (const [name, phone] of [
     await openOn(page, phone);
     const screen = page.locator("#standalone-screen");
     await expect(screen.getByRole("heading", { name: "Hearth can't unlock its records" })).toBeVisible();
+    await expect(page.locator("#standalone-status")).toBeHidden();
     await expect(screen).toContainText("Restart your phone, then open Hearth again.");
     await expect(screen).toContainText("Deleting Hearth deletes what is on this phone.");
     await expect(screen).not.toContainText(/Keystore|unknown|not a database/);

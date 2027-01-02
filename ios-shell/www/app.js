@@ -828,7 +828,7 @@ document.addEventListener("change", (event) => {
 // without the phone's data, so a failed open offers the way out itself.
 function showStandaloneOpenFailure(error) {
   if (error.databaseKey) {
-    showDatabaseKeyFailure(error);
+    showDatabaseKeyFailure();
     return;
   }
   showStatus(standaloneStatus, error.message || "Could not open standalone mode.");
@@ -843,8 +843,9 @@ function showStandaloneOpenFailure(error) {
 
 // #1192: reinstalling is the only way out of a lost key, and it deletes what is
 // on the phone, so the steps that lose nothing come first.
-function showDatabaseKeyFailure(error) {
-  showStatus(standaloneStatus, error.message);
+function showDatabaseKeyFailure() {
+  // The card says it all; a status would cover its heading.
+  standaloneStatus.hidden = true;
   mobileView.innerHTML = `
     <section class="card">
       <h2>Hearth can't unlock its records</h2>
