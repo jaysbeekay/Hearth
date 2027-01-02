@@ -135,13 +135,12 @@ export function reminderSchedule(
   sentLog: SentLogRow[],
   today: CalendarDay,
 ): ReminderSchedule {
-  const schedule = nothing();
-  if (!remindableState(entry) || thresholds.length === 0) return schedule;
+  if (!remindableState(entry) || thresholds.length === 0) return nothing();
 
   const crossed = thresholds.filter((t) => entry.daysLeft <= t);
   const current = crossed.length > 0 ? Math.min(...crossed) : null;
 
-  for (const channel of REMINDER_CHANNELS) {
+  const forChannel = (channel: ReminderChannel): ChannelSchedule => {
     const sent = new Set(
       sentLog
         .filter(
@@ -153,15 +152,17 @@ export function reminderSchedule(
         )
         .map((row) => row.thresholdDays),
     );
-    if (current != null && !sent.has(current)) {
-      schedule[channel] = { sendNow: current, nextReminderOn: today };
-      continue;
-    }
+    if (current != null && !sent.has(current)) return { sendNow: current, nextReminderOn: today };
     const ahead = thresholds.filter((t) => t < entry.daysLeft && !sent.has(t));
     const next = ahead.length > 0 ? addDays(entry.date, -Math.max(...ahead)) : null;
-    schedule[channel] = { sendNow: null, nextReminderOn: next != null && next > today ? next : null };
-  }
-  return schedule;
+    return { sendNow: null, nextReminderOn: next != null && next > today ? next : null };
+  };
+  return {
+    EMAIL: forChannel("EMAIL"),
+    NTFY: forChannel("NTFY"),
+    WEBHOOK: forChannel("WEBHOOK"),
+    PUSH: forChannel("PUSH"),
+  };
 }
 
 export interface ReminderPlanEntry {
@@ -200,6 +201,29 @@ export function reminderPlan(record: PlannedRecord, ctx: DueContext, sentLog: Se
       schedule: reminderSchedule(entry, thresholds, sentLog, ctx.today),
     })),
   };
+}
+
+export interface DeviceReminderDay {
+  entry: DueEntry;
+  thresholdDays: number;
+  day: CalendarDay;
+}
+
+/**
+ * The days from `today` to `today + horizonDays` on which a record's
+ * Reminders fall, one per threshold. Unlike the server's channels there's no
+ * catch-up: a threshold already passed when the member turned this on gives
+ * nothing, and the next one is what reminds. Empty while the record is held
+ * for review or Snoozed (the plan has no entries then); the next sync after
+ * that ends picks it up.
+ */
+export function upcomingReminderDays(plan: ReminderPlan, today: CalendarDay, horizonDays: number): DeviceReminderDay[] {
+  const until = addDays(today, horizonDays);
+  return plan.entries.flatMap(({ entry }) =>
+    plan.thresholds
+      .map((thresholdDays) => ({ entry, thresholdDays, day: addDays(entry.date, -thresholdDays) }))
+      .filter(({ day }) => day >= today && day <= until),
+  );
 }
 
 export type NextReminderPreview =

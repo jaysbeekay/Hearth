@@ -6,11 +6,10 @@ import {
   DEVICE_REMINDER_FETCH_LIMIT,
   deviceReminderSchedule,
   limitDeviceReminders,
-  upcomingReminderDays,
   type DeviceReminder,
 } from "@/lib/notifications/deviceReminders";
 import { notificationId, notificationsFor, safeReminderPath } from "@/lib/nativeReminders";
-import type { ReminderPlan } from "@/lib/notifications/reminderSchedule";
+import { upcomingReminderDays, type ReminderPlan } from "@/lib/notifications/reminderSchedule";
 import type { DueEntry } from "@/lib/duePolicy";
 
 // #375 part 3b — the phone app schedules the household's Reminders on the

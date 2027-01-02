@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { getDueContext } from "@/lib/appSettings";
-import { addDays, daysBetween, type CalendarDay, type DueEntry } from "@/lib/duePolicy";
+import { daysBetween, type CalendarDay } from "@/lib/duePolicy";
 import { buildPushReminder } from "@/lib/notifications/reminderContent";
 import { plannedReminderRecords } from "@/lib/notifications/reminderRecords";
-import type { ReminderPlan } from "@/lib/notifications/reminderSchedule";
+import { upcomingReminderDays } from "@/lib/notifications/reminderSchedule";
 
 // #375 — Reminders the phone app schedules on the device itself, where its
 // WebView has no Web Push. The app asks for the days ahead each time it
@@ -19,29 +19,6 @@ export const DEVICE_REMINDER_HORIZON_DAYS = 120;
  * crowd out the days ahead.
  */
 export const DEVICE_REMINDER_FETCH_LIMIT = 80;
-
-export interface DeviceReminderDay {
-  entry: DueEntry;
-  thresholdDays: number;
-  day: CalendarDay;
-}
-
-/**
- * The days from `today` to `today + horizonDays` on which a record's
- * Reminders fall, one per threshold. Unlike the server's channels there's no
- * catch-up: a threshold already passed when the member turned this on gives
- * nothing, and the next one is what reminds. Empty while the record is held
- * for review or Snoozed (the plan has no entries then); the next sync after
- * that ends picks it up.
- */
-export function upcomingReminderDays(plan: ReminderPlan, today: CalendarDay, horizonDays: number): DeviceReminderDay[] {
-  const until = addDays(today, horizonDays);
-  return plan.entries.flatMap(({ entry }) =>
-    plan.thresholds
-      .map((thresholdDays) => ({ entry, thresholdDays, day: addDays(entry.date, -thresholdDays) }))
-      .filter(({ day }) => day >= today && day <= until),
-  );
-}
 
 /** One Reminder for the app to schedule: a household day, and what it says. */
 export interface DeviceReminder {
