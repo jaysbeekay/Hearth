@@ -10,6 +10,10 @@ open them:
   `.local` or `.home.arpa` name, or a home network IP address such as
   `192.168.1.20`. For a home network IP address over `http://`, the app
   warns each time it starts that the traffic isn't encrypted.
+  To leave that server later, tap **Change server or mode** on its sign-in
+  page, in More, or in the account menu on a tablet. The app asks you to
+  confirm, then shows its first screen. The address is kept, so you can connect
+  again.
 - **Standalone mode** ("Use on this device") keeps everything on the phone,
   with no server. It is a one-time purchase, which isn't available on Android
   yet.

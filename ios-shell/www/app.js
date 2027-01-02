@@ -9165,10 +9165,18 @@ mobileView.addEventListener("submit", async (event) => {
   }
 });
 
+/** #1148: whether the person just confirmed "Change server or mode" on a server's page. */
+async function chooserAsked() {
+  const request = await ServerConfig?.takeChooserRequest?.().catch(() => undefined);
+  return request?.asked === true;
+}
+
 (async function init() {
   const mode = await prefGet(MODE_KEY);
   if (mode === "standalone") {
     await openStandalone().catch(showStandaloneOpenFailure);
+  } else if (mode === "connected" && (await chooserAsked())) {
+    await backToModeScreen();
   } else if (mode === "connected") {
     await openConnected();
     await autoConnectIfSaved().catch((error) => showStatus(connectedStatus, error.message || "Stored server address is not usable."));

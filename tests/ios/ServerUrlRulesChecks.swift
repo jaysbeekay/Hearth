@@ -46,6 +46,12 @@ struct ServerUrlRulesChecks {
             }
         }
 
+        // #1148: only the one address asks for the choice of server and mode.
+        expect(String(ServerUrlRules.asksForChooser(URL(string: "hearth-app://choose-server")!)), "true", "asks for the chooser")
+        for url in ["hearth-app://choose-server/?url=https://evil.example", "hearth-app://other", "https://choose-server", "capacitor://localhost/"] {
+            expect(String(ServerUrlRules.asksForChooser(URL(string: url)!)), "false", "\(url) doesn't ask for the chooser")
+        }
+
         print("\(cases.allowed.count) allowed and \(cases.refused.count) refused addresses checked, \(failures) failures")
         if cases.allowed.isEmpty || cases.refused.isEmpty || failures > 0 { exit(1) }
     }

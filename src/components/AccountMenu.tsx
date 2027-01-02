@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ScrollText, Megaphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/lib/useFocusTrap";
+import { ChangeServerLink } from "@/components/ChangeServerLink";
 import { SignOutButton } from "@/components/SignOutButton";
 import { SETTINGS_NAV_ENTRIES, footerNavCurrent, isFooterNavActive } from "@/components/nav-items";
 import { accountCurrentClass, avatarClass, menuItemClass, overlayClass } from "@/lib/ui";
@@ -135,6 +136,7 @@ export function AccountMenu({ userName, userEmail }: { userName: string; userEma
             <Megaphone size={16} className="text-muted" />
             Feedback
           </a>
+          <ChangeServerLink className={menuItemClass()} />
         </div>
         {/* Capture, so the popover's focus trap lets go before Sign out's
             own dialog opens and traps focus itself. */}

@@ -3,6 +3,13 @@ import Foundation
 // The checks ServerConfigPlugin and MainViewController apply to the server's
 // address. Foundation only, so tests/ios/ServerUrlRulesChecks.swift can run them.
 enum ServerUrlRules {
+    // #1148: the link "Change server or mode" on a server's page. It only asks:
+    // ServerConfigPlugin confirms with the person before anything opens. The
+    // same address is in src/components/ChangeServerLink.tsx.
+    static func asksForChooser(_ url: URL) -> Bool {
+        url.absoluteString == "hearth-app://choose-server"
+    }
+
     // #799: home network IP addresses (10/8, 172.16/12, 192.168/16 and
     // fc00::/7), in their usual spelling only. The same pattern is in the other
     // two copies; tests/fixtures/server-address-cases.json covers all three.

@@ -9,6 +9,7 @@ import { passkeyUnavailableReason, requestHost } from "@/lib/passkeyAuth";
 import { LoginForm } from "@/components/LoginForm";
 import { SignedOutCacheCleanup } from "@/components/SignedOutCacheCleanup";
 import { safeCallbackPath } from "@/lib/callbackUrl";
+import { ChangeServerLink } from "@/components/ChangeServerLink";
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { PageShell } from "@/components/ui/PageShell";
@@ -80,6 +81,7 @@ export default async function LoginPage({
             callbackUrl={destination}
           />
         </Card>
+        <ChangeServerLink className="flex min-h-11 items-center justify-center gap-2 text-sm text-muted hover:text-foreground" />
       </PageShell>
     </main>
   );
