@@ -1999,7 +1999,7 @@ async function withAssistantRecords(page: ShellPage) {
       { id: "card", description: "Cardboard printer", warranty_end_date: null, updated_at: "2099-01-01T00:00:00.000Z" },
     ];
     rows.vehicles = [{ id: "ute", label: "Ute", rego_expiry: "2099-06-01", updated_at: "2099-01-01T00:00:00.000Z" }];
-    rows.documents = [{ ...rows.documents[0] as Record<string, unknown>, id: "ute-papers", owner_type: "vehicle", owner_id: "ute", filename: "roadworthy.pdf" }];
+    rows.documents = [{ ...rows.documents[0] as Record<string, unknown>, id: "ute-papers", owner_type: "vehicle", owner_id: "ute", filename: "roadworthy.pdf", sha256: "duplicate-hash" }];
   });
   await page.clock.setFixedTime(new Date("2099-06-01T09:00:00"));
   await reloadStandalone(page);
@@ -2164,6 +2164,10 @@ test("standalone Assistant suggests questions it can answer, and opens the recor
 
 test("Back from a result returns to the Assistant or Search, and Return puts the keyboard away", async ({ page }) => {
   await withAssistantRecords(page);
+  await page.evaluate(() => {
+    const shell = window as unknown as { eval(code: string): void };
+    shell.eval('cache.contracts.find((row) => row.id === "comp").vehicle_id = "ute"');
+  });
   const title = page.locator("#view-title");
   for (const [nav, name, box, results] of [["assistant", "Assistant", "#assistant-query", "#assistant-results"], ["search", "Search", "#global-search", "#search-results"]]) {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
@@ -2172,7 +2176,16 @@ test("Back from a result returns to the Assistant or Search, and Return puts the
     await page.locator(box).press("Enter");
     await expect(page.locator(box)).not.toBeFocused();
     await page.locator(results).getByRole("button", { name: /Ute/ }).first().click();
-    await expect(page.locator("#mobile-view .hero-card h2")).toHaveText("Ute");
+    const heading = page.locator("#mobile-view .hero-card h2");
+    await expect(heading).toHaveText("Ute");
+    // Editing it, or opening a record linked from it, doesn't lose the results.
+    await page.locator('#mobile-view [data-form-type="vehicles"]').click();
+    await page.locator("[data-cancel-form]").click();
+    await expect(heading).toHaveText("Ute");
+    await page.locator('#mobile-view [data-open-record="contracts"]').first().click();
+    await expect(heading).toHaveText("Comprehensive cover");
+    await page.locator("#back-button").click();
+    await expect(heading).toHaveText("Ute");
     await page.locator("#back-button").click();
     await expect(title).toHaveText(name);
     await expect(page.locator(box)).toHaveValue("Ute");
@@ -2190,6 +2203,10 @@ test("standalone Assistant leaves out a hidden module's records, and shows text 
   await expect(answer).toHaveText("Nothing matches “img src x onerror alert 1 gym”");
   await box.fill("find roadworthy");
   await expect(answer).toHaveText("1 match for “roadworthy”");
+  // An inbox file names the record it is a copy of, unless that record is hidden.
+  const copy = page.locator("#assistant-results .record-card", { hasText: "Possible duplicate" });
+  await box.fill("find receipt");
+  await expect(copy).toContainText("Likely duplicate of Vehicle · Ute");
   await page.evaluate(() => {
     const shell = window as unknown as { eval(code: string): void };
     shell.eval('state.enabledStandaloneModules = state.enabledStandaloneModules.filter((key) => key !== "vehicles")');
@@ -2199,6 +2216,9 @@ test("standalone Assistant leaves out a hidden module's records, and shows text 
   await expect(answer).toHaveText("Nothing matches “roadworthy”");
   await box.fill("roadworthy");
   await expect(page.locator("#assistant-results")).toContainText("No local answer");
+  await box.fill("find receipt");
+  await expect(copy).toHaveCount(1);
+  await expect(copy).not.toContainText("Ute");
   await box.fill("how many vehicles do I have");
   await expect(answer).toHaveText("“Vehicles” is hidden on this phone");
   for (const question of ["when is my rego due", "what registration is due", "when is my next service"]) {

@@ -176,6 +176,15 @@
     {"question": "what is due from 1 to 28 February 2027", "expected": {"type": "due", "from": "2027-02-01", "to": "2027-02-28", "upcoming": true, "subject": []}},
     {"question": "what is due between 1st and 5th of December", "expected": {"type": "due", "from": "2026-12-01", "to": "2026-12-05", "upcoming": true, "subject": []}},
     {"question": "what is due from 1 to 30 February 2027", "expected": null},
-    {"question": "what is due from 25 to 5 December", "expected": null}
+    {"question": "what is due from 25 to 5 December", "expected": null},
+    {"question": "what is due today and tomorrow", "expected": null},
+    {"question": "contracts expiring today or tomorrow", "expected": null},
+    {"question": "what ends in 3 months' time", "expected": {"type": "due", "from": "2026-11-18", "to": "2027-02-18", "subject": []}},
+    {"question": "what expired today", "expected": null},
+    {"question": "how much money do I have", "expected": null},
+    {"question": "how much will I get", "expected": null},
+    {"question": "how much rent do I get each month", "expected": null},
+    {"question": "how much do I have to pay for insurance", "expected": {"type": "spending", "group": "insurance", "period": "month"}},
+    {"question": "how much money do I spend a month", "expected": {"type": "spending", "group": null, "period": "month"}}
   ]
 }

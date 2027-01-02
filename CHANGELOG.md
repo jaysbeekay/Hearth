@@ -153,8 +153,9 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 - **Back from a search result returns to your results in the phone app
   (standalone mode).** From the Assistant it went to a list of records, and
-  from Search a second Back did nothing. Return also closes the keyboard, so
-  it no longer covers the results.
+  from Search a second Back did nothing. Editing the record, or opening one
+  linked from it, no longer ends at "No detail selected". Return also closes
+  the keyboard, so it no longer covers the results.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned

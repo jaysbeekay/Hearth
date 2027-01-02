@@ -650,6 +650,9 @@ const state = {
   // route never replaces such a form (#533).
   formDirty: false,
   backTo: null,
+  // Search or the Assistant, while a record opened from its results is being
+  // looked at or edited. Back from that record returns there.
+  resultsRoute: null,
 };
 
 let cache = emptyCache();
@@ -1264,6 +1267,7 @@ async function openTappedReminder() {
   state.route = "detail";
   state.detail = { type, id };
   state.detailBack = null;
+  state.resultsRoute = null;
   state.backTo = "dashboard";
   await render();
 }
@@ -7446,6 +7450,8 @@ function renderDocumentCard(doc) {
 function renderInboxCard(doc) {
   const targets = filingTargets();
   const duplicateMatches = duplicateMatchesForInbox(doc);
+  // A record of a hidden module isn't named here either.
+  const duplicateOwners = duplicateMatches.filter((match) => recordTypeEnabled(recordTypeForOwnerType(match.owner_type))).map(ownerLabel);
   const status = inboxStatus(doc);
   return `
     <article class="record-card ${status.tone === "danger" ? "danger-card" : "warning-card"}">
@@ -7455,7 +7461,7 @@ function renderInboxCard(doc) {
       </div>
       <h3>${escapeHtml(doc.filename)}</h3>
       <p class="card-meta">Inbox · ${escapeHtml(readableTimestamp(doc.uploaded_at))}</p>
-      ${duplicateMatches.length > 0 ? `<p class="card-meta">Likely duplicate of ${escapeHtml(duplicateMatches.map(ownerLabel).join(", "))}. File it to the same record to attach as a new version.</p>` : ""}
+      ${duplicateOwners.length > 0 ? `<p class="card-meta">Likely duplicate of ${escapeHtml(duplicateOwners.join(", "))}. File it to the same record to attach as a new version.</p>` : ""}
       <div class="actions">
         <button class="secondary" data-open-inbox-document="${escapeAttr(doc.id)}">Open</button>
         ${duplicateMatches.length > 0 ? `<button class="secondary" data-keep-inbox-separate="${escapeAttr(doc.id)}">Keep separate</button>` : ""}
@@ -9020,6 +9026,7 @@ async function moveFlaggedWarrantyContract(id) {
   state.recordFilter = "all";
   state.detail = { type: "products", id: itemId };
   state.detailBack = null;
+  state.resultsRoute = null;
   state.backTo = "records";
   // The move is done either way; a failed reschedule must not be hidden by it.
   showStandaloneStatus(rescheduled ? "Moved to items." : "Moved to items, but reminders could not be rescheduled.", rescheduled);
@@ -9914,10 +9921,11 @@ function goBack() {
       state.detail = state.detailBack;
       state.detailBack = null;
     } else {
-      state.route = state.backTo ?? "records";
+      // "detail" here is left over from editing this record or opening one linked from it.
+      state.route = state.resultsRoute ?? (state.backTo === "detail" ? "records" : state.backTo) ?? "records";
       state.detail = null;
       state.detailBack = null;
-      // Back from a result to Search or the Assistant; the next Back leaves it.
+      state.resultsRoute = null;
       state.backTo = null;
     }
   } else if (isSecondaryRoute(state.route)) {
@@ -9932,6 +9940,7 @@ function routeTo(route) {
   state.route = route;
   state.detail = null;
   state.detailBack = null;
+  state.resultsRoute = null;
   state.form = null;
   // Leaving Settings ends the save-your-password step: it is shown only once.
   clearPendingBackupPassword();
@@ -10206,7 +10215,8 @@ mobileView.addEventListener("click", async (event) => {
     state.route = "detail";
     state.detail = { type: button.dataset.openRecord, id: button.dataset.id };
     state.detailBack = previous === "detail" && previousDetail ? previousDetail : null;
-    state.backTo = ["search", "assistant"].includes(previous) ? previous : previous === "detail" && previousDetail ? "detail" : "records";
+    if (previous !== "detail") state.resultsRoute = ["search", "assistant"].includes(previous) ? previous : null;
+    state.backTo = previous === "detail" && previousDetail ? "detail" : "records";
     await render();
     return;
   }

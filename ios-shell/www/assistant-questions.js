@@ -46,7 +46,7 @@
   const FILLER = new Set(
     ("a about all am an and any anything are at be been by can could coming did do does every everything for from get give going got had has have hearth " +
       "her his how i in is it its just list long many may me much my next no now of off on or our out please see show soon still tell that " +
-      "the their them there these they thing things this to under until up us was we were what whats when whens where wheres which who will with would you your").split(" "),
+      "the their them there these they thing things this time to under until up us was we were what whats when whens where wheres which who will with would you your").split(" "),
   );
 
   // The date a question names, by the field Hearth keeps it in.
@@ -91,7 +91,7 @@
 
   // Left over once the range is read, these mean it wasn't all understood.
   const TIME_WORDS = new Set(
-    "weekend weekends day days week weeks fortnight fortnights month months year years decade decades century quarter last past previous ago since after before between few couple later earlier yesterday tonight".split(" "),
+    "weekend weekends day days week weeks fortnight fortnights month months year years decade decades century quarter last past previous ago since after before between few couple later earlier yesterday today tomorrow tonight".split(" "),
   );
 
   function isTimeWord(word) {
@@ -297,6 +297,9 @@
     // Hearth keeps what things cost, not what was paid on a day or what is owed.
     if (/\b(?:due|overdue|last|past|previous|ago|since|yesterday|so far|worth|value|owe|earn|save|saved|daily|days?|fortnights?|fortnightly)\b/.test(text)) return null;
     if (readRange(text.replace(/\b(?:this|next) (?:week|month|year)\b/, " "), today).range) return null;
+    // Nor does it know what someone has or is paid: "how much money do I have", "how much rent do I get".
+    if (/\b(?:get|gets|got|getting|make|receive|received|income)\b|\b(?:do|did|will|would) (?:i|we) have\b(?! to\b)/.test(text)) return null;
+    if (/\bhow much money\b/.test(text) && !MONEY.test(text)) return null;
     const period = /\b(?:year|yearly|annual|annually)\b/.test(text) ? "year" : /\b(?:week|weekly)\b/.test(text) ? "week" : "month";
     const group = SPENDING_GROUPS.find(([pattern]) => pattern.test(text));
     // A total is of one group, so two are a question this can't read.
@@ -359,7 +362,9 @@
       const from = range ? range.from : null;
       if (from && from > today) return null;
       const to = range && range.to < yesterday ? range.to : yesterday;
-      return { type: "due", from, to: from && from > to ? from : to, ended: true, ...about };
+      // Nothing has ended yet on a day that isn't over: "what expired today".
+      if (from && from > to) return null;
+      return { type: "due", from, to, ended: true, ...about };
     }
     // Overdue is a state of now, which a range can't narrow.
     if (range && /\boverdue\b/.test(text)) return null;
