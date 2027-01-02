@@ -51,7 +51,7 @@ export function matchDate(text: string): string | undefined {
 // "24 months from 14/11/2026" isn't one. A lease form's boxed digits read as
 // "14 11 2026".
 const LEADING_DATE =
-  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+)?(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|\d{1,2} +\d{1,2} +20\d{2})\b/i;
+  /^[\s:#|.,–—-]*(?:\([dmy\s/.-]+\)[\s:]*|)(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*[\s.,]+|)(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4}|\d{1,2} +\d{1,2} +20\d{2})\b/i;
 
 /** The date the text starts with, if it starts with one. */
 export function leadingDate(text: string): string | undefined {
@@ -61,8 +61,8 @@ export function leadingDate(text: string): string | undefined {
 
 export function findLabeledDate(text: string, labels: RegExp): string | undefined {
   const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (!labels.test(lines[i])) continue;
+  for (const [i, line] of lines.entries()) {
+    if (!labels.test(line)) continue;
     const window = lines.slice(i, i + 2).join(" ");
     const iso = matchDate(window);
     if (iso) return iso;
@@ -109,14 +109,14 @@ export function findLabeledValue(
 // amount mustn't run on into more digits. Any three capitals match here;
 // isCurrencyMark says which are codes.
 const AMOUNT_PATTERN =
-  /(\b(?:[A-Z]{3}|[Kk]r\.?)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\3\d{3})*(?:(?!\3)[.,]\d+)?|\d{1,3} \d{3}(?: \d{3})*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+)?)(?!\d)/g;
+  /(\b(?:[A-Z]{3}|[Kk]r\.?)|[$£€¥]|\bR(?=[^\S\r\n]?\d))[^\S\r\n]*(\d{1,3}([,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\3\d\d\d)*(?:(?!\3)[.,]\d+|)|\d{1,3} \d{3}(?: \d\d\d)*(?:[.,]\d+|(?=[^\S\r\n]*(?:[\r\n]|$|[^\w\s])))|\d+(?:[.,]\d+|))(?!\d)/g;
 
 // An amount before its code: "45.00 PLN", "1 234,56 kr". Group 4 is a number
 // straight after the code, which the code may belong to instead ("2 USD 45.00").
 // It isn't consumed, so it can still be an amount itself ("2 PCS 45.00 PLN").
 // A percentage there is a rate, not an amount ("100 CHF 20% VAT", #1090).
 const AMOUNT_BEFORE_CODE_PATTERN =
-  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d{3}){0,5}(?:(?!\2)[.,]\d+)?|\d+(?:[.,]\d+)?)[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=(?:[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%))?)/g;
+  /(?:^|[^\w,.'\u2019/$£€¥-])(\d{1,3}([ ,.'\u2019\u00A0\u2009\u202F])\d{3}(?:\2\d\d\d){0,5}(?:(?!\2)[.,]\d+|)|\d+(?:[.,]\d+|))[^\S\r\n]*([A-Z]{3}|[Kk]r)\b(?=[^\S\r\n]*(\d[\d.,]*)(?![\d.,]|[^\S\r\n]?%)|)/g;
 
 const SPACES = /[ '\u2019\u00A0\u2009\u202F]/g;
 
@@ -138,7 +138,7 @@ const WORD_CODES = new Set("ALL AMD BAM BOB COP CUP CVE GEL MAD MOP PEN RON SDG 
 // "$45.00 CAD" and "NZD $45.00": a code that says which $ it is, unless it goes
 // with another number ("$45.00 USD 30.00").
 const CODE_AFTER_AMOUNT = /[^\S\r\n]*([A-Z]{3})\b(?![^\S\r\n]*(?:[$£€¥]|\d(?![\d.,]*[^\S\r\n]?%)))/y;
-const CODE_BEFORE_MARK = /(\d[^\S\r\n]*)?\b([A-Z]{3})[^\S\r\n]*$/;
+const CODE_BEFORE_MARK = /(\d[^\S\r\n]*|)\b([A-Z]{3})[^\S\r\n]*$/;
 
 // How sure it is that a number is an amount. The surest one in a line wins,
 // and the first of those.
@@ -340,15 +340,15 @@ export function sharedCurrency(amounts: readonly (Amount | undefined)[]): string
 
 export function readCost(text: string): Amount | undefined {
   const priority = /(total|amount due|balance due|premium|monthly fee|amount payable|payment)/i;
-  const found: (Amount | undefined)[] = [];
+  let best: { amount: Amount; order: number } | undefined;
   for (const line of text.split(/\r?\n/)) {
     const amount = readAmount(line);
     if (!amount) continue;
     const order = (priority.test(line) ? 0 : 2) + (amount.rank === POSSIBLE ? 1 : 0);
     if (order === 0) return amount;
-    found[order] ??= amount;
+    if (!best || order < best.order) best = { amount, order };
   }
-  return found.find((amount) => amount !== undefined);
+  return best?.amount;
 }
 
 export function findEmail(text: string): string | undefined {
