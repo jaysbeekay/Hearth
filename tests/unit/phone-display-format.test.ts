@@ -3,15 +3,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { shortMonthName } from "@/lib/dateParts";
 import { BILLING_LABELS, OCCUPANCY_STATUS_LABELS, formatCurrency, formatDate } from "@/lib/utils";
 
 const source = readFileSync(path.join(__dirname, "../../ios-shell/www/app.js"), "utf8");
-const months = /const DUE_MONTHS = \[.*\];/.exec(source)?.[0];
 const block = /const CURRENCIES = \{[\s\S]*?\nfunction readableTimestamp\([\s\S]*?\n\}/.exec(source)?.[0];
-if (!months || !block) throw new Error("display formatters not found in ios-shell/www/app.js");
+if (!block) throw new Error("display formatters not found in ios-shell/www/app.js");
 const phone = new Function(
-  `${months}\n${block}; return { money, costPerPeriod, valueLabel, readableDate, readableTimestamp, BILLING_LABELS, CONTRACT_STATUS_LABELS, OCCUPANCY_LABELS };`,
-)();
+  "shortMonthName",
+  `${block}; return { money, costPerPeriod, valueLabel, readableDate, readableTimestamp, BILLING_LABELS, CONTRACT_STATUS_LABELS, OCCUPANCY_LABELS };`,
+)(shortMonthName);
 
 describe("phone app money (#948)", () => {
   it("writes the amount with its symbol and decimals, as the web does", () => {

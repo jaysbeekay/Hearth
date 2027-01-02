@@ -4465,10 +4465,12 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   }
 });
 
-// #386, #676 — the shell's hand-ported rules run the same case files as the
-// web's (tests/unit), so a rule changed on one side only fails one of the two
-// suites. Every tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its `shell` names the
-// function, called with (input, { today, defaultReminderDays, costReview }).
+// #386, #676 — the shell's rules run the same case files as the web's
+// (tests/unit). For the generated ones (HearthRules, ADR 0010) that shows they
+// are loaded and given the right input; for a hand-ported one, that a rule
+// changed on one side only fails one of the two suites. Every
+// tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its
+// `shell` names the function, called with (input, { today, defaultReminderDays, costReview }).
 type RuleCases = {
   shell: string;
   defaults: { now: string; timezone: string; defaultReminderDays: string; costReview?: unknown };
@@ -4492,14 +4494,19 @@ for (const file of readdirSync(fixturesDir).filter(
     const fixture = JSON.parse(readFileSync(`${fixturesDir}/${file}`, "utf8")) as RuleCases;
     expect(fixture.cases.length).toBeGreaterThan(0);
     const results = await page.evaluate((input) => {
-      const shell = window as unknown as Record<string, (...args: unknown[]) => unknown>;
+      type Rules = Record<string, (...args: unknown[]) => unknown>;
+      const page = window as unknown as Rules & { HearthRules: Rules };
+      const rule = page[input.shell] ?? page.HearthRules[input.shell];
       return input.cases.map((c) => {
         const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
-        const today = shell.dueHouseholdDay(new Date(now), timezone);
-        return { name: c.name, result: shell[input.shell](c.input ?? c.record, { today, defaultReminderDays, costReview }) };
+        const today = page.HearthRules.householdDay(new Date(now), timezone);
+        return { name: c.name, result: rule(c.input ?? c.record, { today, defaultReminderDays, costReview }) };
       });
     }, fixture);
-    expect(results).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
+    // The cases pin a Due entry's plain label, not its parts (#422).
+    const plain = (result: unknown) =>
+      fixture.shell === "dueEntries" ? (result as object[]).map((entry) => ({ ...entry, labelParts: undefined })) : result;
+    expect(results.map(({ name, result }) => ({ name, result: plain(result) }))).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
   });
 }
 
