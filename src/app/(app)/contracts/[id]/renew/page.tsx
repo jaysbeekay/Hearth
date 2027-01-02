@@ -1,14 +1,14 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { renewContract } from "@/lib/actions/contracts";
-import { renewalRefusal, termDocumentCandidates } from "@/lib/commands/contracts";
+import { termDocumentCandidates } from "@/lib/commands/contracts";
 import { ContractRenewForm } from "@/components/ContractRenewForm";
 import { BackLink } from "@/components/BackLink";
 import { auth } from "@/lib/auth";
 import { redirectIfReadOnly } from "@/lib/readOnly";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { getDueContext } from "@/lib/appSettings";
-import { billingFrequencyText, formatTermCost, nextTermDates, pickTermDocument } from "@/lib/contractTerms";
+import { billingFrequencyText, formatTermCost, nextTermDates, pickTermDocument, renewalRefusal } from "@/lib/contractTerms";
 import { formatDate, moneyInputValue } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { PageShell } from "@/components/ui/PageShell";

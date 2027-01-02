@@ -2,7 +2,8 @@
 // date, end date and cost. The current Term lives on the Contract; earlier
 // ones are ContractTerm rows. Pure helpers for the Renew form's pre-fill and
 // the "vs prior term" cost change, shared by the server pages and tests.
-// The standalone shell (ios-shell/www/app.js) keeps a hand-ported copy.
+// The standalone mobile shell runs this same code (ADR 0010): after a change
+// here, run `npm run build:shell-rules`.
 
 import { addDays, addMonths, calendarDayOf, daysBetween, type CalendarDay, type DateInput } from "@/lib/duePolicy";
 
@@ -29,6 +30,14 @@ function wholeMonthsBetween(from: CalendarDay, to: CalendarDay): number | null {
   if (fd !== td) return null;
   const months = (ty - fy) * 12 + (tm - fm);
   return months > 0 ? months : null;
+}
+
+/** Why a Contract can't be renewed, or null when it can. The Renew page and the command both ask. */
+export function renewalRefusal(contract: { status: string; renewalType: string; endDate: DateInput }): string | null {
+  if (contract.status === "CANCELLED") return "A cancelled contract can't be renewed. Mark it as active first.";
+  if (contract.renewalType === "FIXED_TERM") return "A fixed-term contract ends rather than renews.";
+  if (!contract.endDate) return "Set the contract's end date before renewing it.";
+  return null;
 }
 
 export interface TermDates {

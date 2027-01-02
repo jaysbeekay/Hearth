@@ -35,13 +35,13 @@ function resolveTimeZone(...candidates) {
   return candidates.find(isValidTimeZone) ?? "UTC";
 }
 function zonedDayParts(date, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  const parts2 = new Intl.DateTimeFormat("en-US", {
     timeZone: resolveTimeZone(timeZone),
     year: "numeric",
     month: "2-digit",
     day: "2-digit"
   }).formatToParts(date);
-  const part = (type) => Number(parts.find((p) => p.type === type)?.value);
+  const part = (type) => Number(parts2.find((p) => p.type === type)?.value);
   return { year: part("year"), month: part("month"), day: part("day") };
 }
 function isoDay({ year, month, day }) {
@@ -604,6 +604,84 @@ function formatCostPerPeriod(amount, billingFrequency) {
   return period ? `${amount} ${period}` : amount;
 }
 
+// src/lib/contractTerms.ts
+var DEFAULT_TERM_MONTHS = 12;
+function parts(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return [y, m, d];
+}
+function isRealDay(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addMonths(value, 0) === value;
+}
+function wholeMonthsBetween(from, to) {
+  const [fy, fm, fd] = parts(from);
+  const [ty, tm, td] = parts(to);
+  if (fd !== td) return null;
+  const months = (ty - fy) * 12 + (tm - fm);
+  return months > 0 ? months : null;
+}
+function renewalRefusal(contract) {
+  if (contract.status === "CANCELLED") return "A cancelled contract can't be renewed. Mark it as active first.";
+  if (contract.renewalType === "FIXED_TERM") return "A fixed-term contract ends rather than renews.";
+  if (!contract.endDate) return "Set the contract's end date before renewing it.";
+  return null;
+}
+function nextTermDates(current, options = {}) {
+  const end = calendarDayOf(current.endDate);
+  if (!end) return { startDate: null, endDate: null };
+  const nextStart = addDays(end, 1);
+  const start = calendarDayOf(current.startDate);
+  const months = !start || start > end ? DEFAULT_TERM_MONTHS : wholeMonthsBetween(start, nextStart);
+  const term = (k2) => months ? {
+    startDate: addMonths(nextStart, months * k2),
+    endDate: addDays(addMonths(nextStart, months * (k2 + 1)), -1)
+  } : (() => {
+    const length = daysBetween(start ?? end, end);
+    const termStart = addDays(nextStart, (length + 1) * k2);
+    return { startDate: termStart, endDate: addDays(termStart, length) };
+  })();
+  let k = 0;
+  const target = options.rollForwardTo;
+  while (target && k < 1e4 && (term(k).endDate ?? target) < target) k += 1;
+  return term(k);
+}
+var PAPERWORK_CATEGORIES = /* @__PURE__ */ new Set(["POLICY", "RENTAL_AGREEMENT"]);
+function paperworkRank(category) {
+  if (category && PAPERWORK_CATEGORIES.has(category)) return 0;
+  if (!category || category === "OTHER") return 1;
+  return 2;
+}
+function pickTermDocument(candidates) {
+  const [best] = [...candidates].sort(
+    (a, b) => paperworkRank(a.category) - paperworkRank(b.category) || b.uploadedAt.getTime() - a.uploadedAt.getTime()
+  );
+  return best?.id ?? null;
+}
+function termCostChange(current, previous) {
+  if (!previous) return null;
+  if (current.cost == null || previous.cost == null || previous.cost <= 0) return null;
+  if (current.currency !== previous.currency) return null;
+  if ((current.billingFrequency ?? null) !== (previous.billingFrequency ?? null)) return null;
+  return (current.cost - previous.cost) / previous.cost;
+}
+var BILLING = new Map(Object.entries(BILLING_LABELS));
+function formatTermCostChange(change) {
+  const percent = Math.round(change * 100);
+  if (percent === 0) return "Same as prior term";
+  return `${percent > 0 ? "+" : "−"}${Math.abs(percent)}% vs prior term`;
+}
+
+// src/lib/warrantyLength.ts
+var MAX_WARRANTY_MONTHS = 600;
+function warrantyMonths(text) {
+  if (!text || !/^\d+$/.test(text.trim())) return null;
+  const months = Number(text.trim());
+  return months >= 1 && months <= MAX_WARRANTY_MONTHS ? months : null;
+}
+function warrantyEndFromLength(purchaseDate, months) {
+  return isRealDay(purchaseDate) ? addMonths(purchaseDate, months) : null;
+}
+
 // src/lib/snooze.ts
 var MAX_SNOOZE_DAYS = 366;
 var SNOOZE_PRESETS = [
@@ -698,6 +776,7 @@ return {
   CURRENCY_NAMES,
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
+  MAX_WARRANTY_MONTHS,
   OTHER_CURRENCIES,
   POPULAR_CURRENCIES,
   SNOOZE_PRESETS,
@@ -712,15 +791,22 @@ return {
   formatCostPerPeriod,
   formatCurrency,
   formatDueDate,
+  formatTermCostChange,
   householdDay,
   isDue,
   moneyInputValue,
+  nextTermDates,
+  pickTermDocument,
   reminderEntries,
   reminderPlan,
   reminderThresholds,
+  renewalRefusal,
   shortMonthName,
   snoozeKey,
   suggestedCurrency,
-  upcomingReminderDays
+  termCostChange,
+  upcomingReminderDays,
+  warrantyEndFromLength,
+  warrantyMonths
 };
 })();

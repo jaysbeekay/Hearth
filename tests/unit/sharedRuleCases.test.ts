@@ -3,6 +3,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Contract, Product } from "@/generated/prisma/client";
 import { vehicleCovers, type CoveringContractRow } from "@/lib/covers";
+import {
+  formatTermCostChange,
+  nextTermDates,
+  pickTermDocument,
+  renewalRefusal,
+  termCostChange,
+  type TermCost,
+} from "@/lib/contractTerms";
 import { calendarDayOf, householdDay, type DueContext, type DueRecord } from "@/lib/duePolicy";
 import {
   buildContractAttentionItems,
@@ -33,6 +41,8 @@ import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
 interface RuleCase {
   name: string;
+  /** The phone app's function, where a file covers more than one. */
+  shell?: string;
   now?: string;
   timezone?: string;
   defaultReminderDays?: string;
@@ -126,14 +136,43 @@ function itemMerge({ product, inventoryItems }: { product: Dated<ProductSource>;
   };
 }
 
-// Each case file's rule in src, called as the shell's is: (input, ctx).
-const RULES: Record<string, (input: never, ctx: DueContext) => unknown> = {
+// Terms and their Documents as the phone app stores them.
+interface StoredTerm {
+  start_date?: string | null;
+  end_date?: string | null;
+  renewal_type: string;
+  status: string;
+  cost: number | null;
+  currency: string;
+  billing_frequency: string | null;
+}
+
+const termCost = (row: StoredTerm): TermCost => ({ cost: row.cost, currency: row.currency, billingFrequency: row.billing_frequency });
+
+const TERM_RULES = new Map<string | undefined, (input: never, ctx: DueContext) => unknown>([
+  ["nextTermDates", (row: StoredTerm, { today }) =>
+    nextTermDates({ startDate: row.start_date, endDate: row.end_date }, { rollForwardTo: row.renewal_type === "AUTO_RENEW" ? today : undefined })],
+  ["renewalRefusal", (row: StoredTerm) => {
+    const endDay = calendarDayOf(row.end_date);
+    return renewalRefusal({ status: row.status, renewalType: row.renewal_type, endDate: endDay ? new Date(endDay) : null });
+  }],
+  ["termCostChangeText", ({ current, previous }: { current: StoredTerm; previous?: StoredTerm }) => {
+    const change = termCostChange(termCost(current), previous && termCost(previous));
+    return change === null ? null : formatTermCostChange(change);
+  }],
+  ["pickTermDocument", (docs: { id: string; kind: string | null; uploaded_at: string }[]) =>
+    pickTermDocument(docs.map((doc) => ({ id: doc.id, category: doc.kind, uploadedAt: new Date(doc.uploaded_at) })))],
+]);
+
+// Each case file's rule in src, called as the shell's is: (input, ctx), and with the case's `shell`.
+const RULES: Record<string, (input: never, ctx: DueContext, shell?: string) => unknown> = {
   "covers-cases.json": covers,
   "missing-details-cases.json": missingParts,
   "reminder-plan-cases.json": phoneReminders,
   "snooze-end-cases.json": (record: Parameters<typeof activeSnoozeUntil>[0], ctx) => calendarDayOf(activeSnoozeUntil(record, ctx.today)),
   "attention-group-cases.json": attentionGroups,
   "item-merge-cases.json": itemMerge,
+  "term-cases.json": (input, ctx, shell) => TERM_RULES.get(shell)?.(input, ctx),
   "warranty-length-cases.json": ({ purchaseDate, months }: { purchaseDate: string; months: string }) => {
     const count = warrantyMonths(months);
     return count === null ? null : warrantyEndFromLength(purchaseDate, count);
@@ -166,7 +205,7 @@ describe.each(Object.entries(RULES))("%s", (file, rule) => {
   it.each(cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
     const { now, timezone, defaultReminderDays } = { ...defaults, ...c };
     const ctx = { today: householdDay(new Date(now), timezone), defaultReminderDays };
-    expect(rule(c.input as never, ctx)).toEqual(c.serverExpected ?? c.expected);
+    expect(rule(c.input as never, ctx, c.shell)).toEqual(c.serverExpected ?? c.expected);
     if (c.serverSendsNow) {
       const plan = reminderPlan(c.input as PlannedRecord, ctx, []);
       expect(plan.entries.map(({ schedule }) => schedule.EMAIL.sendNow)).toEqual(c.serverSendsNow);

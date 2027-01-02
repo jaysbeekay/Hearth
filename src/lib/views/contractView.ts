@@ -7,8 +7,7 @@
 // returns the notice, so the page never sees the parameters' format.
 
 import { createHmac, timingSafeEqual } from "crypto";
-import { renewalRefusal } from "@/lib/commands/contracts";
-import { termCostChange } from "@/lib/contractTerms";
+import { renewalRefusal, termCostChange } from "@/lib/contractTerms";
 import { coveredDateMessage, coveredFieldOf, isCovering, resumedDateMessage, type VehicleCover } from "@/lib/covers";
 import { getPendingExtractionReview } from "@/lib/documents/extractionReview";
 import { getTrashedVersionLinks } from "@/lib/documents/trashedVersionLinks";

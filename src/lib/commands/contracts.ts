@@ -18,7 +18,7 @@ import type { ClearablePatch } from "@/lib/validation/fullFormUpdate";
 import type { ContractInput } from "@/lib/validation/contract";
 import { logExtractionConfirmed } from "@/lib/documents/extractionAudit";
 import type { Contract, Prisma } from "@/generated/prisma/client";
-import { pickTermDocument } from "@/lib/contractTerms";
+import { pickTermDocument, renewalRefusal } from "@/lib/contractTerms";
 import { calendarDayOf, costReviewApplies, type CalendarDay } from "@/lib/duePolicy";
 import { dayToDate } from "@/lib/notifications/reminderSchedule";
 
@@ -237,14 +237,6 @@ export async function termDocumentCandidates(id: string, client: Pick<Prisma.Tra
     select: { id: true, filename: true, category: true, uploadedAt: true },
     orderBy: { uploadedAt: "desc" },
   });
-}
-
-/** Why a Contract can't be renewed, or null when it can. The Renew page and the command both ask. */
-export function renewalRefusal(contract: Pick<Contract, "status" | "renewalType" | "endDate">): string | null {
-  if (contract.status === "CANCELLED") return "A cancelled contract can't be renewed. Mark it as active first.";
-  if (contract.renewalType === "FIXED_TERM") return "A fixed-term contract ends rather than renews.";
-  if (!contract.endDate) return "Set the contract's end date before renewing it.";
-  return null;
 }
 
 // #353 — Renew: keeps the current Term as history and makes the given one
