@@ -41,8 +41,7 @@ import { activeSnoozeUntil } from "@/lib/snooze";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
-// #676 — the rules the standalone app shares (generated, ADR 0010) or ports by
-// hand, each pinned by a case file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
+// #676 — the rules the standalone app shares (generated, ADR 0010), each pinned by a case file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
 // The Due policy's file has its own test, duePolicy.test.ts.
 
 interface RuleCase {

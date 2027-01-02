@@ -4630,7 +4630,7 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
   await page.locator('#mobile-view button[data-record-type="vehicles"]').click();
   await page.getByRole("button", { name: "Needs attention" }).click();
   await expect(card("Ended Ute")).toHaveCount(1);
-  // #386 — the badge comes from the ported Due policy.
+  // #386 — the badge comes from the Due policy.
   await expect(card("Ended Ute")).toContainText("Overdue");
 
   // Local Reminders: the Covered Vehicle has none of its own for insurance; the others do.
@@ -4644,9 +4644,8 @@ test("standalone Upcoming lists a Covered vehicle date once, as the Contract's (
 });
 
 // #386, #676 — the shell's rules run the same case files as the web's
-// (tests/unit). For the generated ones (HearthRules, ADR 0010) that shows they
-// are loaded and given the right input; for a hand-ported one, that a rule
-// changed on one side only fails one of the two suites. Every
+// (tests/unit). The rules are generated (HearthRules, ADR 0010), so this shows
+// they are loaded and given the right input. Every
 // tests/fixtures/*-cases.json runs here, bar those in RUN_ELSEWHERE: its
 // `shell`, on the file or the case, names the function, called with (input, { today, defaultReminderDays, costReview }).
 type RuleCases = {
