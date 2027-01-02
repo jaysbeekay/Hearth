@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import cases from "../fixtures/billing-frequency-scan-cases.json";
 import { findBillingFrequency } from "@/lib/documents/fieldExtraction";
+import { cpuTime } from "../helpers/cpuTime";
 
 // #937 — the mobile shell's copy (ios-shell/www/app.js) has no build step, so
 // its block is cut out of the file and run here against the same cases.
@@ -23,8 +24,7 @@ describe.each([
   });
 
   it("reads a long run of digits quickly", () => {
-    const started = performance.now();
-    read(`Monthly total ${"1".repeat(80_000)}\nAnnual total ${"1,".repeat(40_000)}`);
-    expect(performance.now() - started).toBeLessThan(1000);
+    const text = `Monthly total ${"1".repeat(80_000)}\nAnnual total ${"1,".repeat(40_000)}`;
+    expect(cpuTime(() => read(text))).toBeLessThan(1000);
   });
 });

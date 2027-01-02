@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import cases from "../fixtures/amount-scan-cases.json";
 import { CURRENCY_NAMES } from "@/lib/currencies";
 import { findCost, findLabeledAmount, parseAmount } from "@/lib/documents/textHeuristics";
+import { cpuTime } from "../helpers/cpuTime";
 
 // The mobile shell's amount parsing (ios-shell/www/app.js) is a hand port of
 // parseAmount and findCost; the shell has no build step, so its block is
@@ -59,11 +60,12 @@ describe.each(implementations)("%s", (_name, readCost) => {
   });
 
   it("reads a long run of digits, spaces or codes quickly", () => {
-    const started = performance.now();
-    for (const part of ["1", "123 ", "123\u00A0", "PLN ", "1 PLN ", "1,"]) readCost(part.repeat(40_000));
-    // A run that ends in a rate, after a code (#1090).
-    readCost(`1 PLN ${"1".repeat(80_000)}%`);
-    expect(performance.now() - started).toBeLessThan(2000);
+    const time = cpuTime(() => {
+      for (const part of ["1", "123 ", "123\u00A0", "PLN ", "1 PLN ", "1,"]) readCost(part.repeat(40_000));
+      // A run that ends in a rate, after a code (#1090).
+      readCost(`1 PLN ${"1".repeat(80_000)}%`);
+    });
+    expect(time).toBeLessThan(2000);
   });
 
   it("prefers a total line over an earlier amount", () => {

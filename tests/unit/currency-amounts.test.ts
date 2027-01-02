@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findCost, parseAmount } from "@/lib/documents/textHeuristics";
 import { heuristicExtract as extractLease, normaliseFields } from "@/lib/documents/leaseAgreementExtraction";
 import { heuristicExtract as extractRentalStatement } from "@/lib/documents/rentalStatementExtraction";
+import { cpuTime } from "../helpers/cpuTime";
 
 describe("findCost reads amounts in other currencies and number styles (#613)", () => {
   it.each([
@@ -99,9 +100,7 @@ describe("parseAmount runs in linear time", () => {
     ["many signs", "$ ".repeat(5_000)],
     ["many R references", "R1a ".repeat(2_500)],
   ])("%s (10k chars)", (_name, text) => {
-    const start = performance.now();
-    parseAmount(text);
-    expect(performance.now() - start).toBeLessThan(200);
+    expect(cpuTime(() => parseAmount(text))).toBeLessThan(200);
   });
 });
 
