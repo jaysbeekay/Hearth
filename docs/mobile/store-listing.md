@@ -51,8 +51,7 @@ Rules for any edit:
 > keeps scheduled backups.
 >
 > Standalone mode (one-time purchase). Use Hearth on this phone without a
-> server. Records are kept in an encrypted database on the device, and
-> documents in the app's private storage.
+> server. Records and documents are encrypted on the device.
 >
 > Standalone mode keeps everything on this phone only. Nothing is sent to
 > Hearth or any cloud. Back up regularly to a file protected by your own
@@ -92,8 +91,7 @@ Rules for any edit:
 > keeps scheduled backups.
 >
 > Standalone mode (one-time purchase). Use Hearth on this phone without a
-> server. Records are kept in an encrypted database on the device, and
-> documents in the app's private storage.
+> server. Records and documents are encrypted on the device.
 >
 > Standalone mode keeps everything on this phone only. Nothing is sent to
 > Hearth or any cloud. Back up regularly to a file protected by your own

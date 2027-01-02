@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 30 December 2026
+Last updated: 2 January 2027
 
 Hearth is a household records app. This policy covers the web app and the
 Android and iOS apps. Your records are kept in one of two places:
@@ -32,8 +32,11 @@ records on it: the developer can't see or delete them.
 **Records** are kept in a database on the phone, encrypted with a random key
 that Hearth makes the first time and keeps in the phone's secure storage.
 
-**Documents and photos** are kept in the app's private storage. Hearth doesn't
-add its own encryption to them; they rely on the phone's.
+**Documents and photos** are kept in the app's private storage, encrypted with
+a random key that is kept in that database. Files added before Hearth encrypted
+them are converted the next time you open the app. A file sent to Hearth from
+another app is encrypted once it is in the Inbox; until then it relies on the
+phone's encryption.
 
 **Backups** are made only when you ask. The file holds all your records and
 documents, encrypted with a password you choose. You pick where it goes, such
