@@ -1104,7 +1104,7 @@ async function prepareDatabaseKey() {
   // The plugin rejects when the database opens neither with its key nor without one.
   const encrypted = exists ? await SQLite.isDatabaseEncrypted({ database: DB }).then(({ result }) => result, () => null) : true;
   if (!stored) {
-    if (encrypted === null) throw databaseKeyError();
+    if (exists && encrypted !== false) throw databaseKeyError();
     await SQLite.setEncryptionSecret({ passphrase: generatePassphrase() });
   }
   return { mode: encrypted === false ? ENCRYPT_EXISTING_MODE : ENCRYPTED_MODE, unreadable: encrypted === null };
