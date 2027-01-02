@@ -758,6 +758,123 @@ function warrantyEndFromLength(purchaseDate, months) {
   return isRealDay(purchaseDate) ? addMonths(purchaseDate, months) : null;
 }
 
+// src/lib/recordFilters.ts
+function contractMissingParts(row) {
+  if (row.deletedAt != null || row.status === "CANCELLED") return [];
+  const parts2 = [];
+  if (row.endDate == null && row.renewalType !== "AUTO_RENEW") parts2.push("No end date");
+  if (row.cost != null && row.billingFrequency == null) parts2.push("No billing frequency");
+  return parts2;
+}
+var LIVE_CONTRACT = { deletedAt: null };
+var contractRules = {
+  missingDetails: {
+    where: LIVE_CONTRACT,
+    matches: (row) => contractMissingParts(row).length > 0
+  },
+  review: {
+    where: { ...LIVE_CONTRACT, extractionPending: true },
+    matches: (row) => row.deletedAt == null && row.extractionPending
+  },
+  noDocument: {
+    where: { ...LIVE_CONTRACT, documents: { none: { deletedAt: null } } },
+    matches: (row) => row.deletedAt == null && row.documents.length === 0
+  },
+  important: {
+    where: { ...LIVE_CONTRACT, documents: { some: { deletedAt: null, isImportant: true } } },
+    matches: (row) => row.deletedAt == null && row.documents.some((d) => d.isImportant)
+  }
+};
+function vehicleMissingParts(row) {
+  if (row.deletedAt != null || row.archivedAt != null) return [];
+  return row.vin == null && row.licensePlate == null ? ["No VIN or plate"] : [];
+}
+function productMissingParts(row) {
+  if (row.deletedAt != null) return [];
+  const parts2 = [];
+  if (row.warrantyEndDate == null) parts2.push("No warranty end date");
+  if (row.serialNumber == null && row.barcode == null) parts2.push("No serial number or barcode");
+  return parts2;
+}
+var LIVE_PRODUCT = { deletedAt: null };
+var productRules = {
+  missingDetails: {
+    where: LIVE_PRODUCT,
+    matches: (row) => productMissingParts(row).length > 0
+  },
+  review: {
+    where: { ...LIVE_PRODUCT, extractionPending: true },
+    matches: (row) => row.deletedAt == null && row.extractionPending
+  },
+  noDocument: {
+    where: { ...LIVE_PRODUCT, documents: { none: { deletedAt: null } } },
+    matches: (row) => row.deletedAt == null && row.documents.length === 0
+  },
+  important: {
+    where: { ...LIVE_PRODUCT, documents: { some: { deletedAt: null, isImportant: true } } },
+    matches: (row) => row.deletedAt == null && row.documents.some((d) => d.isImportant)
+  }
+};
+function inventoryMissingParts(row) {
+  return row.deletedAt == null && row.serialNumber == null ? ["No serial number"] : [];
+}
+function itemMissingParts(row) {
+  if (row.deletedAt != null || row.archivedAt != null) return [];
+  const parts2 = [];
+  if (row.warranty && row.warranty.endDate == null) parts2.push("No warranty end date");
+  if (row.serialNumber == null && row.barcode == null) parts2.push("No serial number or barcode");
+  return parts2;
+}
+var LIVE_ITEM = { deletedAt: null, archivedAt: null };
+var itemRules = {
+  missingDetails: {
+    where: LIVE_ITEM,
+    matches: (row) => itemMissingParts(row).length > 0
+  },
+  review: {
+    where: { ...LIVE_ITEM, extractionPending: true },
+    matches: (row) => row.deletedAt == null && row.archivedAt == null && row.extractionPending
+  },
+  noDocument: {
+    where: { ...LIVE_ITEM, documents: { none: { deletedAt: null } } },
+    matches: (row) => row.deletedAt == null && row.archivedAt == null && row.documents.length === 0
+  },
+  important: {
+    where: { ...LIVE_ITEM, documents: { some: { deletedAt: null, isImportant: true } } },
+    matches: (row) => row.deletedAt == null && row.archivedAt == null && row.documents.some((d) => d.isImportant)
+  }
+};
+
+// src/lib/items/mergeSources.ts
+function present(value) {
+  return value !== null && value !== void 0 && value !== "";
+}
+function equal(a, b) {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  return a === b;
+}
+function mergeItemSources(product, inventoryItems) {
+  const sorted = [...inventoryItems].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  const conflicts = [];
+  const merge = (name, read) => {
+    const values = [...sorted, product].map(read).filter(present);
+    if (values.length > 1 && values.some((value) => !equal(value, values[0]))) conflicts.push(name);
+    return values[0];
+  };
+  const fields = {
+    description: merge("description", (source) => source.description),
+    manufacturer: merge("manufacturer", (source) => source.manufacturer),
+    model: merge("model", (source) => source.model),
+    serialNumber: merge("serialNumber", (source) => source.serialNumber),
+    purchaseDate: merge("purchaseDate", (source) => source.purchaseDate),
+    price: merge("price", (source) => source.price),
+    currency: merge("currency", (source) => source.currency),
+    notes: merge("notes", (source) => source.notes)
+  };
+  const deletedAt = [product.deletedAt, ...sorted.map((item) => item.deletedAt)].filter((date) => date instanceof Date).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+  return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt, conflicts };
+}
+
 // src/lib/snooze.ts
 var MAX_SNOOZE_DAYS = 366;
 var SNOOZE_PRESETS = [
@@ -863,6 +980,7 @@ return {
   buildCategoryBreakdown,
   calendarDayOf,
   capAmount,
+  contractMissingParts,
   costReviewApplies,
   currencyDecimals,
   daysBetween,
@@ -872,11 +990,15 @@ return {
   formatDueDate,
   formatTermCostChange,
   householdDay,
+  inventoryMissingParts,
   isDue,
+  itemMissingParts,
+  mergeItemSources,
   moneyInputValue,
   monthlySpend,
   nextTermDates,
   pickTermDocument,
+  productMissingParts,
   reminderEntries,
   reminderPlan,
   reminderThresholds,
@@ -886,6 +1008,7 @@ return {
   suggestedCurrency,
   termCostChange,
   upcomingReminderDays,
+  vehicleMissingParts,
   warrantyEndFromLength,
   warrantyMonths,
   yearlyCostText

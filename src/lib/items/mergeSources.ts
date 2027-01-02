@@ -28,8 +28,6 @@ export type ItemMergeResult = {
   conflicts: Array<keyof LegacyItemFields>;
 };
 
-const fieldNames = ["description", "manufacturer", "model", "serialNumber", "purchaseDate", "price", "currency", "notes"] as const;
-
 function present(value: unknown): boolean {
   return value !== null && value !== undefined && value !== "";
 }
@@ -84,22 +82,28 @@ export function carriedInventoryState(source: { createdAt: Date; updatedAt: Date
  */
 export function mergeItemSources(product: ProductSource, inventoryItems: InventoryItemSource[]): ItemMergeResult {
   const sorted = [...inventoryItems].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  const fields: LegacyItemFields = {};
-  const conflicts = new Set<keyof LegacyItemFields>();
-
-  for (const name of fieldNames) {
-    const values = [...sorted.map((item) => item[name]), product[name]].filter(present);
-    if (values.length > 1 && values.some((value) => !equal(value, values[0]))) conflicts.add(name);
-    if (values.length > 0) {
-      // All fields share the Inventory-first rule. Price and currency are
-      // checked together by the migration audit before committing a merge.
-      (fields as Record<string, unknown>)[name] = values[0];
-    }
-  }
+  const conflicts: ItemMergeResult["conflicts"] = [];
+  // All fields share the Inventory-first rule. Price and currency are
+  // checked together by the migration audit before committing a merge.
+  const merge = <T>(name: keyof LegacyItemFields, read: (source: LegacyItemFields) => T): T | undefined => {
+    const values = [...sorted, product].map(read).filter(present);
+    if (values.length > 1 && values.some((value) => !equal(value, values[0]))) conflicts.push(name);
+    return values[0];
+  };
+  const fields: LegacyItemFields = {
+    description: merge("description", (source) => source.description),
+    manufacturer: merge("manufacturer", (source) => source.manufacturer),
+    model: merge("model", (source) => source.model),
+    serialNumber: merge("serialNumber", (source) => source.serialNumber),
+    purchaseDate: merge("purchaseDate", (source) => source.purchaseDate),
+    price: merge("price", (source) => source.price),
+    currency: merge("currency", (source) => source.currency),
+    notes: merge("notes", (source) => source.notes),
+  };
 
   const deletedAt = [product.deletedAt, ...sorted.map((item) => item.deletedAt)]
     .filter((date): date is Date => date instanceof Date)
     .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
 
-  return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt, conflicts: [...conflicts] };
+  return { fields, inventoryItemIds: sorted.map((item) => item.id), deletedAt, conflicts };
 }

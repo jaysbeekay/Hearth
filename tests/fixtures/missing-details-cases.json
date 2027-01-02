@@ -26,6 +26,13 @@
     {"name": "vehicle: in Trash", "input": {"kind": "vehicle", "deletedAt": "2026-10-01T00:00:00.000Z", "archivedAt": null, "vin": null, "licensePlate": null}, "expected": []},
     {"name": "inventory: a serial number", "input": {"kind": "inventory", "deletedAt": null, "serialNumber": "S1"}, "expected": []},
     {"name": "inventory: no serial number", "input": {"kind": "inventory", "deletedAt": null, "serialNumber": null}, "expected": ["No serial number"]},
-    {"name": "inventory: in Trash", "input": {"kind": "inventory", "deletedAt": "2026-10-01T00:00:00.000Z", "serialNumber": null}, "expected": []}
+    {"name": "inventory: in Trash", "input": {"kind": "inventory", "deletedAt": "2026-10-01T00:00:00.000Z", "serialNumber": null}, "expected": []},
+    {"name": "item: a serial number and a Warranty with an end date", "input": {"kind": "item", "deletedAt": null, "archivedAt": null, "serialNumber": "S1", "barcode": null, "warranty": {"endDate": "2027-01-10"}}, "expected": []},
+    {"name": "item: a Warranty with no end date", "input": {"kind": "item", "deletedAt": null, "archivedAt": null, "serialNumber": null, "barcode": "931", "warranty": {"endDate": null}}, "expected": ["No warranty end date"]},
+    {"name": "item: nothing filled in", "input": {"kind": "item", "deletedAt": null, "archivedAt": null, "serialNumber": null, "barcode": null, "warranty": {"endDate": null}}, "expected": ["No warranty end date", "No serial number or barcode"]},
+    {"name": "item: without a Warranty, only a way to identify it is missing", "input": {"kind": "item", "deletedAt": null, "archivedAt": null, "serialNumber": null, "barcode": null, "warranty": null}, "expected": ["No serial number or barcode"]},
+    {"name": "item: without a Warranty, a barcode is enough", "input": {"kind": "item", "deletedAt": null, "archivedAt": null, "serialNumber": null, "barcode": "931", "warranty": null}, "expected": []},
+    {"name": "item: Archived is never missing anything", "input": {"kind": "item", "deletedAt": null, "archivedAt": "2026-10-01T00:00:00.000Z", "serialNumber": null, "barcode": null, "warranty": {"endDate": null}}, "expected": []},
+    {"name": "item: in Trash", "input": {"kind": "item", "deletedAt": "2026-10-01T00:00:00.000Z", "archivedAt": null, "serialNumber": null, "barcode": null, "warranty": {"endDate": null}}, "expected": []}
   ]
 }
