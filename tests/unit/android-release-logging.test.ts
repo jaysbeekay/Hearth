@@ -20,7 +20,8 @@ describe("Android logging", () => {
       .filter((file) => file.endsWith(".java"))
       .flatMap((file) => read(file).match(/new CapConfig\.Builder\([\s\S]*?\.create\(\)/g) ?? []);
     expect(configs.length).toBeGreaterThan(0);
-    for (const config of configs) expect(config).toContain(".setLoggingEnabled(debuggable)");
+    // The only call: a later one would win.
+    for (const config of configs) expect(config.match(/\.setLoggingEnabled\([^)]*\)/g)).toEqual([".setLoggingEnabled(debuggable)"]);
     expect(read("MainActivity.java")).toMatch(/boolean\s+debuggable\s*=\s*\(getApplicationInfo\(\)\.flags\s*&\s*ApplicationInfo\.FLAG_DEBUGGABLE\)\s*!=\s*0;/);
   });
 
