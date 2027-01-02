@@ -2705,6 +2705,7 @@ async function storeInboxFile(file) {
 // never in a backup, and a restore never changes it. All document bytes go
 // through writeDocumentFile and readDocumentFile; tests/unit/
 // standalone-document-files.test.ts fails on a read or write anywhere else.
+const isMissingFileError = (error) => /not.?found|does not exist|no such file|enoent/i.test(String(error?.message ?? error));
 let documentFileKey = null;
 let documentFilesEncrypted = false;
 
@@ -2769,6 +2770,7 @@ function encryptOldDocumentFiles() {
   documentConversion ??= convertDocumentFiles()
     .catch((error) => {
       console.error("[document files] conversion stopped:", error instanceof Error ? error.message : "unknown error");
+      showStandaloneStatus("Older document files couldn't be encrypted yet. Hearth will try again when it next starts.");
     })
     .finally(() => {
       documentConversion = null;
@@ -2776,22 +2778,24 @@ function encryptOldDocumentFiles() {
 }
 
 async function convertDocumentFiles() {
-  // Files an unfinished restore staged, which nothing needs after a restart.
-  if (!restoreRunning) await clearRestoreStaging();
-  // A restore still to be finished needs its set-aside files as they are.
-  const restorePending = Boolean(await prefGet(RESTORE_JOURNAL_KEY));
-  const roots = [FILE_ROOT, ...(restorePending ? [] : [RESTORE_ASIDE_ROOT]), ...(await keptRestoreFolders())];
   let failed = 0;
+  // A restore that is running, or still to be finished, needs its files as they are.
+  const restorePending = restoreRunning || Boolean(await prefGet(RESTORE_JOURNAL_KEY));
+  if (!restorePending) {
+    // Files an unfinished restore staged, which nothing needs after a restart.
+    await clearRestoreStaging();
+    failed += await countFilesUnder(RESTORE_STAGING_ROOT);
+  }
+  const attempt = (work) =>
+    withExclusiveDb(work).catch((error) => {
+      failed += 1;
+      console.error("[document files] a file could not be encrypted:", error instanceof Error ? error.message : "unknown error");
+    });
+  const roots = [FILE_ROOT, ...(restorePending ? [] : [RESTORE_ASIDE_ROOT]), ...(await keptRestoreFolders())];
   for (const root of roots) {
-    const files = new Set(await listFilesUnder(root));
-    for (const file of files) {
-      const interrupted = file.endsWith(ENCRYPTING_SUFFIX);
-      const storageKey = interrupted ? file.slice(0, -ENCRYPTING_SUFFIX.length) : file;
-      await withExclusiveDb(() => (interrupted ? settleInterruptedFile(root, storageKey, files.has(storageKey)) : convertDocumentFile(root, storageKey))).catch((error) => {
-        failed += 1;
-        console.error("[document files] a file could not be encrypted:", error instanceof Error ? error.message : "unknown error");
-      });
-    }
+    const files = await listFilesUnder(root);
+    for (const file of files.filter((name) => name.endsWith(ENCRYPTING_SUFFIX))) await attempt(() => settleInterruptedFile(root, file.slice(0, -ENCRYPTING_SUFFIX.length)));
+    for (const file of files.filter((name) => !name.endsWith(ENCRYPTING_SUFFIX))) await attempt(() => convertDocumentFile(root, file));
   }
   if (failed > 0) {
     showStandaloneStatus(`${failed} document file${failed === 1 ? "" : "s"} couldn't be encrypted yet. Hearth will try again when it next starts.`);
@@ -2802,32 +2806,60 @@ async function convertDocumentFiles() {
   documentFilesEncrypted = true;
 }
 
+// A stored file as it is on disk, or null when it isn't there.
+async function readRawDocumentFile(path) {
+  try {
+    return String((await Filesystem.readFile({ directory: FILE_DIRECTORY, path })).data ?? "");
+  } catch (error) {
+    if (isMissingFileError(error)) return null;
+    throw error;
+  }
+}
+
 // The encrypted copy is written beside the original and read back before the
 // original is deleted, so a complete copy is on the phone at every moment.
 async function convertDocumentFile(root, storageKey) {
   const path = `${root}/${storageKey}`;
-  let data;
-  try {
-    data = String((await Filesystem.readFile({ directory: FILE_DIRECTORY, path })).data ?? "");
-  } catch (error) {
-    // Deleted since the folder was listed.
-    if (/not.?found|does not exist|no such file|enoent/i.test(String(error?.message ?? error))) return;
-    throw error;
-  }
-  if (data.startsWith(ENCRYPTED_FILE_PREFIX)) return;
+  const data = await readRawDocumentFile(path);
+  // Deleted since the folder was listed, or already encrypted.
+  if (data == null || data.startsWith(ENCRYPTED_FILE_PREFIX)) return;
   await writeDocumentFile(root, storageKey, data, ENCRYPTING_SUFFIX);
-  const copy = await Filesystem.readFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
-  if ((await decryptDocument(storageKey, String(copy.data ?? ""))) !== data) throw new Error("the encrypted copy did not match");
+  if ((await decryptDocument(storageKey, (await readRawDocumentFile(path + ENCRYPTING_SUFFIX)) ?? "")) !== data) throw new Error("the encrypted copy did not match");
   await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path });
   await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
 }
 
-// A copy left by a conversion that was cut short: not needed while the
-// original is there, and otherwise the only one.
-async function settleInterruptedFile(root, storageKey, hasOriginal) {
+// Whether this is a whole encrypted file: a cut-short one doesn't decrypt.
+async function isWholeEncryptedFile(storageKey, data) {
+  return Boolean(data?.startsWith(ENCRYPTED_FILE_PREFIX)) && decryptDocument(storageKey, data).then(() => true, () => false);
+}
+
+// A copy left by a conversion that was cut short. Only a whole file is kept in
+// place, and the other one is deleted only once that is known. A whole copy
+// always matches its original, and an original is never written to, so without
+// a whole copy an unencrypted original is the one to keep.
+async function settleInterruptedFile(root, storageKey) {
   const path = `${root}/${storageKey}`;
-  if (hasOriginal) await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
-  else await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
+  const original = await readRawDocumentFile(path);
+  const copy = await readRawDocumentFile(path + ENCRYPTING_SUFFIX);
+  if (copy == null) return;
+  if (!(await isWholeEncryptedFile(storageKey, original)) && (await isWholeEncryptedFile(storageKey, copy))) {
+    if (original != null) await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path });
+    await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
+    return;
+  }
+  if (original == null) throw new Error("the only copy of the file is not complete");
+  await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
+}
+
+// Runs at launch before anything looks for a document's file, so one whose
+// conversion was cut short isn't taken for missing. What fails here is tried
+// again, and reported, by convertDocumentFiles.
+async function settleInterruptedFiles() {
+  if (documentFilesEncrypted || !Filesystem) return;
+  for (const file of await listFilesUnder(FILE_ROOT)) {
+    if (file.endsWith(ENCRYPTING_SUFFIX)) await withExclusiveDb(() => settleInterruptedFile(FILE_ROOT, file.slice(0, -ENCRYPTING_SUFFIX.length))).catch(() => undefined);
+  }
 }
 
 // --- On-device scanning and text recognition (HearthScan) ------------------
@@ -3671,6 +3703,7 @@ async function enterStandaloneApp() {
   await excludeStandaloneFoldersFromBackup();
   await excludeLegacyBackupFolderFromBackup();
   await recoverInterruptedRestore().catch(() => undefined);
+  await settleInterruptedFiles().catch(() => undefined);
   // #818: only a new install has no profile yet; it gets one with its currency.
   if ((await query("SELECT id FROM local_profile WHERE id = 'local' LIMIT 1")).length === 0) {
     askForCurrency();
@@ -6035,7 +6068,9 @@ async function listFilesUnder(path) {
   try {
     ({ files: entries = [] } = await Filesystem.readdir({ directory: FILE_DIRECTORY, path }));
   } catch (error) {
-    if (!(await Filesystem.stat({ directory: FILE_DIRECTORY, path }).then(() => true, () => false))) return [];
+    // Only a definite "not found" means there is no folder.
+    const missing = await Filesystem.stat({ directory: FILE_DIRECTORY, path }).then(() => false, isMissingFileError);
+    if (missing) return [];
     throw error;
   }
   const found = [];

@@ -830,7 +830,8 @@ test.beforeEach(async ({ page }, testInfo) => {
             // reads fail, to test a backup that can't read every document.
             const unreadable = testFlag("hearth-test-unreadable-file");
             if (unreadable && String(args.path).includes(unreadable)) throw new Error("File does not exist");
-            return { data: files.get(fileKey(args)) ?? (strictFiles || args.directory !== "DATA" ? "JVBERi0=" : await sealFile(String(args.path), "JVBERi0=")) };
+            if (strictFiles && args.directory === "DATA" && !files.has(fileKey(args))) throw new Error("File does not exist");
+            return { data: files.get(fileKey(args)) ?? (args.directory !== "DATA" ? "JVBERi0=" : await sealFile(String(args.path), "JVBERi0=")) };
           },
           // "hearth-test-missing-files": comma-separated storage keys whose
           // file is gone (e.g. the app died mid-purge).
@@ -850,6 +851,7 @@ test.beforeEach(async ({ page }, testInfo) => {
           getUri: async (args: { directory?: string; path?: string }) => ({ uri: `file:///${String(args.directory).toLowerCase()}/${args.path}` }),
           mkdir: async () => ({}),
           readdir: async (args: { directory?: string; path?: string }) => {
+            if (args.path && testFlag("hearth-test-readdir-error") === args.path) throw new Error("Disk error");
             // An empty path lists the directory itself.
             const prefix = args.path ? `${fileKey(args)}/` : fileKey(args);
             const entries = new Map<string, { name: string; type: string; mtime: number }>();
@@ -862,6 +864,7 @@ test.beforeEach(async ({ page }, testInfo) => {
             return { files: [...entries.values()] };
           },
           rmdir: async (args: { directory?: string; path?: string }) => {
+            if (testFlag("hearth-test-rmdir-error") === args.path) throw new Error("Disk error");
             folderEvents.push({ op: "rmdir", path: String(args.path) });
             for (const key of [...files.keys()]) if (key.startsWith(`${fileKey(args)}/`)) files.delete(key);
           },
@@ -901,6 +904,8 @@ test.beforeEach(async ({ page }, testInfo) => {
             const failure = testFlag("hearth-test-delete-file-error");
             if (failure === "missing") throw new Error("File does not exist");
             if (failure === "other") throw new Error("Disk error");
+            // As the real plugin does for a file that isn't there.
+            if (strictFiles && !files.has(fileKey(args))) throw new Error("File does not exist");
             fileDeletes.push(args);
             files.delete(fileKey(args));
             return {};
@@ -7823,6 +7828,36 @@ test("standalone keeps a file it can't encrypt yet, says so, and tries again (#1
   await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
   for (const path of Object.keys(files)) expect(await openStoredFile(page, path)).toBe(PDF);
 });
+
+for (const cut of [0, 48]) test(`standalone never deletes the last whole copy when a second conversion fails too, cut at ${cut} (#1220)`, async ({ page }) => {
+  const key = Buffer.from("document-file-key-for-the-tests!").toString("base64");
+  const sealed = await page.evaluate((pdf) => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.sealFile("DATA:standalone-documents/insurance.pdf", pdf), PDF);
+  const rows = { schema_metadata: [{ key: "document_file_key", value: key }] };
+  const path = `${DOCUMENTS}/insurance.pdf`;
+  // Killed before the original was deleted; now the move into place fails.
+  await relaunchWithFiles(page, { [path]: PDF, [`${path}.encrypting`]: sealed }, { rows, local: { "hearth-test-rename-error": "insurance.pdf" } });
+  await expect(page.locator("#standalone-status")).toContainText("1 document file couldn't be encrypted yet.");
+  const left = await storedFiles(page);
+  expect(Object.keys(left)).toEqual([`${path}.encrypting`]);
+
+  // A move that stopped half-way: the file in place is cut short, the copy is whole.
+  await relaunchWithFiles(page, { ...left, [path]: sealed.slice(0, cut) }, { rows, local: { "hearth-test-rename-error": "" } });
+  await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
+  expect(Object.keys(await storedFiles(page))).toEqual([path]);
+  expect(await openStoredFile(page, path)).toBe(PDF);
+});
+
+for (const [what, local] of [
+  ["the folder can't be listed", { "hearth-test-readdir-error": "standalone-documents", "hearth-test-stat-error": "1" }],
+  ["an old restore's files can't be cleared", { "hearth-test-rmdir-error": "standalone-restore-staging" }],
+] as const) {
+  test(`standalone doesn't call every file encrypted when ${what} (#1220)`, async ({ page }) => {
+    await relaunchWithFiles(page, { [`${DOCUMENTS}/insurance.pdf`]: PDF, "DATA:standalone-restore-staging/left.pdf": PDF }, { local });
+    await expect(page.locator("#standalone-status")).toContainText("couldn't be encrypted yet. Hearth will try again when it next starts.");
+    expect(await metadata(page, "document_files_encrypted")).toBeUndefined();
+    expect(await page.evaluate(() => (window as unknown as { readDocumentFile(key: string): Promise<string> }).readDocumentFile("insurance.pdf"))).toBe(PDF);
+  });
+}
 
 test("standalone refuses a document file that was changed, cut short or swapped (#1220)", async ({ page }) => {
   const set = (how: string) =>

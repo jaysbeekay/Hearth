@@ -12,8 +12,8 @@ const ALLOWED: Record<string, string[]> = {
   writeDocumentFile: ["writeFile"],
   // Decrypts, always.
   readDocumentFile: ["readFile"],
-  // Reads the files from before encryption, and its own copy back.
-  convertDocumentFile: ["readFile", "readFile"],
+  // Reads files as they are on disk, to convert the ones from before encryption.
+  readRawDocumentFile: ["readFile"],
   // The backup, already encrypted with its password.
   writeEncryptedBackup: ["writeFile", "appendFile", "appendFile"],
 };
