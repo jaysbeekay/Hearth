@@ -4665,6 +4665,17 @@ const RUN_ELSEWHERE = [
   "billing-frequency-scan-cases.json",
   "server-address-cases.json",
 ];
+// The part of a rule's answer its cases pin, where that isn't all of it.
+const PLAIN_RESULTS = new Map<string, (result: never) => unknown>([
+  // A Due entry's plain label, not its parts (#422).
+  ["dueEntries", (entries: object[]) => entries.map((entry) => ({ ...entry, labelParts: undefined }))],
+  ["vehicleCovers", (covers: { field: string; contract: { id: string }; fixedTerm: boolean }[]) =>
+    covers.map(({ field, contract, fixedTerm }) => ({ field, contractId: contract.id, fixedTerm }))],
+  ["attentionGroups", ({ due, newEndDate, needsReview }: { due: { field: string }[]; newEndDate: { state: string } | null; needsReview: boolean }) => ({
+    due: due.map((entry) => entry.field),
+    housekeeping: [...(needsReview ? ["needs-review"] : []), ...(newEndDate ? [newEndDate.state] : [])],
+  })],
+]);
 for (const file of readdirSync(fixturesDir).filter(
   (name) => name.endsWith("-cases.json") && !RUN_ELSEWHERE.includes(name),
 )) {
@@ -4682,10 +4693,8 @@ for (const file of readdirSync(fixturesDir).filter(
         return { name: c.name, result: rule(c.input ?? c.record, { today, defaultReminderDays, costReview }) };
       });
     }, fixture);
-    // The cases pin a Due entry's plain label, not its parts (#422).
-    const plain = (result: unknown) =>
-      fixture.shell === "dueEntries" ? (result as object[]).map((entry) => ({ ...entry, labelParts: undefined })) : result;
-    expect(results.map(({ name, result }) => ({ name, result: plain(result) }))).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
+    const plain = PLAIN_RESULTS.get(fixture.shell ?? "") ?? ((result: unknown) => result);
+    expect(results.map(({ name, result }) => ({ name, result: plain(result as never) }))).toEqual(fixture.cases.map((c) => ({ name: c.name, result: c.expected })));
   });
 }
 
@@ -4756,6 +4765,22 @@ test("standalone Missing key details reads a stored date that doesn't exist as n
     ];
   });
   expect(missing).toEqual([["No end date"], ["No warranty end date"], ["No serial number or barcode"]]);
+});
+
+test("standalone a lease with an unreadable start date doesn't displace the current Tenancy (#1204)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const at = "2099-01-01T00:00:00.000Z";
+    rows.properties = [{ id: "flat", label: "Flat", is_rented: 1, created_at: at, updated_at: at }];
+    const lease = { property_id: "flat", lease_end: "2099-09-20", currency: "AUD", created_at: at, updated_at: at };
+    rows.rental_agreements = [
+      { ...lease, id: "running", tenant_name: "Running Tenant", lease_start: "2099-01-01" },
+      { ...lease, id: "unreadable", tenant_name: "Unreadable Tenant", lease_start: "soon" },
+    ];
+  });
+  await page.clock.setFixedTime(new Date("2099-09-06T12:00:00"));
+  await reloadStandalone(page);
+  await expect(page.locator("#mobile-view .record-card").filter({ hasText: "Lease ends 20 Sep" })).toHaveText([/Running Tenant/]);
 });
 
 // #380 — the Items a device's Warranties and Inventory items become are

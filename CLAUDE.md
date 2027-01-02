@@ -234,7 +234,7 @@ the native projects via `npm run cap:sync`. Two runtime modes, chosen at first l
   Optional modules (vehicles/properties/inventory/trips/wealth) are toggled per-install via
   `Preferences`, mirroring the server's `ModuleEnablement` concept but stored locally.
 
-The shell runs the server's own Due policy, Cost review, Reminder plan, Snooze, Terms and
+The shell runs the server's own Due policy, Cost review, Covers, Needs attention grouping, Reminder plan, Snooze, Terms and
 renewal dates, warranty lengths, Spending, Missing key details, Item merging, currencies and amounts (`src/lib/money.ts` and `currencies.ts`), and
 reading details from a scan (`src/lib/documents/*Heuristics.ts`, regex rules only):
 `ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates

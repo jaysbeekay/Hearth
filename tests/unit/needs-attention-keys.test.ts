@@ -3,6 +3,7 @@
 // Each needs its own id, since the queue keys rows by kind and id, while
 // Mark as cancelled still acts on the Contract itself.
 import { describe, expect, it, vi } from "vitest";
+import type { DueContext, DueRecord } from "@/lib/duePolicy";
 
 const TODAY = "2026-10-25";
 const ctx = { today: TODAY, defaultReminderDays: "30" };
@@ -10,13 +11,13 @@ const ctx = { today: TODAY, defaultReminderDays: "30" };
 // Today's Due policy gives a Contract one entry at most, so the second one
 // is borrowed: a notice deadline from a Contract that has one, beside this
 // Contract's own end date.
-vi.mock("@/lib/dueRecords", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/dueRecords")>();
+vi.mock("@/lib/duePolicy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/duePolicy")>();
   return {
     ...actual,
-    contractDue: vi.fn((row: Parameters<typeof actual.contractDue>[0], c: Parameters<typeof actual.contractDue>[1]) => [
-      ...actual.contractDue({ ...row, endDate: new Date("2026-11-20T00:00:00.000Z"), noticePeriodDays: 14 }, c),
-      ...actual.contractDue(row, c),
+    dueEntries: vi.fn((record: Extract<DueRecord, { kind: "contract" }>, c: DueContext) => [
+      ...actual.dueEntries({ ...record, endDate: new Date("2026-11-20T00:00:00.000Z"), noticePeriodDays: 14 }, c),
+      ...actual.dueEntries(record, c),
     ]),
   };
 });
