@@ -4,6 +4,10 @@ Run this on one real iPhone and one real Android phone before a final release.
 It covers what the automated tests can't see. #843 is the longer, one-time pass
 before the first store release.
 
+Use phones, or installs of the app, that hold no real records. Some rows delete
+the app or restore over its records, and records kept only on the phone go with
+it: they aren't in the phone's own backups.
+
 1. Cut a test release, `x.y.z-rc.N` (see "Releasing" in
    [`docs/development.md`](../development.md)). Install it from TestFlight on
    the iPhone, and from Google Play's internal testing track on the Android

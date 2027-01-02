@@ -48,7 +48,10 @@ const saysWhy = (reason: string) => /#\d+|\w+\s+\w+/.test(reason);
 function callable(sources: string[], name: RegExp, method: RegExp) {
   return sources.flatMap((commented) => {
     const source = commented.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    const plugin = name.exec(source)?.[1] ?? "";
+    const names = [...source.matchAll(name)].map((match) => match[1]);
+    // With two plugins in a file, one's methods would count as the other's.
+    expect(names, "one plugin to a file").toHaveLength(1);
+    const plugin = names[0];
     const methods = [...source.matchAll(method)].map((match) => `${plugin}.${match[1]}`);
     // A method written in a way the pattern doesn't know would go unseen.
     expect(methods, `${plugin}'s methods`).toHaveLength(source.match(/@PluginMethod\b|CAPPluginMethod\(/g)?.length ?? 0);
@@ -189,12 +192,12 @@ describe("native plugin registration", () => {
   it("has the same plugins and methods on iPhone and Android", () => {
     const ios = callable(
       iosPlugins().map(({ file }) => read(path.join(iosDir, file))),
-      /let jsName = "(\w+)"/,
+      /let jsName = "(\w+)"/g,
       /CAPPluginMethod\(\s*name: "(\w+)"/g,
     );
     const android = callable(
       androidPlugins().map(({ file }) => read(path.join(androidDir, file))),
-      /@CapacitorPlugin\(\s*name = "(\w+)"/,
+      /@CapacitorPlugin\(\s*name = "(\w+)"/g,
       /@PluginMethod(?:\([^)]*\))?\s+public void (\w+)\(/g,
     );
     expect(ios).toContain("ServerConfig.setServerUrl");
