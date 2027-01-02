@@ -3912,6 +3912,33 @@ test("standalone restore whose settings fail to save after the commit says the r
   expect(state.journal).toBeNull();
 });
 
+for (const cancel of ["works", "fails"]) {
+  test(`standalone restore of a backup with reminders off clears the ones on the phone, or says so (cancel ${cancel})`, async ({ page }) => {
+    const reminders = () =>
+      page.evaluate(() => {
+        const { scheduledNotifications, preferences } = (window as unknown as { __hearthStandaloneTest: BackupHarness & { scheduledNotifications: unknown[] } }).__hearthStandaloneTest;
+        return { set: scheduledNotifications.length, on: preferences.get("hearth.mobile.localRemindersEnabled") };
+      });
+    await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.preferences.set("hearth.mobile.localRemindersEnabled", "false"));
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.locator("#mobile-view").getByRole("button", { name: "Enable reminders" }).click();
+    await expect.poll(async () => (await reminders()).on).toBe("true");
+    expect((await reminders()).set).toBeGreaterThan(0);
+
+    if (cancel === "fails") await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+    await restoreFile(page, text, { password: "correct horse battery" });
+    const status = page.locator("#standalone-status");
+    await expect(status).toContainText("Restored");
+    if (cancel === "fails") {
+      await expect(status).toContainText("The reminders already on this phone could not be cleared (Could not cancel). Hearth tries again when it next starts.");
+    } else {
+      expect(await reminders()).toEqual({ set: 0, on: "false" });
+      await expect(status).not.toContainText("could not");
+    }
+  });
+}
+
 test("standalone Replace restore deletes the files of documents the backup doesn't have", async ({ page }) => {
   await openBackupSettings(page);
   const { text } = await exportBackup(page);

@@ -2675,7 +2675,7 @@ async function openStandaloneRecords() {
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
   await loadReminderDeliveryState();
-  // Here only, before anything can be tapped: a cancel would undo an Enable that is still running.
+  // Before anything can be tapped: a cancel would undo an Enable that is still running.
   await clearLeftoverReminders().catch((error) => console.error("[reminders] could not clear the ones left on this phone:", error));
   await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   await loadBackupState().catch(() => undefined);
@@ -5115,7 +5115,10 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
   }
   let remindersMessage = "";
   if (reloaded && state.localRemindersEnabled) {
-    await syncLocalReminders(false).catch((error) => { remindersMessage = error?.message || "reminders could not be rescheduled"; });
+    await syncLocalReminders(false).catch((error) => { remindersMessage = `Phone reminders were not rescheduled (${error?.message || "reminders could not be rescheduled"}).`; });
+  } else if (reloaded) {
+    // Off in the backup: the ones set for the records it replaced go.
+    await clearLeftoverReminders().catch((error) => { remindersMessage = `The reminders already on this phone could not be cleared (${error?.message || "unknown error"}). Hearth tries again when it next starts.`; });
   }
   const parts = [`Restored ${restored} record${restored === 1 ? "" : "s"}`];
   if (kept > 0) parts.push(`kept ${kept} already on this phone`);
@@ -5124,7 +5127,7 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
   const problems = [];
   if (failedSettings.length > 0) problems.push(`These settings from the backup could not be saved: ${failedSettings.length > 1 ? `${failedSettings.slice(0, -1).join(", ")} and ${failedSettings.at(-1)}` : failedSettings[0]}. Check them in Settings; there's no need to restore again.`);
   if (!reloaded) problems.push("Restart Hearth to see the restored records.");
-  if (remindersMessage) problems.push(`Phone reminders were not rescheduled (${remindersMessage}).`);
+  if (remindersMessage) problems.push(remindersMessage);
   const legacyNote = legacy ? " This was an unencrypted older backup: export a new encrypted one." : "";
   showStandaloneStatus(`${parts.join(", ")}.${legacyNote}${problems.length ? ` ${problems.join(" ")}` : ""}`, problems.length === 0);
   return { restored, kept, missingFiles, failedSettings };
