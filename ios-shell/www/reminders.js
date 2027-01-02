@@ -7,6 +7,7 @@ var CHANNEL = { id: "hearth-reminders", name: "Hearth reminders", description: "
 var REMINDER_HOUR = 9;
 var NOTIFICATIONS_OFF = "Notifications are off for Hearth. Turn them on in the phone's Settings.";
 var NATIVE_ANSWER_MS = 5e3;
+var answerMsFor = (count) => Math.max(NATIVE_ANSWER_MS, count * 100);
 var DeviceRemindersStorageUnavailable = class extends Error {
   constructor() {
     super("This phone's app storage isn't available, so Hearth can't keep reminders on it. Free some space or restart the app, then try again.");
@@ -30,10 +31,10 @@ var DeviceAppNotAnswering = class extends Error {
   }
   answered;
 };
-function inTime(call) {
+function inTime(call, ms = NATIVE_ANSWER_MS) {
   let timer;
   const tooLong = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
+    timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), ms);
   });
   return Promise.race([call, tooLong]).finally(() => clearTimeout(timer));
 }
@@ -119,7 +120,7 @@ function createPhoneReminders({
   }
   async function cancelIds(ids) {
     if (ids.length === 0) return;
-    await watchOvertaken(inTime(plugin().cancel({ notifications: ids.map((id) => ({ id })) })));
+    await watchOvertaken(inTime(plugin().cancel({ notifications: ids.map((id) => ({ id })) }), answerMsFor(ids.length)));
   }
   function cancelUntrackedOnceLanded(landed, ids) {
     const cleanUp = async () => {
@@ -185,7 +186,7 @@ function createPhoneReminders({
       });
       await list?.write([.../* @__PURE__ */ new Set([...previous, ...ids])]);
       if (notifications.length > 0) {
-        await watchOvertaken(inTime(plugin().schedule({ notifications }))).catch((error) => {
+        await watchOvertaken(inTime(plugin().schedule({ notifications }), answerMsFor(notifications.length))).catch((error) => {
           if (error instanceof DeviceAppNotAnswering) cancelUntrackedOnceLanded(error.answered, ids);
           throw error;
         });

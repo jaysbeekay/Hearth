@@ -148,7 +148,8 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
     its reminders move to the other. If you had changed its sound or turned it
     off, do so again on the one that's left.
   - In standalone mode, Hearth now says so if the phone doesn't answer, and no
-    longer waits for ever. Reminders already set stay if an update fails. If
+    longer waits for ever. A slow phone gets more time when there are many
+    reminders to set. Reminders already set stay if an update fails. If
     Turn off can't remove them, they stay on and you can try again. If the app
     is closed while it turns them off, the rest go the next time you open it.
   - In both modes, if Android can't make Hearth's entry in its settings, the
