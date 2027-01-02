@@ -51,6 +51,7 @@ test.describe("signed in", () => {
   });
 
   test("the account menu offers it on a tablet", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
     await inPhoneApp(page);
     await page.goto("/dashboard");
     await page.getByRole("button", { name: /account menu/ }).click();

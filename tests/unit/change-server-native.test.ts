@@ -34,8 +34,18 @@ describe("Change server or mode", () => {
     expect(java.match(/chooserAsked = true/g)).toHaveLength(1);
   });
 
-  it("tells only the app's own page", () => {
-    expect(body(swift, "@objc func takeChooserRequest(")).toContain("onBundledPage(call)");
-    expect(body(java, "public void takeChooserRequest(PluginCall call)")).toContain("onBundledPage(getBridge(), call, () ->");
+  it("tells only the app's own page, and only that page uses up the request", () => {
+    const answers = [
+      { method: body(swift, "@objc func takeChooserRequest("), guard: "onBundledPage(call) {" },
+      { method: body(java, "public void takeChooserRequest(PluginCall call)"), guard: "onBundledPage(getBridge(), call, () -> {" },
+    ];
+    for (const { method, guard } of answers) {
+      const [before, guarded] = method?.split(guard) ?? [];
+      expect(before).not.toMatch(/chooserAsked|resolve/);
+      // Up to the guard's own closing brace.
+      const inside = guarded?.split("\n        }")[0];
+      expect(inside).toMatch(/chooserAsked = false/);
+      expect(inside).toContain("call.resolve(");
+    }
   });
 });
