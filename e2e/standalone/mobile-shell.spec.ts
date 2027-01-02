@@ -2124,7 +2124,7 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; schedule?: { allowWhileIdle?: boolean }; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
@@ -2132,6 +2132,8 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
   // #787: an exact alarm would send Android people to its settings page.
   expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
   expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
+  // #1193: Android holds an ordinary alarm back while the phone is idle.
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.schedule?.allowWhileIdle === true)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 
