@@ -809,7 +809,10 @@ test.beforeEach(async ({ page }, testInfo) => {
             }
             // "hearth-test-convert-error": this file's encrypted copy can't be saved (#1220).
             const unconvertible = testFlag("hearth-test-convert-error");
-            if (unconvertible && String(args.path).endsWith(`/${unconvertible}.encrypting`)) throw new Error("Disk full");
+            if (unconvertible && String(args.path).endsWith(`/${unconvertible}.encrypting`)) {
+              files.set(fileKey(args), String(args.data).slice(0, 20));
+              throw new Error("Disk full");
+            }
             fileWrites.push(args);
             if (String(args.path).startsWith("standalone-restore-staging/")) folderEvents.push({ op: "write", path: String(args.path) });
             if (String(args.path).startsWith("standalone-restore-staging/")) strictFiles = true;
@@ -7790,20 +7793,23 @@ test("standalone encrypts the document files an older version left, once (#1220)
 
 test("standalone file conversion that was cut short carries on without losing a file (#1220)", async ({ page }) => {
   const key = Buffer.from("document-file-key-for-the-tests!").toString("base64");
-  const sealed = await page.evaluate((pdf) => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.sealFile("DATA:standalone-documents/moved.pdf", pdf), PDF);
+  const sealed = await page.evaluate((pdf) => (window as unknown as { __hearthStandaloneTest: BackupHarness }).__hearthStandaloneTest.sealFile("DATA:standalone-documents/receipt.pdf", pdf), PDF);
   await relaunchWithFiles(
     page,
     {
       // Stopped while writing the copy, and after deleting the original.
       [`${DOCUMENTS}/insurance.pdf`]: PDF,
       [`${DOCUMENTS}/insurance.pdf.encrypting`]: SEALED,
-      [`${DOCUMENTS}/moved.pdf.encrypting`]: sealed,
+      [`${DOCUMENTS}/receipt.pdf.encrypting`]: sealed,
+      // Copies, cut short and whole, of documents deleted since.
+      [`${DOCUMENTS}/gone.pdf.encrypting`]: SEALED,
+      [`${DOCUMENTS}/inbox/gone.pdf.encrypting`]: sealed,
     },
     { rows: { schema_metadata: [{ key: "document_file_key", value: key }] } },
   );
   await expect.poll(() => metadata(page, "document_files_encrypted")).toBe("1");
-  expect(Object.keys(await storedFiles(page)).sort()).toEqual([`${DOCUMENTS}/insurance.pdf`, `${DOCUMENTS}/moved.pdf`]);
-  for (const name of ["insurance.pdf", "moved.pdf"]) expect(await openStoredFile(page, `${DOCUMENTS}/${name}`)).toBe(PDF);
+  expect(Object.keys(await storedFiles(page)).sort()).toEqual([`${DOCUMENTS}/insurance.pdf`, `${DOCUMENTS}/receipt.pdf`]);
+  for (const name of ["insurance.pdf", "receipt.pdf"]) expect(await openStoredFile(page, `${DOCUMENTS}/${name}`)).toBe(PDF);
 });
 
 test("standalone leaves the files an unfinished restore set aside until it is settled (#1220)", async ({ page }) => {
@@ -7819,6 +7825,7 @@ test("standalone keeps a file it can't encrypt yet, says so, and tries again (#1
   await relaunchWithFiles(page, files, { local: { "hearth-test-convert-error": "insurance.pdf" } });
   await expect(page.locator("#standalone-status")).toHaveText("1 document file couldn't be encrypted yet. Hearth will try again when it next starts.");
   const left = await storedFiles(page);
+  expect(Object.keys(left).sort()).toEqual(Object.keys(files).sort());
   expect(left[`${DOCUMENTS}/insurance.pdf`]).toBe(PDF);
   expect(left[`${DOCUMENTS}/receipt.pdf`].startsWith(SEALED)).toBe(true);
   expect(await metadata(page, "document_files_encrypted")).toBeUndefined();

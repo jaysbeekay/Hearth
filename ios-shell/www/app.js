@@ -2823,8 +2823,14 @@ async function convertDocumentFile(root, storageKey) {
   const data = await readRawDocumentFile(path);
   // Deleted since the folder was listed, or already encrypted.
   if (data == null || data.startsWith(ENCRYPTED_FILE_PREFIX)) return;
-  await writeDocumentFile(root, storageKey, data, ENCRYPTING_SUFFIX);
-  if ((await decryptDocument(storageKey, (await readRawDocumentFile(path + ENCRYPTING_SUFFIX)) ?? "")) !== data) throw new Error("the encrypted copy did not match");
+  try {
+    await writeDocumentFile(root, storageKey, data, ENCRYPTING_SUFFIX);
+    if ((await decryptDocument(storageKey, (await readRawDocumentFile(path + ENCRYPTING_SUFFIX)) ?? "")) !== data) throw new Error("the encrypted copy did not match");
+  } catch (error) {
+    // Such as a full phone: no part of a copy is left behind.
+    await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX }).catch(() => undefined);
+    throw error;
+  }
   await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path });
   await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
 }
@@ -2843,6 +2849,11 @@ async function settleInterruptedFile(root, storageKey) {
   const original = await readRawDocumentFile(path);
   const copy = await readRawDocumentFile(path + ENCRYPTING_SUFFIX);
   if (copy == null) return;
+  // The document was deleted meanwhile, so its copy goes too.
+  if (original == null && root === FILE_ROOT && !(await referencedStorageKeys()).has(storageKey)) {
+    await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path: path + ENCRYPTING_SUFFIX });
+    return;
+  }
   if (!(await isWholeEncryptedFile(storageKey, original)) && (await isWholeEncryptedFile(storageKey, copy))) {
     if (original != null) await Filesystem.deleteFile({ directory: FILE_DIRECTORY, path });
     await Filesystem.rename({ directory: FILE_DIRECTORY, from: path + ENCRYPTING_SUFFIX, to: path });
