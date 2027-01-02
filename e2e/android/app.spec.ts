@@ -9,8 +9,8 @@ import { callPlugin, expect, pluginNames, test } from "./phone";
 
 test.use({ storageState: ADMIN_AUTH_FILE });
 
-/** ServerUrlRules.SERVER_PAGE_PLUGINS, less Console, which Capacitor doesn't list for pages. */
-const SERVER_PAGE_PLUGINS = ["HearthShare", "LocalNotifications", "Network"];
+/** ServerUrlRules.SERVER_PAGE_PLUGINS. */
+const SERVER_PAGE_PLUGINS = ["Console", "HearthShare", "LocalNotifications", "Network"];
 const REFUSED = "Error: Not available to a server's pages.";
 
 /** A Contract with a picture on it, added from a desktop browser. Returns the file's name. */
@@ -56,10 +56,12 @@ test("a server's page can use only the plugins on the allow list (#1209)", async
   expect(await callPlugin(server, "Preferences", "keys")).toBe(REFUSED);
 
   const plugins = await pluginNames(server);
-  expect(plugins).toEqual(expect.arrayContaining([...SERVER_PAGE_PLUGINS, "ServerConfig", "CapacitorSQLite"]));
+  expect(plugins).toEqual(expect.arrayContaining(["ServerConfig", "CapacitorSQLite"]));
   const others = plugins.filter((name) => !SERVER_PAGE_PLUGINS.includes(name));
   expect(await callEach(server, others)).toEqual(others.map((name) => [name, REFUSED]));
 
+  // Allowed, but only iPhones have it: the phone looks for it instead of refusing.
+  expect(await callPlugin(server, "Console", "log")).toBe("Error: unable to find plugin : Console");
   expect(await callPlugin(server, "Network", "getStatus")).toMatchObject({ connected: true });
   expect(await callPlugin(server, "LocalNotifications", "checkPermissions")).toEqual({ display: "granted" });
   expect(await callPlugin(server, "HearthShare", "pending")).toEqual({});
