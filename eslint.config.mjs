@@ -62,7 +62,9 @@ const eslintConfig = defineConfig([
   // Findings from before this was added are counted in eslint-suppressions.json;
   // a file fails when it has more than its count.
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
+    // The scripts .codacy.yml excludes.
+    ignores: ["scripts/{itemStageGuard,backfill-items,backfill-item-documents,verify-item-stage}.ts"],
     plugins: { security },
     languageOptions: { parserOptions: { projectService: true } },
     rules: {
