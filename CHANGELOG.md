@@ -148,6 +148,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   `CAR_INSURANCE`, and one that costs nothing a month is left out.
 - **Phone app, standalone: Still needed is refused for a contract that has no
   cost review** (#1204), such as one cancelled since the screen was drawn.
+- **Android app, standalone: reminders arrive while the phone is idle**
+  (#1193). Android could hold a 9:00 reminder back until the phone was next
+  used. Reminders are now allowed through, as they already were when connected
+  to a server. They can still be some minutes late, and the app still doesn't
+  ask for the exact alarm permission. Reminders already set change the next
+  time you save a record or tap Resync reminders.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned
