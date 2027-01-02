@@ -18,6 +18,6 @@ Standalone mode has no server, so the phone app needs Hearth's rules on the phon
 
 ## Consequences
 
-- A change to a shared rule is one edit plus one command. The case files stay: they now show that the app loads the rules and gives them the right input.
+- A change to a shared rule is one edit plus one command. The case files stay. Once `app.js` uses a generated rule in place of its copy, they show that the app loads the rule and gives it the right input.
 - An esbuild update can change the script without any rule changing. Generate it again in the same pull request.
 - The rules for which `http://` addresses may be opened stay as three copies (ADR 0008), since the Swift and Java ones can't load a script.

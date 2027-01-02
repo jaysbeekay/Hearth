@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Linter } from "eslint";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const ENTRY = fileURLToPath(new URL("../ios-shell/rules.ts", import.meta.url));
-const OUTPUT = fileURLToPath(new URL("../ios-shell/www/rules.js", import.meta.url));
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ENTRY = path.join(ROOT, "ios-shell", "rules.ts");
+const OUTPUT = path.join(ROOT, "ios-shell", "www", "rules.js");
 const RULES_DIR = path.join(ROOT, "src", "lib") + path.sep;
 
 // The oldest Android WebView (#1199) and iOS (#1195) the phone app runs on.
@@ -52,6 +52,15 @@ function assertPure(code) {
   throw new Error(`The phone app's rules must be plain JavaScript, with no environment, network or page access:\n${lines.join("\n")}`);
 }
 
+// Turns the bundle's closing `export { a, b as c };` into the HearthRules
+// object. esbuild can expose a global itself, but adds helper functions for it.
+function asGlobal(bundle) {
+  const [body, names, ...rest] = bundle.split("\nexport {");
+  if (names === undefined || rest.length > 0) throw new Error("Expected the phone app's rules to end with one list of exports.");
+  const properties = names.replace(/(\w+) as (\w+)/g, "$2: $1").trimEnd();
+  return `${BANNER}\nglobalThis.HearthRules = (() => {\n${body}\nreturn {${properties}\n})();\n`;
+}
+
 /** The generated script, for the exports in `entry` (ios-shell/rules.ts). */
 export async function buildShellRules(entry = readFileSync(ENTRY, "utf8")) {
   const { outputFiles } = await build({
@@ -59,25 +68,22 @@ export async function buildShellRules(entry = readFileSync(ENTRY, "utf8")) {
     absWorkingDir: ROOT,
     bundle: true,
     write: false,
-    format: "iife",
-    globalName: "HearthRules",
+    format: "esm",
     target: TARGET,
     charset: "utf8",
-    banner: { js: BANNER },
-    footer: { js: "globalThis.HearthRules = HearthRules;" },
     plugins: [onlyRuleModules],
     logLevel: "silent",
   });
-  const code = outputFiles[0].text;
+  const code = asGlobal(outputFiles[0].text);
   assertPure(code);
   return code;
 }
 
 /** Throws unless `committed` is what the rules in src/lib generate now. */
 export async function checkShellRules(committed = readFileSync(OUTPUT, "utf8")) {
-  if (committed !== (await buildShellRules())) {
-    throw new Error("ios-shell/www/rules.js is out of date. Run `npm run build:shell-rules` and commit the result.");
-  }
+  const current = await buildShellRules();
+  if (committed === current) return;
+  throw new Error("ios-shell/www/rules.js is out of date. Run `npm run build:shell-rules` and commit the result.");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

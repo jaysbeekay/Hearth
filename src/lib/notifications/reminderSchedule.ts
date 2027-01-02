@@ -135,13 +135,12 @@ export function reminderSchedule(
   sentLog: SentLogRow[],
   today: CalendarDay,
 ): ReminderSchedule {
-  const schedule = nothing();
-  if (!remindableState(entry) || thresholds.length === 0) return schedule;
+  if (!remindableState(entry) || thresholds.length === 0) return nothing();
 
   const crossed = thresholds.filter((t) => entry.daysLeft <= t);
   const current = crossed.length > 0 ? Math.min(...crossed) : null;
 
-  for (const channel of REMINDER_CHANNELS) {
+  const forChannel = (channel: ReminderChannel): ChannelSchedule => {
     const sent = new Set(
       sentLog
         .filter(
@@ -153,15 +152,17 @@ export function reminderSchedule(
         )
         .map((row) => row.thresholdDays),
     );
-    if (current != null && !sent.has(current)) {
-      schedule[channel] = { sendNow: current, nextReminderOn: today };
-      continue;
-    }
+    if (current != null && !sent.has(current)) return { sendNow: current, nextReminderOn: today };
     const ahead = thresholds.filter((t) => t < entry.daysLeft && !sent.has(t));
     const next = ahead.length > 0 ? addDays(entry.date, -Math.max(...ahead)) : null;
-    schedule[channel] = { sendNow: null, nextReminderOn: next != null && next > today ? next : null };
-  }
-  return schedule;
+    return { sendNow: null, nextReminderOn: next != null && next > today ? next : null };
+  };
+  return {
+    EMAIL: forChannel("EMAIL"),
+    NTFY: forChannel("NTFY"),
+    WEBHOOK: forChannel("WEBHOOK"),
+    PUSH: forChannel("PUSH"),
+  };
 }
 
 export interface ReminderPlanEntry {
