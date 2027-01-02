@@ -36,6 +36,8 @@ test.beforeEach(async ({ page }, testInfo) => {
     const preferences = new Map<string, string>();
     const sqliteRuns: { statement: string; values: unknown[]; transaction?: boolean }[] = [];
     const scheduledNotifications: unknown[] = [];
+    // Hearth's entries in Android's notification settings (#1205).
+    const reminderChannels = new Set<string>();
     let notificationTapped: ((action: { notification: unknown }) => void) | null = null;
     const fileWrites: { directory?: string; path?: string; data?: string }[] = [];
     const fileDeletes: { directory?: string; path?: string }[] = [];
@@ -686,6 +688,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       nativeClipboard,
       sqliteRuns,
       scheduledNotifications,
+      reminderChannels,
       tapNotification: (notification: unknown) => notificationTapped?.({ notification }),
       fileWrites,
       fileDeletes,
@@ -972,11 +975,24 @@ test.beforeEach(async ({ page }, testInfo) => {
             localStorage.setItem("hearth-test-asked", "true");
             return { display: testFlag("hearth-test-notifications") ?? "granted" };
           },
-          createChannel: async () => ({}),
+          // "hearth-test-channel" = "error": Android can't make or remove the
+          // settings entry. An iPhone has none, and always refuses.
+          createChannel: async ({ id }: { id: string }) => {
+            if (testFlag("hearth-test-channel") === "error" || testFlag("hearth-test-platform") !== "android") throw new Error("Could not make the channel");
+            reminderChannels.add(id);
+          },
+          deleteChannel: async ({ id }: { id: string }) => {
+            if (testFlag("hearth-test-channel") === "error" || testFlag("hearth-test-platform") !== "android") throw new Error("Could not remove the channel");
+            reminderChannels.delete(id);
+          },
           schedule: async ({ notifications = [] }: { notifications?: unknown[] }) => {
-            // "hearth-test-schedule" = "error": the phone refuses.
+            // "hearth-test-schedule" = "error": the phone refuses; "never": it doesn't answer.
             if (testFlag("hearth-test-schedule") === "error") throw new Error("Could not schedule");
-            scheduledNotifications.push(...notifications);
+            if (testFlag("hearth-test-schedule") === "never") return new Promise<never>(() => {});
+            // As on the phone, scheduling an id again replaces it.
+            const idOf = (notification: unknown) => (notification as { id?: unknown }).id;
+            const replaced = new Set(notifications.map(idOf));
+            scheduledNotifications.splice(0, scheduledNotifications.length, ...scheduledNotifications.filter((held) => !replaced.has(idOf(held))), ...notifications);
             return {};
           },
           cancel: async ({ notifications = [] }: { notifications?: { id: unknown }[] }) => {
@@ -2124,7 +2140,7 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
     return (window as Window & {
       __hearthStandaloneTest?: {
         sqliteRuns: { statement: string; values: unknown[] }[];
-        scheduledNotifications: { isExactNotification?: boolean; extra?: { recordId?: string } }[];
+        scheduledNotifications: { isExactNotification?: boolean; schedule?: { allowWhileIdle?: boolean }; extra?: { recordId?: string } }[];
       };
     }).__hearthStandaloneTest;
   });
@@ -2132,6 +2148,8 @@ test("standalone reminders hold unconfirmed records and record local schedule hi
   // #787: an exact alarm would send Android people to its settings page.
   expect(snapshot?.scheduledNotifications.length).toBeGreaterThan(0);
   expect(snapshot?.scheduledNotifications.every((notification) => notification.isExactNotification === false)).toBe(true);
+  // #1193: Android holds an ordinary alarm back while the phone is idle.
+  expect(snapshot?.scheduledNotifications.every((notification) => notification.schedule?.allowWhileIdle === true)).toBe(true);
   expect(snapshot?.sqliteRuns.some((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("SCHEDULED"))).toBe(true);
 });
 
@@ -2321,9 +2339,12 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#standalone-status")).toContainText("Could not schedule");
   // The ones already on the phone stay, and stay known, so they still fire
-  // and can still be cancelled.
+  // and can still be cancelled. The refused ones are listed with them, in case
+  // the phone took some of them.
   expect(await total()).toBeGreaterThan(0);
-  expect(await storedIds()).toBe(await total());
+  expect(await listed()).toEqual(
+    expect.arrayContaining(await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { id: number }[] } }).__hearthStandaloneTest.scheduledNotifications.map((n) => n.id))),
+  );
   const failed = () =>
     page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
   const failedOnce = await failed();
@@ -2331,6 +2352,162 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.locator(".bottom-nav").getByRole("button", { name: "Contracts" }).click();
   expect(await failed()).toBe(failedOnce);
+});
+
+// #1205: standalone mode had a scheduler of its own, with its own entry in
+// Android's settings. The first start after the update moves onto the shared one.
+test.describe("moving onto the shared reminder scheduler (#1205)", () => {
+  type Held = { id: number; channelId?: string; extra?: { source?: string } };
+  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; sqliteRuns: { statement: string; values: unknown[] }[] };
+  const OLD_CHANNEL = "hearth-standalone-reminders";
+
+  const phone = (page: ShellPage) =>
+    page.evaluate(() => {
+      const { preferences, scheduledNotifications, reminderChannels, sqliteRuns } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const history = sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs"));
+      return {
+        held: scheduledNotifications.map(({ id, channelId, extra }) => ({ id, channelId, source: extra?.source })),
+        ids: scheduledNotifications.map(({ id }) => id).sort((a, b) => a - b),
+        listed: (JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[]).sort((a, b) => a - b),
+        on: preferences.get("hearth.mobile.localRemindersEnabled"),
+        channels: [...reminderChannels],
+        set: history.filter((run) => run.values.includes("SCHEDULED")).length,
+        failed: history.filter((run) => run.values.includes("FAILED")).length,
+      };
+    });
+  /** Closes the app and opens it again, with the phone as it was, or as `change` leaves it. */
+  async function restart(page: ShellPage, flags: Record<string, string>, change: "as it was" | "before the update" | "before the update, off" | "off, with one the list lost" = "as it was") {
+    await page.evaluate(
+      ({ change, OLD_CHANNEL }) => {
+        const { preferences, scheduledNotifications, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+        const settings = new Map([...preferences].filter(([key]) => key !== "hearth.mobile.runtimeMode"));
+        let held = [...scheduledNotifications];
+        let channels = [...reminderChannels];
+        if (change === "off, with one the list lost") {
+          settings.set("hearth.mobile.localRemindersEnabled", "false");
+          settings.set("hearth.mobile.scheduledReminderIds", "[]");
+        } else if (change !== "as it was") {
+          settings.delete("hearth.mobile.sharedReminderScheduler");
+          held = held.map((n) => ({ ...n, channelId: OLD_CHANNEL }));
+          // One for a deleted record, which the old list lost; and the connected mode's own.
+          held.push({ id: 4242, channelId: OLD_CHANNEL, extra: { source: "hearth-standalone" } }, { id: 77, channelId: "hearth-reminders", extra: { source: "hearth-server" } });
+          channels = [OLD_CHANNEL];
+          if (change === "before the update, off") settings.set("hearth.mobile.localRemindersEnabled", "false");
+        }
+        localStorage.setItem("hearth-test-phone", JSON.stringify({ settings: [...settings], held, channels }));
+      },
+      { change, OLD_CHANNEL },
+    );
+    await reloadStandalone(page, flags);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const saved = JSON.parse(localStorage.getItem("hearth-test-phone") ?? "null") as { settings: [string, string][]; held: Held[]; channels: string[] } | null;
+      const { preferences, scheduledNotifications, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      saved?.settings.forEach(([key, value]) => preferences.set(key, value));
+      scheduledNotifications.push(...(saved?.held ?? []));
+      saved?.channels.forEach((id) => reminderChannels.add(id));
+    });
+    await reloadStandalone(page, { "hearth-test-platform": "android" });
+  });
+  async function openReminders(page: ShellPage) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="reminders"]').click();
+  }
+  async function enable(page: ShellPage) {
+    await openReminders(page);
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("scheduled.");
+  }
+
+  test("leaves one settings entry, no doubles and no leftovers, and adds nothing to the history", async ({ page }) => {
+    await enable(page);
+    const wanted = await phone(page);
+    expect(wanted.ids.length).toBeGreaterThan(0);
+
+    await restart(page, {}, "before the update");
+    await expect.poll(async () => (await phone(page)).channels).toEqual(["hearth-reminders"]);
+    const after = await phone(page);
+    // The other mode's stays (#1187 removes those on a switch).
+    expect(after.ids).toEqual([...wanted.ids, 77].sort((a, b) => a - b));
+    expect(after.held.every((n) => n.channelId === "hearth-reminders")).toBe(true);
+    expect(after.listed).toEqual(wanted.ids);
+    expect(after.set).toBe(0);
+
+    // Once only.
+    await restart(page, {});
+    await openReminders(page);
+    expect(await phone(page)).toMatchObject({ ids: after.ids, channels: ["hearth-reminders"] });
+  });
+
+  for (const broken of ["hearth-test-schedule", "hearth-test-channel"]) {
+    test(`finishes at the next start when it was stopped part-way (${broken})`, async ({ page }) => {
+      await enable(page);
+      const wanted = await phone(page);
+      await restart(page, { [broken]: "error" }, "before the update");
+      await expect(page.locator("#standalone-status")).toContainText("Could not");
+      // The Reminders it had are still set, on the entry they were set with.
+      const stopped = await phone(page);
+      expect(stopped.ids).toEqual(expect.arrayContaining(wanted.ids));
+      expect(stopped.channels).toContain(OLD_CHANNEL);
+
+      await restart(page, { [broken]: "" });
+      await expect.poll(async () => (await phone(page)).channels).toEqual(["hearth-reminders"]);
+      expect((await phone(page)).ids).toEqual([...wanted.ids, 77].sort((a, b) => a - b));
+    });
+  }
+
+  test("clears what was left when phone reminders are off", async ({ page }) => {
+    await enable(page);
+    await restart(page, {}, "before the update, off");
+    await expect.poll(async () => (await phone(page)).channels).toEqual([]);
+    expect((await phone(page)).ids).toEqual([77]);
+  });
+
+  test("clears one its list lost when phone reminders are off", async ({ page }) => {
+    await enable(page);
+    await restart(page, {}, "off, with one the list lost");
+    await expect(page.locator("#view-title")).toHaveText("Dashboard");
+    await expect.poll(async () => (await phone(page)).ids).toEqual([]);
+  });
+
+  test("says so, and counts nothing as scheduled, when Android can't make the settings entry (#1194)", async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem("hearth-test-channel", "error"));
+    await openReminders(page);
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Could not make the channel");
+    const after = await phone(page);
+    expect([after.ids, after.set, after.on]).toEqual([[], 0, undefined]);
+    expect(after.failed).toBeGreaterThan(0);
+
+    // The next one that works is in the history too.
+    await page.evaluate(() => localStorage.removeItem("hearth-test-channel"));
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect.poll(async () => (await phone(page)).set).toBe(after.failed);
+  });
+
+  test("says so when the phone never answers", async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem("hearth-test-schedule", "never"));
+    await openReminders(page);
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("didn't respond", { timeout: 10_000 });
+    expect((await phone(page)).on).toBeUndefined();
+  });
+
+  test("stays on when Turn off can't cancel the reminders", async ({ page }) => {
+    await enable(page);
+    const before = await phone(page);
+    await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("Could not cancel");
+    expect(await phone(page)).toMatchObject({ on: "true", listed: before.ids });
+
+    await page.evaluate(() => localStorage.removeItem("hearth-test-cancel"));
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("turned off");
+    expect(await phone(page)).toMatchObject({ on: "false", ids: [] });
+  });
 });
 
 // Android's own limit is 500 alarms, so it keeps far more.
@@ -4945,8 +5122,8 @@ test.describe("east of UTC+12", () => {
     await page.clock.setFixedTime(new Date("2099-01-01T00:00:00.000Z"));
     await reloadStandalone(page);
     const days = await page.evaluate(() => {
-      const shell = window as unknown as { reminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
-      return shell.reminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
+      const shell = window as unknown as { soonestReminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
+      return shell.soonestReminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
     });
     expect(days).toEqual([13]);
   });
@@ -5213,12 +5390,13 @@ test("standalone schedules a Contract's end date Reminders along with its notice
       const { scheduledNotifications } = (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { body: string; extra: { recordId: string } }[] } }).__hearthStandaloneTest;
       return scheduledNotifications.filter((n) => n.extra.recordId === recordId).map((n) => n.body);
     }, id);
-  const cancelBy = [1, 7, 14].map((days) => `Cancel by 11 Dec 2099 or it renews (${days} days to go).`);
-  const ends = [1, 7, 14].map((days) => `Contract is due 10 Jan 2100 (${days} days to go).`);
+  // As they are set: the soonest first.
+  const cancelBy = [14, 7, 1].map((days) => `Cancel by 11 Dec 2099 or it renews (${days} days to go).`);
+  const ends = [14, 7, 1].map((days) => `Contract is due 10 Jan 2100 (${days} days to go).`);
   expect(await bodies("manual")).toEqual([...cancelBy, ...ends]);
   expect(await bodies("auto")).toEqual(cancelBy);
   // Back on 1 January: only the end date's last two are still ahead.
-  expect(await bodies("snoozed")).toEqual(ends.slice(0, 2));
+  expect(await bodies("snoozed")).toEqual(ends.slice(1));
 });
 
 test("standalone schedules no Vehicle Reminders while the Vehicles module is hidden (#674)", async ({ page }) => {

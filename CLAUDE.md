@@ -100,7 +100,7 @@ npx playwright test -g "some test name"               # by test name
 # mobile shell (Capacitor)
 npm run test:mobile-packages   # verify native mobile deps/config are in sync with source
 npm run test:standalone        # playwright.standalone.config.ts — standalone-mode paywall/e2e specs
-npm run build:shell-rules      # regenerate ios-shell/www/rules.js after changing a shared rule (ADR 0010)
+npm run build:shell-rules      # regenerate ios-shell/www/rules.js and reminders.js after changing a shared rule or the reminder scheduler (ADR 0010)
 npm run cap:sync               # propagate ios-shell/www + config into ios/ and android/ native projects
 npm run cap:android            # open android/ in Android Studio
 npm run cap:ios                # open ios/ in Xcode
@@ -219,7 +219,7 @@ unreachable; writes made while offline are queued in IndexedDB (`idb`) and synce
 **Mobile shell** (`ios-shell/www/` + `ios/`, `android/`, `capacitor.config.ts`): a Capacitor
 app, separate from the Next.js app, that ships to the App Store/Play Store. It does **not**
 bundle the Next.js app — `ios-shell/www/app.js` is a single hand-written vanilla-JS
-entrypoint (no build step) plus `rules.js`, generated from `src/lib`; both are synced into
+entrypoint (no build step) plus `rules.js` and `reminders.js`, generated from `src/lib`; all are synced into
 the native projects via `npm run cap:sync`. Two runtime modes, chosen at first launch:
 - **Connected mode**: WebView points at the user's own self-hosted Hearth server (URL
   entered by the user); Capacitor's `ServerConfig` plugin manages this handoff, with a
@@ -239,7 +239,8 @@ renewal dates, warranty lengths, Spending, currencies and amounts (`src/lib/mone
 `ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates
 `ios-shell/www/rules.js` (ADR 0010). Run it after changing one of those rules and commit the
 result; never edit `rules.js` by hand. CI fails if it is out of date or pulls in server-only
-code.
+code. Both modes set phone reminders through `src/lib/phoneReminders.ts`, which the same
+command bundles into `ios-shell/www/reminders.js` (listed in `ios-shell/reminders.ts`).
 
 Everything else is duplicated by hand, so a change to a shared concept (a new field, a new
 module, a new record type) needs a matching update in `ios-shell/www/app.js` to keep the
