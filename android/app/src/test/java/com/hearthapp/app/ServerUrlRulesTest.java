@@ -244,4 +244,13 @@ public class ServerUrlRulesTest {
         assertFalse(ServerUrlRules.refusesLoad("http://192.168.1.20/login", "http://192.168.1.20:80"));
         assertFalse(ServerUrlRules.refusesLoad("http://[fd00::1]:3000/login", "http://[fd00::1]:3000"));
     }
+
+    @Test
+    public void onlyOneAddressAsksForTheChooser() {
+        // #1148
+        assertTrue(ServerUrlRules.asksForChooser("hearth-app://choose-server"));
+        for (String url : new String[] {"hearth-app://choose-server/?url=https://evil.example", "hearth-app://other", "https://choose-server", "https://localhost/"}) {
+            assertFalse(url, ServerUrlRules.asksForChooser(url));
+        }
+    }
 }

@@ -7,6 +7,7 @@ import { MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNavItems, isFooterNavActive, footerNavCurrent, FOOTER_NAV_ENTRIES, ITEMS_NAV_ITEM, WARRANTIES_HREF } from "@/components/nav-items";
 import type { ModuleKey } from "@/lib/modules/registry";
+import { ChangeServerLink } from "@/components/ChangeServerLink";
 import { Dialog } from "@/components/Dialog";
 import { InboxCountBadge, InboxCountText } from "@/components/InboxCountBadge";
 import { SignOutButton } from "@/components/SignOutButton";
@@ -239,6 +240,7 @@ export function BottomNav({
             </div>
             <SignOutButton className="flex min-h-11 shrink-0 items-center gap-2 px-2 text-sm text-muted hover:text-foreground" />
           </div>
+          <ChangeServerLink className="mt-1 flex min-h-11 items-center gap-2 text-sm text-muted hover:text-foreground" />
           {version && <p className="mt-2 text-xs text-muted">Version {version}</p>}
         </>
       </Dialog>

@@ -148,6 +148,11 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   its review once it synced: it never appeared on Quick check, and its scanned
   values stood unchecked. It now waits for review as it does online, and a scan
   you confirm offline is written to the Security log.
+- **Phone app: you can leave a server you connected to** (#1148). Once the app
+  had opened a server, nothing led back to the server address or to standalone
+  mode, short of clearing the app's data. The sign-in page, More, and the
+  account menu on a tablet now have "Change server or mode". The app asks you to
+  confirm first and keeps the address. It needs the updated app and server.
 - **The iPhone app opens `.home.arpa` servers over http** (#799). It accepted
   such an address, but iOS then blocked the connection.
 - **Docker Compose passes on every documented setting, and starts with the
