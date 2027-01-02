@@ -9,7 +9,7 @@ type ContractCategory = (typeof CONTRACT_CATEGORIES)[number];
 const RULES: [ContractCategory, RegExp][] = [
   ["CAR_INSURANCE", /\b(car|motor|vehicle|auto)\s+(insurance|cover|policy)\b/i],
   ["STRATA_INSURANCE", /\b(strata|body corporate|sectional title)\b/i],
-  ["HOME_INSURANCE", /\b(home|house|building|buildings|contents|household)\s+(and contents\s+)?(insurance|cover|policy)\b/i],
+  ["HOME_INSURANCE", /\b(home|house|building|buildings|contents|household)\s+(?:and contents\s+|)(insurance|cover|policy)\b/i],
   ["HEALTH_INSURANCE", /\b(health|medical|hospital)\s+(insurance|cover|fund|aid|scheme)\b/i],
   ["LIFE_INSURANCE", /\b(life|funeral|income protection)\s+(insurance|cover|policy)\b/i],
   ["RENTAL", /\b(lease|tenancy|rental agreement|residential tenancy)\b/i],
