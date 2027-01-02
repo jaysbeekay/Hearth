@@ -20,6 +20,23 @@ const SecureClipboard = Plugins.SecureClipboard;
 const BackupExclusion = Plugins.BackupExclusion;
 // ios-shell/www/backup-format.js, loaded before this file.
 const BackupFormat = window.HearthBackupFormat;
+// The rules shared with the server, generated from src/lib (rules.js, ADR 0010).
+const {
+  addDays,
+  calendarDayOf,
+  daysBetween,
+  dueEntries,
+  formatDueDate,
+  isDue,
+  MAX_COST_REVIEW_MONTHS,
+  MAX_SNOOZE_DAYS,
+  reminderEntries,
+  reminderThresholds,
+  shortMonthName,
+  SNOOZE_PRESETS,
+  snoozeKey,
+  upcomingReminderDays,
+} = window.HearthRules;
 // On-device document scanning and text recognition: a local native plugin
 // (ios/App/App/HearthScanPlugin.swift — VisionKit, Vision, PDFKit;
 // android/.../HearthScanPlugin.java — ML Kit). Nothing leaves the phone.
@@ -1578,7 +1595,7 @@ function writesMonthFirst(locale) {
 }
 
 function dayLabel(year, month, day, locale) {
-  const name = DUE_MONTHS[month - 1];
+  const name = shortMonthName(month);
   return writesMonthFirst(locale) ? `${name} ${day}, ${year}` : `${day} ${name} ${year}`;
 }
 
@@ -1751,44 +1768,12 @@ function hasDocument(type, id) {
   return docsFor(ownerTypeForRecordType(type), id).length > 0;
 }
 
-// ─── Due policy (#386, ADR 0002) ─────────────────────────────────────────────
-// Hand-ported from src/lib/duePolicy.ts, which can't be imported here. It
-// takes the same records (camelCase, as in the web) and gives the same
-// entries: which dated obligations a record has, how many days each has left,
-// its state and its badge text. tests/fixtures/due-policy-cases.json pins
-// both: vitest runs it against the web module and the standalone suite runs
-// it against this port, so a rule changed on one side only fails a suite.
-// Lists, Needs attention, Upcoming and local Reminders all ask dueEntries();
-// a standalone install is one household on one device, so "today" is the
-// device's day (dueContext).
-const DUE_DAY_MS = 86400000;
-const DUE_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const DUE_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-const DUE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// ─── Shared rules (ADR 0010) ─────────────────────────────────────────────────
+// The Due policy, Cost review, Reminder plan and Snooze come from the server's
+// own code, generated into rules.js. They take camelCase records (see "Local
+// rows as Due records") and are told "today": a standalone install is one
+// household on one device, so it is the device's day (dueContext).
 const DEFAULT_REMINDER_DAYS = "30,14,7,1";
-
-function dueValidTimeZone(timeZone) {
-  if (!timeZone) return false;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// The calendar day `now` falls on in `timeZone` (an invalid zone counts as UTC).
-function dueHouseholdDay(now, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: dueValidTimeZone(timeZone) ? timeZone : "UTC",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const part = (type) => Number(parts.find((p) => p.type === type)?.value);
-  const pad = (n, width = 2) => String(n).padStart(width, "0");
-  return `${pad(part("year"), 4)}-${pad(part("month"))}-${pad(part("day"))}`;
-}
 
 // What every Due question on this device is asked with.
 function dueContext() {
@@ -1803,7 +1788,7 @@ async function loadCostReviewSetting() {
   const stored = await prefGet(COST_REVIEW_MONTHS_KEY);
   if (stored === "off") return null;
   const months = Number(stored);
-  let since = dueDay(await prefGet(COST_REVIEW_SINCE_KEY));
+  let since = calendarDayOf(await prefGet(COST_REVIEW_SINCE_KEY));
   if (!since) {
     since = localTermToday();
     // Not worth failing to open over: it is stored again on the next read.
@@ -1835,332 +1820,25 @@ function normaliseDefaultReminderDays(value) {
   return Array.from(new Set(numbers)).sort((a, b) => b - a).join(",");
 }
 
-function dueUtcMidnight(y, m, d) {
-  const date = new Date(0);
-  date.setUTCFullYear(y, m - 1, d);
-  return date.getTime();
-}
-
-function dueDayOf(ms) {
-  const date = new Date(ms);
-  const year = date.getUTCFullYear();
-  if (Number.isNaN(year) || year < 0 || year > 9999) return null;
-  const pad = (n, width = 2) => String(n).padStart(width, "0");
-  return `${pad(year, 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
-}
-
-// A stored date's calendar day (its UTC date), or null when it isn't one.
-function dueDay(value) {
-  if (value == null || value === "") return null;
-  if (value instanceof Date) return dueDayOf(value.getTime());
-  if (typeof value !== "string") return null;
-  if (DUE_DAY_PATTERN.test(value)) {
-    const [y, m, d] = value.split("-").map(Number);
-    return dueDayOf(dueUtcMidnight(y, m, d)) === value ? value : null;
-  }
-  if (DUE_TIMESTAMP_PATTERN.test(value)) return dueDayOf(new Date(value).getTime());
-  return null;
-}
-
-function dueDayNumber(day) {
-  const [y, m, d] = day.split("-").map(Number);
-  return dueUtcMidnight(y, m, d) / DUE_DAY_MS;
-}
-
-function dueAddDays(day, days) {
-  return dueDayOf((dueDayNumber(day) + days) * DUE_DAY_MS) ?? day;
-}
-
-function dueDaysBetween(from, to) {
-  return dueDayNumber(to) - dueDayNumber(from);
-}
-
-// "3 Nov", or "3 Nov 2027" when it isn't this year.
-function dueDateText(day, today) {
-  const [, m, d] = day.split("-").map(Number);
-  const short = `${d} ${DUE_MONTHS[m - 1] ?? ""}`;
-  return day.slice(0, 4) === today.slice(0, 4) ? short : `${short} ${day.slice(0, 4)}`;
-}
-
-const DUE_VERBS = {
-  cancelBy: "Cancel by",
-  renews: "Renews",
-  expires: "Expires",
-  ends: "Ends",
-  regoDue: "Registration due",
-  insuranceDue: "Insurance due",
-  serviceDue: "Service due",
-  leaseEnds: "Lease ends",
-  costReview: "Cost review",
-  ended: "Ended",
-  lapsed: "Lapsed",
-};
-
-function dueLabelText(label) {
-  const ago = (days) => (days === 1 ? "yesterday" : `${days} days ago`);
-  switch (label.key) {
-    case "expiredAgo":
-      return `Expired ${ago(label.days)}`;
-    case "regoExpiredAgo":
-      return `Registration expired ${ago(label.days)}`;
-    case "insuranceExpiredAgo":
-      return `Insurance expired ${ago(label.days)}`;
-    case "serviceOverdue":
-      return `Service overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
-    case "costReviewOverdue":
-      return `Cost review overdue by ${label.days} ${label.days === 1 ? "day" : "days"}`;
-    case "needsNewEndDate":
-      return "Needs new end date";
-    case "leaseEnded":
-      return "Lease ended: set the new lease end";
-    default: {
-      const on = label.date === label.today ? "today" : dueDateText(label.date, label.today);
-      return `${DUE_VERBS[label.key]} ${on}`;
-    }
-  }
-}
-
-function dueEntry(field, date, daysLeft, state, labelParts) {
-  return { field, date, daysLeft, state, label: dueLabelText(labelParts) };
-}
-
-// Thresholds as the web's parseThresholds reads them, whole days only.
-function dueWholeDayThresholds(value) {
-  if (!value || !String(value).trim()) return [];
-  const days = String(value)
-    .split(",")
-    .map((part) => Number(part.trim()))
-    .filter((n) => Number.isFinite(n) && n >= 0 && Number.isInteger(n));
-  return Array.from(new Set(days)).sort((a, b) => a - b);
-}
-
-// A record's Reminder thresholds, ascending: its own, else the default's.
-function dueThresholds(reminderDaysBefore, defaultReminderDays = householdDefaultReminderDays()) {
-  const own = dueWholeDayThresholds(reminderDaysBefore);
-  return own.length > 0 ? own : dueWholeDayThresholds(defaultReminderDays);
-}
-
-// How far ahead a record becomes Due: its largest Reminder threshold.
-function dueSoonWindow(reminderDaysBefore, defaultReminderDays) {
-  const days = dueThresholds(reminderDaysBefore, defaultReminderDays);
-  return days.length > 0 ? Math.max(...days) : 0;
-}
-
-function isDueEntry(entry) {
-  return entry.state === "due-soon" || entry.state === "overdue";
-}
-
-function dueNoticeApplies(record) {
-  return (
-    record.renewalType !== "FIXED_TERM" &&
-    record.noticePeriodDays != null &&
-    Number.isInteger(record.noticePeriodDays) &&
-    record.noticePeriodDays > 0
-  );
-}
-
-function dueUpcoming(field, date, daysLeft, window, key, today) {
-  return dueEntry(field, date, daysLeft, daysLeft <= window ? "due-soon" : "later", { key, date, today });
-}
-
-// #243 - Cost review (ADR 0005), hand-ported from src/lib/duePolicy.ts.
-// tests/fixtures/cost-review-cases.json pins both copies.
-const MAX_COST_REVIEW_MONTHS = 120;
-
-function dueAddMonths(day, months) {
-  const [y, m, d] = day.split("-").map(Number);
-  const index = y * 12 + (m - 1) + months;
-  const year = Math.floor(index / 12);
-  const month = (index % 12) + 1;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${year}-${pad(month)}-${pad(Math.min(d, lastDay))}`;
-}
-
-// The day a Contract was added. `createdAt` is a moment, so its day is the
-// one it falls on in the Cost review setting's zone (UTC when it has none).
-function dueAddedDay(createdAt, timeZone) {
-  if (createdAt instanceof Date) return dueDayOf(createdAt.getTime()) && dueHouseholdDay(createdAt, timeZone ?? "UTC");
-  return typeof createdAt === "string" && DUE_TIMESTAMP_PATTERN.test(createdAt) ? dueAddedDay(new Date(createdAt), timeZone) : dueDay(createdAt);
-}
-
-function dueNoticeDeadline(record) {
-  const end = dueDay(record.endDate);
-  return end && dueNoticeApplies(record) ? dueAddDays(end, -record.noticePeriodDays) : null;
-}
-
-// The day a Contract's Cost review falls on, or null when it has none: Cost
-// reviews are on and it is not Cancelled, auto-renews, has a cost and has no
-// notice deadline. The household's interval after its last Cost review; never
-// reviewed, after its start date (else the day it was added) or the day Cost
-// reviews were switched on, whichever is later.
-function costReviewDay(record, ctx) {
-  const setting = ctx.costReview;
-  if (!setting || !Number.isInteger(setting.intervalMonths)) return null;
-  if (setting.intervalMonths < 1 || setting.intervalMonths > MAX_COST_REVIEW_MONTHS) return null;
-  if (record.status === "CANCELLED" || record.renewalType !== "AUTO_RENEW") return null;
-  if (typeof record.cost !== "number" || !(record.cost > 0)) return null;
-  if (dueNoticeDeadline(record)) return null;
-  const reviewed = dueDay(record.lastCostReviewAt);
-  if (reviewed) return dueAddMonths(reviewed, setting.intervalMonths);
-  const started = dueDay(record.startDate) ?? dueAddedDay(record.createdAt, setting.timeZone);
-  const from = [started, dueDay(setting.since)].filter((day) => day != null).sort().at(-1);
-  return from ? dueAddMonths(from, setting.intervalMonths) : null;
-}
-
-function dueContractEntries(record, ctx) {
-  const entries = dueContractDateEntries(record, ctx);
-  const review = costReviewDay(record, ctx);
-  if (!review) return entries;
-  const daysLeft = dueDaysBetween(ctx.today, review);
-  // Once its day passes it is Overdue until someone answers it.
-  if (daysLeft < 0) return [...entries, dueEntry("costReview", review, daysLeft, "overdue", { key: "costReviewOverdue", days: -daysLeft })];
-  return [...entries, dueUpcoming("costReview", review, daysLeft, dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays), "costReview", ctx.today)];
-}
-
-// The notice deadline or the end date: only ever one of them.
-function dueContractDateEntries(record, ctx) {
-  if (record.status === "CANCELLED") return [];
-  const end = dueDay(record.endDate);
-  if (!end) return [];
-  const { today } = ctx;
-  const window = dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays);
-  if (dueNoticeApplies(record)) {
-    const deadline = dueAddDays(end, -record.noticePeriodDays);
-    const days = dueDaysBetween(today, deadline);
-    if (days >= 0) return [dueUpcoming("noticeDeadline", deadline, days, window, "cancelBy", today)];
-  }
-  const daysLeft = dueDaysBetween(today, end);
-  if (daysLeft >= 0) {
-    if (record.renewalType === "AUTO_RENEW") return [dueEntry("endDate", end, daysLeft, "later", { key: "renews", date: end, today })];
-    return [dueUpcoming("endDate", end, daysLeft, window, record.renewalType === "FIXED_TERM" ? "ends" : "expires", today)];
-  }
-  if (record.renewalType === "FIXED_TERM") return [dueEntry("endDate", end, daysLeft, "ended", { key: "ended", date: end, today })];
-  if (record.renewalType === "AUTO_RENEW") return [dueEntry("endDate", end, daysLeft, "needs-new-end-date", { key: "needsNewEndDate" })];
-  return [dueEntry("endDate", end, daysLeft, "overdue", { key: "expiredAgo", days: -daysLeft })];
-}
-
-function dueWarrantyEntries(record, ctx) {
-  const end = dueDay(record.warrantyEndDate);
-  if (!end) return [];
-  const daysLeft = dueDaysBetween(ctx.today, end);
-  if (daysLeft < 0) return [dueEntry("warrantyEndDate", end, daysLeft, "lapsed", { key: "lapsed", date: end, today: ctx.today })];
-  return [dueUpcoming("warrantyEndDate", end, daysLeft, dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays), "ends", ctx.today)];
-}
-
-const DUE_VEHICLE_FIELDS = [
-  { field: "regoExpiry", due: "regoDue", passed: "regoExpiredAgo" },
-  { field: "insuranceExpiry", due: "insuranceDue", passed: "insuranceExpiredAgo" },
-  { field: "nextServiceDue", due: "serviceDue", passed: "serviceOverdue" },
-];
-
-function dueVehicleEntries(record, ctx) {
-  if (record.archivedAt != null) return [];
-  const window = dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays);
-  const entries = [];
-  for (const { field, due, passed } of DUE_VEHICLE_FIELDS) {
-    if (record.coveredFields?.includes(field)) {
-      const ended = dueDay(record.fixedTermCoverEnds?.[field]);
-      const daysLeft = ended ? dueDaysBetween(ctx.today, ended) : 0;
-      if (ended && daysLeft < 0) entries.push(dueEntry(field, ended, daysLeft, "overdue", { key: passed, days: -daysLeft }));
-      continue;
-    }
-    const date = dueDay(record[field]);
-    if (!date) continue;
-    const daysLeft = dueDaysBetween(ctx.today, date);
-    entries.push(
-      daysLeft < 0
-        ? dueEntry(field, date, daysLeft, "overdue", { key: passed, days: -daysLeft })
-        : dueUpcoming(field, date, daysLeft, window, due, ctx.today),
-    );
-  }
-  return entries;
-}
-
-function dueTenancyEntries(record, ctx) {
-  if (record.coveredFields?.includes("leaseEnd")) {
-    const ended = dueDay(record.fixedTermCoverEnds?.leaseEnd);
-    const daysLeft = ended ? dueDaysBetween(ctx.today, ended) : 0;
-    return ended && daysLeft < 0 ? [dueEntry("leaseEnd", ended, daysLeft, "needs-new-end-date", { key: "leaseEnded" })] : [];
-  }
-  const end = dueDay(record.leaseEnd);
-  if (!end) return [];
-  const daysLeft = dueDaysBetween(ctx.today, end);
-  if (daysLeft < 0) return [dueEntry("leaseEnd", end, daysLeft, "needs-new-end-date", { key: "leaseEnded" })];
-  return [dueUpcoming("leaseEnd", end, daysLeft, dueSoonWindow(record.reminderDaysBefore, ctx.defaultReminderDays), "leaseEnds", ctx.today)];
-}
-
-// Every Due entry of a record, soonest first (a Vehicle's ties keep rego,
-// insurance, service order). Trips are never Due.
-function dueEntries(record, ctx) {
-  const entries =
-    record.kind === "contract" ? dueContractEntries(record, ctx)
-    : record.kind === "warranty" ? dueWarrantyEntries(record, ctx)
-    : record.kind === "vehicle" ? dueVehicleEntries(record, ctx)
-    : record.kind === "tenancy" ? dueTenancyEntries(record, ctx)
-    : [];
-  return entries.sort((a, b) => a.daysLeft - b.daysLeft);
-}
-
-// The entries that get local Reminders, as the web's reminderEntries: today
-// or ahead and not Ended, Lapsed or waiting on a new date, and never an
-// auto-renewing Contract's end date (it just renews).
-function dueReminderEntries(record, ctx) {
-  return dueEntries(record, ctx).filter(
-    (entry) =>
-      entry.daysLeft >= 0 &&
-      (entry.state === "due-soon" || entry.state === "later") &&
-      !(record.kind === "contract" && record.renewalType === "AUTO_RENEW" && entry.field === "endDate"),
-  );
-}
-
-// Which Reminders a record gets, as the web's phone reminders
-// (upcomingReminderDays in src/lib/notifications/deviceReminders.ts): one per
-// threshold whose day is today or ahead, and none while it Needs review. Like
-// those, it has no catch-up for a threshold already passed. While the record is
-// Snoozed it keeps only those from the day the Snooze ends: the web has none
-// then and adds them when it next syncs, but nothing here syncs by itself.
-// tests/fixtures/reminder-plan-cases.json pins both copies.
+// Which Reminders a record gets: one per threshold whose day is today or ahead,
+// and none while it Needs review. While the record is Snoozed it keeps those
+// from the day the Snooze ends: the web has none then and adds them when it
+// next syncs, but nothing here syncs by itself.
 function reminderPlan(record, ctx) {
-  const held = record.extractionPending === true;
-  const thresholds = dueThresholds(record.reminderDaysBefore, ctx.defaultReminderDays);
+  const plan = window.HearthRules.reminderPlan({ ...record, snoozedUntil: null }, ctx, []);
   const from = activeSnoozeUntil(record, ctx) ?? ctx.today;
-  const reminders = (held ? [] : dueReminderEntries(record, ctx)).flatMap((entry) =>
-    thresholds
-      .map((threshold) => ({ field: entry.field, date: entry.date, threshold, day: dueAddDays(entry.date, -threshold) }))
-      .filter((reminder) => reminder.day >= from),
-  );
-  return { held, thresholds, reminders };
-}
-
-// ─── Snooze (#914), hand-ported from src/lib/snooze.ts ────────────────────────
-// tests/fixtures/snooze-end-cases.json pins both copies.
-
-const MAX_SNOOZE_DAYS = 366;
-const SNOOZE_PRESETS = [
-  { days: 7, label: "1 week" },
-  { days: 30, label: "30 days" },
-];
-
-// The dates a Snooze is set against: change any of them and the Snooze ends.
-function snoozeKey(record) {
-  const day = (value) => dueDay(value) ?? "";
-  if (record.kind === "contract") {
-    // #243 - a Still needed answer ends the Snooze too. Only added once there
-    // is one, so a Snooze set before then keeps its key.
-    const reviewed = day(record.lastCostReviewAt);
-    return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}${reviewed && `:${reviewed}`}`;
-  }
-  if (record.kind === "warranty") return `warranty:${day(record.warrantyEndDate)}`;
-  return `vehicle:${day(record.regoExpiry)}:${day(record.insuranceExpiry)}:${day(record.nextServiceDue)}`;
+  // No horizon: every Reminder ahead counts, up to the last day there is.
+  const days = upcomingReminderDays(plan, from, daysBetween(from, "9999-12-31"));
+  return {
+    held: plan.held,
+    thresholds: plan.thresholds,
+    reminders: days.map(({ entry, thresholdDays, day }) => ({ field: entry.field, date: entry.date, threshold: thresholdDays, day })),
+  };
 }
 
 // The day the record comes back while it's Snoozed, else null.
 function activeSnoozeUntil(record, ctx) {
-  if (record.kind === "tenancy") return null;
-  const until = dueDay(record.snoozedUntil);
-  if (!until || !record.snoozedFor || until <= ctx.today) return null;
-  return record.snoozedFor === snoozeKey(record) ? until : null;
+  return window.HearthRules.activeSnoozeUntil(record, ctx.today);
 }
 
 function snoozedUntilFor(type, row, ctx = dueContext()) {
@@ -2353,7 +2031,7 @@ async function stageItems() {
 // the web would read as no date is no date here too.
 function rowDueDate(value) {
   if (value == null || value === "") return null;
-  return dueDay(String(value));
+  return calendarDayOf(String(value));
 }
 
 function snoozeFields(row) {
@@ -2530,7 +2208,7 @@ function vehicleDateLine(row, field) {
 function attentionGroups(record, ctx) {
   const entries = activeSnoozeUntil(record, ctx) ? [] : dueEntries(record, ctx);
   return {
-    due: entries.filter(isDueEntry).map((entry) => entry.field),
+    due: entries.filter(isDue).map((entry) => entry.field),
     housekeeping: [
       ...(record.extractionPending ? ["needs-review"] : []),
       ...(entries.some((entry) => entry.state === "needs-new-end-date") ? ["needs-new-end-date"] : []),
@@ -3940,8 +3618,8 @@ function dueSummaryText(day, writtenOn) {
     parts.push(`${target.title ?? recordTitle(target.type, target.row)}, ${target.kind === "Warranty" ? "warranty " : ""}${label}.`);
   }
   if (due.length > DUE_SUMMARY_ITEMS) parts.push(`And ${due.length - DUE_SUMMARY_ITEMS} more.`);
-  const age = dueDaysBetween(writtenOn, day);
-  if (age > 0) parts.push(`Last updated ${age === 1 ? "yesterday" : dueDateText(writtenOn, day)}.`);
+  const age = daysBetween(writtenOn, day);
+  if (age > 0) parts.push(`Last updated ${age === 1 ? "yesterday" : formatDueDate(writtenOn, day)}.`);
   return parts.join(" ");
 }
 
@@ -3972,11 +3650,11 @@ async function refreshDueSummary() {
   dueSummaryInput = input;
   const answers = {};
   for (let offset = 0; offset <= DUE_SUMMARY_DAYS; offset += 1) {
-    const day = dueAddDays(today, offset);
+    const day = addDays(today, offset);
     answers[day] = dueSummaryText(day, today);
   }
-  // With no "today" to compare to, dueDateText always gives the year.
-  await writeDueSummary(answers, `Hearth last checked what's due on ${dueDateText(today, "")}. Open Hearth to update it, then ask again.`);
+  // With no "today" to compare to, formatDueDate always gives the year.
+  await writeDueSummary(answers, `Hearth last checked what's due on ${formatDueDate(today, "")}. Open Hearth to update it, then ask again.`);
 }
 
 async function clearDueSummary() {
@@ -4389,7 +4067,7 @@ function renderReminders() {
     <section class="grid-2">
       ${miniCard("Due soon / overdue", String(dueSoon.length), "Needs attention")}
       ${miniCard("Missing setup", String(missing.length), "Date or thresholds missing")}
-      ${miniCard("Default thresholds", `${describeThresholds(dueThresholds(householdDefaultReminderDays()))} before`, "For records with none of their own")}
+      ${miniCard("Default thresholds", `${describeThresholds(reminderThresholds(null, householdDefaultReminderDays()))} before`, "For records with none of their own")}
       ${miniCard("Delivery", "Local view only", "No server sharing")}
     </section>
     <section class="card form-card">
@@ -4457,7 +4135,7 @@ function recordReminderTargets(type, row, kind, ctx = dueContext()) {
   const record = dueRecordFor(type, row);
   const entries = dueEntries(record, ctx);
   if (entries.length === 0) return [reminderTarget(type, row, kind, null, dateField)];
-  const remindable = dueReminderEntries(record, ctx);
+  const remindable = reminderEntries(record, ctx);
   const targets = entries.map((entry) =>
     // #243 - a Cost review is its own target, about the review's own day.
     reminderTarget(type, row, entry.field === "costReview" ? "Cost review" : kind, entry, entry.field === "costReview" ? entry.date : dateField, remindable.some((candidate) => candidate.field === entry.field)),
@@ -4515,7 +4193,7 @@ function currentTenancyFor(propertyId) {
 function vehicleReminderTargets(type, row, ctx = dueContext()) {
   const record = vehicleDueRecordFor(row);
   const entries = dueEntries(record, ctx);
-  const remindable = dueReminderEntries(record, ctx);
+  const remindable = reminderEntries(record, ctx);
   const covered = vehicleCoverRows(row.id);
   const target = (field, dueField, kind) => {
     const entry = entries.find((candidate) => candidate.field === dueField);
@@ -4544,7 +4222,7 @@ function leaseReminderTargets(ctx = dueContext()) {
       const record = tenancyDueRecordFor(tenancy);
       const [entry] = dueEntries(record, ctx);
       if (!entry) return record.coveredFields ? [] : [{ ...reminderTarget("rentalAgreements", tenancy, "Lease", null, tenancy.lease_end), title: recordTitle("properties", property), open: { type: "properties", id: property.id } }];
-      const target = reminderTarget("rentalAgreements", tenancy, "Lease", entry, tenancy.lease_end, dueReminderEntries(record, ctx).some((candidate) => candidate.field === entry.field));
+      const target = reminderTarget("rentalAgreements", tenancy, "Lease", entry, tenancy.lease_end, reminderEntries(record, ctx).some((candidate) => candidate.field === entry.field));
       return [
         {
           ...target,
@@ -4565,7 +4243,7 @@ function leaseReminderTargets(ctx = dueContext()) {
 function reminderTarget(type, row, kind, entry, rawDate, remindable = false) {
   const field = reminderFieldForKind(kind);
   const heldForReview = ["contracts", "products"].includes(type) && Number(row.extraction_pending ?? 0) === 1;
-  const thresholds = dueThresholds(row.reminder_days_before);
+  const thresholds = reminderThresholds(row.reminder_days_before, householdDefaultReminderDays());
   const health = heldForReview
     ? {
         enabled: false,
@@ -4638,7 +4316,7 @@ function entryReminderHealth(entry, rawDate, thresholds, remindable, noNoticePer
     return { enabled: false, missing: false, quiet: true, tone: "neutral", label, summary: `${entry.label}. ${summary}`, nextReminderDate: null, sortDate: entry.date };
   }
   const nextThreshold = listed.find((threshold) => threshold <= entry.daysLeft);
-  const nextReminderDate = nextThreshold == null ? localTermToday() : dueAddDays(entry.date, -nextThreshold);
+  const nextReminderDate = nextThreshold == null ? localTermToday() : addDays(entry.date, -nextThreshold);
   const dueSoon = entry.state === "due-soon";
   return {
     enabled: true,
@@ -4740,7 +4418,7 @@ function targetReminders(target) {
   const ctx = dueContext();
   const reminders = reminderPlan(record, ctx).reminders.filter((reminder) => reminder.field === target.entry.field);
   if (target.entry.field !== "noticeDeadline") return reminders;
-  return [...reminders, ...reminderPlan(record, { ...ctx, today: dueAddDays(target.dueDate, 1) }).reminders];
+  return [...reminders, ...reminderPlan(record, { ...ctx, today: addDays(target.dueDate, 1) }).reminders];
 }
 
 function reminderNotificationPlans(target) {
@@ -6878,8 +6556,8 @@ function describeThresholds(days) {
 // Left out when no Reminder can go out: the reminder card says why (#806).
 function thresholdsLine(type, row) {
   if (isArchived(row) || reminderTargetsFor(type, row).every((target) => target.health.quiet)) return null;
-  const words = `${describeThresholds(dueThresholds(row.reminder_days_before))} before`;
-  return dueWholeDayThresholds(row.reminder_days_before).length > 0 ? words : `${words} (default)`;
+  const words = `${describeThresholds(reminderThresholds(row.reminder_days_before, householdDefaultReminderDays()))} before`;
+  return reminderThresholds(row.reminder_days_before, "").length > 0 ? words : `${words} (default)`;
 }
 
 // #957: as the web's AddBillingFrequencyCard (src/components/EndDateNote.tsx).
@@ -9418,9 +9096,9 @@ function renderSnoozeForm(type, id) {
 // Why `until` can't be the day a Snooze ends, as on the web, or null.
 function snoozeRefusal(until, today) {
   if (!until) return "Choose a date.";
-  const days = dueDaysBetween(today, until);
+  const days = daysBetween(today, until);
   if (days < 1) return "Choose a day after today.";
-  if (days > MAX_SNOOZE_DAYS) return `A snooze can run for a year at most (until ${readableDate(dueAddDays(today, MAX_SNOOZE_DAYS))}).`;
+  if (days > MAX_SNOOZE_DAYS) return `A snooze can run for a year at most (until ${readableDate(addDays(today, MAX_SNOOZE_DAYS))}).`;
   return null;
 }
 
@@ -9946,7 +9624,7 @@ mobileView.addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.snoozeDays) {
-    const until = dueAddDays(localTermToday(), Number(button.dataset.snoozeDays));
+    const until = addDays(localTermToday(), Number(button.dataset.snoozeDays));
     await snoozeFromForm(button.closest("form"), until).catch((error) => showStandaloneStatus(error.message || "Could not snooze."));
     return;
   }
@@ -10086,7 +9764,7 @@ mobileView.addEventListener("submit", async (event) => {
       return;
     }
     if (form.dataset.snoozeForm) {
-      await snoozeFromForm(form, dueDay(fieldValue(form, "until")));
+      await snoozeFromForm(form, calendarDayOf(fieldValue(form, "until")));
       return;
     }
     if (form.dataset.attachOwnerType) {

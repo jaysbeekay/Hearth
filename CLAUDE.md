@@ -100,6 +100,7 @@ npx playwright test -g "some test name"               # by test name
 # mobile shell (Capacitor)
 npm run test:mobile-packages   # verify native mobile deps/config are in sync with source
 npm run test:standalone        # playwright.standalone.config.ts — standalone-mode paywall/e2e specs
+npm run build:shell-rules      # regenerate ios-shell/www/rules.js after changing a shared rule (ADR 0010)
 npm run cap:sync               # propagate ios-shell/www + config into ios/ and android/ native projects
 npm run cap:android            # open android/ in Android Studio
 npm run cap:ios                # open ios/ in Xcode
@@ -218,8 +219,8 @@ unreachable; writes made while offline are queued in IndexedDB (`idb`) and synce
 **Mobile shell** (`ios-shell/www/` + `ios/`, `android/`, `capacitor.config.ts`): a Capacitor
 app, separate from the Next.js app, that ships to the App Store/Play Store. It does **not**
 bundle the Next.js app — `ios-shell/www/app.js` is a single hand-written vanilla-JS
-entrypoint (~4k lines, no build step) synced into both native projects via `npm run
-cap:sync`. Two runtime modes, chosen at first launch:
+entrypoint (no build step) plus `rules.js`, generated from `src/lib`; both are synced into
+the native projects via `npm run cap:sync`. Two runtime modes, chosen at first launch:
 - **Connected mode**: WebView points at the user's own self-hosted Hearth server (URL
   entered by the user); Capacitor's `ServerConfig` plugin manages this handoff, with a
   localStorage debounce to detect the WKWebView error-page bounce-back on an unreachable
@@ -233,13 +234,18 @@ cap:sync`. Two runtime modes, chosen at first launch:
   Optional modules (vehicles/properties/inventory/trips/wealth) are toggled per-install via
   `Preferences`, mirroring the server's `ModuleEnablement` concept but stored locally.
 
-Because this shell duplicates app logic by hand rather than sharing code with `src/`, a
-change to a shared concept (a new field, a new module, a new record type) needs a matching
-update in `ios-shell/www/app.js` to keep the standalone shell in sync. For the rules it
-ports, the parity check is the shared case files, `tests/fixtures/*-cases.json` (Due policy,
-Covers, Missing key details, Reminder plan, Due versus Housekeeping, Cost review, Item merge): each runs against `src`
+The shell runs the server's own Due policy, Cost review, Reminder plan and Snooze:
+`ios-shell/rules.ts` lists them and `npm run build:shell-rules` generates
+`ios-shell/www/rules.js` (ADR 0010). Run it after changing one of those rules and commit the
+result; never edit `rules.js` by hand. CI fails if it is out of date or pulls in server-only
+code.
+
+Everything else is duplicated by hand, so a change to a shared concept (a new field, a new
+module, a new record type) needs a matching update in `ios-shell/www/app.js` to keep the
+standalone shell in sync. The parity check for rules is the shared case files,
+`tests/fixtures/*-cases.json` (Due policy, Covers, Missing key details, Reminder plan, Due versus Housekeeping, Cost review, Item merge): each runs against `src`
 in Vitest and against the shell in `npm run test:standalone`. Change a rule's case file with the rule, and add a
-file (plus its line in `tests/unit/sharedRuleCases.test.ts`) when porting another. `npm run
+file (plus its line in `tests/unit/sharedRuleCases.test.ts`) when sharing another. `npm run
 test:mobile-packages` checks native dependency/config sync but not feature parity, so
 anything without a case file is still a manual review item. `CHANGELOG.md` entries for
 shell sync changes are how past parity work has been tracked.

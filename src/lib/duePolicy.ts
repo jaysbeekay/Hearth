@@ -8,9 +8,10 @@
 //
 // Kept pure and dependency-light so it can run anywhere (server, client,
 // vitest): `today` is always passed in as the household's calendar day, and
-// this module never reads the clock. The standalone mobile shell keeps a
-// hand-ported copy, held in step by tests/fixtures/due-policy-cases.json,
-// which both test suites run — any rule change here changes that file.
+// this module never reads the clock. The standalone mobile shell runs
+// this same code, generated into ios-shell/www/rules.js (ADR 0010): after a
+// change here, run `npm run build:shell-rules`. Both test suites run
+// tests/fixtures/due-policy-cases.json, so a rule change also changes that.
 //
 // Labels (#422): each entry carries `labelParts`, the label as a key and its
 // parameters, and `label`, those parts in the plain default format the

@@ -10,5 +10,5 @@ Whether a record is Due, how many days it has left and what its badge says used 
 ## Consequences
 
 - Lists, Search and the dashboard filter in memory after a rough query. That is deliberate. Don't "optimise" it back into exact SQL, which brings the disagreements back. A household's data is small enough that this is cheap.
-- The standalone mobile app (`ios-shell/www/app.js`) can't import `src/`, so it keeps a hand-ported copy of the rules. It stays in step through a shared JSON file of test cases that both the vitest suite and the standalone tests run. Any change to a Due rule changes that file, and both sides must pass it.
+- The standalone mobile app (`ios-shell/www/app.js`) can't import `src/`. It used to keep a hand-ported copy of the rules; since ADR 0010 it runs this module itself, generated into `ios-shell/www/rules.js`. Both the vitest suite and the standalone tests run a shared JSON file of test cases, and any change to a Due rule changes that file.
 - State labels (Lapsed, Expired, Ended, Overdue and so on) come from the same module. Display code such as `ExpiryBadge` only renders them.

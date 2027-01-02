@@ -1,6 +1,7 @@
 {
   "$comment": "Run by tests/unit/sharedRuleCases.test.ts against src, and by the standalone suite against the shell function named in `shell`. Expected: the thresholds, and the Reminders whose day is today or ahead, with nothing sent before.",
   "$serverSendsNow": "Checked against src only: the threshold each Due entry's Reminder goes out for on the server's next check. When a threshold has already passed this is the one catch-up Reminder. A phone's own reminders (src/lib/notifications/deviceReminders.ts, and the shell) have no catch-up.",
+  "$serverExpected": "Checked against src only, in place of `expected`: while a record is Snoozed the server has no Reminders for it until the next sync, but nothing on a standalone phone syncs by itself, so it schedules those from the day the Snooze ends.",
   "shell": "reminderPlan",
   "defaults": {"now": "2026-10-24T02:00:00.000Z", "timezone": "UTC", "defaultReminderDays": "30,14,7,1"},
   "cases": [
@@ -20,6 +21,7 @@
     {"name": "a Cancelled Contract never reminds", "input": {"kind": "contract", "endDate": "2026-12-03", "noticePeriodDays": null, "renewalType": "MANUAL_RENEWAL", "status": "CANCELLED", "reminderDaysBefore": null}, "expected": {"held": false, "thresholds": [1, 7, 14, 30], "reminders": []}, "serverSendsNow": []},
     {"name": "held while it Needs review", "input": {"kind": "contract", "endDate": "2026-12-03", "noticePeriodDays": null, "renewalType": "MANUAL_RENEWAL", "status": "ACTIVE", "reminderDaysBefore": null, "extractionPending": true}, "expected": {"held": true, "thresholds": [1, 7, 14, 30], "reminders": []}, "serverSendsNow": []},
     {"name": "a Vehicle reminds for each date", "input": {"kind": "vehicle", "regoExpiry": "2026-12-03", "insuranceExpiry": "2026-10-27", "nextServiceDue": "2026-10-01", "reminderDaysBefore": "7"}, "expected": {"held": false, "thresholds": [7], "reminders": [{"field": "regoExpiry", "date": "2026-12-03", "threshold": 7, "day": "2026-11-26"}]}, "serverSendsNow": [7, null]},
-    {"name": "a Tenancy's lease end", "input": {"kind": "tenancy", "leaseEnd": "2026-12-03", "reminderDaysBefore": "30"}, "expected": {"held": false, "thresholds": [30], "reminders": [{"field": "leaseEnd", "date": "2026-12-03", "threshold": 30, "day": "2026-11-03"}]}, "serverSendsNow": [null]}
+    {"name": "a Tenancy's lease end", "input": {"kind": "tenancy", "leaseEnd": "2026-12-03", "reminderDaysBefore": "30"}, "expected": {"held": false, "thresholds": [30], "reminders": [{"field": "leaseEnd", "date": "2026-12-03", "threshold": 30, "day": "2026-11-03"}]}, "serverSendsNow": [null]},
+    {"name": "a Snoozed record keeps the phone's Reminders from the day it's back", "input": {"kind": "contract", "endDate": "2027-01-20", "noticePeriodDays": null, "renewalType": "MANUAL_RENEWAL", "status": "ACTIVE", "reminderDaysBefore": null, "snoozedUntil": "2027-01-07", "snoozedFor": "contract:2027-01-20:"}, "expected": {"held": false, "thresholds": [1, 7, 14, 30], "reminders": [{"field": "endDate", "date": "2027-01-20", "threshold": 1, "day": "2027-01-19"}, {"field": "endDate", "date": "2027-01-20", "threshold": 7, "day": "2027-01-13"}]}, "serverExpected": {"held": false, "thresholds": [1, 7, 14, 30], "reminders": []}, "serverSendsNow": []}
   ]
 }

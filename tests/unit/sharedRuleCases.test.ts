@@ -27,8 +27,8 @@ import { mergeItemSources, type InventoryItemSource, type LegacyItemFields, type
 import { activeSnoozeUntil } from "@/lib/snooze";
 import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
-// #676 — the rules the standalone app ports by hand, each pinned by a case
-// file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
+// #676 — the rules the standalone app shares (generated, ADR 0010) or ports by
+// hand, each pinned by a case file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
 // The Due policy's file has its own test, duePolicy.test.ts.
 
 interface RuleCase {
@@ -38,6 +38,8 @@ interface RuleCase {
   defaultReminderDays?: string;
   input: unknown;
   expected: unknown;
+  /** What src gives instead, where the two differ on purpose. */
+  serverExpected?: unknown;
   serverSendsNow?: (number | null)[];
 }
 
@@ -164,7 +166,7 @@ describe.each(Object.entries(RULES))("%s", (file, rule) => {
   it.each(cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
     const { now, timezone, defaultReminderDays } = { ...defaults, ...c };
     const ctx = { today: householdDay(new Date(now), timezone), defaultReminderDays };
-    expect(rule(c.input as never, ctx)).toEqual(c.expected);
+    expect(rule(c.input as never, ctx)).toEqual(c.serverExpected ?? c.expected);
     if (c.serverSendsNow) {
       const plan = reminderPlan(c.input as PlannedRecord, ctx, []);
       expect(plan.entries.map(({ schedule }) => schedule.EMAIL.sendNow)).toEqual(c.serverSendsNow);
