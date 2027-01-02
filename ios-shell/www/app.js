@@ -36,7 +36,6 @@ const {
   formatDueDate,
   formatTermCostChange,
   guessContractCategory,
-  isDue,
   MAX_COST_REVIEW_MONTHS,
   MAX_SNOOZE_DAYS,
   MAX_WARRANTY_MONTHS,
@@ -1663,8 +1662,8 @@ function hasDocument(type, id) {
 }
 
 // ─── Shared rules (ADR 0010) ─────────────────────────────────────────────────
-// The Due policy, Cost review, Reminder plan and Snooze come from the server's
-// own code, generated into rules.js. They take camelCase records (see "Local
+// The Due policy, Cost review, Covers, what Needs attention, Reminder plan and
+// Snooze come from the server's own code, generated into rules.js. They take camelCase records (see "Local
 // rows as Due records") and are told "today": a standalone install is one
 // household on one device, so it is the device's day (dueContext).
 const DEFAULT_REMINDER_DAYS = "30,14,7,1";
@@ -1966,51 +1965,49 @@ function warrantyDueRecord(row) {
   };
 }
 
-// As the web's vehicleDueRecord: a rego or insurance date a Contract Covers is
-// named rather than left out, since a Snooze is set against the Vehicle's own
-// dates (#456, #487, #914).
-function vehicleDueRecordFor(row) {
-  const covers = [...COVERED_VEHICLE_COLUMNS].flatMap(([field, column]) => {
-    const cover = vehicleCoverRows(row.id).get(column);
-    return cover ? [{ field, cover }] : [];
-  });
+// A stored moment as a Date; a missing or unreadable one counts as the earliest.
+function storedMoment(value) {
+  const moment = new Date(value ?? 0);
+  return Number.isNaN(moment.getTime()) ? new Date(0) : moment;
+}
+
+// A Contract as Covers reads it: one linked to a Vehicle or a Tenancy.
+function coveringContractRecord(row) {
   return {
-    kind: "vehicle",
+    id: row.id,
+    title: row.title,
+    provider: row.provider,
+    category: row.category,
+    status: row.status,
+    renewalType: row.renewal_type,
+    extractionPending: Number(row.extraction_pending ?? 0) === 1,
+    endDate: rowDueDate(row.end_date) && new Date(row.end_date),
+    createdAt: storedMoment(row.created_at),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+// A rego or insurance date a Contract Covers is named rather than left out,
+// since a Snooze is set against the Vehicle's own dates (#456, #487, #914).
+function vehicleDueRecordFor(row) {
+  return window.HearthRules.vehicleDueRecord({
     regoExpiry: rowDueDate(row.rego_expiry),
     insuranceExpiry: rowDueDate(row.insurance_expiry),
     nextServiceDue: rowDueDate(row.next_service_due),
     reminderDaysBefore: row.reminder_days_before,
-    coveredFields: covers.map(({ field }) => field),
-    // A fixed-term Contract just ends, so from then the Vehicle is Overdue.
-    fixedTermCoverEnds: Object.fromEntries(
-      covers.filter(({ cover }) => cover.renewal_type === "FIXED_TERM").map(({ field, cover }) => [field, rowDueDate(cover.end_date)]),
-    ),
+    contracts: cache.contracts.filter((contract) => contract.vehicle_id === row.id).map(coveringContractRecord),
     archivedAt: isArchived(row) ? row.archived_at : null,
     ...snoozeFields(row),
-  };
-}
-
-// #457 — a Tenancy's linked Contract Covers it when its end date is the
-// lease end and it is not Cancelled, in Trash or awaiting review, as on the
-// web (isCoveringTenancy): the Contract's entries stand in for the lease end.
-function tenancyCoveringContract(row) {
-  if (!row.contract_id) return null;
-  const contract = cache.contracts.find((c) => c.id === row.contract_id);
-  if (!contract || contract.deleted_at || contract.status === "CANCELLED" || Number(contract.extraction_pending ?? 0) === 1) return null;
-  const end = rowDueDate(contract.end_date);
-  return end && end === rowDueDate(row.lease_end) ? contract : null;
+  });
 }
 
 function tenancyDueRecordFor(row) {
-  const cover = tenancyCoveringContract(row);
-  return {
-    kind: "tenancy",
+  const contract = row.contract_id ? cache.contracts.find((c) => c.id === row.contract_id) : null;
+  return window.HearthRules.tenancyDueRecord({
     leaseEnd: rowDueDate(row.lease_end),
     reminderDaysBefore: row.reminder_days_before,
-    ...(cover
-      ? { coveredFields: ["leaseEnd"], ...(cover.renewal_type === "FIXED_TERM" ? { fixedTermCoverEnds: { leaseEnd: rowDueDate(cover.end_date) } } : {}) }
-      : {}),
-  };
+    contract: contract ? coveringContractRecord(contract) : null,
+  });
 }
 
 function dueRecordFor(type, row) {
@@ -2027,62 +2024,20 @@ function dueEntriesFor(type, row, ctx = dueContext()) {
   return record ? dueEntries(record, ctx) : [];
 }
 
-// #456 - Covers, hand-ported from src/lib/covers.ts. A Contract linked to a
-// Vehicle, in a Covering Category, not cancelled, trashed or awaiting review,
-// and with an end date, supplies the Vehicle's rego or insurance date. With several, the one
-// ending last wins, then the one entered last. The Vehicle's own dates are
-// never changed, so cancelling the Contract brings the manual date back.
-// tests/fixtures/covers-cases.json pins both copies.
-const COVERED_VEHICLE_FIELDS = new Map([
-  ["CAR_INSURANCE", "insuranceExpiry"],
-  ["REGISTRATION", "regoExpiry"],
-]);
+// #456 - which of a Vehicle's linked Contracts Covers each of its dates.
+function vehicleCovers(rows) {
+  return window.HearthRules.vehicleCovers(rows.map(coveringContractRecord));
+}
+
 const COVERED_VEHICLE_COLUMNS = new Map([
   ["insuranceExpiry", "insurance_expiry"],
   ["regoExpiry", "rego_expiry"],
 ]);
 
-// A stored date or timestamp as milliseconds; missing or unreadable sorts first.
-function timeOf(value) {
-  const time = value ? Date.parse(String(value)) : NaN;
-  return Number.isNaN(time) ? 0 : time;
-}
-
-// Which of a Vehicle's linked Contracts Covers each date, at most one per date.
-function vehicleCovers(contracts) {
-  const winners = new Map();
-  for (const contract of contracts) {
-    const field = COVERED_VEHICLE_FIELDS.get(contract.category);
-    if (!field || contract.deletedAt || contract.status === "CANCELLED" || contract.extractionPending || !contract.endDate) continue;
-    const current = winners.get(field);
-    // Same order as the web's compareCovers: later end (full timestamp), then
-    // entered later, then id.
-    const order = current
-      ? timeOf(contract.endDate) - timeOf(current.endDate) ||
-        timeOf(contract.createdAt) - timeOf(current.createdAt) ||
-        String(contract.id).localeCompare(String(current.id))
-      : 1;
-    if (order > 0) winners.set(field, contract);
-  }
-  return [...winners].map(([field, contract]) => ({ field, contractId: contract.id, fixedTerm: contract.renewalType === "FIXED_TERM" }));
-}
-
 // The Covering Contract rows of a stored Vehicle, by the column they Cover.
 function vehicleCoverRows(vehicleId) {
   const rows = cache.contracts.filter((row) => row.vehicle_id === vehicleId);
-  const covers = vehicleCovers(
-    rows.map((row) => ({
-      id: row.id,
-      category: row.category,
-      status: row.status,
-      renewalType: row.renewal_type,
-      extractionPending: Number(row.extraction_pending ?? 0) === 1,
-      endDate: row.end_date,
-      createdAt: row.created_at,
-      deletedAt: row.deleted_at,
-    })),
-  );
-  return new Map(covers.map((cover) => [COVERED_VEHICLE_COLUMNS.get(cover.field), rows.find((row) => row.id === cover.contractId)]));
+  return new Map(vehicleCovers(rows).map(({ field, contract }) => [COVERED_VEHICLE_COLUMNS.get(field), rows.find((row) => row.id === contract.id)]));
 }
 
 // The date the Vehicle shows for a field: the Covering Contract's end date, else its own.
@@ -2100,53 +2055,38 @@ function vehicleDateLine(row, field) {
   return row[field] ? `${date} · Add the ${thing} as a contract to track cost and documents` : date;
 }
 
-// Why a record is in Needs attention, split into Due and Housekeeping as on
-// the web (src/lib/needsAttention.ts): the fields of its Due entries, and
-// what needs tidying. Ended Contracts and Lapsed Warranties give neither, and
-// a Snoozed record only Needs review.
-// tests/fixtures/attention-group-cases.json pins both copies.
-function attentionGroups(record, ctx) {
-  const entries = activeSnoozeUntil(record, ctx) ? [] : dueEntries(record, ctx);
-  return {
-    due: entries.filter(isDue).map((entry) => entry.field),
-    housekeeping: [
-      ...(record.extractionPending ? ["needs-review"] : []),
-      ...(entries.some((entry) => entry.state === "needs-new-end-date") ? ["needs-new-end-date"] : []),
-    ],
-  };
-}
-
 // #386 — a record's rows in Needs attention. One that Needs review and is Due
-// has a row for each, as on the web.
+// has a row for each, as on the web. Its Due dates share one row here, where
+// the web has a row for each: a choice for the small screen, not a rule.
 function attentionRowsFor(type, row) {
   // Only a rented Property's current Tenancy has a Due lease end (#388, #355).
   if (type === "rentalAgreements" && !isCurrentTenancy(row)) return [];
-  const ctx = dueContext();
   const record = dueRecordFor(type, row);
   if (!record) return [];
-  const groups = attentionGroups(record, ctx);
-  const entries = dueEntries(record, ctx);
+  const { due, newEndDate, needsReview } = window.HearthRules.attentionGroups(record, dueContext());
   const rows = [];
-  if (groups.housekeeping.includes("needs-review")) {
+  if (needsReview) {
     // #412 — Needs review is Housekeeping: a neutral badge, as in the web app.
+    // Each record has its own row; the web folds several into one that opens
+    // its Quick check page (#358), which isn't on the phone.
     rows.push({ tone: "neutral", label: "Needs review", meta: "Confirm details before reminders run", daysLeft: null });
   }
-  if (groups.due.length > 0) {
-    const due = entries.filter((entry) => groups.due.includes(entry.field));
+  if (due.length > 0) {
     const overdue = due.some((entry) => entry.state === "overdue");
+    const costReview = due.some((entry) => entry.field === "costReview");
+    const labels = due.map((entry) => entry.label).join(" · ");
     rows.push({
       tone: overdue ? "danger" : "warning",
       label: overdue ? "Overdue" : "Due soon",
-      meta: due.map((entry) => entry.label).join(" · "),
+      meta: labels,
       daysLeft: due[0].daysLeft,
       canSnooze: SNOOZE_TYPES.includes(type),
       // #243 - a Cost review is answered here: what it costs a year, and Still needed.
-      ...(groups.due.includes("costReview") ? { stillNeeded: true, meta: [due.map((entry) => entry.label).join(" · "), yearlyCostText(row)].filter(Boolean).join(" · ") } : {}),
+      ...(costReview ? { stillNeeded: true, meta: [labels, yearlyCostText(row)].filter(Boolean).join(" · ") } : {}),
     });
   }
-  if (groups.housekeeping.includes("needs-new-end-date")) {
-    const tidy = entries.find((entry) => entry.state === "needs-new-end-date");
-    rows.push({ tone: "neutral", label: "Needs new end date", meta: tidy.label, daysLeft: tidy.daysLeft });
+  if (newEndDate) {
+    rows.push({ tone: "neutral", label: "Needs new end date", meta: newEndDate.label, daysLeft: newEndDate.daysLeft });
   }
   return rows;
 }
@@ -2156,12 +2096,10 @@ function attentionForRecord(type, row) {
   return attentionRowsFor(type, row)[0] ?? null;
 }
 
-// A Tenancy whose lease end can be Due: its Property is rented, not
-// Archived, and this is that Property's current (most recent) lease.
+// A Tenancy whose lease end can be Due: its Property's current one.
 function isCurrentTenancy(row) {
   const property = cache.properties.find((candidate) => candidate.id === row.property_id);
-  if (!property || isArchived(property) || Number(property.is_rented ?? 0) !== 1) return false;
-  return currentTenancyFor(property.id)?.id === row.id;
+  return Boolean(property) && currentTenancyFor(property)?.id === row.id;
 }
 
 const ATTENTION_TONE_ORDER = { danger: 0, warning: 1, neutral: 2 };
@@ -2173,7 +2111,9 @@ function buildAttentionItems() {
     ...(moduleEnabled("vehicles") ? activeRows(cache.vehicles).map((row) => ({ type: "vehicles", row })) : []),
     ...(moduleEnabled("properties") ? cache.rentalAgreements.map((row) => ({ type: "rentalAgreements", row })) : []),
   ];
-  // Due first (overdue, then due soon), then Housekeeping; soonest first in each.
+  // Due first (overdue, then due soon), then Housekeeping; soonest first in each,
+  // then by title. The web leaves Housekeeping in the order it was built: the
+  // phone's order is a choice for its one list, not a rule.
   return rows
     .flatMap((item) => attentionRowsFor(item.type, item.row).map((attention) => ({ ...item, attention })))
     .sort((a, b) =>
@@ -3691,21 +3631,25 @@ function pauseWhileSnoozed(targets, until) {
 // A Property's rental tracking and its Tenancies decide the lease-end ones (#388).
 const REMINDER_RECORD_TYPES = ["contracts", "products", "vehicles", "properties", "rentalAgreements"];
 
-// #388 — a rented Property's current Tenancy gets Reminders for its lease
-// end, as on the web: the latest lease start, then the latest lease end, then
-// the latest entered. Older leases are history.
-function currentTenancyFor(propertyId) {
-  const stamp = (value) => (value ? String(value).slice(0, 10) : "");
-  return cache.rentalAgreements
-    .filter((row) => row.property_id === propertyId)
-    .reduce((current, row) => {
-      if (!current) return row;
-      const order =
-        stamp(row.lease_start).localeCompare(stamp(current.lease_start)) ||
-        stamp(row.lease_end).localeCompare(stamp(current.lease_end)) ||
-        String(row.created_at ?? "").localeCompare(String(current.created_at ?? ""));
-      return order > 0 ? row : current;
-    }, null);
+// #388 — a Property's current Tenancy, which gets Reminders for its lease end,
+// or null when it isn't rented or is Archived.
+function currentTenancyFor(property) {
+  const rentalAgreements = cache.rentalAgreements
+    .filter((row) => row.property_id === property.id)
+    .map((row) => {
+      const leaseStart = rowDueDate(row.lease_start);
+      const leaseEnd = rowDueDate(row.lease_end);
+      return {
+        row,
+        leaseStart: leaseStart && new Date(leaseStart),
+        leaseEnd: leaseEnd && new Date(leaseEnd),
+        createdAt: storedMoment(row.created_at),
+        deletedAt: row.deleted_at ?? null,
+      };
+    });
+  const isRented = Number(property.is_rented ?? 0) === 1;
+  const archivedAt = isArchived(property) ? property.archived_at : null;
+  return window.HearthRules.currentTenancy({ isRented, archivedAt, rentalAgreements })?.row ?? null;
 }
 
 // A Vehicle's rego, insurance and service Reminders, leaving out a date a
@@ -3736,10 +3680,9 @@ function vehicleReminderTargets(type, row, ctx = dueContext()) {
 // its lease end it needs a new one rather than a Reminder.
 function leaseReminderTargets(ctx = dueContext()) {
   if (!moduleEnabled("properties")) return [];
-  return activeRows(cache.properties)
-    .filter((property) => Number(property.is_rented ?? 0) === 1)
+  return cache.properties
     .flatMap((property) => {
-      const tenancy = currentTenancyFor(property.id);
+      const tenancy = currentTenancyFor(property);
       if (!tenancy?.lease_end) return [];
       const record = tenancyDueRecordFor(tenancy);
       const [entry] = dueEntries(record, ctx);

@@ -758,6 +758,89 @@ function warrantyEndFromLength(purchaseDate, months) {
   return isRealDay(purchaseDate) ? addMonths(purchaseDate, months) : null;
 }
 
+// src/lib/covers.ts
+var COVERED_FIELD = /* @__PURE__ */ new Map([
+  ["CAR_INSURANCE", "insuranceExpiry"],
+  ["REGISTRATION", "regoExpiry"]
+]);
+function coveredFieldOf(category) {
+  return COVERED_FIELD.get(category) ?? null;
+}
+function isCovering(contract) {
+  return contract.deletedAt == null && contract.status !== "CANCELLED" && !contract.extractionPending && contract.endDate != null && COVERED_FIELD.has(contract.category);
+}
+function compareCovers(a, b) {
+  return a.endDate.getTime() - b.endDate.getTime() || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}
+function vehicleCovers(contracts) {
+  const winners = /* @__PURE__ */ new Map();
+  const counts = /* @__PURE__ */ new Map();
+  for (const contract of contracts) {
+    if (!isCovering(contract)) continue;
+    const field = coveredFieldOf(contract.category);
+    counts.set(field, (counts.get(field) ?? 0) + 1);
+    const current = winners.get(field);
+    if (!current || compareCovers(contract, current) > 0) winners.set(field, contract);
+  }
+  return [...winners].map(([field, c]) => ({
+    field,
+    contract: { id: c.id, title: c.title, provider: c.provider },
+    date: c.endDate,
+    count: counts.get(field) ?? 1,
+    fixedTerm: c.renewalType === "FIXED_TERM"
+  }));
+}
+function coveredFieldsOf(covers) {
+  return covers.map((c) => c.field);
+}
+function fixedTermCoverEndsOf(covers) {
+  return Object.fromEntries(covers.filter((c) => c.fixedTerm).map((c) => [c.field, c.date]));
+}
+function isCoveringTenancy(contract, leaseEnd) {
+  if (!contract) return false;
+  const end = calendarDayOf(contract.endDate);
+  return contract.deletedAt == null && contract.status !== "CANCELLED" && !contract.extractionPending && end != null && end === calendarDayOf(leaseEnd);
+}
+
+// src/lib/dueRecords.ts
+function vehicleDueRecord(row) {
+  const covers = vehicleCovers(row.contracts);
+  return {
+    kind: "vehicle",
+    regoExpiry: row.regoExpiry,
+    insuranceExpiry: row.insuranceExpiry,
+    nextServiceDue: row.nextServiceDue,
+    reminderDaysBefore: row.reminderDaysBefore,
+    coveredFields: coveredFieldsOf(covers),
+    fixedTermCoverEnds: fixedTermCoverEndsOf(covers),
+    archivedAt: row.archivedAt,
+    snoozedUntil: row.snoozedUntil,
+    snoozedFor: row.snoozedFor
+  };
+}
+function tenancyDueRecord(row) {
+  const covered = isCoveringTenancy(row.contract, row.leaseEnd);
+  return {
+    kind: "tenancy",
+    leaseEnd: row.leaseEnd,
+    reminderDaysBefore: row.reminderDaysBefore,
+    ...covered ? {
+      coveredFields: ["leaseEnd"],
+      ...row.contract.renewalType === "FIXED_TERM" ? { fixedTermCoverEnds: { leaseEnd: row.contract.endDate } } : {}
+    } : {}
+  };
+}
+var time = (date) => date ? date.getTime() : Number.NEGATIVE_INFINITY;
+function compareLeases(a, b) {
+  return time(a.leaseStart) - time(b.leaseStart) || time(a.leaseEnd) - time(b.leaseEnd) || a.createdAt.getTime() - b.createdAt.getTime();
+}
+function currentTenancy(property) {
+  if (property.archivedAt != null) return null;
+  const live = property.rentalAgreements.filter((a) => a.deletedAt == null);
+  if (!property.isRented || live.length === 0) return null;
+  return live.reduce((current, a) => compareLeases(a, current) > 0 ? a : current);
+}
+
 // src/lib/recordFilters.ts
 function contractMissingParts(row) {
   if (row.deletedAt != null || row.status === "CANCELLED") return [];
@@ -844,6 +927,44 @@ var itemRules = {
     matches: (row) => row.deletedAt == null && row.archivedAt == null && row.documents.some((d) => d.isImportant)
   }
 };
+
+// src/lib/snooze.ts
+var MAX_SNOOZE_DAYS = 366;
+var SNOOZE_PRESETS = [
+  { days: 7, label: "1 week" },
+  { days: 30, label: "30 days" }
+];
+function snoozeKey(record) {
+  const day = (value) => calendarDayOf(value) ?? "";
+  switch (record.kind) {
+    case "contract": {
+      const reviewed = day(record.lastCostReviewAt);
+      return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}${reviewed && `:${reviewed}`}`;
+    }
+    case "warranty":
+      return `warranty:${day(record.warrantyEndDate)}`;
+    case "vehicle":
+      return `vehicle:${day(record.regoExpiry)}:${day(record.insuranceExpiry)}:${day(record.nextServiceDue)}`;
+  }
+}
+function activeSnoozeUntil(record, today) {
+  if (record.kind === "tenancy") return null;
+  const until = calendarDayOf(record.snoozedUntil);
+  if (!until || !record.snoozedFor) return null;
+  if (until <= today) return null;
+  if (record.snoozedFor !== snoozeKey(record)) return null;
+  return until;
+}
+
+// src/lib/needsAttention.ts
+function attentionGroups(record, ctx) {
+  const entries = activeSnoozeUntil(record, ctx.today) ? [] : dueEntries(record, ctx);
+  return {
+    due: entries.filter(isDue),
+    newEndDate: entries.find((entry) => entry.state === "needs-new-end-date") ?? null,
+    needsReview: record.extractionPending === true
+  };
+}
 
 // src/lib/items/mergeSources.ts
 function present(value) {
@@ -1353,34 +1474,6 @@ function heuristicExtract3(text) {
   };
 }
 
-// src/lib/snooze.ts
-var MAX_SNOOZE_DAYS = 366;
-var SNOOZE_PRESETS = [
-  { days: 7, label: "1 week" },
-  { days: 30, label: "30 days" }
-];
-function snoozeKey(record) {
-  const day = (value) => calendarDayOf(value) ?? "";
-  switch (record.kind) {
-    case "contract": {
-      const reviewed = day(record.lastCostReviewAt);
-      return `contract:${day(record.endDate)}:${record.noticePeriodDays ?? ""}${reviewed && `:${reviewed}`}`;
-    }
-    case "warranty":
-      return `warranty:${day(record.warrantyEndDate)}`;
-    case "vehicle":
-      return `vehicle:${day(record.regoExpiry)}:${day(record.insuranceExpiry)}:${day(record.nextServiceDue)}`;
-  }
-}
-function activeSnoozeUntil(record, today) {
-  if (record.kind === "tenancy") return null;
-  const until = calendarDayOf(record.snoozedUntil);
-  if (!until || !record.snoozedFor) return null;
-  if (until <= today) return null;
-  if (record.snoozedFor !== snoozeKey(record)) return null;
-  return until;
-}
-
 // src/lib/notifications/reminderSchedule.ts
 var NOTHING = { sendNow: null, nextReminderOn: null };
 function nothing() {
@@ -1455,12 +1548,14 @@ return {
   activeSnoozeUntil,
   addDays,
   amountStep,
+  attentionGroups,
   buildCategoryBreakdown,
   calendarDayOf,
   capAmount,
   contractFieldsFromText: heuristicExtract2,
   contractMissingParts,
   costReviewApplies,
+  currentTenancy,
   daysBetween,
   dueEntries,
   formatCostPerPeriod,
@@ -1486,8 +1581,11 @@ return {
   shortMonthName,
   snoozeKey,
   suggestedCurrency,
+  tenancyDueRecord,
   termCostChange,
   upcomingReminderDays,
+  vehicleCovers,
+  vehicleDueRecord,
   vehicleMissingParts,
   warrantyEndFromLength,
   warrantyMonths,

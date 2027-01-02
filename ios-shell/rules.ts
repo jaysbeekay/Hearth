@@ -39,6 +39,13 @@ export { formatTermCostChange, nextTermDates, pickTermDocument, renewalRefusal, 
 // Warranty lengths
 export { MAX_WARRANTY_MONTHS, warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
+// Covers, and a Property's current Tenancy
+export { vehicleCovers } from "@/lib/covers";
+export { currentTenancy, tenancyDueRecord, vehicleDueRecord } from "@/lib/dueRecords";
+
+// Needs attention
+export { attentionGroups } from "@/lib/needsAttention";
+
 // Missing key details
 export {
   contractMissingParts,

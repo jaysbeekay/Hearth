@@ -23,7 +23,8 @@
 // over again: nothing is ever written to the Vehicle, so nothing is lost.
 //
 // Pure and free of runtime imports, so server, client and vitest can all use
-// it. The standalone shell keeps a hand-ported copy (ios-shell/www/app.js).
+// it. The phone app's standalone mode runs it too (ADR 0010): after a change
+// here, run `npm run build:shell-rules`.
 
 import type { ContractCategory } from "@/generated/prisma/enums";
 import { calendarDayOf, type CalendarDay, type VehicleDueField } from "@/lib/duePolicy";

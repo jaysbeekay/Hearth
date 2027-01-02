@@ -1,10 +1,8 @@
 import type { Contract, Product, Vehicle } from "@/generated/prisma/client";
-import { dueEntries, isDue, type DueContext, type DueEntry } from "@/lib/duePolicy";
+import { dueEntries, isDue, type DueContext, type DueEntry, type DueRecord } from "@/lib/duePolicy";
 import {
-  contractDue,
-  tenancyDue,
+  tenancyDueRecord,
   vehicleDueRecord,
-  warrantyDue,
   warrantyHref,
   type ContractDueRow,
   type TenancyDueRow,
@@ -13,7 +11,7 @@ import {
 import type { DueTenancy, LoadedDueRecord } from "@/lib/loadDueRecords";
 import { yearlyCostText } from "@/lib/money";
 import { contractRules, listHref, productRules } from "@/lib/recordFilters";
-import { activeSnoozeUntil } from "@/lib/snooze";
+import { activeSnoozeUntil, type SnoozeFields } from "@/lib/snooze";
 
 export type AttentionKind = "contract" | "warranty" | "vehicle" | "property" | "system";
 
@@ -79,6 +77,24 @@ export interface AttentionItem {
 // label. Ended Contracts and Lapsed Warranties have nothing to do, so they
 // leave the queue.
 
+/**
+ * Why a record is in Needs attention: its Due entries, soonest first, and its
+ * Housekeeping, a passed date that needs a new one or details that Need
+ * review. A Snoozed record only Needs review (#354). The phone app's
+ * standalone mode asks this too (ADR 0010).
+ */
+export function attentionGroups(
+  record: DueRecord & SnoozeFields & { extractionPending?: boolean },
+  ctx: DueContext,
+): { due: DueEntry[]; newEndDate: DueEntry | null; needsReview: boolean } {
+  const entries = activeSnoozeUntil(record, ctx.today) ? [] : dueEntries(record, ctx);
+  return {
+    due: entries.filter(isDue),
+    newEndDate: entries.find((entry) => entry.state === "needs-new-end-date") ?? null,
+    needsReview: record.extractionPending === true,
+  };
+}
+
 type SnoozeColumns = "snoozedUntil" | "snoozedFor";
 
 type AttentionContract = Pick<Contract, "id" | "title" | "provider" | "billingFrequency" | "currency" | SnoozeColumns> &
@@ -88,28 +104,25 @@ type AttentionContract = Pick<Contract, "id" | "title" | "provider" | "billingFr
 export function buildContractAttentionItems(contracts: AttentionContract[], ctx: DueContext, region?: string): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const contract of contracts) {
-    // #354 — a Snoozed Contract leaves the queue until its Snooze ends.
-    if (activeSnoozeUntil({ kind: "contract", ...contract }, ctx.today)) continue;
+    const { due, newEndDate } = attentionGroups({ kind: "contract", ...contract }, ctx);
     // #353 — renewing adds the next Term and keeps this one as history; the
     // edit form would overwrite it.
     const renewHref = `/contracts/${contract.id}/renew`;
-    for (const entry of contractDue(contract, ctx)) {
-      if (entry.state === "needs-new-end-date") {
-        // An auto-renewing Contract past its end date carried on into its
-        // next Term: tidying, not a deadline. Adding that Term is a renewal.
-        items.push({
-          id: `new-end-date-${contract.id}`,
-          kind: "contract",
-          group: "housekeeping",
-          title: contract.title,
-          subtitle: "Renewed automatically, so its end date has passed.",
-          entry,
-          href: `/contracts/${contract.id}`,
-          action: { label: "Set the new end date", href: renewHref },
-        });
-        continue;
-      }
-      if (!isDue(entry)) continue;
+    if (newEndDate) {
+      // An auto-renewing Contract past its end date carried on into its
+      // next Term: tidying, not a deadline. Adding that Term is a renewal.
+      items.push({
+        id: `new-end-date-${contract.id}`,
+        kind: "contract",
+        group: "housekeeping",
+        title: contract.title,
+        subtitle: "Renewed automatically, so its end date has passed.",
+        entry: newEndDate,
+        href: `/contracts/${contract.id}`,
+        action: { label: "Set the new end date", href: renewHref },
+      });
+    }
+    for (const entry of due) {
       if (entry.field === "costReview") {
         // #243 — "is this still needed?": what it costs a year, and the two
         // answers. Nothing to renew, so no link button.
@@ -170,9 +183,8 @@ type AttentionProduct = Pick<
 export function buildWarrantyAttentionItems(products: AttentionProduct[], ctx: DueContext): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const product of products) {
-    if (activeSnoozeUntil({ kind: "warranty", ...product }, ctx.today)) continue;
     // Only a Warranty ending soon is Due; a Lapsed one leaves the queue.
-    const entry = warrantyDue(product, ctx).find(isDue);
+    const [entry] = attentionGroups({ kind: "warranty", ...product }, ctx).due;
     if (!entry) continue;
     const href = product.href ?? `/products/${product.id}`;
     // A warranty running out is something to know, not something to do,
@@ -208,10 +220,7 @@ type AttentionVehicle = Pick<
 export function buildVehicleAttentionItems(vehicles: AttentionVehicle[], ctx: DueContext): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const vehicle of vehicles) {
-    const record = vehicleDueRecord(vehicle);
-    if (activeSnoozeUntil(record, ctx.today)) continue;
-    for (const entry of dueEntries(record, ctx)) {
-      if (!isDue(entry)) continue;
+    for (const entry of attentionGroups(vehicleDueRecord(vehicle), ctx).due) {
       items.push({
         id: `${vehicle.id}-${entry.field}`,
         kind: "vehicle",
@@ -252,30 +261,30 @@ export function buildTenancyAttentionItems(tenancies: AttentionTenancy[], ctx: D
   for (const tenancy of tenancies) {
     const editHref = `/home/${tenancy.propertyId}/rental/agreements/${tenancy.agreementId}/edit`;
     const href = `/home/${tenancy.propertyId}/rental`;
-    for (const entry of tenancyDue(tenancy, ctx)) {
-      if (entry.state === "needs-new-end-date") {
-        items.push({
-          id: `lease-ended-${tenancy.agreementId}`,
-          kind: "property",
-          group: "housekeeping",
-          title: tenancy.propertyLabel,
-          subtitle: tenancy.tenantName ?? undefined,
-          entry,
-          href,
-          action: { label: "Set the new lease end", href: editHref },
-        });
-      } else if (isDue(entry)) {
-        items.push({
-          id: `lease-${tenancy.agreementId}`,
-          kind: "property",
-          group: "due",
-          title: tenancy.propertyLabel,
-          subtitle: tenancy.tenantName ?? undefined,
-          entry,
-          href,
-          action: { label: "Update tenancy", href: editHref },
-        });
-      }
+    const { due, newEndDate } = attentionGroups(tenancyDueRecord(tenancy), ctx);
+    if (newEndDate) {
+      items.push({
+        id: `lease-ended-${tenancy.agreementId}`,
+        kind: "property",
+        group: "housekeeping",
+        title: tenancy.propertyLabel,
+        subtitle: tenancy.tenantName ?? undefined,
+        entry: newEndDate,
+        href,
+        action: { label: "Set the new lease end", href: editHref },
+      });
+    }
+    for (const entry of due) {
+      items.push({
+        id: `lease-${tenancy.agreementId}`,
+        kind: "property",
+        group: "due",
+        title: tenancy.propertyLabel,
+        subtitle: tenancy.tenantName ?? undefined,
+        entry,
+        href,
+        action: { label: "Update tenancy", href: editHref },
+      });
     }
   }
   return items;

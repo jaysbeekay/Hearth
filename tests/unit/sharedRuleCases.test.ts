@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Contract, Product } from "@/generated/prisma/client";
-import { vehicleCovers, type CoveringContractRow } from "@/lib/covers";
+import { vehicleCovers } from "@/lib/covers";
 import { CATEGORY_LABELS } from "@/lib/contractCategories";
 import {
   formatTermCostChange,
@@ -41,8 +41,7 @@ import { activeSnoozeUntil } from "@/lib/snooze";
 import { buildCategoryBreakdown, monthlySpend } from "@/lib/spend";
 import { warrantyEndFromLength, warrantyMonths } from "@/lib/warrantyLength";
 
-// #676 — the rules the standalone app shares (generated, ADR 0010) or ports by
-// hand, each pinned by a case file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
+// #676 — the rules the standalone app shares (generated, ADR 0010), each pinned by a case file that also runs against the shell (e2e/standalone/mobile-shell.spec.ts).
 // The Due policy's file has its own test, duePolicy.test.ts.
 
 interface RuleCase {
@@ -61,10 +60,6 @@ interface RuleCase {
 
 const fixtures = path.resolve(__dirname, "../fixtures");
 
-function covers(contracts: (Omit<CoveringContractRow, "endDate" | "createdAt"> & { endDate: string | null; createdAt: string })[]) {
-  const rows = contracts.map((c) => ({ ...c, endDate: c.endDate ? new Date(c.endDate) : null, createdAt: new Date(c.createdAt) }));
-  return vehicleCovers(rows).map((cover) => ({ field: cover.field, contractId: cover.contract.id, fixedTerm: cover.fixedTerm }));
-}
 
 type MissingRecord =
   | ({ kind: "contract" } & ContractRuleRow)
@@ -155,6 +150,33 @@ interface StoredTerm {
   cost: number | null;
   currency: string;
   billing_frequency: string | null;
+}
+
+interface StoredCover {
+  id: string;
+  category: string;
+  status: string;
+  renewal_type: string;
+  extraction_pending: 0 | 1;
+  end_date: string | null;
+  created_at: string;
+  deleted_at: string | null;
+}
+
+function covers(rows: StoredCover[]) {
+  const contracts = rows.map((row) => ({
+    id: row.id,
+    title: row.id,
+    provider: "",
+    category: row.category,
+    status: row.status,
+    renewalType: row.renewal_type,
+    extractionPending: row.extraction_pending === 1,
+    endDate: calendarDayOf(row.end_date) && row.end_date ? new Date(row.end_date) : null,
+    createdAt: new Date(row.created_at),
+    deletedAt: row.deleted_at ? new Date(row.deleted_at) : null,
+  }));
+  return vehicleCovers(contracts).map(({ field, contract, fixedTerm }) => ({ field, contractId: contract.id, fixedTerm }));
 }
 
 const termCost = (row: StoredTerm): TermCost => ({ cost: row.cost, currency: row.currency, billingFrequency: row.billing_frequency });
