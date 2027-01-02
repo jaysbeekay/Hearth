@@ -20,6 +20,8 @@ on:
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
+      - "e2e/android/**"
+      - "playwright.android.config.ts"
       - ".github/workflows/android-check.yml"
       - ".github/workflows/android-build.yml"
   schedule:
@@ -95,9 +97,92 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The real app on an emulator, connected to a real server (#1213). Also runs
+  # on every Capacitor update, which can change the bridge that decides what a
+  # server's page may use (#1209). Run it locally: docs/mobile-app.md.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      # Android 16, the version the app targets. An emulator's WebView is as old
+      # as its image: this one has Chrome 133. Android 11's has Chrome 91, and
+      # both Hearth's pages (Chrome 111) and Playwright need a newer one.
+      SYSTEM_IMAGE: system-images;android-36;google_apis;x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npx prisma generate
+          npx playwright install --with-deps chromium
+
+      - name: Build the debug app
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      # After the build, so the emulator doesn't compete with Gradle. Without
+      # access to KVM the emulator is too slow to use.
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
+          # Named, because avdmanager and the emulator can look in different places.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name hearth --package "$SYSTEM_IMAGE" --device pixel_7
+          # The emulator refuses to start without room for the whole data disk, 10 GB by default.
+          sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=4G/' "$ANDROID_AVD_HOME/hearth.avd/config.ini"
+          mkdir -p emulator-logs
+          nohup "$ANDROID_HOME/emulator/emulator" -avd hearth -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > emulator-logs/emulator.log 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+
+      - name: Run the emulator test
+        run: npm run test:android
+
+      # test-results/ has a screenshot and the phone's log for each failed step.
+      - name: Upload the logs and screenshots
+        # Not failure(): that is false when the job runs out of time.
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-report
+          path: |
+            test-results/
+            e2e/.data/server.log
+            emulator-logs/
+          # For e2e/.data.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   # A scheduled failure has no PR to show red, so open an issue instead.
   notify:
-    needs: android-build
+    needs: [android-build, emulator]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -117,5 +202,5 @@ jobs:
             gh issue comment "$EXISTING" --body "Still failing: $RUN_URL"
           else
             gh issue create --title "$TITLE" --label "type:bug" \
-              --body "The weekly android-check run failed: $RUN_URL. Android release builds are tag-only, so this will break the next release if not fixed."
+              --body "The weekly android-check run failed: $RUN_URL. Android release builds are tag-only, so a failed build will break the next release if not fixed. A failed emulator job means the app itself is broken."
           fi
