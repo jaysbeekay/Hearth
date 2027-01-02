@@ -2355,7 +2355,7 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
   // the phone took some of them.
   expect(await total()).toBeGreaterThan(0);
   expect(await listed()).toEqual(
-    expect.arrayContaining(await page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { scheduledNotifications: { id: number }[] } }).__hearthStandaloneTest.scheduledNotifications.map((n) => n.id))),
+    expect.arrayContaining(await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: { scheduledNotifications: { id: number }[] } }).__hearthStandaloneTest!.scheduledNotifications.map((n) => n.id))),
   );
   const failed = () =>
     page.evaluate(() => (window as unknown as { __hearthStandaloneTest: { sqliteRuns: { statement: string; values: unknown[] }[] } }).__hearthStandaloneTest.sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs") && run.values.includes("FAILED")).length);
@@ -2369,15 +2369,19 @@ test("standalone schedules the soonest 60 reminders, and the rest once there's r
 // #1205: standalone mode had a scheduler of its own, with its own entry in
 // Android's settings. The first start after the update moves onto the shared one.
 test.describe("moving onto the shared reminder scheduler (#1205)", () => {
-  type Held = { id: number; channelId?: string; extra?: { source?: string } };
-  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; sqliteRuns: { statement: string; values: unknown[] }[] };
+  type Held = { id: number; channelId?: string; schedule?: { at: string }; extra?: { source?: string; recordId?: string } };
+  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; sqliteRuns: { statement: string; values: unknown[] }[]; rowsByTable: Record<string, { id?: string }[]>; updates?: number };
+  type PhoneWindow = Window & { __hearthStandaloneTest?: Phone; Capacitor?: { Plugins: { LocalNotifications: { schedule: (set: unknown) => Promise<unknown> } } } };
   const OLD_CHANNEL = "hearth-standalone-reminders";
 
   const phone = (page: ShellPage) =>
     page.evaluate(() => {
-      const { preferences, scheduledNotifications, reminderChannels, sqliteRuns } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const { preferences, scheduledNotifications, reminderChannels, sqliteRuns, updates } = (window as PhoneWindow).__hearthStandaloneTest!;
       const history = sqliteRuns.filter((run) => run.statement.includes("INSERT INTO reminder_delivery_logs"));
       return {
+        updates: updates ?? 0,
+        of: scheduledNotifications.map(({ extra }) => extra?.recordId),
+        at: scheduledNotifications.map(({ schedule }) => new Date(schedule?.at ?? 0).getTime()).sort((a, b) => a - b),
         held: scheduledNotifications.map(({ id, channelId, extra }) => ({ id, channelId, source: extra?.source })),
         ids: scheduledNotifications.map(({ id }) => id).sort((a, b) => a - b),
         listed: (JSON.parse(preferences.get("hearth.mobile.scheduledReminderIds") ?? "[]") as number[]).sort((a, b) => a - b),
@@ -2388,10 +2392,10 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
       };
     });
   /** Closes the app and opens it again, with the phone as it was, or as `change` leaves it. */
-  async function restart(page: ShellPage, flags: Record<string, string>, change: "as it was" | "before the update" | "before the update, off" | "off, with one the list lost" = "as it was") {
+  async function restart(page: ShellPage, flags: Record<string, string>, change: "as it was" | "before the update" | "before the update, off" | "off, with one the list lost" = "as it was", deleted?: string) {
     await page.evaluate(
-      ({ change, OLD_CHANNEL }) => {
-        const { preferences, scheduledNotifications, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      ({ change, OLD_CHANNEL, deleted }) => {
+        const { preferences, scheduledNotifications, reminderChannels } = (window as PhoneWindow).__hearthStandaloneTest!;
         const settings = new Map([...preferences].filter(([key]) => key !== "hearth.mobile.runtimeMode"));
         let held = [...scheduledNotifications];
         let channels = [...reminderChannels];
@@ -2406,20 +2410,28 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
           channels = [OLD_CHANNEL];
           if (change === "before the update, off") settings.set("hearth.mobile.localRemindersEnabled", "false");
         }
-        localStorage.setItem("hearth-test-phone", JSON.stringify({ settings: [...settings], held, channels }));
+        localStorage.setItem("hearth-test-phone", JSON.stringify({ settings: [...settings], held, channels, deleted }));
       },
-      { change, OLD_CHANNEL },
+      { change, OLD_CHANNEL, deleted },
     );
     await reloadStandalone(page, flags);
   }
 
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      const saved = JSON.parse(localStorage.getItem("hearth-test-phone") ?? "null") as { settings: [string, string][]; held: Held[]; channels: string[] } | null;
-      const { preferences, scheduledNotifications, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const saved = JSON.parse(localStorage.getItem("hearth-test-phone") ?? "null") as { settings: [string, string][]; held: Held[]; channels: string[]; deleted?: string } | null;
+      const phone = (window as PhoneWindow).__hearthStandaloneTest!;
+      const { preferences, scheduledNotifications, reminderChannels, rowsByTable } = phone;
       saved?.settings.forEach(([key, value]) => preferences.set(key, value));
       scheduledNotifications.push(...(saved?.held ?? []));
       saved?.channels.forEach((id) => reminderChannels.add(id));
+      rowsByTable.products = rowsByTable.products.filter((row) => !saved?.deleted || row.id !== saved.deleted);
+      const plugin = (window as PhoneWindow).Capacitor!.Plugins.LocalNotifications;
+      const { schedule } = plugin;
+      plugin.schedule = (set) => {
+        phone.updates = (phone.updates ?? 0) + 1;
+        return schedule(set);
+      };
     });
     await reloadStandalone(page, { "hearth-test-platform": "android" });
   });
@@ -2484,6 +2496,30 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
     await expect.poll(async () => (await phone(page)).ids).toEqual([]);
   });
 
+  test("a deleted record's reminders go at the next start when the app was closed before they could", async ({ page }) => {
+    await enable(page);
+    const before = await phone(page);
+    expect(before.of).toContain("product-1");
+    await restart(page, {}, "as it was", "product-1");
+    await expect.poll(async () => (await phone(page)).of).not.toContain("product-1");
+    const after = await phone(page);
+    expect(after.of).toEqual(before.of.filter((id) => id !== "product-1"));
+    expect([after.listed, after.set]).toEqual([after.ids, 0]);
+
+    await restart(page, {}, "as it was", "product-1");
+    await openReminders(page);
+    expect((await phone(page)).updates).toBe(0);
+  });
+
+  test("a reminder that has shown, which Android still lists, doesn't set them all again", async ({ page }) => {
+    await enable(page);
+    const before = await phone(page);
+    await page.clock.setFixedTime(before.at[0] + 60_000);
+    await restart(page, {});
+    await openReminders(page);
+    expect(await phone(page)).toMatchObject({ updates: 0, ids: before.ids });
+  });
+
   test("says so, and counts nothing as scheduled, when Android can't make the settings entry (#1194)", async ({ page }) => {
     await page.evaluate(() => localStorage.setItem("hearth-test-channel", "error"));
     await openReminders(page);
@@ -2527,7 +2563,8 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
 test.describe("switching modes stops the other mode's reminders (#1187)", () => {
   type Held = { id: number; channelId?: string; schedule?: { at: string | Date }; extra?: { source?: string } };
   type Saved = { settings: [string, string][]; held: Held[]; channels: string[]; url: string; asked: boolean };
-  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; navigations: string[]; saved: (change?: Partial<Saved>) => string };
+  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; navigations: string[]; onConnectedNavigate?: (url: string) => void; saved: (change?: Partial<Saved>) => string };
+  type PhoneWindow = Window & { __hearthStandaloneTest?: Phone; Capacitor?: { Plugins: Record<string, unknown> } };
   const SERVER = "https://hearth.example.com";
   const FROM_SERVER: Held = { id: 77, channelId: "hearth-reminders", extra: { source: "hearth-server" } };
 
@@ -2535,8 +2572,8 @@ test.describe("switching modes stops the other mode's reminders (#1187)", () => 
     // What the phone keeps when the app's page is replaced: settings,
     // notifications and the server's address.
     await page.addInitScript(() => {
-      const app = window as unknown as { __hearthStandaloneTest: Phone; Capacitor: { Plugins: Record<string, unknown> } };
-      const phone = app.__hearthStandaloneTest;
+      const app = window as PhoneWindow;
+      const phone = app.__hearthStandaloneTest!;
       const kept = JSON.parse(localStorage.getItem("hearth-test-phone") ?? "null") as Saved | null;
       kept?.settings.forEach(([key, value]) => phone.preferences.set(key, value));
       phone.scheduledNotifications.push(...(kept?.held ?? []));
@@ -2544,13 +2581,13 @@ test.describe("switching modes stops the other mode's reminders (#1187)", () => 
       let url = kept?.url ?? "";
       let asked = kept?.asked ?? false;
       phone.navigations = [];
-      (phone as unknown as { onConnectedNavigate: (url: string) => void }).onConnectedNavigate = (to) => phone.navigations.push(to);
+      phone.onConnectedNavigate = (to) => phone.navigations.push(to);
       phone.saved = (change = {}) => {
         const state: Saved = { settings: [...phone.preferences], held: [...phone.scheduledNotifications], channels: [...phone.reminderChannels], url, asked: false, ...change };
         const flags = Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("hearth-test-")));
         return `hearth-test-seed:${JSON.stringify({ local: { ...flags, "hearth-test-phone": JSON.stringify(state) } })}`;
       };
-      app.Capacitor.Plugins.ServerConfig = {
+      app.Capacitor!.Plugins.ServerConfig = {
         getServerUrl: async () => ({ url, opened: false }),
         takeChooserRequest: async () => {
           const answer = { asked };
@@ -2572,7 +2609,7 @@ test.describe("switching modes stops the other mode's reminders (#1187)", () => 
 
   const phone = (page: ShellPage) =>
     page.evaluate(() => {
-      const { preferences, scheduledNotifications, reminderChannels, navigations } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const { preferences, scheduledNotifications, reminderChannels, navigations } = (window as PhoneWindow).__hearthStandaloneTest!;
       const idsOf = (source: string) => scheduledNotifications.filter((n) => n.extra?.source === source).map((n) => n.id).sort((a, b) => a - b);
       return {
         standalone: idsOf("hearth-standalone"),
@@ -2592,14 +2629,14 @@ test.describe("switching modes stops the other mode's reminders (#1187)", () => 
           localStorage.removeItem("lastConnectAttempt");
           sessionStorage.clear();
         }
-        window.name = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest.saved({ asked: how === "Change server or mode" });
+        window.name = (window as PhoneWindow).__hearthStandaloneTest!.saved({ asked: how === "Change server or mode" });
       },
       { how, flags },
     );
     await page.reload();
   }
   const hold = (page: ShellPage, notification: Held) =>
-    page.evaluate((held) => void (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest.scheduledNotifications.push(held), notification);
+    page.evaluate((held) => void (window as PhoneWindow).__hearthStandaloneTest!.scheduledNotifications.push(held), notification);
   async function enable(page: ShellPage) {
     await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
     await page.locator('#mobile-view button[data-nav="reminders"]').click();
@@ -2754,7 +2791,7 @@ test.describe("switching modes stops the other mode's reminders (#1187)", () => 
     await opened(page);
     await hold(page, { id: 4242, channelId: "hearth-standalone-reminders", schedule: { at: "2099-02-01T09:00:00" }, extra: { source: "hearth-standalone" } });
     await page.evaluate(() => {
-      const { preferences, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const { preferences, reminderChannels } = (window as PhoneWindow).__hearthStandaloneTest!;
       preferences.delete("hearth.mobile.sharedReminderScheduler");
       reminderChannels.add("hearth-standalone-reminders");
     });
@@ -3877,6 +3914,33 @@ test("standalone restore whose settings fail to save after the commit says the r
   expect(state.journal).toBeNull();
 });
 
+for (const cancel of ["works", "fails"]) {
+  test(`standalone restore of a backup with reminders off clears the ones on the phone, or says so (cancel ${cancel})`, async ({ page }) => {
+    const reminders = () =>
+      page.evaluate(() => {
+        const { scheduledNotifications, preferences } = (window as Window & { __hearthStandaloneTest?: BackupHarness & { scheduledNotifications: unknown[] } }).__hearthStandaloneTest!;
+        return { set: scheduledNotifications.length, on: preferences.get("hearth.mobile.localRemindersEnabled") };
+      });
+    await page.evaluate(() => (window as Window & { __hearthStandaloneTest?: BackupHarness }).__hearthStandaloneTest!.preferences.set("hearth.mobile.localRemindersEnabled", "false"));
+    await openBackupSettings(page);
+    const { text } = await exportBackup(page);
+    await page.locator("#mobile-view").getByRole("button", { name: "Enable reminders" }).click();
+    await expect.poll(async () => (await reminders()).on).toBe("true");
+    expect((await reminders()).set).toBeGreaterThan(0);
+
+    if (cancel === "fails") await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+    await restoreFile(page, text, { password: "correct horse battery" });
+    const status = page.locator("#standalone-status");
+    await expect(status).toContainText("Restored");
+    if (cancel === "fails") {
+      await expect(status).toContainText("The reminders already on this phone could not be cleared (Could not cancel). Hearth tries again when it next starts.");
+    } else {
+      expect(await reminders()).toEqual({ set: 0, on: "false" });
+      await expect(status).not.toContainText("could not");
+    }
+  });
+}
+
 test("standalone Replace restore deletes the files of documents the backup doesn't have", async ({ page }) => {
   await openBackupSettings(page);
   const { text } = await exportBackup(page);
@@ -4913,7 +4977,7 @@ type RuleCases = {
   cases: { name: string; shell?: string; now?: string; timezone?: string; defaultReminderDays?: string; costReview?: unknown; input?: unknown; record?: unknown; expected: unknown }[];
 };
 const fixturesDir = `${process.cwd()}/tests/fixtures`;
-// Run against both copies in tests/unit instead: invoice-scan-cases.test.ts (#788),
+// Run in tests/unit instead: invoice-scan-cases.test.ts (#788),
 // text-heuristics-cost.test.ts (#910), scanned-currency.test.ts (#920), billing-frequency-scan.test.ts (#937)
 // and server-address-cases.test.ts (#799).
 const RUN_ELSEWHERE = [
@@ -4942,12 +5006,12 @@ for (const file of readdirSync(fixturesDir).filter(
     expect(fixture.cases.length).toBeGreaterThan(0);
     const results = await page.evaluate((input) => {
       type Rules = Record<string, (...args: unknown[]) => unknown>;
-      const page = window as unknown as Rules & { HearthRules: Rules };
+      const HearthRules = (window as Window & { HearthRules?: Rules }).HearthRules!;
       return input.cases.map((c) => {
         const shell = c.shell ?? input.shell ?? "";
-        const rule = page[shell] ?? page.HearthRules[shell];
+        const rule = (Reflect.get(window, shell) as Rules[string] | undefined) ?? HearthRules[shell];
         const { now, timezone, defaultReminderDays, costReview } = { ...input.defaults, ...c };
-        const today = page.HearthRules.householdDay(new Date(now), timezone);
+        const today = HearthRules.householdDay(new Date(now), timezone);
         return { name: c.name, result: rule(c.input ?? c.record, { today, defaultReminderDays, costReview }) };
       });
     }, fixture);
@@ -4958,7 +5022,7 @@ for (const file of readdirSync(fixturesDir).filter(
 
 test("standalone Spending names each Category and leaves out those with no cost (#1204)", async ({ page }) => {
   await page.addInitScript(() => {
-    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const rows = (window as Window & { __hearthStandaloneTest?: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest!.rowsByTable;
     const contract = { provider: "Acme", status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", currency: "AUD", updated_at: "2099-01-01T00:00:00.000Z" };
     rows.contracts = [
       { ...contract, id: "car", title: "Car", category: "CAR_INSURANCE", cost: 1200, billing_frequency: "ANNUALLY" },
@@ -5015,7 +5079,7 @@ test("standalone Needs attention and Missing key details follow the shared rules
 
 test("standalone Missing key details reads a stored date that doesn't exist as no date (#1204)", async ({ page }) => {
   const missing = await page.evaluate(() => {
-    const parts = (window as unknown as { recordMissingParts: (type: string, row: object) => string[] }).recordMissingParts;
+    const parts = (window as Window & { recordMissingParts?: (type: string, row: object) => string[] }).recordMissingParts!;
     return [
       parts("contracts", { status: "ACTIVE", renewal_type: "MANUAL_RENEWAL", end_date: "2099-02-30" }),
       parts("products", { warranty_end_date: "2099-02-30", serial_number: "S1" }),
@@ -5027,7 +5091,7 @@ test("standalone Missing key details reads a stored date that doesn't exist as n
 
 test("standalone a lease with an unreadable start date doesn't displace the current Tenancy (#1204)", async ({ page }) => {
   await page.addInitScript(() => {
-    const rows = (window as unknown as { __hearthStandaloneTest: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest.rowsByTable;
+    const rows = (window as Window & { __hearthStandaloneTest?: { rowsByTable: Record<string, unknown[]> } }).__hearthStandaloneTest!.rowsByTable;
     const at = "2099-01-01T00:00:00.000Z";
     rows.properties = [{ id: "flat", label: "Flat", is_rented: 1, created_at: at, updated_at: at }];
     const lease = { property_id: "flat", lease_end: "2099-09-20", currency: "AUD", created_at: at, updated_at: at };
@@ -5419,8 +5483,8 @@ test.describe("east of UTC+12", () => {
     await page.clock.setFixedTime(new Date("2099-01-01T00:00:00.000Z"));
     await reloadStandalone(page);
     const days = await page.evaluate(() => {
-      const shell = window as unknown as { soonestReminderNotifications: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
-      return shell.soonestReminderNotifications().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
+      const shell = window as Window & { soonestReminderNotifications?: () => { extra: { recordId: string }; schedule: { at: Date } }[] };
+      return shell.soonestReminderNotifications!().filter((n) => n.extra.recordId === "nz").map((n) => n.schedule.at.getDate());
     });
     expect(days).toEqual([13]);
   });
@@ -7638,7 +7702,7 @@ test.describe("standalone Snooze (#914)", () => {
       await expect(stillNeeded(page)).toBeVisible();
       // Changed since the screen was drawn.
       await page.evaluate(() => {
-        const row = (window as unknown as { __hearthStandaloneTest: SnoozeHarness }).__hearthStandaloneTest.rowsByTable.contracts[0];
+        const row = (window as Window & { __hearthStandaloneTest?: SnoozeHarness }).__hearthStandaloneTest!.rowsByTable.contracts[0];
         row.status = "CANCELLED";
       });
       await stillNeeded(page).click();

@@ -108,6 +108,12 @@ describe.each([
     expect(ids(phone)).toEqual(many.slice(5).map((r) => r.id));
   });
 
+  it("lists its own on the phone, with when each shows", async () => {
+    await scheduler().replace([reminder(1, "2027-01-02")], owner);
+    phone.held.set(9, { ...phone.held.get(1)!, id: 9, extra: { source: "other" } });
+    expect(await scheduler().pending()).toEqual([{ id: 1, at: new Date(2027, 0, 2, 9).getTime() }]);
+  });
+
   it("puts back Reminders the phone lost while the list survived", async () => {
     await scheduler().replace([reminder(1, "2027-01-02")], owner);
     phone.held.clear();

@@ -170,6 +170,12 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
   `CAR_INSURANCE`, and one that costs nothing a month is left out.
 - **Phone app, standalone: Still needed is refused for a contract that has no
   cost review** (#1204), such as one cancelled since the screen was drawn.
+- **Phone app, standalone: a deleted record's reminders no longer stay on the
+  phone** if the app was closed, or the phone didn't answer, before they could
+  be removed. They go the next time you open the app.
+- **Phone app, standalone: restoring a backup that has reminders off clears
+  the ones on the phone.** They kept arriving for the records it replaced,
+  while the app said reminders were off.
 - **Android app, standalone: reminders arrive while the phone is idle**
   (#1193). Android could hold a 9:00 reminder back until the phone was next
   used. Reminders are now allowed through, as they already were when connected

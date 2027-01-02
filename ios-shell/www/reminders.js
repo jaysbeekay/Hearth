@@ -51,7 +51,8 @@ function phoneNotifications(reminders, source, limit, now) {
     // Android asks for by opening its settings, on every sync until allowed.
     isExactNotification: false,
     channelId: CHANNEL.id,
-    extra: { ...extra, source }
+    // Android lists a schedule's date as text that can't always be read back.
+    extra: { ...extra, source, at: at.getTime() }
   }));
 }
 function createPhoneReminders({
@@ -95,7 +96,7 @@ function createPhoneReminders({
   async function pending() {
     try {
       const { notifications } = await inTime(plugin().getPending());
-      return notifications.filter((n) => n.extra?.source === source).map((n) => n.id);
+      return notifications.map(({ id, extra }) => ({ id, extra })).filter(({ extra }) => extra?.source === source).map(({ id, extra }) => ({ id, at: extra?.at }));
     } catch (error) {
       if (error instanceof DeviceAppNotAnswering) throw error;
       return null;
@@ -104,7 +105,7 @@ function createPhoneReminders({
   async function knownIds() {
     const tagged = await pending();
     if (!tagged && !list) throw new Error("This phone couldn't list its reminders, so they may still be set.");
-    return [.../* @__PURE__ */ new Set([...await list?.read() ?? [], ...tagged ?? []])];
+    return [.../* @__PURE__ */ new Set([...await list?.read() ?? [], ...(tagged ?? []).map(({ id }) => id)])];
   }
   function watchOvertaken(call) {
     return call.catch((error) => {
@@ -232,6 +233,7 @@ return {
   DeviceNotificationsOff,
   DeviceRemindersSuperseded,
   NOTIFICATIONS_OFF,
+  PHONE_REMINDER_LIMIT,
   createPhoneReminders,
   phoneNotifications
 };

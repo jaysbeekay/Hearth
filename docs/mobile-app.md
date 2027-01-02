@@ -73,11 +73,11 @@ currencies and how amounts are rounded and written are kept once, in
 `ios-shell/www/rules.js`, which the app loads before `app.js`
 ([ADR 0010](adr/0010-phone-app-rules-are-generated.md)).
 
-After changing one of those rules:
+After changing one of those rules, or the reminder scheduler (below):
 
 ```bash
-npm run build:shell-rules   # write ios-shell/www/rules.js again
-npm run check:shell-rules   # what CI runs: fails if the file is out of date
+npm run build:shell-rules   # write rules.js and reminders.js in ios-shell/www again
+npm run check:shell-rules   # what CI runs: fails if either file is out of date
 ```
 
 Commit `rules.js` and `reminders.js` with the change. Never edit them by hand.

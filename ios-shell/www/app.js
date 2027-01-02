@@ -54,7 +54,7 @@ const {
   warrantyMonths,
 } = window.HearthRules;
 // The reminder scheduler shared with the server's pages (reminders.js, #1205).
-const { createPhoneReminders, DeviceNotificationsOff, DeviceRemindersSuperseded, NOTIFICATIONS_OFF, phoneNotifications } = window.HearthReminders;
+const { createPhoneReminders, DeviceNotificationsOff, DeviceRemindersSuperseded, NOTIFICATIONS_OFF, PHONE_REMINDER_LIMIT, phoneNotifications } = window.HearthReminders;
 // On-device document scanning and text recognition: a local native plugin
 // (ios/App/App/HearthScanPlugin.swift — VisionKit, Vision, PDFKit;
 // android/.../HearthScanPlugin.java — ML Kit). Nothing leaves the phone.
@@ -163,9 +163,9 @@ const REMINDER_SOURCE = "hearth-standalone";
 // The tag a server's page gives its own (src/lib/nativeReminders.ts).
 const SERVER_REMINDER_SOURCE = "hearth-server";
 // iOS keeps only the soonest 64 pending notifications per app and drops the
-// rest without saying; leave room, as src/lib/nativeReminders.ts does.
-// Android allows an app 500 alarms.
-const standaloneReminderLimit = () => (Capacitor.getPlatform() === "ios" ? 60 : 400);
+// rest without saying, so PHONE_REMINDER_LIMIT (src/lib/phoneReminders.ts)
+// leaves room. Android allows an app 500 alarms.
+const standaloneReminderLimit = () => (Capacitor.getPlatform() === "ios" ? PHONE_REMINDER_LIMIT : 400);
 // Bump with every ensureStandaloneSchema change; backups record it too.
 const STANDALONE_SCHEMA_VERSION = 13;
 const MAX_IMPORTED_TRADES = 5000;
@@ -2675,7 +2675,7 @@ async function openStandaloneRecords() {
   await purgeExpiredTrashedDocuments().catch(() => undefined);
   await loadStandaloneModuleSettings();
   await loadReminderDeliveryState();
-  // Here only, before anything can be tapped: a cancel would undo an Enable that is still running.
+  // Before anything can be tapped: a cancel would undo an Enable that is still running.
   await clearLeftoverReminders().catch((error) => console.error("[reminders] could not clear the ones left on this phone:", error));
   await refreshNotificationsOff().catch((error) => showStandaloneStatus(error.message || "Reminders could not be rescheduled."));
   await loadBackupState().catch(() => undefined);
@@ -3942,18 +3942,24 @@ let topUpFailed = false;
 // restored from a backup). If the phone can't say what it holds, the list is
 // taken at its word. Also when more were asked for than the phone holds, as
 // builds without the limit did, on the first start with the shared scheduler,
-// and after a server was opened (#1187).
+// and after a server was opened (#1187). And when one still to come is on the
+// phone that no record has now: a delete that didn't reach it.
 async function remindersNeedTopUp() {
   if (topUpFailed || restoreRunning) return false;
   if (!(await prefGet(SHARED_SCHEDULER_KEY)) || (await prefGet(REMINDERS_STOPPED_KEY))) return true;
   await loadData();
   const ids = await readScheduledReminderIds();
   const held = await phoneReminders.pending();
-  const onPhone = new Set(held ? ids.filter((id) => held.includes(id)) : ids);
-  const wanted = soonestReminderNotifications();
+  const heldIds = new Set(held?.map(({ id }) => id));
+  const onPhone = new Set(held ? ids.filter((id) => heldIds.has(id)) : ids);
+  // Every one the records have, past the phone's limit too.
+  const all = phoneNotifications(reminderNotifications(), REMINDER_SOURCE, Infinity, new Date());
+  const wanted = all.slice(0, standaloneReminderLimit());
   const missing = wanted.filter((notification) => !onPhone.has(notification.id)).length;
   state.pendingNotificationCount = wanted.length - missing;
-  return missing > 0 || ids.length > standaloneReminderLimit();
+  const allIds = new Set(all.map(({ id }) => id));
+  const unwanted = (held ?? []).some(({ id, at }) => at > Date.now() && !allIds.has(id));
+  return missing > 0 || unwanted || ids.length > standaloneReminderLimit();
 }
 
 // The Reminders to schedule for a target. Once a Contract's notice deadline has
@@ -5109,7 +5115,10 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
   }
   let remindersMessage = "";
   if (reloaded && state.localRemindersEnabled) {
-    await syncLocalReminders(false).catch((error) => { remindersMessage = error?.message || "reminders could not be rescheduled"; });
+    await syncLocalReminders(false).catch((error) => { remindersMessage = `Phone reminders were not rescheduled (${error?.message || "reminders could not be rescheduled"}).`; });
+  } else if (reloaded) {
+    // Off in the backup: the ones set for the records it replaced go.
+    await clearLeftoverReminders().catch((error) => { remindersMessage = `The reminders already on this phone could not be cleared (${error?.message || "unknown error"}). Hearth tries again when it next starts.`; });
   }
   const parts = [`Restored ${restored} record${restored === 1 ? "" : "s"}`];
   if (kept > 0) parts.push(`kept ${kept} already on this phone`);
@@ -5118,7 +5127,7 @@ async function applyRestore({ tables, preferences, stagedKeys, mode, legacy = fa
   const problems = [];
   if (failedSettings.length > 0) problems.push(`These settings from the backup could not be saved: ${failedSettings.length > 1 ? `${failedSettings.slice(0, -1).join(", ")} and ${failedSettings.at(-1)}` : failedSettings[0]}. Check them in Settings; there's no need to restore again.`);
   if (!reloaded) problems.push("Restart Hearth to see the restored records.");
-  if (remindersMessage) problems.push(`Phone reminders were not rescheduled (${remindersMessage}).`);
+  if (remindersMessage) problems.push(remindersMessage);
   const legacyNote = legacy ? " This was an unencrypted older backup: export a new encrypted one." : "";
   showStandaloneStatus(`${parts.join(", ")}.${legacyNote}${problems.length ? ` ${problems.join(" ")}` : ""}`, problems.length === 0);
   return { restored, kept, missingFiles, failedSettings };

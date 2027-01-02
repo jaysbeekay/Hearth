@@ -12,7 +12,6 @@ export {
   dueEntries,
   formatDueDate,
   householdDay,
-  isDue,
   MAX_COST_REVIEW_MONTHS,
   shortMonthName,
 } from "@/lib/duePolicy";
