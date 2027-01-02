@@ -44,8 +44,14 @@ async function openOn(page: Page, phone: Phone) {
           open: async () => {
             if (!harness.phone.opens) throw new Error("Open: file is not a database");
           },
-          execute: async () => ({ changes: { changes: 0 } }),
-          run: async () => ({ changes: { changes: 1 } }),
+          execute: async () => {
+            harness.calls.push("execute");
+            return { changes: { changes: 0 } };
+          },
+          run: async () => {
+            harness.calls.push("run");
+            return { changes: { changes: 1 } };
+          },
           query: async ({ statement }: { statement: string }) => ({ values: /FROM local_profile/.test(statement) ? [{ id: "local", default_currency: "AUD" }] : [] }),
         },
       },
@@ -57,10 +63,14 @@ async function openOn(page: Page, phone: Phone) {
 
 const harness = (page: Page) => page.evaluate(() => (window as unknown as { __keyTest: { calls: string[]; modes: string[] } }).__keyTest);
 
+// Every call that changes the database or its key goes in `calls`.
+const keysMade = async (page: Page) => (await harness(page)).calls.filter((call) => call === "setEncryptionSecret").length;
+
 for (const [name, phone] of [
   ["can't be read", UNREADABLE],
   ["is gone", LOST],
   ["is not the database's", WRONG],
+  ["is gone, though the database is known to be encrypted", { ...LOST, encrypted: true }],
 ] as const) {
   test(`a key that ${name} is explained, and no new one is made`, async ({ page }) => {
     await openOn(page, phone);
@@ -79,26 +89,29 @@ for (const [name, phone] of [
     await screen.getByRole("button", { name: "Try again" }).click();
     await expect(page.locator("#view-title")).toHaveText("Dashboard");
     await expect(screen.getByRole("heading", { name: "Hearth can't unlock its records" })).toHaveCount(0);
-    expect((await harness(page)).calls).toEqual([]);
+    expect(await keysMade(page)).toBe(0);
   });
 }
 
 test("a new phone gets a key, and so does a database that isn't encrypted yet", async ({ page }) => {
   await openOn(page, { stored: false, exists: false, encrypted: "rejects", opens: true });
   await expect(page.locator("#view-title")).toHaveText("Dashboard");
-  expect(await harness(page)).toMatchObject({ calls: ["setEncryptionSecret"], modes: ["secret"] });
+  expect(await harness(page)).toMatchObject({ modes: ["secret"] });
+  expect(await keysMade(page)).toBe(1);
 
   const second = await page.context().newPage();
   await openOn(second, { stored: false, exists: true, encrypted: false, opens: true });
   await expect(second.locator("#view-title")).toHaveText("Dashboard");
-  expect(await harness(second)).toMatchObject({ calls: ["setEncryptionSecret"], modes: ["encryption"] });
+  expect(await harness(second)).toMatchObject({ modes: ["encryption"] });
+  expect(await keysMade(second)).toBe(1);
 });
 
 // The check opens the file a second time, so it alone doesn't prove the key wrong.
 test("a database that opens is used, whatever the check said", async ({ page }) => {
   await openOn(page, { ...WORKING, encrypted: "rejects" });
   await expect(page.locator("#view-title")).toHaveText("Dashboard");
-  expect(await harness(page)).toMatchObject({ calls: [], modes: ["secret"] });
+  expect(await harness(page)).toMatchObject({ modes: ["secret"] });
+  expect(await keysMade(page)).toBe(0);
 });
 
 test("another failure to open isn't blamed on the key", async ({ page }) => {
