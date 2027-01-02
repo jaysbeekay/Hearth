@@ -101,16 +101,12 @@ export class DeviceAppNotAnswering extends Error {
  * promise. Every call made while holding the queue goes through this, or one
  * dropped call would hold every schedule and cancel behind it (#1096).
  */
-async function inTime<T>(call: Promise<T>): Promise<T> {
+function inTime<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLong = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
   });
-  try {
-    return await Promise.race([call, tooLong]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([call, tooLong]).finally(() => clearTimeout(timer));
 }
 
 /**

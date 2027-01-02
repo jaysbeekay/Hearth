@@ -30,16 +30,12 @@ var DeviceAppNotAnswering = class extends Error {
   }
   answered;
 };
-async function inTime(call) {
+function inTime(call) {
   let timer;
   const tooLong = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new DeviceAppNotAnswering(call)), NATIVE_ANSWER_MS);
   });
-  try {
-    return await Promise.race([call, tooLong]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([call, tooLong]).finally(() => clearTimeout(timer));
 }
 function phoneNotifications(reminders, source, limit, now) {
   return reminders.map((reminder) => {
