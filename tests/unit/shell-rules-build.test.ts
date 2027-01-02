@@ -42,6 +42,7 @@ describe("the phone app's generated rules", () => {
     ["the environment", 'export { env } from "@/lib/env";', "process"],
     ["the network", 'export const load = () => fetch("/");', "fetch"],
     ["the page", 'export const wide = () => typeof window !== "undefined";', "window"],
+    ["the network, through globalThis", 'export const load = () => globalThis.fetch("/");', "globalThis"],
     ["eval", 'export const run = (code: string) => new Function(code);', "Function"],
   ])("can't include %s", async (_name, entry, named) => {
     await expect(buildShellRules(entry)).rejects.toThrow(named);

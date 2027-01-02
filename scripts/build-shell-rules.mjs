@@ -16,9 +16,9 @@ const ENTRY = path.join(ROOT, "ios-shell", "rules.ts");
 const OUTPUT = path.join(ROOT, "ios-shell", "www", "rules.js");
 const RULES_DIR = path.join(ROOT, "src", "lib") + path.sep;
 
-// The oldest Android WebView (#1199) and iOS (#1195) the phone app runs on.
+// The oldest Android WebView (#1199) and iOS the phone app runs on.
 // This covers syntax only: a built-in method newer than these isn't converted.
-const TARGET = ["chrome93", "ios17"];
+const TARGET = ["chrome93", "ios16"];
 
 const BANNER = `// Generated from src/lib by \`npm run build:shell-rules\`. Do not edit.
 // The rules it holds are listed in ios-shell/rules.ts (ADR 0010).`;
@@ -40,10 +40,11 @@ const onlyRuleModules = {
 };
 
 // Server-only code that needs no import (process, fetch, Buffer) shows up as a
-// global that isn't part of JavaScript. The app's page also forbids eval (#1201).
+// global that isn't part of JavaScript, or through globalThis. The app's page
+// also forbids eval (#1201).
 function assertPure(code) {
   const problems = new Linter().verify(code, {
-    languageOptions: { ecmaVersion: 2022, sourceType: "script", globals: { Intl: "readonly" } },
+    languageOptions: { ecmaVersion: 2022, sourceType: "script", globals: { Intl: "readonly", globalThis: "off" } },
     linterOptions: { noInlineConfig: true },
     rules: { "no-undef": ["error", { typeof: true }], "no-eval": "error", "no-implied-eval": "error", "no-new-func": "error" },
   });
@@ -52,13 +53,13 @@ function assertPure(code) {
   throw new Error(`The phone app's rules must be plain JavaScript, with no environment, network or page access:\n${lines.join("\n")}`);
 }
 
-// Turns the bundle's closing `export { a, b as c };` into the HearthRules
-// object. esbuild can expose a global itself, but adds helper functions for it.
-function asGlobal(bundle) {
+// Turns the bundle's closing `export { a, b as c };` into an object.
+// esbuild can expose a global itself, but adds helper functions for it.
+function asObject(bundle) {
   const [body, names, ...rest] = bundle.split("\nexport {");
   if (names === undefined || rest.length > 0) throw new Error("Expected the phone app's rules to end with one list of exports.");
   const properties = names.replace(/(\w+) as (\w+)/g, "$2: $1").trimEnd();
-  return `${BANNER}\nglobalThis.HearthRules = (() => {\n${body}\nreturn {${properties}\n})();\n`;
+  return `(() => {\n${body}\nreturn {${properties}\n})();\n`;
 }
 
 /** The generated script, for the exports in `entry` (ios-shell/rules.ts). */
@@ -74,9 +75,9 @@ export async function buildShellRules(entry = readFileSync(ENTRY, "utf8")) {
     plugins: [onlyRuleModules],
     logLevel: "silent",
   });
-  const code = asGlobal(outputFiles[0].text);
-  assertPure(code);
-  return code;
+  const rules = asObject(outputFiles[0].text);
+  assertPure(rules);
+  return `${BANNER}\nglobalThis.HearthRules = ${rules}`;
 }
 
 /** Throws unless `committed` is what the rules in src/lib generate now. */

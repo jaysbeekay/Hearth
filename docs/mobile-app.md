@@ -78,7 +78,7 @@ To share another rule:
 3. Check its case file in `tests/fixtures/` still runs against the app
    (`npm run test:standalone`).
 
-The script is written for Android WebView 93 and iOS 17 (`TARGET` in
+The script is written for Android WebView 93 and iOS 16 (`TARGET` in
 `scripts/build-shell-rules.mjs`). Only syntax is converted, so a shared rule
 can't use a built-in method newer than those.
 

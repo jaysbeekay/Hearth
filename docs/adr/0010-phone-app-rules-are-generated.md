@@ -8,7 +8,8 @@ Standalone mode has no server, so the phone app needs Hearth's rules on the phon
 - **It holds only pure rules.** Generating fails if a rule, or anything it imports, leads outside `src/lib` (npm packages, Node built-ins and the database client included), or if the result uses a global that isn't part of JavaScript, such as `process` or `fetch`. A rule mixed with loading data moves into a module of its own first.
 - **The app passes in what differs.** `app.js` turns its stored rows into the records the rules expect, and gives them "today" on the phone and the phone's default Reminder thresholds.
 - **It is a separate file with no `eval`**, so it fits a Content Security Policy that allows only the app's own scripts (#1201).
-- **Its syntax is for Android WebView 93 and iOS 17** (#1199, #1195).
+- **Its syntax is for Android WebView 93 and iOS 16** (#1199), the
+  oldest the app runs on; #1195 raises that to iOS 17.
 
 ## Considered Options
 
