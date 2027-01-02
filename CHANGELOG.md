@@ -143,6 +143,13 @@ Versions follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`.
 
 ### Fixed
 
+- **Hearth says so when it can't read the key to its records, and keeps the
+  records as they are (#1192; phone app, on-this-device mode).** The records
+  are encrypted with a key in the phone's secure storage. When that key
+  couldn't be read, Hearth took it for a new phone and saved a new key over the
+  old one, which could lock the records for good. It now makes a key only when
+  nothing needs the old one, and otherwise shows what to do: restart the
+  phone, or restore a backup.
 - **"Save for later review" is kept when you save offline** (#1114). A contract,
   warranty or item filled in from a scan and saved without a connection lost
   its review once it synced: it never appeared on Quick check, and its scanned
