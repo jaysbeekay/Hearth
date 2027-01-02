@@ -10,9 +10,20 @@ open them:
   `.local` or `.home.arpa` name, or a home network IP address such as
   `192.168.1.20`. For a home network IP address over `http://`, the app
   warns each time it starts that the traffic isn't encrypted.
+  To leave that server later, tap **Change server or mode** on its sign-in
+  page, in More, or in the account menu on a tablet. The app asks you to
+  confirm, then shows its first screen. The address is kept, so you can connect
+  again.
 - **Standalone mode** ("Use on this device") keeps everything on the phone,
   with no server. It is a one-time purchase, which isn't available on Android
   yet.
+
+Reminders come from one mode at a time. Opening a server stops the ones for
+records on the phone, and starting standalone mode stops the server's. So does
+connecting to a different server. Looking at the first screen changes nothing.
+Switching back sets them again, if they were on. If the phone can't cancel
+them, the switch still goes ahead, and the app tries again the next time it
+starts.
 
 The apps aren't in the App Store or Google Play yet. The Android APK is
 attached to each [release](https://github.com/jaysbeekay/Hearth/releases/latest).

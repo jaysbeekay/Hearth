@@ -996,8 +996,9 @@ test.beforeEach(async ({ page }, testInfo) => {
             return {};
           },
           cancel: async ({ notifications = [] }: { notifications?: { id: unknown }[] }) => {
-            // "hearth-test-cancel" = "error": the phone can't cancel.
+            // "hearth-test-cancel" = "error": the phone can't cancel; "never": it doesn't answer.
             if (testFlag("hearth-test-cancel") === "error") throw new Error("Could not cancel");
+            if (testFlag("hearth-test-cancel") === "never") return new Promise<never>(() => {});
             const cancelled = new Set(notifications.map((notification) => notification.id));
             const kept = scheduledNotifications.filter((notification) => !cancelled.has((notification as { id?: unknown }).id));
             scheduledNotifications.splice(0, scheduledNotifications.length, ...kept);
@@ -2440,8 +2441,8 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
     await restart(page, {}, "before the update");
     await expect.poll(async () => (await phone(page)).channels).toEqual(["hearth-reminders"]);
     const after = await phone(page);
-    // The other mode's stays (#1187 removes those on a switch).
-    expect(after.ids).toEqual([...wanted.ids, 77].sort((a, b) => a - b));
+    // The other mode's went too, as standalone mode started (#1187).
+    expect(after.ids).toEqual(wanted.ids);
     expect(after.held.every((n) => n.channelId === "hearth-reminders")).toBe(true);
     expect(after.listed).toEqual(wanted.ids);
     expect(after.set).toBe(0);
@@ -2465,7 +2466,7 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
 
       await restart(page, { [broken]: "" });
       await expect.poll(async () => (await phone(page)).channels).toEqual(["hearth-reminders"]);
-      expect((await phone(page)).ids).toEqual([...wanted.ids, 77].sort((a, b) => a - b));
+      expect((await phone(page)).ids).toEqual(wanted.ids);
     });
   }
 
@@ -2473,7 +2474,7 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
     await enable(page);
     await restart(page, {}, "before the update, off");
     await expect.poll(async () => (await phone(page)).channels).toEqual([]);
-    expect((await phone(page)).ids).toEqual([77]);
+    expect((await phone(page)).ids).toEqual([]);
   });
 
   test("clears one its list lost when phone reminders are off", async ({ page }) => {
@@ -2518,6 +2519,254 @@ test.describe("moving onto the shared reminder scheduler (#1205)", () => {
     await page.getByRole("button", { name: "Turn off" }).click();
     await expect(page.locator("#standalone-status")).toContainText("turned off");
     expect(await phone(page)).toMatchObject({ on: "false", ids: [] });
+  });
+});
+
+// #1187: each mode's Reminders stay on the phone when its page goes, so the
+// other mode has to take them off.
+test.describe("switching modes stops the other mode's reminders (#1187)", () => {
+  type Held = { id: number; channelId?: string; schedule?: { at: string | Date }; extra?: { source?: string } };
+  type Saved = { settings: [string, string][]; held: Held[]; channels: string[]; url: string; asked: boolean };
+  type Phone = { preferences: Map<string, string>; scheduledNotifications: Held[]; reminderChannels: Set<string>; navigations: string[]; saved: (change?: Partial<Saved>) => string };
+  const SERVER = "https://hearth.example.com";
+  const FROM_SERVER: Held = { id: 77, channelId: "hearth-reminders", extra: { source: "hearth-server" } };
+
+  test.beforeEach(async ({ page }) => {
+    // What the phone keeps when the app's page is replaced: settings,
+    // notifications and the server's address.
+    await page.addInitScript(() => {
+      const app = window as unknown as { __hearthStandaloneTest: Phone; Capacitor: { Plugins: Record<string, unknown> } };
+      const phone = app.__hearthStandaloneTest;
+      const kept = JSON.parse(localStorage.getItem("hearth-test-phone") ?? "null") as Saved | null;
+      kept?.settings.forEach(([key, value]) => phone.preferences.set(key, value));
+      phone.scheduledNotifications.push(...(kept?.held ?? []));
+      kept?.channels.forEach((id) => phone.reminderChannels.add(id));
+      let url = kept?.url ?? "";
+      let asked = kept?.asked ?? false;
+      phone.navigations = [];
+      (phone as unknown as { onConnectedNavigate: (url: string) => void }).onConnectedNavigate = (to) => phone.navigations.push(to);
+      phone.saved = (change = {}) => {
+        const state: Saved = { settings: [...phone.preferences], held: [...phone.scheduledNotifications], channels: [...phone.reminderChannels], url, asked: false, ...change };
+        const flags = Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("hearth-test-")));
+        return `hearth-test-seed:${JSON.stringify({ local: { ...flags, "hearth-test-phone": JSON.stringify(state) } })}`;
+      };
+      app.Capacitor.Plugins.ServerConfig = {
+        getServerUrl: async () => ({ url, opened: false }),
+        takeChooserRequest: async () => {
+          const answer = { asked };
+          asked = false;
+          return answer;
+        },
+        // As the native side: saves the address, then loads the app's page again.
+        setServerUrl: async (to: { url: string }) => {
+          url = to.url;
+          setTimeout(() => {
+            window.name = phone.saved();
+            location.reload();
+          }, 50);
+        },
+      };
+    });
+    await reloadStandalone(page, { "hearth-test-platform": "android" });
+  });
+
+  const phone = (page: ShellPage) =>
+    page.evaluate(() => {
+      const { preferences, scheduledNotifications, reminderChannels, navigations } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      const idsOf = (source: string) => scheduledNotifications.filter((n) => n.extra?.source === source).map((n) => n.id).sort((a, b) => a - b);
+      return {
+        standalone: idsOf("hearth-standalone"),
+        server: idsOf("hearth-server"),
+        at: scheduledNotifications.filter((n) => n.extra?.source === "hearth-standalone").map((n) => new Date(n.schedule!.at).getTime()),
+        on: preferences.get("hearth.mobile.localRemindersEnabled"),
+        channels: [...reminderChannels],
+        navigations,
+      };
+    });
+  /** The app's own page loads again: a new start of the app, or the native side coming back to it. */
+  async function load(page: ShellPage, how: "a new start" | "the server failed" | "Change server or mode", flags: Record<string, string> = {}) {
+    await page.evaluate(
+      ({ how, flags }) => {
+        for (const [key, value] of Object.entries(flags)) localStorage.setItem(key, value);
+        if (how !== "the server failed") {
+          localStorage.removeItem("lastConnectAttempt");
+          sessionStorage.clear();
+        }
+        window.name = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest.saved({ asked: how === "Change server or mode" });
+      },
+      { how, flags },
+    );
+    await page.reload();
+  }
+  const hold = (page: ShellPage, notification: Held) =>
+    page.evaluate((held) => void (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest.scheduledNotifications.push(held), notification);
+  async function enable(page: ShellPage) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="reminders"]').click();
+    await page.getByRole("button", { name: "Enable reminders" }).click();
+    await expect(page.locator("#standalone-status")).toContainText("scheduled.");
+    const { standalone } = await phone(page);
+    expect(standalone.length).toBeGreaterThan(1);
+    return standalone;
+  }
+  async function switchMode(page: ShellPage) {
+    await page.locator(".bottom-nav").getByRole("button", { name: "More" }).click();
+    await page.locator('#mobile-view button[data-nav="settings"]').click();
+    await page.locator("#mobile-view").getByRole("button", { name: "Switch mode" }).click();
+    await expect(page.locator("#mode-screen")).toBeVisible();
+  }
+  async function connect(page: ShellPage, url = SERVER) {
+    await page.getByRole("button", { name: "Connect to my server" }).click();
+    await page.locator("#server-url").fill(url);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+  }
+  const opened = (page: ShellPage, url = SERVER) => expect.poll(async () => (await phone(page)).navigations).toEqual([url]);
+  async function useOnThisDevice(page: ShellPage) {
+    await page.getByRole("button", { name: "Use on this device" }).click();
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+  }
+
+  test("opening a server stops this phone's, and coming back after New Year sets the ones still to come", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2098-12-31T08:00:00"));
+    await enable(page);
+    const before = await phone(page);
+    await hold(page, FROM_SERVER);
+
+    await switchMode(page);
+    await connect(page);
+    await opened(page);
+    expect(await phone(page)).toMatchObject({ standalone: [], server: [77], on: "true" });
+
+    await load(page, "Change server or mode");
+    expect((await phone(page)).server).toEqual([77]);
+    // Past the first one's 9 o'clock, so that one isn't set again.
+    const first = Math.min(...before.at);
+    expect(new Date(first).getFullYear()).toBe(2099);
+    await page.clock.setFixedTime(first + 60_000);
+    await useOnThisDevice(page);
+    const toCome = before.at.filter((at) => at > first).sort();
+    await expect.poll(async () => (await phone(page)).at.sort()).toEqual(toCome);
+    await expect.poll(async () => (await phone(page)).server).toEqual([]);
+    expect((await phone(page)).on).toBe("true");
+  });
+
+  test("looking at the other mode, or at the http warning, changes nothing", async ({ page }) => {
+    const standalone = await enable(page);
+    await hold(page, FROM_SERVER);
+    const untouched = { standalone, server: [77] };
+
+    await switchMode(page);
+    await page.getByRole("button", { name: "Connect to my server" }).click();
+    await expect(page.locator("#connected-screen")).toBeVisible();
+    await page.locator("#server-url").fill("http://192.168.1.20:3000");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.locator("#http-warning-screen")).toBeVisible();
+    expect(await phone(page)).toMatchObject(untouched);
+    // Closed there: the next start asks for an address again.
+    await load(page, "a new start");
+    await expect(page.locator("#connected-screen")).toBeVisible();
+    expect(await phone(page)).toMatchObject(untouched);
+  });
+
+  test("a server that can't be reached costs nothing once you're back on this device", async ({ page }) => {
+    const standalone = await enable(page);
+    await switchMode(page);
+    await connect(page);
+    await opened(page);
+    await load(page, "the server failed");
+    await expect(page.locator("#connected-status")).toContainText("Could not reach");
+    await page.locator("#connected-screen").getByRole("button", { name: "Back" }).click();
+    await useOnThisDevice(page);
+    await expect.poll(async () => (await phone(page)).standalone).toEqual(standalone);
+  });
+
+  for (const cancel of ["error", "never"]) {
+    test(`a phone that can't cancel (${cancel}) still opens the server, and the next start tries again`, async ({ page }) => {
+      const standalone = await enable(page);
+      await page.evaluate((value) => localStorage.setItem("hearth-test-cancel", value), cancel);
+      await switchMode(page);
+      await connect(page);
+      await opened(page);
+      expect((await phone(page)).standalone).toEqual(standalone);
+
+      await load(page, "a new start", { "hearth-test-cancel": "" });
+      await opened(page);
+      expect((await phone(page)).standalone).toEqual([]);
+    });
+
+    test(`a phone that can't cancel (${cancel}) still opens standalone mode, and the next start tries again`, async ({ page }) => {
+      await hold(page, FROM_SERVER);
+      await load(page, "a new start", { "hearth-test-cancel": cancel });
+      await expect(page.locator("#view-title")).toHaveText("Dashboard");
+      expect((await phone(page)).server).toEqual([77]);
+
+      await load(page, "a new start", { "hearth-test-cancel": "" });
+      await expect.poll(async () => (await phone(page)).server).toEqual([]);
+    });
+  }
+
+  test("a server that failed tries the cancel again when the app's page is back", async ({ page }) => {
+    await enable(page);
+    await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "error"));
+    await switchMode(page);
+    await connect(page);
+    await opened(page);
+    await load(page, "the server failed", { "hearth-test-cancel": "" });
+    await expect(page.locator("#connected-status")).toContainText("Could not reach");
+    await expect.poll(async () => (await phone(page)).standalone).toEqual([]);
+  });
+
+  test("Back while the app is still connecting opens no server, and the reminders are set again", async ({ page }) => {
+    const standalone = await enable(page);
+    await page.evaluate(() => localStorage.setItem("hearth-test-cancel", "never"));
+    await switchMode(page);
+    await connect(page);
+    await expect(page.locator("#connected-status")).toContainText("Connecting to");
+    // The app's page loads again first, and waits there for the phone.
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).includes("hearth-test-phone"))).toBe(true);
+    await page.locator("#connected-screen").getByRole("button", { name: "Back" }).click();
+    await page.evaluate(() => localStorage.removeItem("hearth-test-cancel"));
+    await useOnThisDevice(page);
+    await page.waitForTimeout(2500);
+    expect((await phone(page)).navigations).toEqual([]);
+    await expect(page.locator("#standalone-screen")).toBeVisible();
+    await expect.poll(async () => (await phone(page)).standalone, { timeout: 15_000 }).toEqual(standalone);
+  });
+
+  test("a different server stops the last one's, and the same one doesn't", async ({ page }) => {
+    await switchMode(page);
+    await connect(page);
+    await opened(page);
+    await hold(page, FROM_SERVER);
+    await load(page, "a new start");
+    await opened(page);
+    expect((await phone(page)).server).toEqual([77]);
+
+    await load(page, "Change server or mode");
+    await connect(page, "https://other.example.com");
+    await opened(page, "https://other.example.com");
+    expect((await phone(page)).server).toEqual([]);
+  });
+
+  test("someone who updates while connected loses the old settings entry and its reminders", async ({ page }) => {
+    await switchMode(page);
+    await connect(page);
+    await opened(page);
+    await hold(page, { id: 4242, channelId: "hearth-standalone-reminders", schedule: { at: "2099-02-01T09:00:00" }, extra: { source: "hearth-standalone" } });
+    await page.evaluate(() => {
+      const { preferences, reminderChannels } = (window as unknown as { __hearthStandaloneTest: Phone }).__hearthStandaloneTest;
+      preferences.delete("hearth.mobile.sharedReminderScheduler");
+      reminderChannels.add("hearth-standalone-reminders");
+    });
+    await load(page, "a new start");
+    await opened(page);
+    const after = await phone(page);
+    expect([after.standalone, after.channels]).toEqual([[], []]);
+  });
+
+  test("the first screen says so", async ({ page }) => {
+    await switchMode(page);
+    await expect(page.locator("#mode-screen")).toContainText("Reminders for records on this phone stop while you're connected to a server");
   });
 });
 

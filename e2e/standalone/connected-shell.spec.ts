@@ -5,7 +5,7 @@ const shellUrl = pathToFileURL(`${process.cwd()}/ios-shell/www/index.html`).toSt
 
 async function bootConnectedShell(
   page: Page,
-  options: { mode?: "connected"; serverUrl?: string; siriPath?: string } = {},
+  options: { mode?: "connected"; serverUrl?: string; siriPath?: string; chooserAsked?: boolean } = {},
 ) {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -13,7 +13,7 @@ async function bootConnectedShell(
     if (message.type() === "error") pageErrors.push(message.text());
   });
 
-  await page.addInitScript(({ mode, serverUrl, siriPath }) => {
+  await page.addInitScript(({ mode, serverUrl, siriPath, chooserAsked }) => {
     // What the native side keeps while the shell page is replaced (see
     // setServerUrl). It travels in window.name, which survives a reload.
     type NativeState = { preferences: [string, string][]; url: string; savedUrls: string[]; navigations: string[]; opened?: boolean };
@@ -25,6 +25,7 @@ async function bootConnectedShell(
     const navigations: string[] = kept?.navigations ?? [];
     const importedCertificates: string[] = [];
     let beingReplaced = false;
+    let asked = kept ? false : (chooserAsked ?? false);
     // The native side drops a route after 15 seconds, so none is left after a reload.
     let waitingPath = kept ? undefined : siriPath;
     let opened = kept?.opened ?? false;
@@ -59,6 +60,12 @@ async function bootConnectedShell(
           },
         },
         ServerConfig: {
+          // Like the native plugins, says so once (#1148).
+          takeChooserRequest: async () => {
+            const answer = { asked };
+            asked = false;
+            return answer;
+          },
           getServerUrl: async () => {
             // Like the native plugins, says so once.
             const answer = { url: serverConfig.url, opened };
@@ -480,4 +487,21 @@ test("connected shell doesn't keep retrying a server that takes a long time to f
   await page.reload();
   await expect.poll(() => connectedNavigations(page)).toEqual([url]);
   expect(pageErrors).toEqual([]);
+});
+
+test("a confirmed Change server or mode opens the first screen, and the server can be opened again (#1148)", async ({ page }) => {
+  const { pageErrors } = await bootConnectedShell(page, { mode: "connected", serverUrl: "https://hearth.example.com", chooserAsked: true });
+  await expect(page.getByRole("button", { name: "Connect to my server" })).toBeVisible();
+  expect(await connectedNavigations(page)).toEqual([]);
+
+  // The address is kept, so going back is two taps.
+  await page.getByRole("button", { name: "Connect to my server" }).click();
+  await expect(page.locator("#server-url")).toHaveValue("https://hearth.example.com");
+  expect(await connectedNavigations(page)).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("the app opens the saved server when the chooser wasn't asked for (#1148)", async ({ page }) => {
+  await bootConnectedShell(page, { mode: "connected", serverUrl: "https://hearth.example.com" });
+  await expect.poll(() => connectedNavigations(page)).toEqual(["https://hearth.example.com"]);
 });

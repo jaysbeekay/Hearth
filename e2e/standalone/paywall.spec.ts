@@ -216,6 +216,29 @@ test("the Back button on the paywall returns to mode selection", async ({ page }
   await expect(page.locator("#mode-screen")).toBeVisible();
 });
 
+test("the paywall leaves the server's reminders alone, and unlocking stops them (#1187)", async ({ page }) => {
+  await mockCapacitor(page, { entitled: false });
+  await page.addInitScript(() => {
+    const app = window as unknown as { Capacitor: { getPlatform?: () => string; Plugins: Record<string, unknown> }; __cancelled: number[] };
+    app.__cancelled = [];
+    app.Capacitor.getPlatform ??= () => "ios";
+    app.Capacitor.Plugins.LocalNotifications = {
+      checkPermissions: async () => ({ display: "granted" }),
+      getPending: async () => ({ notifications: [{ id: 77, extra: { source: "hearth-server" } }, { id: 78, extra: {} }] }),
+      cancel: async ({ notifications }: { notifications: { id: number }[] }) => void app.__cancelled.push(...notifications.map(({ id }) => id)),
+      addListener: async () => ({ remove: async () => undefined }),
+    };
+  });
+  const cancelled = () => page.evaluate(() => (window as unknown as { __cancelled: number[] }).__cancelled);
+  await page.goto(shellUrl);
+  await page.getByRole("button", { name: "Use on this device" }).click();
+  await expect(page.locator("#paywall-buy-button")).toBeEnabled();
+  expect(await cancelled()).toEqual([]);
+
+  await page.locator("#paywall-buy-button").click();
+  await expect.poll(cancelled).toEqual([77]);
+});
+
 test("connected mode never configures or calls Purchases", async ({ page }) => {
   await mockCapacitor(page, { entitled: false });
   await page.goto(shellUrl);
